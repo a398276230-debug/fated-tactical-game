@@ -28,6 +28,7 @@ import { LARGE_CONFIG_KEYS, TAVERN_VERSION, battleEntryIndex, chatId, configFor,
 import { style } from './overlay-diagnostics-view.js';
 import { computeStorageDiagnostics, loadCustomElements, mergeCustomElements, pruneBattleScopedMap, pruneBattleStorageExcept as pruneStoredBattles,
   toPersistedOpeningSource, toStoredCharSnapshot } from './overlay-storage.js';
+import { detectLegacyCombatScripts, washChatMessages, washPromptText } from './preset-stripper.js';
 
 /*
  * Tavern integration.  This file deliberately has no dependency on SillyTavern: it
@@ -147,6 +148,103 @@ export function mountTavernOverlay(options = {}) {
   const batches = key => config.normalizationBatches?.[key] ?? [];
   const operations = key => batches(key).flatMap(batch=>batch.patch);
   let battleObserver = null, diagnostics = { phase: 'created' };
+  const washedPayloads = new WeakSet();
+  const disabledPayloads = new WeakSet();
+  let presetWashState = {
+    enabled: config.runtimePresetWash !== false,
+    eventBound: false,
+    events: [],
+    lastRunAt: null,
+    lastEvent: null,
+    dryRun: false,
+    status: config.runtimePresetWash !== false ? 'idle' : 'disabled',
+    modifiedCount: 0,
+    droppedCount: 0,
+    actions: [],
+    legacyScripts: [],
+  };
+  const currentPresetWashDiagnostics = () => ({
+    ...presetWashState,
+    enabled: config.runtimePresetWash !== false,
+  });
+  function probeLegacyCombatScripts() {
+    try {
+      const getPreset = hostMethod(host, 'getPreset');
+      if (typeof getPreset !== 'function') return [];
+      const inUse = getPreset('in_use');
+      return detectLegacyCombatScripts(inUse);
+    } catch (_) {
+      return [];
+    }
+  }
+  function syncDiagnosticsDom() {
+    diagnostics.presetWash = currentPresetWashDiagnostics();
+    const node = pages.instances?.querySelector?.('[data-diagnostics]');
+    if (node) node.textContent = JSON.stringify(diagnostics, null, 2);
+  }
+  function runRuntimePresetWash(eventName, payload, dryRun = false) {
+    syncSettings();
+    const enabled = config.runtimePresetWash !== false;
+    const legacyScripts = probeLegacyCombatScripts();
+    const arrayTarget = Array.isArray(payload?.chat) ? payload.chat : Array.isArray(payload?.prompt) ? payload.prompt : null;
+    if (!enabled) {
+      if (arrayTarget) {
+        if (disabledPayloads.has(arrayTarget)) return;
+        disabledPayloads.add(arrayTarget);
+      }
+      presetWashState = {
+        ...presetWashState,
+        enabled: false,
+        lastRunAt: Date.now(),
+        lastEvent: eventName,
+        dryRun: Boolean(dryRun),
+        status: 'disabled',
+        modifiedCount: 0,
+        droppedCount: 0,
+        actions: [],
+        legacyScripts,
+      };
+      syncDiagnosticsDom();
+      return;
+    }
+    if (!payload || typeof payload !== 'object') return;
+    let result = null;
+    if (arrayTarget) {
+      if (washedPayloads.has(arrayTarget)) return;
+      washedPayloads.add(arrayTarget);
+      result = washChatMessages(arrayTarget);
+    } else if (typeof payload.prompt === 'string') {
+      const actions = [];
+      const res = washPromptText(payload.prompt, {
+        role: 'system',
+        log: actions,
+        requireFingerprint: true,
+        preventDrop: true,
+      });
+      if (res.changed) payload.prompt = res.text;
+      result = {
+        matchedFated: res.matchedFated,
+        changed: res.changed,
+        modifiedCount: res.changed && !res.dropped ? 1 : 0,
+        droppedCount: 0,
+        actions,
+      };
+    }
+    if (!result) return;
+    presetWashState = {
+      ...presetWashState,
+      enabled: true,
+      lastRunAt: Date.now(),
+      lastEvent: eventName,
+      dryRun: Boolean(dryRun),
+      status: !result.matchedFated ? 'passthrough' : result.changed ? 'washed' : 'already_sandbox',
+      modifiedCount: result.modifiedCount,
+      droppedCount: result.droppedCount,
+      actions: result.actions.slice(0, 30),
+      legacyScripts,
+    };
+    syncDiagnosticsDom();
+  }
   const listeners = [], controller = typeof AbortController === 'function' ? new AbortController() : null;
   const on = (node, event, fn, opts = {}) => { if (!node) return; const options2 = controller ? { ...opts, signal: controller.signal } : opts; node.addEventListener(event, fn, options2); if (!controller) listeners.push(() => node.removeEventListener(event, fn, opts)); };
   const root = el(doc, 'div', { 'data-fated-tavern-overlay': '' });
@@ -411,15 +509,67 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   function hide() { panel.hidden = true; launcher.hidden = Boolean(config.hideLauncher); }
   function bindEventBus() {
     const eventOn = hostMethod(host, 'eventOn');
-    if (typeof eventOn !== 'function') return;
-    const bind = (name, handler) => {
-      try {
-        const result = eventOn(name, handler);
-        listeners.push(typeof result === 'function' ? result : typeof result?.off === 'function'
-          ? () => result.off() : () => hostMethod(host, 'eventRemoveListener')?.(name, handler));
-      } catch (_) { /* event bus is optional outside JS-Slash-Runner */ }
+    const eventMakeFirst = hostMethod(host, 'eventMakeFirst');
+    const nativeSource = (() => {
+      try { return getGlobal(host, 'SillyTavern')?.getContext?.()?.eventSource ?? null; } catch (_) { return null; }
+    })();
+    const bind = (name, handler, { first = false } = {}) => {
+      const candidates = [];
+      if (first && typeof eventMakeFirst === 'function') candidates.push(eventMakeFirst);
+      if (typeof eventOn === 'function') candidates.push(eventOn);
+      for (const register of candidates) {
+        try {
+          const result = register(name, handler);
+          listeners.push(() => {
+            try {
+              if (typeof result === 'function') result();
+              else if (typeof result?.stop === 'function') result.stop();
+              else if (typeof result?.off === 'function') result.off();
+            } catch (_) {}
+            // Also invoke eventRemoveListener(name, handler) directly: JS-Slash-Runner's
+            // `_eventMakeFirst` passes the internal wrapper instead of `handler` into `{ stop }`,
+            // making `result.stop()` a no-op unless `eventRemoveListener` is called with `handler`.
+            try { hostMethod(host, 'eventRemoveListener')?.(name, handler); } catch (_) {}
+          });
+          return true;
+        } catch (_) { /* try next fallback */ }
+      }
+      const nativeCandidates = [];
+      if (first && typeof nativeSource?.makeFirst === 'function') nativeCandidates.push(nativeSource.makeFirst.bind(nativeSource));
+      if (typeof nativeSource?.on === 'function') nativeCandidates.push(nativeSource.on.bind(nativeSource));
+      for (const nativeRegister of nativeCandidates) {
+        try {
+          nativeRegister(name, handler);
+          listeners.push(() => {
+            try {
+              if (typeof nativeSource?.removeListener === 'function') nativeSource.removeListener(name, handler);
+              else if (typeof nativeSource?.off === 'function') nativeSource.off(name, handler);
+            } catch (_) {}
+          });
+          return true;
+        } catch (_) { /* event bus is optional outside SillyTavern */ }
+      }
+      return false;
     };
     bind('fated_tactical:open_ui', entry => { openBattleEntry(entry?.messageId, text(entry?.battleText)).catch(showError); });
+    const boundEvents = [];
+    const onPromptReady = eventData => {
+      if (disposed) return;
+      runRuntimePresetWash('chat_completion_prompt_ready', eventData, Boolean(eventData?.dryRun));
+    };
+    const onAfterData = (generateData, dryRun) => {
+      if (disposed) return;
+      runRuntimePresetWash('generate_after_data', generateData, Boolean(dryRun));
+    };
+    if (bind('chat_completion_prompt_ready', onPromptReady, { first: true })) boundEvents.push('chat_completion_prompt_ready');
+    if (bind('generate_after_data', onAfterData, { first: true })) boundEvents.push('generate_after_data');
+    presetWashState = {
+      ...presetWashState,
+      eventBound: boundEvents.length > 0,
+      events: boundEvents,
+      legacyScripts: probeLegacyCombatScripts(),
+    };
+    diagnostics.presetWash = currentPresetWashDiagnostics();
   }
   function closePanel() { hide(); }
   on(launcher, 'click', event => { if (launcher.dataset.dragged === 'true') { delete launcher.dataset.dragged; event.preventDefault(); return; } open(); });
@@ -603,6 +753,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   }
   function renderInstances() {
     diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
+    diagnostics.presetWash = currentPresetWashDiagnostics();
     const page = pages.instances; page.replaceChildren(el(doc, 'h3', {}, '战场入口'));
     const battleCard = el(doc, 'article', { class: 'fated-battle-card' });
     const battle = sources.battleInit;
@@ -735,6 +886,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   function settingsContext() {
     syncSettings();
     return { host, settings: config, slots: config.slots, assemblyContext, prepareMessages, lastSent: () => lastSent,
+      presetWash: () => clone({ ...presetWashState, enabled: config.runtimePresetWash !== false }),
       onPreview(fn) { previewSink = fn; }, fetchImpl: options.fetch, save: persistSettings };
   }
   async function runNormalize(unitIds = Object.keys(characters), { includeScene = true } = {}) {
@@ -1650,9 +1802,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     battleObserver = new MutationObserver(() => foldBattleEntries());
     battleObserver.observe(doc.body, { childList: true, subtree: true });
   }
-  const api = { version: TAVERN_VERSION, open, close: closePanel, dispose, scan, getConfig: () => clone(config), getDiagnostics: () => clone(diagnostics), buildAIRequest, requestAI, parseAIResponse, parseJSONPatch, extractJsonBlocks, getSources: () => clone(sources), getState: () => { const state = clone(liveState()); if (state) Object.defineProperty(state,'warnings',{value:clone(sources.warnings ?? [])}); return state; } };
+  const api = { version: TAVERN_VERSION, open, close: closePanel, dispose, scan, getConfig: () => clone(config), getDiagnostics: () => clone({ ...diagnostics, presetWash: currentPresetWashDiagnostics() }), buildAIRequest, requestAI, parseAIResponse, parseJSONPatch, extractJsonBlocks, getSources: () => clone(sources), getState: () => { const state = clone(liveState()); if (state) Object.defineProperty(state,'warnings',{value:clone(sources.warnings ?? [])}); return state; } };
   function dispose() {
-    if (disposed) return; disposed = true; stopTerrainNotices?.(); aiController?.abort(); battleObserver?.disconnect(); try { controller?.abort(); } catch (_) {} for (const remove of listeners.splice(0)) remove(); try { gameMount?.unmount?.(); } catch (_) {} root.remove(); try { if (host.__fatedTacticalTavern === api) delete host.__fatedTacticalTavern; } catch (_) {} }
+    if (disposed) return; disposed = true; stopTerrainNotices?.(); aiController?.abort(); battleObserver?.disconnect(); try { controller?.abort(); } catch (_) {} for (const remove of listeners.splice(0)) { try { remove(); } catch (_) {} } try { gameMount?.unmount?.(); } catch (_) {} root.remove(); try { if (host.__fatedTacticalTavern === api) delete host.__fatedTacticalTavern; } catch (_) {} }
   try { host.__fatedTacticalTavern = api; } catch (_) {}
   if (options.open) open();
   return api;

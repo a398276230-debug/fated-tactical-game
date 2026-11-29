@@ -21,7 +21,7 @@ function parseJSON(value, fallback = null) {
   if (value && typeof value === 'object') return value;
   try { return JSON.parse(String(value)); } catch (_) { return fallback; }
 }
-export const TAVERN_VERSION = '0.5.5';
+export const TAVERN_VERSION = '0.5.6';
 
 export const LARGE_CONFIG_KEYS = ['charSnapshots', 'normalizationBatches', 'narrativeExemptions', 'unresolvedNotes'];
 export const separateConfigKey = (key, field) => `${key}/${field}`;
@@ -30,7 +30,7 @@ const DEFAULT_CONFIG = {
   normalizationAiMode: 'same', normalizationAiBaseUrl: '', normalizationAiApiKey: '', normalizationAiModel: '',
   normalizationAiApiTransport: 'direct', normalizationAiApiSource: 'openai',
   battleAiEnabled: false, battleAiMode: 'same', battleAiBaseUrl: '', battleAiApiKey: '', battleAiModel: '', battleAiApiTransport: 'direct', battleAiApiSource: 'openai',
-  extraBody: '{}', excludeParams: '', headers: '{}', hideLauncher: false, autoScan: true, autoDeliverBattleReport: true, mvuWritebackMode: 'confirm',
+  extraBody: '{}', excludeParams: '', headers: '{}', hideLauncher: false, autoScan: true, autoDeliverBattleReport: true, mvuWritebackMode: 'confirm', runtimePresetWash: true,
   charSnapshots: {}, rosterSelection: null, normalizationBatches: {}, narrativeExemptions: {}, unresolvedNotes: {},
   ...Object.fromEntries(Object.entries(normalizationLimits).map(([key, { fallback }]) => [key, fallback])),
   slots: describeSlots(), extraText: '', aiSessions: { sessions: [], activeId: null }, debugPrompts: false, apiSource: 'openai', stream: true, timeoutMs: 240000,

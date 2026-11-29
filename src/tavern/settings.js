@@ -389,6 +389,38 @@ export function renderApiTab(page, ctx) {
   normalization.append(make('p', 'hint wide', '自动标准化、手动标准化和失败补丁的修复请求共用此通道。'));
   const settlement = card('战后结算');
   field(settlement, 'mvuWritebackMode', '战果同步至 MVU', select([['confirm', '写回前确认'], ['auto', '自动同步并交付'], ['off', '仅交付战报']]), 'confirm');
+  const wash = card('🧼 运行时预设洗脱');
+  const washField = make('div', 'field wide switch-field');
+  const washSwitch = make('label', 'switch');
+  const washInput = Object.assign(make('input'), { type: 'checkbox', name: 'runtimePresetWash', checked: settings.runtimePresetWash !== false });
+  washSwitch.append(washInput, make('span', 'switch-track'));
+  washInput.onchange = () => {
+    ctx.save({ runtimePresetWash: washInput.checked });
+    renderApiTab(page, ctx);
+  };
+  washField.append(make('span', '', '生成前自动洗脱命定原版战斗协议'), washSwitch);
+  wash.append(washField);
+  wash.append(make('p', 'hint wide', '仅在发往模型前实时改写本次请求消息，绝不修改本地预设文件；关闭开关或停用脚本即可零残留切回原版战斗。沙盘世界书与非命定预设自动豁免。'));
+  const washInfo = typeof ctx.presetWash === 'function' ? ctx.presetWash() : null;
+  if (washInfo) {
+    const statusBox = make('div', 'api-status wide');
+    statusBox.setAttribute('role', 'status');
+    const lines = [];
+    if (!washInfo.enabled) lines.push('状态：已关闭（生成前完全透传）');
+    else if (!washInfo.eventBound) lines.push('状态：已开启（等待酒馆事件总线）');
+    else if (washInfo.status === 'idle' || washInfo.status === 'disabled') lines.push(`状态：已就绪（监听 ${washInfo.events.join(' / ')}），等待下一次生成`);
+    else if (washInfo.status === 'passthrough') lines.push(`最近一次：非命定预设，已零改动透传${washInfo.dryRun ? '（dryRun）' : ''}`);
+    else if (washInfo.status === 'already_sandbox') lines.push(`最近一次：已是沙盘协议，无需改写${washInfo.dryRun ? '（dryRun）' : ''}`);
+    else if (washInfo.status === 'washed') {
+      lines.push(`最近一次：已洗脱 ${washInfo.modifiedCount} 条消息、屏蔽 ${washInfo.droppedCount} 条旧战斗条目${washInfo.dryRun ? '（dryRun）' : ''}`);
+      if (washInfo.actions?.length) lines.push(`命中项：${washInfo.actions.slice(0, 6).join('；')}${washInfo.actions.length > 6 ? ` 等共 ${washInfo.actions.length} 项` : ''}`);
+    }
+    if (washInfo.legacyScripts?.length) {
+      lines.push(`⚠ 检测到预设内仍启用旧版战斗辅助脚本：${washInfo.legacyScripts.join('、')}（不干扰提示词洗脱；如界面出现旧战斗按钮可在酒馆助手中手动关闭）`);
+    }
+    statusBox.textContent = lines.join('\n');
+    wash.append(statusBox);
+  }
   const battle = card('⚔️ 战斗 AI（敌方陪玩）');
   field(battle, 'battleAiEnabled', '启用战斗 AI', Object.assign(input('checkbox'), { type:'checkbox' }), false);
   field(battle, 'battleAiMode', '调用通道', select([['same','复用辅助 AI 配置'],['custom','独立战斗 AI API']]), 'same');
