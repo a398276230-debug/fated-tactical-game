@@ -360,6 +360,11 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   // ---------- 战局配置 ----------
   if (customBattle) for (const node of root.querySelectorAll('[data-scenario-only]')) node.hidden = true;
   else for (const [id, { title }] of Object.entries(SCENARIOS)) scenario.add(new window.Option(title, id));
+  const tavernOnly = root.querySelector('[data-tavern-only]');
+  if (tavernOnly) {
+    tavernOnly.hidden = !root.closest('[data-fated-tavern-overlay]');
+    tavernOnly.addEventListener('click', () => document.dispatchEvent(new CustomEvent('fated-tactical:open-drawer', { detail: { tab: 'api', anchor: 'fated-settings-battle-ai' } })), { signal });
+  }
   function scenarioDescription() {
     $('scenario-preview').textContent = customBattle ? '来自当前聊天 · 10×10' : SCENARIOS[scenario.value].description + (carry ? ' · 已载入跨战装备与状态' : '');
     $('clear-persistent').hidden = !!customBattle || !carry;
@@ -768,8 +773,30 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     for (const input of measurement) input.addEventListener('change', () => { input.dataset.faction = state.units[input.value]?.team ?? ''; measure(); }, { signal });
     on('scenario-select', 'change', () => configure(scenario.value));
     for (const id of ['intent-select', 'nonlethal-toggle', 'bonus-dice-select']) on(id, 'change', () => { if (target) handlePoint(target, { preserveSprint: true }); });
-    on('theme-select', 'change', () => { root.dataset.dlcTheme = $('theme-select').value; storage.setItem('fated-tactical/theme', root.dataset.dlcTheme); });
-    on('anim-speed', 'change', () => { playback.setSpeed(Number($('anim-speed').value)); storage.setItem('fated-tactical/anim', $('anim-speed').value); });
+    on('theme-select', 'change', () => {
+      const theme = $('theme-select').value;
+      root.dataset.dlcTheme = theme;
+      storage.setItem('fated-tactical/theme', theme);
+      document.dispatchEvent(new CustomEvent('fated-tactical:theme-change', { detail: { theme } }));
+    });
+    document.addEventListener('fated-tactical:open-drawer', event => {
+      if (event.detail?.tab !== 'api') return;
+      document.dispatchEvent(new CustomEvent('fated-tactical:open-console-drawer', { detail: event.detail }));
+    }, { signal });
+    document.addEventListener('fated-tactical:theme-change', event => {
+      const theme = event.detail?.theme;
+      if (!THEMES.includes(theme)) return;
+      root.dataset.dlcTheme = theme;
+      const select = $('theme-select');
+      if (select && select.value !== theme) select.value = theme;
+    }, { signal });
+    on('anim-speed', 'change', () => { playback.setSpeed(Number($('anim-speed').value)); storage.setItem('fated-tactical/anim', $('anim-speed').value); document.dispatchEvent(new CustomEvent('fated-tactical:animation-change', { detail: { value: $('anim-speed').value } })); });
+    document.addEventListener('fated-tactical:animation-change', event => {
+      const value = String(event.detail?.value ?? '1');
+      const select = $('anim-speed');
+      if (select && select.value !== value) select.value = value;
+      playback.setSpeed(Number(value));
+    }, { signal });
     on('clear-persistent', 'click', () => {
       if (pendingAsk()) return;
       carry = null;

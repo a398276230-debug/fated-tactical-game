@@ -2,25 +2,141 @@ const roleLabels = { user: '玩家', assistant: '辅助 AI', system: '系统', t
 const statusLabels = { ok: '完成', error: '失败', aborted: '已中止' };
 const formatTime = ts => new Date(ts).toLocaleString();
 
-// Build Markdown with text nodes so streamed model output cannot inject HTML.
-function renderMarkdown(target, content, make) {
-  const blocks = content.split(/^```[^\n]*\n|^```[ \t]*(?:\n|$)/m);
-  for (const [index, block] of blocks.entries()) {
-    if (index % 2) {
-      const pre = make('pre');
-      pre.append(make('code', {}, block.replace(/\n$/, '')));
-      target.append(pre);
+const listMarker = /^ {0,3}(?:([-+*])|(\d{1,9})[.)])[ \t]+(.*)$/;
+const headingMarker = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
+const quoteMarker = /^ {0,3}>[ \t]?/;
+const fenceMarker = /^ {0,3}(`{3,}|~{3,})/;
+const ruleMarker = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+
+// Stream a Markdown subset through text nodes, including literal raw HTML.
+function appendInline(target, text, make, depth = 0, allowLinks = true) {
+  if (depth >= 4) { target.append(text); return; }
+  const tokens = /\\([\\`*_[\]~])|(?<!`)(`+)(?!`)([^\n]+?)\2(?!`)|(?<!!)(\[([^\]\n]+)\]\(([^\s()]+)\))|(\*\*|__|~~|\*|(?<!\w)_)(?=\S)(.+?)(?<=\S)\7/g;
+  let end = 0;
+  for (const token of text.matchAll(tokens)) {
+    const [literal, escaped, backticks, code, link, label, destination, marker, formatted] = token;
+    if (token.index > end) target.append(text.slice(end, token.index));
+    end = token.index + literal.length;
+    if (escaped) { target.append(escaped); continue; }
+    if (backticks) { target.append(make('code', {}, code)); continue; }
+    if (link) {
+      if (!allowLinks || !/^https?:\/\//i.test(destination)) { target.append(literal); continue; }
+      let url;
+      try { url = new URL(destination); }
+      catch { target.append(literal); continue; }
+      const anchor = make('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer' });
+      appendInline(anchor, label, make, depth + 1, false);
+      target.append(anchor);
       continue;
     }
-    for (const paragraph of block.trim().split(/\n\s*\n/).filter(Boolean)) {
-      const node = make('p');
-      for (const [i, part] of paragraph.split(/`([^`\n]+)`/).entries()) {
-        node.append(i % 2 ? make('code', {}, part) : part);
+    const tag = marker === '~~' ? 'del' : marker.length === 2 ? 'strong' : 'em';
+    const node = make(tag);
+    appendInline(node, formatted, make, depth + 1, allowLinks);
+    target.append(node);
+  }
+  if (end < text.length) target.append(text.slice(end));
+}
+
+function renderMarkdown(target, content, make) {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const startsBlock = line => !line.trim() || [fenceMarker, headingMarker, ruleMarker, quoteMarker, listMarker].some(marker => marker.test(line));
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i++];
+    if (!line.trim()) continue;
+    const fence = line.match(fenceMarker)?.[1];
+    const heading = line.match(headingMarker);
+    const item = line.match(listMarker);
+    if (fence) {
+      const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+      const start = i;
+      while (i < lines.length && !closing.test(lines[i])) i++;
+      const pre = make('pre');
+      pre.append(make('code', {}, lines.slice(start, i).join('\n')));
+      target.append(pre);
+      if (i < lines.length) i++;
+    } else if (heading) {
+      const node = make(`h${heading[1].length}`);
+      appendInline(node, heading[2].replace(/[ \t]+#+[ \t]*$/, '').trimEnd(), make);
+      target.append(node);
+    } else if (ruleMarker.test(line)) {
+      target.append(make('hr'));
+    } else if (quoteMarker.test(line)) {
+      const quote = [line.replace(quoteMarker, '')];
+      while (i < lines.length && quoteMarker.test(lines[i])) quote.push(lines[i++].replace(quoteMarker, ''));
+      const node = make('blockquote');
+      appendInline(node, quote.join('\n'), make);
+      target.append(node);
+    } else if (item) {
+      const ordered = item[2] != null;
+      const list = ordered ? make('ol', { start: item[2] }) : make('ul');
+      for (let entry = item; entry;) {
+        const node = make('li');
+        appendInline(node, entry[3], make);
+        list.append(node);
+        entry = lines[i]?.match(listMarker);
+        if (!entry || (entry[2] != null) !== ordered || ruleMarker.test(lines[i])) break;
+        i++;
       }
+      target.append(list);
+    } else {
+      const paragraph = [line];
+      while (i < lines.length && !startsBlock(lines[i])) paragraph.push(lines[i++]);
+      const node = make('p');
+      appendInline(node, paragraph.join('\n'), make);
       target.append(node);
     }
   }
 }
+
+const pageStyles = `
+.fated-drawer-page[data-page="ai"].active {
+  display:flex; flex-direction:column; gap:6px; min-height:0; overflow:hidden;
+}
+[data-page="ai"] > :not(.fated-ai-log) { flex:none; }
+[data-page="ai"] > :is(h3, .fated-actions, .fated-ai-info, .fated-chat) { margin:0; }
+[data-page="ai"] > .fated-actions > select { flex:1 1 8em; min-width:0; }
+[data-page="ai"] > .fated-ai-info:empty, [data-page="ai"] .fated-ai-msg-feedback:empty,
+[data-page="ai"] .fated-ai-message header span:empty { display:none; }
+[data-page="ai"] > .fated-ai-log {
+  flex:1 1 0; min-height:0; max-height:none; gap:6px; padding:6px;
+  overflow:auto; overscroll-behavior:contain; overflow-anchor:none;
+  scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;
+}
+[data-fated-tavern-overlay] [data-page="ai"] > .fated-chat textarea {
+  box-sizing:border-box; flex:1 1 11em; min-width:0; max-height:5.5em; resize:none;
+}
+[data-page="ai"] > .fated-chat [role="status"]:empty { display:none; }
+[data-page="ai"] .fated-ai-message { max-width:100%; min-width:0; padding:5px 8px; }
+[data-page="ai"] .fated-ai-message[data-role="user"] { max-width:92%; }
+[data-page="ai"] .fated-ai-message header {
+  justify-content:flex-start; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:0 0 3px;
+}
+[data-page="ai"] .fated-ai-message header time { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+[data-page="ai"] .fated-ai-message header span { color:var(--text-muted); }
+[data-page="ai"] .fated-ai-message[data-status="error"] header span { color:var(--red-text); }
+[data-page="ai"] .fated-ai-msg-actions { gap:4px; margin-top:4px; }
+[data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) {
+  min-height:26px; padding-block:2px; padding-inline:6px; font-size:.8em;
+}
+@media (pointer:coarse) {
+  [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) { min-height:36px; }
+}
+[data-page="ai"] .fated-ai-msg-feedback { margin-top:3px; font-size:.8em; }
+[data-page="ai"] .fated-ai-body :is(h1,h2,h3,h4,h5,h6) { margin:6px 0 3px; color:var(--gold); font-size:1em; }
+[data-page="ai"] .fated-ai-body :is(h1,h2) { font-size:1.1em; }
+[data-page="ai"] .fated-ai-body :is(ul,ol) { margin:4px 0; padding-inline-start:1.6em; }
+[data-page="ai"] .fated-ai-body ul { list-style:disc outside; }
+[data-page="ai"] .fated-ai-body ol { list-style:decimal outside; }
+[data-page="ai"] .fated-ai-body blockquote {
+  margin:4px 0; padding-inline-start:8px; border-inline-start:2px solid var(--line); color:var(--text-soft);
+}
+[data-page="ai"] .fated-ai-body hr { margin:6px 0; border:0; border-top:1px solid var(--line); }
+[data-page="ai"] .fated-ai-body a { color:var(--accent-label); text-decoration:underline; }
+[data-page="ai"] .fated-ai-body :not(pre) > code { padding:1px 3px; border-radius:3px; background:var(--row-bg); }
+[data-page="ai"] .fated-ai-body pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:visible; }
+[data-page="ai"] .fated-ai-body > :first-child { margin-block-start:0; }
+[data-page="ai"] .fated-ai-body > :last-child { margin-block-end:0; }
+`;
 
 export function mountAiPage(page, { make, on, sessions, send, stop, reroll, editMessage, applyJson, undoJson, copyText, rawSummary, extractJson = () => [] }) {
   const button = label => make('button', { type: 'button' }, label);
@@ -36,12 +152,12 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
   const log = make('div', { class: 'fated-ai-log', role: 'log', 'aria-label': '消息流', tabindex: '0' });
   const composer = make('form', { class: 'fated-chat' });
   const sourceHint = make('small', { class: 'fated-ai-info' });
-  const input = make('textarea', { rows: '3', 'aria-label': '输入消息', placeholder: '输入消息 · Shift+Enter 换行' });
+  const input = make('textarea', { rows: '2', 'aria-label': '输入消息', placeholder: '输入消息 · Shift+Enter 换行' });
   const submit = make('button', { type: 'submit' }, '发送');
   const abort = button('停止');
   const status = make('span', { role: 'status' });
   composer.append(input, submit, abort, status);
-  page.append(make('h3', {}, '辅助 AI'), toolbar, edit, info, sourceHint, log, composer);
+  page.append(make('style', {}, pageStyles), make('h3', {}, '辅助 AI'), toolbar, edit, info, sourceHint, log, composer);
 
   let shownId, busy = false, pinned = true;
   const rows = new Map(), drafts = new Map();
@@ -51,10 +167,11 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
     let row = rows.get(message);
     if (!row) {
       const bubble = make('article', { class: 'fated-ai-message', 'data-role': message.role });
-      const heading = make('header', {}, roleLabels[message.role] ?? message.role);
-      const time = make('time', { datetime: new Date(message.ts).toISOString() }, formatTime(message.ts));
+      const heading = make('header');
+      const date = new Date(message.ts);
+      const time = make('time', { datetime: date.toISOString(), title: formatTime(message.ts) }, date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       const badge = make('span');
-      heading.append(time, badge);
+      heading.append(make('strong', {}, roleLabels[message.role] ?? message.role), badge, time);
       const body = make('div', { class: 'fated-ai-body' });
       const actions = make('div', { class: 'fated-ai-msg-actions' });
       const feedback = make('div', { class: 'fated-ai-msg-feedback' });
@@ -117,11 +234,15 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
     }
     row.bubble.dataset.status = message.status ?? '';
     row.badge.textContent = statusLabels[message.status] ?? '';
-    row.body.replaceChildren();
-    if (message.role === 'assistant') renderMarkdown(row.body, message.content, make);
-    else row.body.textContent = [message.toolName, message.content, message.toolResult == null ? '' :
-      typeof message.toolResult === 'string' ? message.toolResult : JSON.stringify(message.toolResult, null, 2)].filter(Boolean).join('\n');
     const assistant = message.role === 'assistant';
+    const content = assistant ? message.content : [message.toolName, message.content, message.toolResult == null ? '' :
+      typeof message.toolResult === 'string' ? message.toolResult : JSON.stringify(message.toolResult, null, 2)].filter(Boolean).join('\n');
+    if (row.content !== content) {
+      row.content = content;
+      row.body.replaceChildren();
+      if (assistant) renderMarkdown(row.body, content, make);
+      else row.body.textContent = content;
+    }
     const versionCount = message.versions?.length ?? 1;
     row.rerollButton.hidden = !assistant;
     row.applyButton.hidden = !assistant || !!message.undoReceipt || message.status !== 'ok' || !extractJson(message.content).length;

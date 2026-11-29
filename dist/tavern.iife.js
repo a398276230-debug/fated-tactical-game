@@ -12539,6 +12539,7 @@ var FatedTacticalTavern = (() => {
       <h3 class="ft-section">\u663E\u793A</h3>
       <label>\u52A8\u753B\u901F\u5EA6 <select id="anim-speed"><option value="1.6">\u6162\uFF08\u770B\u6E05\u6BCF\u4E00\u6B65\uFF09</option><option value="1" selected>\u6807\u51C6</option><option value="0.5">\u5FEB</option><option value="0">\u5173\u95ED</option></select></label>
       <label>\u9762\u677F\u914D\u8272 <select id="theme-select"><option value="amethyst">\u7D2B\u6676</option><option value="night-gold">\u591C\u91D1</option><option value="frost-silver">\u971C\u94F6</option></select></label>
+      <button type="button" class="game-button" data-tavern-only hidden>\u5168\u5C40\u6218\u6597 AI \u4E0E\u7ED3\u7B97\u9009\u9879 \u2192</button>
     </div>
   </aside>
 
@@ -14628,6 +14629,11 @@ ${height2}\uFF0C${sight}`;
     }
     if (customBattle) for (const node of root2.querySelectorAll("[data-scenario-only]")) node.hidden = true;
     else for (const [id3, { title }] of Object.entries(SCENARIOS)) scenario.add(new window2.Option(title, id3));
+    const tavernOnly = root2.querySelector("[data-tavern-only]");
+    if (tavernOnly) {
+      tavernOnly.hidden = !root2.closest("[data-fated-tavern-overlay]");
+      tavernOnly.addEventListener("click", () => document2.dispatchEvent(new CustomEvent("fated-tactical:open-drawer", { detail: { tab: "api", anchor: "fated-settings-battle-ai" } })), { signal });
+    }
     function scenarioDescription() {
       $("scenario-preview").textContent = customBattle ? "\u6765\u81EA\u5F53\u524D\u804A\u5929 \xB7 10\xD710" : SCENARIOS[scenario.value].description + (carry ? " \xB7 \u5DF2\u8F7D\u5165\u8DE8\u6218\u88C5\u5907\u4E0E\u72B6\u6001" : "");
       $("clear-persistent").hidden = !!customBattle || !carry;
@@ -15075,13 +15081,33 @@ ${height2}\uFF0C${sight}`;
         if (target2) handlePoint(target2, { preserveSprint: true });
       });
       on("theme-select", "change", () => {
-        root2.dataset.dlcTheme = $("theme-select").value;
-        storage.setItem("fated-tactical/theme", root2.dataset.dlcTheme);
+        const theme2 = $("theme-select").value;
+        root2.dataset.dlcTheme = theme2;
+        storage.setItem("fated-tactical/theme", theme2);
+        document2.dispatchEvent(new CustomEvent("fated-tactical:theme-change", { detail: { theme: theme2 } }));
       });
+      document2.addEventListener("fated-tactical:open-drawer", (event) => {
+        if (event.detail?.tab !== "api") return;
+        document2.dispatchEvent(new CustomEvent("fated-tactical:open-console-drawer", { detail: event.detail }));
+      }, { signal });
+      document2.addEventListener("fated-tactical:theme-change", (event) => {
+        const theme2 = event.detail?.theme;
+        if (!THEMES.includes(theme2)) return;
+        root2.dataset.dlcTheme = theme2;
+        const select = $("theme-select");
+        if (select && select.value !== theme2) select.value = theme2;
+      }, { signal });
       on("anim-speed", "change", () => {
         playback.setSpeed(Number($("anim-speed").value));
         storage.setItem("fated-tactical/anim", $("anim-speed").value);
+        document2.dispatchEvent(new CustomEvent("fated-tactical:animation-change", { detail: { value: $("anim-speed").value } }));
       });
+      document2.addEventListener("fated-tactical:animation-change", (event) => {
+        const value = String(event.detail?.value ?? "1");
+        const select = $("anim-speed");
+        if (select && select.value !== value) select.value = value;
+        playback.setSpeed(Number(value));
+      }, { signal });
       on("clear-persistent", "click", () => {
         if (pendingAsk()) return;
         carry = null;
@@ -20227,14 +20253,14 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
 
   // src/tavern/host.js
   function hostScopes(host, local = globalThis) {
-    const scopes2 = /* @__PURE__ */ new Set([local, host]);
-    for (const window2 of [...scopes2]) {
+    const scopes3 = /* @__PURE__ */ new Set([local, host]);
+    for (const window2 of [...scopes3]) {
       try {
-        if (window2?.TavernHelper) scopes2.add(window2.TavernHelper);
+        if (window2?.TavernHelper) scopes3.add(window2.TavernHelper);
       } catch {
       }
     }
-    return [...scopes2].filter(Boolean);
+    return [...scopes3].filter(Boolean);
   }
   function hostMethod(host, name) {
     for (const scope of hostScopes(host)) {
@@ -20621,14 +20647,48 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
 [data-fated-tavern-overlay] .fated-tavern-tabs button[aria-selected=true] {
   background:linear-gradient(160deg, var(--btn-a), var(--btn-b)); border-color:rgb(var(--btn-line-rgb) / .75); color:var(--btn-text); font-weight:600;
 }
-.fated-tavern-content { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:10px 12px 14px; scrollbar-color:var(--scrollbar) transparent; scrollbar-width:thin }
+.fated-tavern-content { position:relative; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:10px 12px 14px; scrollbar-color:var(--scrollbar) transparent; scrollbar-width:thin }
 .fated-tab { display:none }.fated-tab.active { display:block }
+.fated-tab[data-page="sandbox"] { min-height:100%; }
+.fated-drawer-page { position:absolute; z-index:4; inset:0 0 0 auto; width:min(560px,100%); padding:12px; overflow:auto; background:var(--panel-bg); border-inline-start:1px solid var(--header-line); transform:translateX(105%); opacity:0; pointer-events:none; transition:transform 220ms cubic-bezier(.22,1,.36,1), opacity 180ms ease; }
+.fated-tavern-content[data-drawer=open] .fated-drawer-page.active { transform:translateX(0); opacity:1; pointer-events:auto; }
+.fated-drawer-scrim { position:absolute; z-index:3; inset:0; width:100%; height:100%; border:0; border-radius:0; background:rgb(4 6 12 / 42%); backdrop-filter:blur(3px); cursor:pointer; }
+.fated-drawer-close { width:100%; justify-content:flex-start !important; margin:0 0 10px; border-color:rgb(var(--gold-rgb) / .38) !important; color:var(--gold) !important; }
+.fated-version-popover { position:absolute; z-index:7; top:52px; right:12px; width:min(420px,calc(100% - 24px)); max-height:calc(100% - 64px); overflow:auto; padding:10px; border:1px solid var(--header-line); border-radius:12px; background:var(--panel-bg); box-shadow:0 18px 48px rgb(0 0 0 / 48%); }
+.fated-version-popover-head { display:flex; align-items:center; gap:8px; padding:4px 2px 8px; color:var(--gold); }
+.fated-version-popover-head strong { flex:1; }
+.fated-version-popover-head .fated-drawer-close { width:auto; margin:0; padding:2px 9px; }
+.fated-version-link { display:block; padding:8px 2px; color:var(--accent-label); }
+.fated-tavern-content[data-drawer=open] .fated-tab.active[data-page="sandbox"] { display:block; }
 .fated-tab > h3 { margin:0 0 10px; color:var(--gold); font-family:var(--font-display); font-size:1rem; font-weight:700; letter-spacing:.08em }
+.fated-tavern-header-tools { display:flex; align-items:center; gap:5px; flex:none; }
+.fated-tavern-header-tools button { min-width:30px; padding-inline:7px; }
+.fated-tavern-version { position:relative; color:var(--gold); font:600 .78em ui-monospace,monospace; }
+.fated-tavern-version[data-attention=true]::after { content:""; position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--ci-danger,var(--red-text)); box-shadow:0 0 0 2px var(--ci-bg,var(--ink-0)); }
+@media (prefers-reduced-motion:reduce) { .fated-drawer-page { transition:opacity 120ms ease; transform:none; } .fated-drawer-scrim { backdrop-filter:none; } }
 
 /* ---------- instances / sandbox chrome ---------- */
 .fated-battle-card h4 { margin:2px 0 4px; padding:0 12px; color:var(--accent-text); font-family:var(--font-display); font-size:1.1rem }
 .fated-card-kicker { padding:8px 12px 0; color:var(--gold-dim); font:600 .72em/1.5 ui-monospace,monospace; letter-spacing:.08em }
+.fated-card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); gap:10px; align-items:start; }
+.fated-card-grid > .fated-instance { margin:0; }
 .fated-instance { padding:10px 12px 12px; overflow-wrap:anywhere }
+.fated-version-card { position:relative; overflow:hidden; margin:0 0 12px; padding:12px; border:1px solid var(--ci-border,var(--line-mid)); border-radius:12px; background:linear-gradient(145deg,rgb(var(--accent-rgb) / .12),rgb(255 255 255 / .025)); box-shadow:inset 0 1px 0 rgb(255 255 255 / .08),0 8px 22px rgb(0 0 0 / .18); }
+.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:linear-gradient(90deg,transparent,var(--gold),transparent); }
+.fated-version-card-head { display:flex; align-items:center; gap:8px; }
+.fated-version-card-head strong { flex:1; color:var(--gold); }
+.fated-version-status { padding:2px 8px; border:1px solid var(--line-mid); border-radius:999px; color:var(--text-soft); font-size:.75em; }
+.fated-version-status[data-attention=true] { border-color:var(--red-line); color:var(--red-text); }
+.fated-version-lines p { margin:6px 0 0; color:var(--text-soft); font-size:.82em; }
+.fated-version-reason { color:var(--red-text) !important; }
+.fated-tavern-diagnostics { display:grid; gap:8px; }
+.fated-tavern-diagnostics__group { padding:8px 10px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(255 255 255 / .025); }
+.fated-tavern-diagnostics__title { color:var(--gold); font-weight:700; }
+.fated-tavern-diagnostics__list { margin:4px 0 0; padding-inline-start:18px; }
+.fated-tavern-diagnostics__entry { display:grid; gap:2px; padding:5px 0; border-top:1px solid var(--line); }
+.fated-tavern-diagnostics__entry-text { color:var(--text-soft); overflow-wrap:anywhere; }
+.fated-tavern-diagnostics__entry-path { color:var(--text-muted); font:.75em ui-monospace,monospace; overflow-wrap:anywhere; }
+.fated-tavern-diagnostics__progress { color:var(--accent-label); font-size:.8em; }
 .fated-instance > * { margin-inline:0 }
 .fated-battle-card > :is(p,details,.fated-actions,.fated-status,.fated-battle-zones) { margin-inline:12px }
 .fated-battle-zones { display:grid; gap:6px; padding:0; list-style:none }
@@ -20662,6 +20722,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
 .fated-ai-editor textarea { flex-basis:100%; min-width:0; }
 .fated-ai-info { color:var(--text-muted, var(--blue-text)); font-size:.78em; margin:5px 0; }
 [data-fated-tavern-overlay] { ${ciDark} }
+[data-fated-tavern-overlay][data-dlc-theme="night-gold"] { --ink-0:#090c12;--ink-1:#0e121a;--ink-2:#0a0d14;--surface:#151a23;--surface-hover:#1b212c;--raised-a:#1f2531;--raised-b:#161b25;--field:#121721;--accent-rgb:185 149 89;--gold:#c9a463;--gold-rgb:201 164 99;--gold-bright:#e4cb92;--gold-soft:#b99559;--gold-dim:#8f7650;--frame-rgb:157 126 74;--glow-rgb:117 92 51;--sheen-rgb:255 244 218;--accent-text:#f0dfb9;--accent-label:#dcc79f;--selected-bg:#211d16;--btn-a:#6d5732;--btn-b:#4d3d24;--btn-hover-a:#7d653b;--btn-hover-b:#5a482a;--btn-text:#fff0c4;--btn-line-rgb:214 180 112;--focus:#f0d79a;--text:#e4dccb;--text-soft:#c2b9a8;--text-key:#a39985;--text-muted:#948e83;--neutral-rgb:185 174 153;--scrollbar:#6b5838;--panel-bg:radial-gradient(120% 150% at 0% 0%,rgba(117,92,51,.12),transparent 46%),linear-gradient(160deg,#0e121a,#090c12 60%,#0a0d14);--panel-border:1px solid rgba(157,126,74,.36);--topline:linear-gradient(90deg,transparent,rgba(215,183,121,.62),transparent);--topline-left:18px;--topline-width:min(34%,190px);--topline-height:1px;--header-bg:linear-gradient(90deg,rgba(185,149,89,.06),transparent 56%);--header-line:rgba(185,149,89,.13);--title-shadow:none;--row-bg:rgba(255,255,255,.02);--row-border:rgba(185,149,89,.13);--heading:#c9a463;--font-display:"Noto Serif SC","Source Han Serif SC",serif;--font-body:var(--font-display);color-scheme:dark; }
+[data-fated-tavern-overlay][data-dlc-theme="frost-silver"] { --ink-0:#0a0e14;--ink-1:#111821;--ink-2:#0b1017;--surface:#151c26;--surface-hover:#1c2532;--raised-a:#1d2531;--raised-b:#151c26;--field:#10161f;--accent-rgb:150 166 184;--gold:#b4c3d3;--gold-rgb:180 195 211;--gold-bright:#e2eaf3;--gold-soft:#a2b2c3;--gold-dim:#6d7b8a;--frame-rgb:112 128 146;--glow-rgb:78 104 138;--sheen-rgb:232 240 250;--accent-text:#e6edf5;--accent-label:#bccad8;--selected-bg:#1b2533;--btn-a:#4a5d72;--btn-b:#34465a;--btn-hover-a:#566b82;--btn-hover-b:#3d5167;--btn-text:#f1f6fc;--btn-line-rgb:168 188 210;--focus:#d6e6f7;--text:#e3e8ee;--text-soft:#b8c1cc;--text-key:#8e9aa8;--text-muted:#8a95a2;--neutral-rgb:162 174 188;--scrollbar:#4e5e70;--panel-bg:radial-gradient(120% 150% at 0% 0%,rgba(78,104,138,.14),transparent 46%),linear-gradient(160deg,#111821,#0a0e14 60%,#0b1017);--panel-border:1px solid rgba(112,128,146,.4);--topline:linear-gradient(90deg,transparent,rgba(205,220,236,.62),transparent);--topline-left:18px;--topline-width:min(34%,190px);--topline-height:1px;--header-bg:linear-gradient(90deg,rgba(150,166,184,.08),transparent 56%);--header-line:rgba(150,166,184,.16);--title-shadow:none;--row-bg:rgba(255,255,255,.022);--row-border:rgba(150,166,184,.14);--heading:#b4c3d3;--font-display:"Noto Serif SC","Source Han Serif SC",serif;--font-body:var(--font-display);color-scheme:dark; }
+[data-fated-tavern-overlay][data-dlc-theme="amethyst"], [data-fated-tavern-overlay][data-dlc-theme="amethyst"] .fated-battle-entry, .fated-battle-entry[data-dlc-theme="amethyst"], [data-fated-tavern-overlay] .fated-tavern-panel[data-dlc-theme="amethyst"] { ${ciDark} --ci-primary:#b18ee8;--ci-primary-strong:#8e69cf;--ci-primary-soft:rgb(177 142 232 / 18%);--ci-border:#51456d;--ci-border-strong:#8069aa;--ci-success:#88b9a2;--ci-danger:#e58a9a; }
+[data-fated-tavern-overlay][data-dlc-theme="night-gold"], [data-fated-tavern-overlay][data-dlc-theme="night-gold"] .fated-battle-entry, .fated-battle-entry[data-dlc-theme="night-gold"] { --ci-bg:#090c12;--ci-surface:#151a23;--ci-surface-raised:#1f2531;--ci-surface-soft:#242b35;--ci-input:#121721;--ci-border:#594a30;--ci-border-strong:#9d7e4a;--ci-text:#e4dccb;--ci-text-secondary:#c2b9a8;--ci-text-muted:#948e83;--ci-primary:#c9a463;--ci-primary-strong:#e4cb92;--ci-primary-soft:rgb(201 164 99 / 18%);--ci-on-primary:#17130c;--ci-success:#8bb69c;--ci-danger:#df8990;--ci-warning:#d9b978;--ci-shadow:rgb(0 0 0 / 62%);color-scheme:dark; }
+[data-fated-tavern-overlay][data-dlc-theme="frost-silver"], [data-fated-tavern-overlay][data-dlc-theme="frost-silver"] .fated-battle-entry, .fated-battle-entry[data-dlc-theme="frost-silver"] { --ci-bg:#0a0e14;--ci-surface:#151c26;--ci-surface-raised:#1d2531;--ci-surface-soft:#273241;--ci-input:#10161f;--ci-border:#536477;--ci-border-strong:#8092a6;--ci-text:#e3e8ee;--ci-text-secondary:#b8c1cc;--ci-text-muted:#8a95a2;--ci-primary:#b4c3d3;--ci-primary-strong:#e2eaf3;--ci-primary-soft:rgb(180 195 211 / 18%);--ci-on-primary:#10161f;--ci-success:#91c4b0;--ci-danger:#e28c96;--ci-warning:#c9b782;--ci-shadow:rgb(0 0 0 / 62%);color-scheme:dark; }
 @media(prefers-color-scheme:light) { [data-fated-tavern-overlay] { ${ciLight} } }
 .fated-ci-dark,.fated-ci-dark [data-fated-tavern-overlay] { ${ciDark} }
 .fated-ci-light,.fated-ci-light [data-fated-tavern-overlay] { ${ciLight} }
@@ -20721,7 +20786,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
 .fated-char-diagnostics ul { margin:5px 0 0; padding-inline-start:18px; color:var(--ci-text-secondary) }
 .fated-char-raw { padding:6px 9px; border:1px dashed var(--ci-border); border-radius:7px; background:var(--ci-input); color:var(--ci-text-secondary); font-size:.85em }.fated-char-raw pre { max-height:12rem; overflow:auto; color:inherit }
 .fated-char-body > .fated-actions { justify-content:flex-end; margin:0 }
-@media (max-width:520px) { .fated-char-stats { grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px } .fated-char-resources { grid-template-columns:1fr } .fated-char-mini { width:52px } }
+@media (max-width:520px) { .fated-char-stats { grid-template-columns:repeat(auto-fit,minmax(66px,1fr)); gap:4px } .fated-char-resources { grid-template-columns:1fr } .fated-char-mini { width:52px } }
 [data-fated-tavern-overlay] .fated-instance button:not([data-sandbox-mount] *) {background:var(--ci-surface-raised);border-color:var(--ci-border);color:var(--ci-text-secondary)}
 [data-fated-tavern-overlay] .fated-instance button:not([data-sandbox-mount] *):hover {background:var(--ci-primary-soft);border-color:var(--ci-primary);color:var(--ci-primary)}
 .fated-toast {
@@ -21682,9 +21747,56 @@ ${variables2.warnings()}` : "");
     return text8;
   }
 
+  // src/ui/theme-preference.js
+  var THEMES2 = { amethyst: "\u7D2B\u6676", "night-gold": "\u591C\u91D1", "frost-silver": "\u971C\u94F6" };
+  var THEME_KEY = "fated-tactical/theme";
+  var THEME_EVENT = "fated-tactical:theme-change";
+  var isTheme = (value) => Object.hasOwn(THEMES2, value);
+  function setTheme(doc, storage, theme) {
+    if (!isTheme(theme)) return;
+    try {
+      storage?.setItem(THEME_KEY, theme);
+    } catch {
+    }
+    doc.dispatchEvent(new doc.defaultView.CustomEvent(THEME_EVENT, { detail: { theme } }));
+  }
+  function makeThemeSelect(doc, theme, onChange) {
+    const select = doc.createElement("select");
+    select.setAttribute("data-fated-theme-select", "");
+    select.setAttribute("aria-label", "\u827A\u672F\u98CE\u683C");
+    for (const [value, label] of Object.entries(THEMES2)) {
+      const option = doc.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    }
+    select.value = theme;
+    select.onchange = () => onChange(select.value);
+    return select;
+  }
+
   // src/tavern/settings.js
   var css = `
-.fated-settings {display:grid;gap:10px;min-width:0}
+.fated-settings {display:grid;gap:12px;min-width:0}
+.fated-settings .settings-nav {display:flex;flex-wrap:wrap;gap:6px 14px;padding:9px 12px;border:var(--panel-border);border-radius:10px;background:var(--panel-bg)}
+.fated-settings .settings-nav-group {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.fated-settings .settings-nav-label {font-size:.78em;color:var(--text-muted)}
+.fated-settings .settings-jump {display:inline-flex;align-items:center;min-height:30px;color:var(--blue-text);text-decoration:underline;text-underline-offset:.18em}
+.fated-settings .settings-jump[hidden] {display:none}
+.fated-settings .settings-anchor:focus-visible {outline-offset:-3px}
+.fated-settings .settings-appearance {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:var(--panel-border);border-radius:10px;background:var(--panel-bg);color:var(--text-soft)}
+.fated-settings .settings-appearance {display:grid;gap:8px}
+.fated-settings .settings-appearance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fated-settings .settings-appearance select[data-fated-theme-select],.fated-settings .settings-appearance select {width:100%;max-width:100%}
+.fated-settings .settings-preference-hint {margin:0;color:var(--text-muted);font-size:.78em}
+.fated-settings .api-group {display:grid;gap:10px;min-width:0}
+.fated-settings .api-group > .api-card {margin:0}
+.fated-settings .api-group-title {margin:0;padding-inline:2px;color:var(--gold-soft);font:700 .9em/1.4 var(--font-display)}
+.fated-settings .api-card .panel-header-bar {flex-wrap:wrap}
+.fated-settings .api-card .panel-title {flex:1 1 10em}
+.fated-settings .api-readiness {padding:2px 8px;border:1px solid var(--row-border);border-radius:999px;background:var(--row-bg);color:var(--text-soft);font-size:.75em}
+.fated-settings .api-readiness[data-state=ready] {border-color:var(--blue-line);color:var(--blue-text);background:color-mix(in srgb,var(--blue-line) 14%,var(--row-bg))}
+.fated-settings .api-readiness[data-state=missing] {border-color:var(--red-line);color:var(--red-text);background:color-mix(in srgb,var(--red-line) 12%,var(--row-bg))}
 .fated-settings .wf-dashboard {margin:0}
 .fated-settings .wf-dashboard .wf-hero {flex:none;color:var(--gold-soft);font-size:.8em;letter-spacing:.05em;font-family:var(--font-display)}
 .fated-settings .wf-toolbar {display:flex;flex-wrap:wrap;gap:6px;padding:9px 12px}
@@ -21712,14 +21824,16 @@ ${variables2.warnings()}` : "");
 .fated-settings .slot-editor textarea {min-height:8.5em}
 .fated-settings .slot-preview {margin:0;padding:7px 9px;border:1px solid var(--line-mid);border-radius:6px;background:var(--field);color:var(--text-soft);max-height:16em;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent;font:.8em/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap}
 .fated-settings .wf-empty {padding:14px 12px;color:var(--text-muted);text-align:center}
-.fated-settings .fated-settings pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:.78em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.fated-settings pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:.78em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
 .fated-settings .preview-panel pre {max-height:22em;overflow:auto;padding:9px 12px 12px;color:var(--text-soft);background:var(--row-bg)}
 .fated-settings .preview-panel summary {display:flex;align-items:center;gap:8px;padding:0;cursor:pointer;list-style:none}
 .fated-settings .preview-panel summary::-webkit-details-marker {display:none}
 .fated-settings .preview-panel summary::after {content:'\u25BE';flex:none;padding-right:12px;color:var(--gold-dim);font-size:.8em}
 .fated-settings .preview-panel[open] summary {border-bottom:1px solid var(--header-line)}
 .fated-settings .preview-panel summary .panel-title {padding:8px 12px}
-.fated-settings .api-card .form-grid {grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:12px}
+.fated-settings .api-card .form-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:12px}
+.fated-settings .api-card .hint {margin:0;color:var(--text-muted);font-size:.8em;line-height:1.5}
+.fated-settings .api-card .field:has(:disabled):not(:has(.cmd-row)) {opacity:.65}
 .fated-settings .field.wide {grid-column:1/-1}
 .fated-settings .switch-field {display:flex;align-items:center;justify-content:flex-start;gap:14px;min-height:32px}
 .fated-settings .switch-field > span {color:var(--text-soft);font-size:.84em}
@@ -21727,7 +21841,8 @@ ${variables2.warnings()}` : "");
 .fated-settings .api-card .api-status {margin:6px 0 0}
 .fated-settings .api-status {margin:0 12px 12px;padding:7px 10px;border:1px solid var(--row-border);border-radius:6px;background:var(--row-bg);color:var(--text-soft);font-size:.82em;white-space:pre-wrap;overflow-wrap:anywhere}
 .fated-settings .api-status:empty {display:none}
-.fated-settings .api-status[data-error=true] {border-color:var(--red-line);color:var(--red-text);background:rgb(192 114 122/.1);background:color-mix(in srgb, var(--red-line) 12%, transparent)}
+.fated-settings .api-status:is([data-state=ready],[data-state=success]) {border-color:var(--blue-line);color:var(--blue-text);background:color-mix(in srgb,var(--blue-line) 10%,var(--row-bg))}
+.fated-settings .api-status[data-state=warning],.fated-settings .api-status[data-error=true] {border-color:var(--red-line);color:var(--red-text);background:rgb(192 114 122/.1);background:color-mix(in srgb, var(--red-line) 12%, transparent)}
 /* Narrow windows: keep the switch and target sizes usable without scaling the layout. */
 @media (max-width:560px) {
   .fated-settings .slot-head {flex-wrap:wrap;row-gap:6px}
@@ -21737,7 +21852,7 @@ ${variables2.warnings()}` : "");
   .fated-settings .slot-actions button {min-height:32px;padding:0 10px;font-size:.85em}
   .fated-settings .slot-editor {grid-template-columns:1fr}
   .fated-settings .api-card .form-grid {grid-template-columns:1fr}
-  .fated-settings .wf-toolbar button {min-height:34px}
+  .fated-settings .wf-toolbar button,.fated-settings .settings-jump {min-height:34px}
   [data-fated-tavern-overlay] .fated-tavern-tabs {gap:2px;padding:5px 6px}
   [data-fated-tavern-overlay] .fated-tavern-tabs button {padding:4px 6px;font-size:.8em}
 }
@@ -21750,6 +21865,7 @@ ${variables2.warnings()}` : "");
       if (text8 != null) node.textContent = text8;
       return node;
     };
+    const scrollTop = page.scrollTop;
     const root2 = make("div", "fated-settings");
     page.replaceChildren(make("style", "", css), root2);
     const button = (text8, cls = "pill-btn") => Object.assign(make("button", cls, text8), { type: "button" });
@@ -21760,10 +21876,34 @@ ${variables2.warnings()}` : "");
       section.append(bar);
       return { section, bar };
     };
-    return { make, root: root2, button, panel };
+    const restoreScroll = () => {
+      if (Number.isFinite(scrollTop)) page.scrollTop = scrollTop;
+    };
+    const anchor = (target2, id3) => {
+      target2.id = `fated-settings-${id3}`;
+      target2.dataset.settingsAnchor = id3;
+      target2.className += " settings-anchor";
+      target2.tabIndex = -1;
+    };
+    return { make, root: root2, button, panel, restoreScroll, anchor };
+  }
+  function settingsJump(page, make, title, target2) {
+    const link = make("a", "settings-jump", title);
+    link.setAttribute("href", `#${target2.id}`);
+    link.onclick = (event) => {
+      event.preventDefault();
+      target2.focus({ preventScroll: true });
+      page.scrollTop += target2.getBoundingClientRect().top - page.getBoundingClientRect().top - page.clientTop;
+    };
+    return link;
+  }
+  function settingsNav(make, label) {
+    const nav = make("nav", "settings-nav");
+    nav.setAttribute("aria-label", label);
+    return nav;
   }
   function renderPromptTab(page, ctx) {
-    const { make, root: root2, button, panel } = mount2(page);
+    const { make, root: root2, button, anchor, restoreScroll } = mount2(page);
     let slots3 = describeSlots(ctx.slots ?? ctx.settings.slots);
     let editing = null;
     const editors = /* @__PURE__ */ new Map();
@@ -21773,6 +21913,7 @@ ${variables2.warnings()}` : "");
       return label;
     };
     const dashboard = make("section", "action-panel form-card wf-dashboard");
+    anchor(dashboard, "prompt-slots");
     const dashBar = make("div", "panel-header-bar");
     const hero = make("strong", "wf-hero");
     dashBar.append(make("h3", "panel-title", "\u{1F9E9} \u63D0\u793A\u8BCD\u69FD\u4F4D"), hero);
@@ -21788,13 +21929,18 @@ ${variables2.warnings()}` : "");
     dashboard.append(dashBar, toolbar);
     const pipeline = make("div", "slot-pipeline");
     const preview2 = make("details", "action-panel form-card preview-panel");
+    anchor(preview2, "prompt-preview");
     const summary = make("summary", "panel-header-bar");
     summary.append(make("span", "panel-title", "\u6700\u7EC8 messages \u9884\u89C8\uFF08JSON\uFF09"));
     const json3 = make("pre");
     preview2.append(summary, json3);
-    root2.append(dashboard, pipeline, preview2);
     const extraText = () => ctx.settings.extraText ?? "";
     const last = make("details", "action-panel form-card preview-panel");
+    anchor(last, "prompt-last-sent");
+    const nav = settingsNav(make, "\u63D0\u793A\u8BCD\u7EC4\u88C5\u5BFC\u822A");
+    const lastLink = settingsJump(page, make, "\u4E0A\u6B21\u53D1\u9001", last);
+    nav.append(settingsJump(page, make, "\u63D0\u793A\u8BCD\u69FD\u4F4D", dashboard), settingsJump(page, make, "\u7EC4\u88C5\u9884\u89C8", preview2), lastLink);
+    root2.append(nav, dashboard, pipeline, preview2);
     const lastSummary = make("summary", "panel-header-bar");
     lastSummary.append(make("span", "panel-title", "\u4E0A\u6B21\u5B9E\u9645\u53D1\u9001\u7684 messages\uFF08\u7EC4\u88C5\u5FEB\u7167\uFF09"));
     const lastJson = make("pre");
@@ -21802,7 +21948,7 @@ ${variables2.warnings()}` : "");
     root2.append(last);
     const showLast = () => {
       const messages = ctx.lastSent();
-      last.hidden = !messages;
+      last.hidden = lastLink.hidden = !messages;
       if (messages) lastJson.textContent = JSON.stringify(messages, null, 2);
     };
     ctx.onPreview((messages, kind) => {
@@ -21845,6 +21991,7 @@ ${variables2.warnings()}` : "");
         badge.dataset.role = slot2.role;
         const actions = make("div", "slot-actions");
         const edit = button("\u7F16\u8F91");
+        edit.title = "\u7F16\u8F91";
         const up = button("\u25B2");
         up.title = "\u4E0A\u79FB";
         const down = button("\u25BC");
@@ -21949,18 +22096,94 @@ ${variables2.warnings()}` : "");
       drawCards();
     };
     drawCards();
+    restoreScroll();
+  }
+  function connectionReadiness(settings, host) {
+    if ((settings.apiMode ?? "tavern") === "tavern") {
+      const win = globalThis.window || globalThis;
+      const available = [win, host, win.parent, win.top, globalThis].some((scope) => {
+        try {
+          return typeof scope?.generateRaw === "function" || typeof scope?.TavernHelper?.generateRaw === "function";
+        } catch {
+          return false;
+        }
+      });
+      return available ? ["ready", "\u9152\u9986\u63A5\u53E3\u53EF\u7528"] : ["missing", "\u672A\u68C0\u6D4B\u5230 generateRaw"];
+    }
+    const missing = [["baseUrl", "\u5730\u5740"], ["apiKey", "\u5BC6\u94A5"], ["model", "\u6A21\u578B"]].filter(([key5]) => !settings[key5]?.trim()).map(([, label]) => label);
+    return missing.length ? ["missing", `\u5F85\u586B\u5199 ${missing.join("\u3001")}`] : ["ready", "\u914D\u7F6E\u5DF2\u586B\u5199"];
   }
   function renderApiTab(page, ctx) {
-    const { make, root: root2, button, panel } = mount2(page);
+    const { make, root: root2, button, panel, anchor, restoreScroll } = mount2(page);
     const settings = ctx.settings;
     const tavern = (settings.apiMode ?? "tavern") === "tavern";
-    function card(title) {
-      const { section } = panel(title);
+    const separate = settings.normalizationAiMode === "custom";
+    const separateBattle = settings.battleAiMode === "custom";
+    const nav = settingsNav(make, "API \u8BBE\u7F6E\u5BFC\u822A");
+    root2.append(nav);
+    const appearance = make("section", "settings-appearance");
+    const appearanceTitle = make("strong", "", "\u{1F39B} \u5916\u89C2\u4E0E\u6C99\u76D8\u504F\u597D");
+    const appearanceGrid = make("div", "settings-appearance-grid");
+    const themeField = make("label", "field", "\u827A\u672F\u98CE\u683C");
+    themeField.append(makeThemeSelect(page.ownerDocument, ctx.theme, (theme) => ctx.setTheme?.(theme)));
+    const animField = make("label", "field", "\u52A8\u753B\u901F\u5EA6");
+    const anim = make("select");
+    for (const [value, label] of [["1.6", "\u6162\uFF08\u770B\u6E05\u6BCF\u4E00\u6B65\uFF09"], ["1", "\u6807\u51C6"], ["0.5", "\u5FEB"], ["0", "\u5173\u95ED"]]) anim.append(Object.assign(make("option", "", label), { value }));
+    anim.value = ctx.animation ?? "1";
+    anim.onchange = () => ctx.setAnimation?.(anim.value);
+    animField.append(anim);
+    appearanceGrid.append(themeField, animField);
+    appearance.append(appearanceTitle, appearanceGrid, make("p", "settings-preference-hint", "\u6C99\u76D8\u5185\u7684\u663E\u793A\u4E0E\u7ED3\u7B97\u9009\u9879\u4F1A\u540C\u6B65\u5230\u8FD9\u91CC\u3002\u53EF\u5728\u6C99\u76D8\u9F7F\u8F6E\u4E2D\u6253\u5F00\u5B8C\u6574\u6218\u6597\u9009\u9879\u3002"));
+    root2.append(appearance);
+    function group(title) {
+      const section = make("section", "api-group");
+      const heading = make("h3", "api-group-title", title);
+      section.append(heading);
+      const links = make("div", "settings-nav-group");
+      links.append(make("span", "settings-nav-label", title));
+      nav.append(links);
+      return { section, links };
+    }
+    const aiGroup = group("AI \u63A5\u53E3");
+    const battleGroup = group("\u6218\u6597\u914D\u7F6E");
+    root2.append(aiGroup.section, battleGroup.section);
+    const connectionBadges = /* @__PURE__ */ new Map();
+    function card(group2, id3, title, linkTitle = title) {
+      const { section, bar } = panel(title);
       const grid = make("div", "form-grid");
       section.className = "action-panel form-card api-card";
+      anchor(section, id3);
       section.append(grid);
-      root2.append(section);
+      group2.section.append(section);
+      group2.links.append(settingsJump(page, make, linkTitle, section));
+      if (["assistant-api", "normalization-api", "battle-ai"].includes(id3)) {
+        const badge = make("span", "api-readiness");
+        badge.setAttribute("role", "status");
+        bar.append(badge);
+        connectionBadges.set(id3, badge);
+      }
       return grid;
+    }
+    function refreshReadiness() {
+      const current = ctx.settings;
+      const assistant = connectionReadiness(current, ctx.host);
+      const normalization2 = separate ? connectionReadiness(normalizationApiConfig(current), ctx.host) : [assistant[0], `\u590D\u7528\u8F85\u52A9 AI \xB7 ${assistant[1]}`];
+      const battle2 = !current.battleAiEnabled ? ["off", "\u672A\u542F\u7528"] : separateBattle ? connectionReadiness({
+        apiMode: "custom",
+        baseUrl: current.battleAiBaseUrl,
+        apiKey: current.battleAiApiKey,
+        model: current.battleAiModel
+      }, ctx.host) : [assistant[0], `\u590D\u7528\u8F85\u52A9 AI \xB7 ${assistant[1]}`];
+      for (const [id3, [state, label]] of [["assistant-api", assistant], ["normalization-api", normalization2], ["battle-ai", battle2]]) {
+        const badge = connectionBadges.get(id3);
+        badge.dataset.state = state;
+        badge.textContent = label;
+      }
+    }
+    function rerender(control) {
+      const focused = page.ownerDocument.activeElement === control;
+      renderApiTab(page, ctx);
+      if (focused) page.querySelector(`[name="${control.name}"]`)?.focus({ preventScroll: true });
     }
     function field2(grid, key5, title, input2, fallback, disabled = false, wide = false) {
       const wrap = make("div", wide ? "field wide" : "field");
@@ -21973,7 +22196,8 @@ ${variables2.warnings()}` : "");
       input2.onchange = () => {
         if (input2.type === "number" && (!input2.reportValidity() || !Number.isFinite(input2.valueAsNumber))) return;
         ctx.save({ [key5]: checkbox ? input2.checked : input2.type === "number" ? input2.valueAsNumber : input2.value });
-        if (["apiMode", "apiTransport", "normalizationAiMode", "normalizationAiApiTransport", "battleAiMode"].includes(key5)) renderApiTab(page, ctx);
+        if (["apiMode", "apiTransport", "normalizationAiMode", "normalizationAiApiTransport", "battleAiMode"].includes(key5)) rerender(input2);
+        else refreshReadiness();
       };
       label.append(input2);
       wrap.append(label);
@@ -21986,7 +22210,7 @@ ${variables2.warnings()}` : "");
       return input2;
     };
     const input = (type, props = {}) => Object.assign(make("input"), { type }, props);
-    const api = card("\u{1F50C} \u8F85\u52A9 AI\uFF08\u804A\u5929\uFF09");
+    const api = card(aiGroup, "assistant-api", "\u8F85\u52A9 AI\uFF08\u804A\u5929\uFF09", "\u8F85\u52A9 AI");
     field2(api, "apiMode", "\u63A5\u53E3\u8C03\u7528\u65B9\u5F0F", select([
       ["custom", "\u{1F680} \u72EC\u7ACB\u81EA\u5B9A\u4E49 API"],
       ["tavern", "\u{1F37A} \u9152\u9986\u5F53\u524D\u8FDE\u63A5 API (TavernHelper.generateRaw)"]
@@ -22017,11 +22241,14 @@ ${variables2.warnings()}` : "");
       async function run(pending, action) {
         load.disabled = test.disabled = true;
         status.dataset.error = "false";
+        status.dataset.state = "pending";
         status.textContent = pending;
         try {
           status.textContent = await action();
+          status.dataset.state = "success";
         } catch (err) {
           status.dataset.error = "true";
+          status.dataset.state = "error";
           status.textContent = `\u8BF7\u6C42\u5931\u8D25\uFF1A${err?.message || String(err)}`;
         } finally {
           load.disabled = viaTavern;
@@ -22039,6 +22266,7 @@ ${variables2.warnings()}` : "");
           if (!picker.value) return;
           model2.value = picker.value;
           ctx.save({ [model2.name]: model2.value });
+          refreshReadiness();
         };
         modelField2.append(picker);
         return `\u5DF2\u62C9\u53D6 ${names.length} \u4E2A\u6A21\u578B`;
@@ -22052,12 +22280,11 @@ ${variables2.warnings()}` : "");
       });
     }
     modelCommands(modelField, model, () => ctx.settings, { viaTavern: tavern });
-    const normalization = card("\u{1F6E0}\uFE0F \u6807\u51C6\u5316 AI");
+    const normalization = card(aiGroup, "normalization-api", "\u6807\u51C6\u5316 AI");
     field2(normalization, "normalizationAiMode", "\u8C03\u7528\u901A\u9053", select([
       ["same", "\u590D\u7528\u8F85\u52A9 AI \u914D\u7F6E"],
       ["custom", "\u72EC\u7ACB\u6807\u51C6\u5316 AI API"]
     ]), "same");
-    const separate = settings.normalizationAiMode === "custom";
     field2(normalization, "normalizationAiApiTransport", "\u72EC\u7ACB API \u8BF7\u6C42\u8DEF\u5F84", select([
       ["direct", "\u6D4F\u89C8\u5668\u76F4\u8FDE"],
       ["tavern", "\u7ECF\u9152\u9986\u540E\u7AEF\uFF08OpenAI \u517C\u5BB9\uFF09"]
@@ -22073,16 +22300,17 @@ ${variables2.warnings()}` : "");
     const normalizationModelField = field2(normalization, "normalizationAiModel", "\u6807\u51C6\u5316 AI \u6A21\u578B", normalizationModel, "", !separate, true);
     if (separate) modelCommands(normalizationModelField, normalizationModel, () => normalizationApiConfig(ctx.settings), { pickerLabel: "\u6807\u51C6\u5316\u53EF\u7528\u6A21\u578B" });
     normalization.append(make("p", "hint wide", "\u81EA\u52A8\u6807\u51C6\u5316\u3001\u624B\u52A8\u6807\u51C6\u5316\u548C\u5931\u8D25\u8865\u4E01\u7684\u4FEE\u590D\u8BF7\u6C42\u5171\u7528\u6B64\u901A\u9053\u3002"));
-    const settlement = card("\u6218\u540E\u7ED3\u7B97");
+    const settlement = card(battleGroup, "settlement", "\u6218\u540E\u7ED3\u7B97");
     field2(settlement, "mvuWritebackMode", "\u6218\u679C\u540C\u6B65\u81F3 MVU", select([["confirm", "\u5199\u56DE\u524D\u786E\u8BA4"], ["auto", "\u81EA\u52A8\u540C\u6B65\u5E76\u4EA4\u4ED8"], ["off", "\u4EC5\u4EA4\u4ED8\u6218\u62A5"]]), "confirm");
-    const wash = card("\u{1F9FC} \u8FD0\u884C\u65F6\u9884\u8BBE\u6D17\u8131");
+    const wash = card(battleGroup, "preset-wash", "\u8FD0\u884C\u65F6\u9884\u8BBE\u6D17\u8131", "\u9884\u8BBE\u6D17\u8131");
     const washField = make("div", "field wide switch-field");
     const washSwitch = make("label", "switch");
     const washInput = Object.assign(make("input"), { type: "checkbox", name: "runtimePresetWash", checked: settings.runtimePresetWash !== false });
+    washInput.setAttribute("aria-label", "\u751F\u6210\u524D\u81EA\u52A8\u6D17\u8131\u547D\u5B9A\u539F\u7248\u6218\u6597\u534F\u8BAE");
     washSwitch.append(washInput, make("span", "switch-track"));
     washInput.onchange = () => {
       ctx.save({ runtimePresetWash: washInput.checked });
-      renderApiTab(page, ctx);
+      rerender(washInput);
     };
     washField.append(make("span", "", "\u751F\u6210\u524D\u81EA\u52A8\u6D17\u8131\u547D\u5B9A\u539F\u7248\u6218\u6597\u534F\u8BAE"), washSwitch);
     wash.append(washField);
@@ -22104,10 +22332,11 @@ ${variables2.warnings()}` : "");
       if (washInfo.legacyScripts?.length) {
         lines.push(`\u26A0 \u68C0\u6D4B\u5230\u9884\u8BBE\u5185\u4ECD\u542F\u7528\u65E7\u7248\u6218\u6597\u8F85\u52A9\u811A\u672C\uFF1A${washInfo.legacyScripts.join("\u3001")}\uFF08\u4E0D\u5E72\u6270\u63D0\u793A\u8BCD\u6D17\u8131\uFF1B\u5982\u754C\u9762\u51FA\u73B0\u65E7\u6218\u6597\u6309\u94AE\u53EF\u5728\u9152\u9986\u52A9\u624B\u4E2D\u624B\u52A8\u5173\u95ED\uFF09`);
       }
+      statusBox.dataset.state = !washInfo.enabled ? "off" : !washInfo.eventBound || washInfo.legacyScripts?.length ? "warning" : "ready";
       statusBox.textContent = lines.join("\n");
       wash.append(statusBox);
     }
-    const battle = card("\u2694\uFE0F \u6218\u6597 AI\uFF08\u654C\u65B9\u966A\u73A9\uFF09");
+    const battle = card(battleGroup, "battle-ai", "\u6218\u6597 AI\uFF08\u654C\u65B9\u966A\u73A9\uFF09", "\u6218\u6597 AI");
     field2(battle, "battleAiEnabled", "\u542F\u7528\u6218\u6597 AI", Object.assign(input("checkbox"), { type: "checkbox" }), false);
     field2(battle, "battleAiMode", "\u8C03\u7528\u901A\u9053", select([["same", "\u590D\u7528\u8F85\u52A9 AI \u914D\u7F6E"], ["custom", "\u72EC\u7ACB\u6218\u6597 AI API"]]), "same");
     field2(battle, "battleAiBaseUrl", "\u6218\u6597 AI API \u5730\u5740", input("text", { placeholder: "http://127.0.0.1:8317/v1" }), "", settings.battleAiMode !== "custom");
@@ -22115,7 +22344,7 @@ ${variables2.warnings()}` : "");
     field2(battle, "battleAiModel", "\u6218\u6597 AI \u6A21\u578B", input("text", { placeholder: "deepseek-v4.1-flash" }), "", settings.battleAiMode !== "custom");
     const battleHelp = make("p", "hint wide", "\u6218\u6597 AI \u53EA\u63A5\u6536\u5F53\u524D\u654C\u65B9\u8FDE\u7EED\u56DE\u5408\u7684\u53EF\u884C\u52A8\u89D2\u8272\u3001\u6280\u80FD\u4E0E\u88C5\u5907\u3001\u653B\u51FB\u8303\u56F4\u3001\u4E92\u52A8\u3001\u5730\u5F62\u9AD8\u5EA6\u548C\u9694\u65AD\u3002\u6A21\u578B\u8F93\u51FA\u975E\u6CD5 JSON \u6216\u975E\u6CD5\u52A8\u4F5C\u65F6\u81EA\u52A8\u91CD\u8BD5\u4E00\u6B21\uFF0C\u4ECD\u5931\u8D25\u5219\u4F7F\u7528\u672C\u5730 AI\u3002");
     battle.append(battleHelp);
-    const sampling = card("\u2699 \u91C7\u6837\u53C2\u6570");
+    const sampling = card(aiGroup, "sampling", "\u91C7\u6837\u4E0E\u8BF7\u6C42\u53C2\u6570", "\u91C7\u6837\u4E0E\u8BF7\u6C42");
     field2(sampling, "temperature", "\u6E29\u5EA6 (temperature)", input("number", { step: "any", required: true }), 0.8);
     field2(sampling, "max_tokens", "\u6700\u5927\u8F93\u51FA\u957F\u5EA6 (max_tokens)", input("number", { min: "1", step: "1", required: true }), 32e3);
     for (const [key5, label] of [["normalizationConcurrency", "\u6807\u51C6\u5316\u6700\u5927\u5E76\u53D1\u8BF7\u6C42\u6570"], ["normalizationWarningsPerBatch", "\u6807\u51C6\u5316\u6BCF\u6279\u8B66\u544A\u6570"]]) {
@@ -22125,6 +22354,7 @@ ${variables2.warnings()}` : "");
     const streamField = make("div", "field switch-field");
     const streamSwitch = make("label", "switch");
     const streamInput = Object.assign(make("input"), { type: "checkbox", name: "stream", checked: settings.stream ?? true });
+    streamInput.setAttribute("aria-label", "\u6D41\u5F0F\u54CD\u5E94 (stream)");
     streamSwitch.append(streamInput, make("span", "switch-track"));
     streamInput.onchange = () => ctx.save({ stream: streamInput.checked });
     streamField.append(make("span", "", "\u6D41\u5F0F\u54CD\u5E94 (stream)"), streamSwitch);
@@ -22139,6 +22369,8 @@ ${variables2.warnings()}` : "");
     timeoutLabel.append(timeout);
     timeoutField.append(timeoutLabel);
     sampling.append(timeoutField);
+    refreshReadiness();
+    restoreScroll();
   }
   function renderSettings(page, key5, ctx) {
     if (key5 === "prompt") return renderPromptTab(page, ctx);
@@ -22750,24 +22982,153 @@ ${variables2.warnings()}` : "");
   var roleLabels = { user: "\u73A9\u5BB6", assistant: "\u8F85\u52A9 AI", system: "\u7CFB\u7EDF", tool: "\u5DE5\u5177" };
   var statusLabels = { ok: "\u5B8C\u6210", error: "\u5931\u8D25", aborted: "\u5DF2\u4E2D\u6B62" };
   var formatTime = (ts) => new Date(ts).toLocaleString();
-  function renderMarkdown(target2, content, make) {
-    const blocks = content.split(/^```[^\n]*\n|^```[ \t]*(?:\n|$)/m);
-    for (const [index, block] of blocks.entries()) {
-      if (index % 2) {
-        const pre = make("pre");
-        pre.append(make("code", {}, block.replace(/\n$/, "")));
-        target2.append(pre);
+  var listMarker = /^ {0,3}(?:([-+*])|(\d{1,9})[.)])[ \t]+(.*)$/;
+  var headingMarker = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
+  var quoteMarker = /^ {0,3}>[ \t]?/;
+  var fenceMarker = /^ {0,3}(`{3,}|~{3,})/;
+  var ruleMarker = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+  function appendInline(target2, text8, make, depth = 0, allowLinks = true) {
+    if (depth >= 4) {
+      target2.append(text8);
+      return;
+    }
+    const tokens = /\\([\\`*_[\]~])|(?<!`)(`+)(?!`)([^\n]+?)\2(?!`)|(?<!!)(\[([^\]\n]+)\]\(([^\s()]+)\))|(\*\*|__|~~|\*|(?<!\w)_)(?=\S)(.+?)(?<=\S)\7/g;
+    let end = 0;
+    for (const token of text8.matchAll(tokens)) {
+      const [literal2, escaped, backticks, code, link, label, destination, marker, formatted] = token;
+      if (token.index > end) target2.append(text8.slice(end, token.index));
+      end = token.index + literal2.length;
+      if (escaped) {
+        target2.append(escaped);
         continue;
       }
-      for (const paragraph of block.trim().split(/\n\s*\n/).filter(Boolean)) {
-        const node = make("p");
-        for (const [i, part] of paragraph.split(/`([^`\n]+)`/).entries()) {
-          node.append(i % 2 ? make("code", {}, part) : part);
+      if (backticks) {
+        target2.append(make("code", {}, code));
+        continue;
+      }
+      if (link) {
+        if (!allowLinks || !/^https?:\/\//i.test(destination)) {
+          target2.append(literal2);
+          continue;
         }
+        let url;
+        try {
+          url = new URL(destination);
+        } catch {
+          target2.append(literal2);
+          continue;
+        }
+        const anchor = make("a", { href: url.href, target: "_blank", rel: "noopener noreferrer" });
+        appendInline(anchor, label, make, depth + 1, false);
+        target2.append(anchor);
+        continue;
+      }
+      const tag2 = marker === "~~" ? "del" : marker.length === 2 ? "strong" : "em";
+      const node = make(tag2);
+      appendInline(node, formatted, make, depth + 1, allowLinks);
+      target2.append(node);
+    }
+    if (end < text8.length) target2.append(text8.slice(end));
+  }
+  function renderMarkdown(target2, content, make) {
+    const lines = content.replace(/\r\n?/g, "\n").split("\n");
+    const startsBlock = (line) => !line.trim() || [fenceMarker, headingMarker, ruleMarker, quoteMarker, listMarker].some((marker) => marker.test(line));
+    for (let i = 0; i < lines.length; ) {
+      const line = lines[i++];
+      if (!line.trim()) continue;
+      const fence = line.match(fenceMarker)?.[1];
+      const heading = line.match(headingMarker);
+      const item = line.match(listMarker);
+      if (fence) {
+        const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+        const start = i;
+        while (i < lines.length && !closing.test(lines[i])) i++;
+        const pre = make("pre");
+        pre.append(make("code", {}, lines.slice(start, i).join("\n")));
+        target2.append(pre);
+        if (i < lines.length) i++;
+      } else if (heading) {
+        const node = make(`h${heading[1].length}`);
+        appendInline(node, heading[2].replace(/[ \t]+#+[ \t]*$/, "").trimEnd(), make);
+        target2.append(node);
+      } else if (ruleMarker.test(line)) {
+        target2.append(make("hr"));
+      } else if (quoteMarker.test(line)) {
+        const quote = [line.replace(quoteMarker, "")];
+        while (i < lines.length && quoteMarker.test(lines[i])) quote.push(lines[i++].replace(quoteMarker, ""));
+        const node = make("blockquote");
+        appendInline(node, quote.join("\n"), make);
+        target2.append(node);
+      } else if (item) {
+        const ordered2 = item[2] != null;
+        const list4 = ordered2 ? make("ol", { start: item[2] }) : make("ul");
+        for (let entry2 = item; entry2; ) {
+          const node = make("li");
+          appendInline(node, entry2[3], make);
+          list4.append(node);
+          entry2 = lines[i]?.match(listMarker);
+          if (!entry2 || entry2[2] != null !== ordered2 || ruleMarker.test(lines[i])) break;
+          i++;
+        }
+        target2.append(list4);
+      } else {
+        const paragraph = [line];
+        while (i < lines.length && !startsBlock(lines[i])) paragraph.push(lines[i++]);
+        const node = make("p");
+        appendInline(node, paragraph.join("\n"), make);
         target2.append(node);
       }
     }
   }
+  var pageStyles = `
+.fated-drawer-page[data-page="ai"].active {
+  display:flex; flex-direction:column; gap:6px; min-height:0; overflow:hidden;
+}
+[data-page="ai"] > :not(.fated-ai-log) { flex:none; }
+[data-page="ai"] > :is(h3, .fated-actions, .fated-ai-info, .fated-chat) { margin:0; }
+[data-page="ai"] > .fated-actions > select { flex:1 1 8em; min-width:0; }
+[data-page="ai"] > .fated-ai-info:empty, [data-page="ai"] .fated-ai-msg-feedback:empty,
+[data-page="ai"] .fated-ai-message header span:empty { display:none; }
+[data-page="ai"] > .fated-ai-log {
+  flex:1 1 0; min-height:0; max-height:none; gap:6px; padding:6px;
+  overflow:auto; overscroll-behavior:contain; overflow-anchor:none;
+  scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;
+}
+[data-fated-tavern-overlay] [data-page="ai"] > .fated-chat textarea {
+  box-sizing:border-box; flex:1 1 11em; min-width:0; max-height:5.5em; resize:none;
+}
+[data-page="ai"] > .fated-chat [role="status"]:empty { display:none; }
+[data-page="ai"] .fated-ai-message { max-width:100%; min-width:0; padding:5px 8px; }
+[data-page="ai"] .fated-ai-message[data-role="user"] { max-width:92%; }
+[data-page="ai"] .fated-ai-message header {
+  justify-content:flex-start; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:0 0 3px;
+}
+[data-page="ai"] .fated-ai-message header time { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+[data-page="ai"] .fated-ai-message header span { color:var(--text-muted); }
+[data-page="ai"] .fated-ai-message[data-status="error"] header span { color:var(--red-text); }
+[data-page="ai"] .fated-ai-msg-actions { gap:4px; margin-top:4px; }
+[data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) {
+  min-height:26px; padding-block:2px; padding-inline:6px; font-size:.8em;
+}
+@media (pointer:coarse) {
+  [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) { min-height:36px; }
+}
+[data-page="ai"] .fated-ai-msg-feedback { margin-top:3px; font-size:.8em; }
+[data-page="ai"] .fated-ai-body :is(h1,h2,h3,h4,h5,h6) { margin:6px 0 3px; color:var(--gold); font-size:1em; }
+[data-page="ai"] .fated-ai-body :is(h1,h2) { font-size:1.1em; }
+[data-page="ai"] .fated-ai-body :is(ul,ol) { margin:4px 0; padding-inline-start:1.6em; }
+[data-page="ai"] .fated-ai-body ul { list-style:disc outside; }
+[data-page="ai"] .fated-ai-body ol { list-style:decimal outside; }
+[data-page="ai"] .fated-ai-body blockquote {
+  margin:4px 0; padding-inline-start:8px; border-inline-start:2px solid var(--line); color:var(--text-soft);
+}
+[data-page="ai"] .fated-ai-body hr { margin:6px 0; border:0; border-top:1px solid var(--line); }
+[data-page="ai"] .fated-ai-body a { color:var(--accent-label); text-decoration:underline; }
+[data-page="ai"] .fated-ai-body :not(pre) > code { padding:1px 3px; border-radius:3px; background:var(--row-bg); }
+[data-page="ai"] .fated-ai-body pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:visible; }
+[data-page="ai"] .fated-ai-body > :first-child { margin-block-start:0; }
+[data-page="ai"] .fated-ai-body > :last-child { margin-block-end:0; }
+`;
   function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, editMessage, applyJson, undoJson, copyText, rawSummary, extractJson = () => [] }) {
     const button = (label) => make("button", { type: "button" }, label);
     const toolbar = make("div", { class: "fated-actions" });
@@ -22782,12 +23143,12 @@ ${variables2.warnings()}` : "");
     const log = make("div", { class: "fated-ai-log", role: "log", "aria-label": "\u6D88\u606F\u6D41", tabindex: "0" });
     const composer = make("form", { class: "fated-chat" });
     const sourceHint = make("small", { class: "fated-ai-info" });
-    const input = make("textarea", { rows: "3", "aria-label": "\u8F93\u5165\u6D88\u606F", placeholder: "\u8F93\u5165\u6D88\u606F \xB7 Shift+Enter \u6362\u884C" });
+    const input = make("textarea", { rows: "2", "aria-label": "\u8F93\u5165\u6D88\u606F", placeholder: "\u8F93\u5165\u6D88\u606F \xB7 Shift+Enter \u6362\u884C" });
     const submit = make("button", { type: "submit" }, "\u53D1\u9001");
     const abort = button("\u505C\u6B62");
     const status = make("span", { role: "status" });
     composer.append(input, submit, abort, status);
-    page.append(make("h3", {}, "\u8F85\u52A9 AI"), toolbar, edit, info, sourceHint, log, composer);
+    page.append(make("style", {}, pageStyles), make("h3", {}, "\u8F85\u52A9 AI"), toolbar, edit, info, sourceHint, log, composer);
     let shownId, busy = false, pinned = true;
     const rows2 = /* @__PURE__ */ new Map(), drafts = /* @__PURE__ */ new Map();
     function scrollToEnd() {
@@ -22802,10 +23163,11 @@ ${variables2.warnings()}` : "");
           rows2.get(sessions.active().messages[messageIndex])?.[offset < 0 ? "previous" : "next"].focus();
         };
         const bubble = make("article", { class: "fated-ai-message", "data-role": message.role });
-        const heading = make("header", {}, roleLabels[message.role] ?? message.role);
-        const time = make("time", { datetime: new Date(message.ts).toISOString() }, formatTime(message.ts));
+        const heading = make("header");
+        const date = new Date(message.ts);
+        const time = make("time", { datetime: date.toISOString(), title: formatTime(message.ts) }, date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         const badge = make("span");
-        heading.append(time, badge);
+        heading.append(make("strong", {}, roleLabels[message.role] ?? message.role), badge, time);
         const body = make("div", { class: "fated-ai-body" });
         const actions = make("div", { class: "fated-ai-msg-actions" });
         const feedback = make("div", { class: "fated-ai-msg-feedback" });
@@ -22873,10 +23235,14 @@ ${variables2.warnings()}` : "");
       }
       row.bubble.dataset.status = message.status ?? "";
       row.badge.textContent = statusLabels[message.status] ?? "";
-      row.body.replaceChildren();
-      if (message.role === "assistant") renderMarkdown(row.body, message.content, make);
-      else row.body.textContent = [message.toolName, message.content, message.toolResult == null ? "" : typeof message.toolResult === "string" ? message.toolResult : JSON.stringify(message.toolResult, null, 2)].filter(Boolean).join("\n");
       const assistant = message.role === "assistant";
+      const content = assistant ? message.content : [message.toolName, message.content, message.toolResult == null ? "" : typeof message.toolResult === "string" ? message.toolResult : JSON.stringify(message.toolResult, null, 2)].filter(Boolean).join("\n");
+      if (row.content !== content) {
+        row.content = content;
+        row.body.replaceChildren();
+        if (assistant) renderMarkdown(row.body, content, make);
+        else row.body.textContent = content;
+      }
       const versionCount = message.versions?.length ?? 1;
       row.rerollButton.hidden = !assistant;
       row.applyButton.hidden = !assistant || !!message.undoReceipt || message.status !== "ok" || !extractJson(message.content).length;
@@ -25163,6 +25529,154 @@ ${variables2.warnings()}` : "");
     return scripts.filter((s) => s && s.enabled !== false && SCRIPT_NAME_RE.test(String(s.name ?? ""))).map((s) => String(s.name));
   }
 
+  // src/tavern/version-check.js
+  var TAG_PATTERN = /^[vV]?(\d+)\.(\d+)\.(\d+)$/;
+  var VERSION_CACHE_KEY = "fated-tactical/version-check";
+  var VERSION_CACHE_COOLDOWN_MS = 5 * 60 * 1e3;
+  function parseVersion(value) {
+    if (value && typeof value === "object" && Number.isInteger(value.major) && Number.isInteger(value.minor) && Number.isInteger(value.patch)) return value;
+    const match = String(value ?? "").trim().match(TAG_PATTERN);
+    return match ? { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), text: `v${match[1]}.${match[2]}.${match[3]}` } : null;
+  }
+  function compareVersions(left, right) {
+    const a = typeof left === "object" ? left : parseVersion(left);
+    const b = typeof right === "object" ? right : parseVersion(right);
+    if (!a || !b) return 0;
+    return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
+  }
+  function formalVersions(values5) {
+    return [...new Map((Array.isArray(values5) ? values5 : []).map((value) => {
+      const name = typeof value === "string" ? value : value?.name ?? value?.tag_name ?? value?.version;
+      const version2 = parseVersion(name);
+      return version2 ? [version2.text, version2] : null;
+    }).filter(Boolean))].map(([, version2]) => version2).sort(compareVersions);
+  }
+  function worldbookVersionFor(scriptVersion) {
+    const version2 = typeof scriptVersion === "object" ? scriptVersion : parseVersion(scriptVersion);
+    return version2 ? parseVersion(`${version2.major}.${version2.minor}.0`) : null;
+  }
+  function deriveReleaseInfo(tags, scriptVersion, worldbookVersion) {
+    const script = typeof scriptVersion === "object" ? scriptVersion : parseVersion(scriptVersion);
+    const worldbook = typeof worldbookVersion === "object" ? worldbookVersion : parseVersion(worldbookVersion);
+    const versions = formalVersions(tags);
+    const latestFrontend = versions.at(-1) ?? null;
+    const latestWorldbook = worldbookVersionFor(latestFrontend);
+    const compatibleFrontend = worldbook ? versions.filter((version2) => version2.major === worldbook.major && version2.minor === worldbook.minor).at(-1) ?? null : null;
+    const scriptBranch = script ? versions.filter((version2) => version2.major === script.major && version2.minor === script.minor).at(-1) ?? script : null;
+    return { script, worldbook, versions, latestFrontend, latestWorldbook, compatibleFrontend, scriptBranch };
+  }
+  function versionFromEntry(entry2) {
+    const text8 = [entry2?.comment, entry2?.name, entry2?.title, entry2?.content].filter(Boolean).join("\n");
+    const match = text8.match(/(?:@version\s+|(?:沙盘战斗|世界书)[^\n]*?)(v?\d+\.\d+\.\d+)/i) || text8.match(/v?\d+\.\d+\.\d+/i);
+    return parseVersion(match?.[1] ?? match?.[0]);
+  }
+  function entriesFrom(value) {
+    if (Array.isArray(value)) return value;
+    if (Array.isArray(value?.entries)) return value.entries;
+    if (Array.isArray(value?.items)) return value.items;
+    return value && typeof value === "object" ? Object.values(value) : [];
+  }
+  function inspectWorldbook(entries3, expectedPrefix = "[\u6C99\u76D8\u6218\u6597]") {
+    const all = entriesFrom(entries3).filter(Boolean);
+    const core = all.filter((entry2) => String(entry2.comment ?? entry2.name ?? entry2.title ?? "").includes(expectedPrefix));
+    const enabled = core.filter((entry2) => entry2.disable !== true && entry2.enabled !== false);
+    const versions = core.map(versionFromEntry).filter(Boolean);
+    const uniqueVersions = [...new Map(versions.map((version2) => [version2.text, version2])).values()];
+    const current = uniqueVersions.sort(compareVersions).at(-1) ?? null;
+    const hasDisabled = core.some((entry2) => entry2.disable === true || entry2.enabled === false);
+    const hasConflict = new Set(enabled.map(versionFromEntry).filter(Boolean).map((version2) => version2.text)).size > 1;
+    return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0 };
+  }
+  function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
+    const script = parseVersion(scriptVersion ?? info?.script);
+    const expected = parseVersion(worldbookVersion ?? info?.worldbook ?? worldbookVersionFor(script));
+    const current = worldbookState?.current;
+    const reasons = [];
+    let status = "matched";
+    if (!worldbookState?.interfaceAvailable) status = "unavailable";
+    else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) {
+      status = "abnormal";
+      reasons.push("\u4E16\u754C\u4E66\u6838\u5FC3\u6761\u76EE\u672A\u5B8C\u6574\u542F\u7528\u6216\u5B58\u5728\u591A\u5957\u7248\u672C\u51B2\u7A81");
+    } else if (current && script && compareVersions(current, script) > 0) {
+      status = "script-low";
+      reasons.push(`\u811A\u672C\u7248\u672C\u504F\u4F4E\uFF0C\u8BF7\u66F4\u65B0/\u5207\u6362\u811A\u672C\u81F3 v${current.major}.${current.minor}.x`);
+    } else if (current && expected && compareVersions(current, expected) < 0) {
+      status = "worldbook-old";
+      reasons.push(`\u4E16\u754C\u4E66\u8FC7\u65E7\uFF0C\u5EFA\u8BAE\u66F4\u65B0\u4E16\u754C\u4E66\u81F3 ${expected.text}`);
+    }
+    const latestCompatible = info?.compatibleFrontend ?? null;
+    const update = Boolean(latestCompatible && script && compareVersions(latestCompatible, script) > 0 || info?.latestWorldbook && expected && compareVersions(info.latestWorldbook, expected) > 0);
+    return { status, update, attention: status !== "matched" || update, reasons, current, expected, latestCompatible, latestFrontend: info?.latestFrontend ?? null, latestWorldbook: info?.latestWorldbook ?? null };
+  }
+  function hostWorldbookEntries(host, { hostScopes: hostScopes2 = scopes2 } = {}) {
+    const names = [];
+    const entries3 = [];
+    for (const scope of hostScopes2(host)) {
+      for (const name of ["getChatWorldbookNames", "getCharWorldbookNames", "getGlobalWorldbookNames"]) {
+        try {
+          const result = scope?.[name]?.();
+          if (Array.isArray(result)) names.push(...result);
+        } catch (_) {
+        }
+      }
+      for (const name of ["getWorldbook", "getLorebookEntries"]) {
+        try {
+          const result = scope?.[name]?.();
+          entries3.push(...entriesFrom(result));
+        } catch (_) {
+        }
+      }
+    }
+    return { interfaceAvailable: names.length > 0 || entries3.length > 0, names: [...new Set(names.map(String))], entries: entries3 };
+  }
+  function scopes2(host, local = globalThis) {
+    const result = /* @__PURE__ */ new Set([local, host]);
+    for (const scope of [...result]) {
+      try {
+        if (scope?.TavernHelper) result.add(scope.TavernHelper);
+      } catch (_) {
+      }
+    }
+    return [...result].filter(Boolean);
+  }
+  async function fetchJSON(fetchImpl, url) {
+    const response = await fetchImpl(url, { headers: { accept: "application/json" } });
+    if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 0}`);
+    return response.json();
+  }
+  async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, host, readWorldbook = hostWorldbookEntries } = {}) {
+    const store = storage ?? null;
+    let cached = null;
+    try {
+      cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? "null");
+    } catch (_) {
+    }
+    if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS) return { ...cached.result, cached: true };
+    let tags = [], source = "github", error2 = null;
+    try {
+      tags = (await fetchJSON(fetchImpl, "https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100")).map((item) => item.name);
+    } catch (cause) {
+      error2 = String(cause?.message ?? cause);
+      source = "jsdelivr";
+      try {
+        const data = await fetchJSON(fetchImpl, "https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game");
+        tags = [...data.tags ?? [], ...data.versions ?? []].map((item) => typeof item === "string" ? item : item?.version ?? item?.name).filter(Boolean);
+      } catch (fallback) {
+        error2 = `${error2}; ${String(fallback?.message ?? fallback)}`;
+      }
+    }
+    const worldbook = readWorldbook(host);
+    const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
+    const info = deriveReleaseInfo(tags, scriptVersion, worldbookVersion ?? worldbookState.current);
+    const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
+    const result = { ...state, info, source, error: error2, worldbookState, checkedAt: now };
+    try {
+      store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, result }));
+    } catch (_) {
+    }
+    return result;
+  }
+
   // src/tavern/overlay-mount.js
   var own22 = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
   var isObject5 = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -25242,6 +25756,13 @@ ${variables2.warnings()}` : "");
     }
     style(doc);
     const storage = options.storage || safeStorage(host);
+    const initialTheme = (() => {
+      try {
+        return ["amethyst", "night-gold", "frost-silver"].includes(storage?.getItem("fated-tactical/theme")) ? storage.getItem("fated-tactical/theme") : "amethyst";
+      } catch (_) {
+        return "amethyst";
+      }
+    })();
     const id3 = options.instanceId || chatId(host);
     const configKey = `fated-tactical/tavern/${id3}`;
     const stateKey = `fated-tactical/instances/${id3}`;
@@ -25256,6 +25777,7 @@ ${variables2.warnings()}` : "");
     const batches = (key5) => config.normalizationBatches?.[key5] ?? [];
     const operations2 = (key5) => batches(key5).flatMap((batch) => batch.patch);
     let battleObserver = null, diagnostics = { phase: "created" };
+    let versionState = { status: "checking", attention: false, update: false };
     const washedPayloads = /* @__PURE__ */ new WeakSet();
     const disabledPayloads = /* @__PURE__ */ new WeakSet();
     let presetWashState = {
@@ -25360,7 +25882,7 @@ ${variables2.warnings()}` : "");
       node.addEventListener(event, fn, options2);
       if (!controller) listeners.push(() => node.removeEventListener(event, fn, opts));
     };
-    const root2 = el(doc, "div", { "data-fated-tavern-overlay": "" });
+    const root2 = el(doc, "div", { "data-fated-tavern-overlay": "", "data-dlc-theme": initialTheme });
     const baselineCache = { key: null, state: null };
     function hydrateBaseline(input, { seed } = {}) {
       const custom = getGlobal2(document?.defaultView ?? globalThis, "FatedTactical")?.hydrateBattleState;
@@ -25378,21 +25900,35 @@ ${variables2.warnings()}` : "");
     const panel = el(doc, "section", { class: "fated-tavern-panel", role: "dialog", "aria-label": "\u547D\u5B9A\u6218\u672F\u9152\u9986\u63A7\u5236\u53F0", hidden: "" });
     const header = el(doc, "header", { class: "fated-tavern-header" });
     const title = el(doc, "strong", {}, `\u547D\u5B9A\u6218\u672F\u63A7\u5236\u53F0 v${TAVERN_VERSION}`);
+    const themeButton = el(doc, "button", { type: "button", class: "fated-tavern-theme", title: "\u5207\u6362\u4E3B\u9898", "aria-label": "\u5207\u6362\u4E3B\u9898" }, "\u25D0");
     const fullscreen = el(doc, "button", { type: "button", class: "fated-tavern-fullscreen", title: "\u5168\u5C4F", "aria-label": "\u5168\u5C4F" }, "\u25A1");
     const minimize = el(doc, "button", { type: "button", title: "\u6700\u5C0F\u5316", "aria-label": "\u6700\u5C0F\u5316" }, "\u2212");
     const close = el(doc, "button", { type: "button", title: "\u5173\u95ED", "aria-label": "\u5173\u95ED" }, "\xD7");
     const resizeHandle = el(doc, "span", { class: "fated-tavern-resize", "aria-hidden": "true" });
-    header.append(title, fullscreen, minimize, close);
+    const versionBadge = el(doc, "button", { type: "button", class: "fated-tavern-version", title: "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4", "aria-label": "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4" }, `v${TAVERN_VERSION}`);
+    const headerTools = el(doc, "div", { class: "fated-tavern-header-tools" });
+    headerTools.append(versionBadge, themeButton, fullscreen, minimize, close);
+    header.append(title, headerTools);
     const tabs = el(doc, "nav", { class: "fated-tavern-tabs", role: "tablist" });
     const content = el(doc, "div", { class: "fated-tavern-content" });
+    const scrim = el(doc, "button", { class: "fated-drawer-scrim", type: "button", "aria-label": "\u6536\u8D77\u62BD\u5C49\uFF0C\u8FD4\u56DE\u6C99\u76D8", hidden: "" });
     const pages = {};
     for (const [key5, label] of [["instances", "\u{1F4E6} \u5B9E\u4F8B\u7EF4\u62A4"], ["prompt", "\u{1F9E9} \u63D0\u793A\u8BCD\u7EC4\u88C5"], ["api", "\u{1F50C} API \u8BBE\u7F6E"], ["ai", "\u{1F916} \u8F85\u52A9 AI"], ["sandbox", "\u2694\uFE0F \u6C99\u76D8"]]) {
-      const button = el(doc, "button", { type: "button", role: "tab", "aria-selected": key5 === "instances" ? "true" : "false", "data-tab": key5 }, label);
-      const page = el(doc, "div", { class: `fated-tab ${key5 === "instances" ? "active" : ""}`, "data-page": key5 });
+      const isHome = key5 === "sandbox";
+      const button = el(doc, "button", { type: "button", role: "tab", "aria-selected": isHome ? "true" : "false", "data-tab": key5 }, label);
+      const page = el(doc, "div", { class: `fated-tab ${isHome ? "active" : ""}${isHome ? "" : "fated-drawer-page"}`, "data-page": key5 });
+      if (!isHome) {
+        const closeDrawer = el(doc, "button", { type: "button", class: "fated-drawer-close", "data-close-drawer": "", "aria-label": "\u6536\u8D77\u8FD4\u56DE\u6C99\u76D8" }, "\u2190 \u6536\u8D77\u8FD4\u56DE\u6C99\u76D8");
+        on(closeDrawer, "click", () => switchTab("sandbox"));
+        page.append(closeDrawer);
+      }
       tabs.append(button);
       content.append(page);
       pages[key5] = page;
       on(button, "click", () => {
+        const drawerOpen = !isHome;
+        content.dataset.drawer = drawerOpen ? "open" : "closed";
+        scrim.hidden = !drawerOpen;
         Object.entries(pages).forEach(([name, node]) => {
           node.classList.toggle("active", name === key5);
         });
@@ -25548,9 +26084,58 @@ ${variables2.warnings()}` : "");
       dismiss.hidden = busy;
       toast.hidden = false;
     }
+    content.append(scrim);
     panel.append(header, tabs, content, resizeHandle);
     root2.append(launcher, panel, toast);
     (doc.body || doc.documentElement)?.append(root2);
+    content.dataset.drawer = "closed";
+    on(scrim, "click", () => switchTab("sandbox"));
+    const applyTheme = (theme) => {
+      if (!["amethyst", "night-gold", "frost-silver"].includes(theme)) return;
+      root2.dataset.dlcTheme = theme;
+      try {
+        storage?.setItem("fated-tactical/theme", theme);
+      } catch (_) {
+      }
+      if (gameMount?.root) gameMount.root.dataset.dlcTheme = theme;
+      for (const entry2 of doc.querySelectorAll(".fated-battle-entry")) entry2.dataset.dlcTheme = theme;
+    };
+    on(doc, "fated-tactical:theme-change", (event) => applyTheme(event.detail?.theme));
+    on(doc, "fated-tactical:open-console-drawer", (event) => {
+      const tab = event.detail?.tab;
+      if (!["instances", "prompt", "api", "ai", "sandbox"].includes(tab)) return;
+      switchTab(tab);
+      const anchor = event.detail?.anchor;
+      if (anchor) queueMicrotask(() => pages[tab]?.querySelector(`#${anchor}`)?.scrollIntoView({ block: "start" }));
+    });
+    on(themeButton, "click", () => {
+      const current = root2.dataset.dlcTheme || "amethyst";
+      applyTheme(current === "amethyst" ? "night-gold" : current === "night-gold" ? "frost-silver" : "amethyst");
+      doc.dispatchEvent(new CustomEvent("fated-tactical:theme-change", { detail: { theme: root2.dataset.dlcTheme } }));
+    });
+    const versionPanel = el(doc, "aside", { class: "fated-version-popover", hidden: "", role: "dialog", "aria-label": "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4" });
+    const versionPanelHead = el(doc, "header", { class: "fated-version-popover-head" });
+    const versionPanelClose = el(doc, "button", { type: "button", class: "fated-drawer-close", "aria-label": "\u5173\u95ED\u7248\u672C\u7EF4\u62A4\u9762\u677F" }, "\xD7");
+    versionPanelHead.append(el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4"), versionPanelClose);
+    const versionPanelBody = el(doc, "div", { class: "fated-version-popover-body" });
+    versionPanel.append(versionPanelHead, versionPanelBody);
+    panel.append(versionPanel);
+    const refreshVersionPanel = () => {
+      versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody), el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u67E5\u770B\u8BE6\u60C5"));
+    };
+    on(versionPanelClose, "click", () => {
+      versionPanel.hidden = true;
+    });
+    on(versionBadge, "click", () => {
+      refreshVersionPanel();
+      versionPanel.hidden = false;
+    });
+    on(versionPanelBody, "click", (event) => {
+      if (!event.target.closest(".fated-version-link")) return;
+      event.preventDefault();
+      versionPanel.hidden = true;
+      switchTab("instances");
+    });
     const instances = (() => {
       try {
         return parseJSON3(storage?.getItem(stateKey));
@@ -25639,6 +26224,10 @@ ${variables2.warnings()}` : "");
       if (disposed) return;
       panel.hidden = false;
       launcher.hidden = true;
+      void checkVersionState(false).then((result) => {
+        versionState = result;
+        if (!disposed) renderInstances();
+      });
       if (config.autoScan !== false) {
         selectedMessageId = null;
         selectedBattleText = "";
@@ -25913,7 +26502,7 @@ ${variables2.warnings()}` : "");
     }
     resizable();
     function battleEntry(raw) {
-      const details = el(doc, "details", { class: "fated-battle-entry" });
+      const details = el(doc, "details", { class: "fated-battle-entry", "data-dlc-theme": root2.dataset.dlcTheme });
       const summary2 = el(doc, "summary", {}, "\u2694 \u8FDB\u5165\u6218\u573A \xB7 \u70B9\u51FB\u5C55\u5F00\u5165\u53E3");
       const meta = el(doc, "div", { class: "fated-battle-meta" }, "\u5DF2\u8BC6\u522B battle_init \xB7 \u53EF\u5728\u63A7\u5236\u53F0\u52A0\u8F7D\u6218\u5C40");
       const pre = el(doc, "pre", { class: "fated-battle-source" }, raw);
@@ -25995,12 +26584,53 @@ ${tag2.textContent || ""}
       const remaining = warningGroups().pending.filter((warning) => enemies.has(warning.unitId) || isSceneZoneWarning(warning)).length;
       gameMount.setOpeningPreparation(remaining ? `\u8FD8\u6709 ${remaining} \u9879\u5F85\u6807\u51C6\u5316\uFF0C\u8BF7\u5728\u300C\u5B9E\u4F8B\u300D\u9875\u5B8C\u6210\u5904\u7406\u3002` : "");
     }
+    function versionStatusLabel(state) {
+      return state.status === "worldbook-old" ? "\u4E16\u754C\u4E66\u8FC7\u65E7" : state.status === "script-low" ? "\u811A\u672C\u504F\u4F4E" : state.status === "abnormal" ? "\u542F\u7528\u5F02\u5E38" : state.status === "unavailable" ? "\u672A\u63A5\u5165\u9152\u9986" : state.update ? "\u6709\u53EF\u7528\u66F4\u65B0" : "\u5339\u914D";
+    }
+    function renderVersionCard(page) {
+      const card = el(doc, "article", { class: "fated-version-card", "data-version-card": "" });
+      const head = el(doc, "div", { class: "fated-version-card-head" });
+      const title2 = el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4");
+      const badge = el(doc, "span", { class: "fated-version-status" }, versionStatusLabel(versionState));
+      if (versionState.attention) badge.dataset.attention = "true";
+      const check = el(doc, "button", { type: "button", class: "pill-btn" }, "\u7ACB\u5373\u68C0\u67E5");
+      head.append(title2, badge, check);
+      const lines = el(doc, "div", { class: "fated-version-lines" });
+      const worldbook = versionState.current?.text ?? "\u672A\u8BC6\u522B";
+      const latestWorldbook = versionState.latestWorldbook?.text ?? "\u672A\u8BC6\u522B";
+      const compatible = versionState.latestCompatible?.text ?? "\u672A\u8BC6\u522B";
+      const latest = versionState.latestFrontend?.text ?? "\u672A\u68C0\u67E5";
+      lines.append(el(doc, "p", {}, `\u5F53\u524D\u4E16\u754C\u4E66 ${worldbook} \xB7 \u8FDC\u7AEF\u6700\u65B0 ${latestWorldbook}`));
+      lines.append(el(doc, "p", {}, `\u9002\u914D\u5F53\u524D\u4E16\u754C\u4E66\u7684\u6700\u65B0\u524D\u7AEF ${compatible}`));
+      lines.append(el(doc, "p", {}, `\u5F53\u524D\u811A\u672C v${TAVERN_VERSION} \xB7 \u8FDC\u7AEF\u6700\u65B0\u524D\u7AEF ${latest}`));
+      if (versionState.reasons?.length) lines.append(el(doc, "p", { class: "fated-version-reason" }, versionState.reasons.join("\uFF1B")));
+      if (versionState.error) lines.append(el(doc, "p", { class: "fated-version-reason" }, `\u68C0\u67E5\u5931\u8D25\uFF1A${versionState.error}`));
+      on(check, "click", async () => {
+        check.disabled = true;
+        versionState = await checkVersionState(true);
+        renderInstances();
+      });
+      card.append(head, lines);
+      return card;
+    }
+    async function checkVersionState(force = false) {
+      try {
+        const result = await checkVersions({ fetch: options.fetch || host.fetch?.bind(host), storage, force, scriptVersion: `v${TAVERN_VERSION}`, worldbookVersion: "v0.5.0", host });
+        versionBadge.dataset.attention = String(Boolean(result.attention));
+        versionBadge.title = `${versionStatusLabel(result)} \xB7 \u70B9\u51FB\u67E5\u770B\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4`;
+        return result;
+      } catch (error2) {
+        const result = { status: "unavailable", attention: false, update: false, error: error2.message };
+        versionBadge.dataset.attention = "false";
+        return result;
+      }
+    }
     function renderInstances() {
       updateOpeningPreparation();
       diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
       diagnostics.presetWash = currentPresetWashDiagnostics();
       const page = pages.instances;
-      page.replaceChildren(el(doc, "h3", {}, "\u6218\u573A\u5165\u53E3"));
+      page.replaceChildren(el(doc, "h3", {}, "\u6218\u573A\u5165\u53E3"), renderVersionCard(page));
       const battleCard = el(doc, "article", { class: "fated-battle-card" });
       const battle = sources.battleInit;
       battleCard.append(el(doc, "div", { class: "fated-card-kicker" }, `\u547D\u5B9A\u6218\u672F\u63A7\u5236\u53F0 v${TAVERN_VERSION} \xB7 ${battle ? "BATTLE INIT \xB7 \u5DF2\u8BC6\u522B" : "BATTLE INIT \xB7 \u7B49\u5F85\u626B\u63CF"}`));
@@ -26085,7 +26715,7 @@ ${tag2.textContent || ""}
         });
         toolbar.append(b);
       }
-      const list4 = el(doc, "div");
+      const list4 = el(doc, "div", { class: "fated-card-grid" });
       page.append(list4);
       const entries3 = instanceGroups(config.instances);
       if (!entries3.length) list4.append(el(doc, "p", { class: "fated-mini" }, "\u6682\u65E0\u5B9E\u4F8B\u3002\u6253\u5F00\u6C99\u76D8\u4F1A\u81EA\u52A8\u8BFB\u53D6\u5F53\u524D MVU\u3001char_info \u548C battle_init\u3002"));
@@ -26216,7 +26846,30 @@ ${tag2.textContent || ""}
           previewSink = fn;
         },
         fetchImpl: options.fetch,
-        save: persistSettings
+        save: persistSettings,
+        theme: (() => {
+          try {
+            return storage?.getItem("fated-tactical/theme") || root2.dataset.dlcTheme;
+          } catch (_) {
+            return root2.dataset.dlcTheme;
+          }
+        })(),
+        animation: (() => {
+          try {
+            return storage?.getItem("fated-tactical/anim") || "1";
+          } catch (_) {
+            return "1";
+          }
+        })(),
+        setTheme: (theme) => setTheme(doc, storage, theme),
+        setAnimation: (value) => {
+          const animation = ["0", "0.5", "1", "1.6"].includes(String(value)) ? String(value) : "1";
+          try {
+            storage?.setItem("fated-tactical/anim", animation);
+          } catch (_) {
+          }
+          doc.dispatchEvent(new CustomEvent("fated-tactical:animation-change", { detail: { value: animation } }));
+        }
       };
     }
     async function runNormalize(unitIds = Object.keys(characters), { includeScene = true } = {}) {
@@ -26460,6 +27113,7 @@ ${tag2.textContent || ""}
       const battleCharacters = characters;
       const battleRawWarnings = [...diagnostics.inputWarnings ?? sources.warnings ?? []];
       const target2 = pages.sandbox.querySelector("[data-sandbox-mount]");
+      if (target2) target2.dataset.tavernMode = "true";
       const rebuild = ({ seed }) => {
         const opening = hydrateBaseline(battleInput, { seed });
         const ownBatches = batches(battleInstanceId);
@@ -26494,6 +27148,7 @@ ${tag2.textContent || ""}
       gameMount = (options.mount || mount)(target2, {
         instanceId: battleInstanceId,
         storage,
+        theme: root2.dataset.dlcTheme,
         state,
         openingPreparation: "\u6B63\u5728\u68C0\u67E5\u6807\u51C6\u5316\u72B6\u6001\u2026",
         customBattle: { seed: sources.seed, restart, restoreSaved },

@@ -120,6 +120,7 @@ export const TEMPLATE = `<div class="ft-app" data-busy="false">
       <h3 class="ft-section">显示</h3>
       <label>动画速度 <select id="anim-speed"><option value="1.6">慢（看清每一步）</option><option value="1" selected>标准</option><option value="0.5">快</option><option value="0">关闭</option></select></label>
       <label>面板配色 <select id="theme-select"><option value="amethyst">紫晶</option><option value="night-gold">夜金</option><option value="frost-silver">霜银</option></select></label>
+      <button type="button" class="game-button" data-tavern-only hidden>全局战斗 AI 与结算选项 →</button>
     </div>
   </aside>
 
