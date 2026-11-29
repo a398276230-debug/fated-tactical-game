@@ -7,7 +7,10 @@ import { validVmOpcode } from '../src/core/vm-schema.js';
 import { applyMediumEntry, mediumZone, putMedium, ZONE_MEDIA } from '../src/core/element-media.js';
 import { cellStepCost, hasLOS, reachableCells } from '../src/core/spatial.js';
 
-const host = { log() {}, grantStatus: (state, unit, id) => { unit.statuses[id] = { id }; } };
+import { vmHost } from '../src/core/vm-runtime.js';
+import { stepVM } from '../src/core/tactical-vm.js';
+
+const host = vmHost;
 const place = (state, medium, cells, fields) => putMedium(state, host, { medium, area: { shape: 'cells', cells }, ...fields });
 
 test('physical templates are fallback-only and every medium validates', () => {
@@ -52,16 +55,19 @@ test('media layers crop independently with rank protection and obscure LOS', () 
 
 test('ice step costs apply to ground paths and only ground steps can slip', () => {
   const state = buildScenario('ruins');
-  state.units = {};
+  const from = state.units.swordsman;
+  Object.assign(from, { x: 1, y: 1, stats: { agi: 0 }, statuses: {}, mods: [] });
+  state.units = { [from.id]: from };
   state.covers = {};
   state.rng = 0;
-  const from = { x: 1, y: 1, stats: { agi: 0 }, statuses: {} }, to = { x: 2, y: 1 };
+  const to = { x: 2, y: 1 };
   place(state, 'ice', [to]);
   assert.equal(cellStepCost(state, from, to), 2);
   assert.equal(cellStepCost(state, { ...from, altitude: 1 }, to), 1);
   assert(!reachableCells(state, from, 1).some(at => at.x === to.x && at.y === to.y));
   assert.equal(applyMediumEntry(state, host, null, { ...from, altitude: 1 }, to), false);
   assert.equal(state.rng, 0);
-  assert.equal(applyMediumEntry(state, host, null, from, to), true);
+  assert.equal(applyMediumEntry(state, host, null, from, to), null);
+  stepVM(state, host);
   assert.equal(from.statuses.prone.id, 'prone');
 });

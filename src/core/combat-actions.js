@@ -1844,7 +1844,6 @@ function knockback(state, actor, target, effect) {
     cliffDrop += displacementDrop(state, target, at);
     Object.assign(target, at);
     traversedCells.push(pointAt(state, target));
-    if (applyMediumEntry(state, vmHost, null, target, at)) break;
   }
   if (cliffDrop >= 2 && alive(target)) {
     damageTarget(state, target, actor.id, Math.max(4, cliffDrop * 5), 'true', '坠落');
@@ -1859,6 +1858,7 @@ function knockback(state, actor, target, effect) {
       fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, steps, moveKind: 'push', traversedCells });
   }
   record(state, actor, 'knockback', `${target.name}遭到击退`, { targetId: target.id, from, to });
+  if (steps && alive(target)) applyMediumEntry(state, vmHost, null, target, to);
 }
 
 export function retargetStrike(state, actor, action, target, plan, previous = {}) {
@@ -2092,7 +2092,9 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
     const stepCost = cellStepCost(state, actor, to) * 1000;
     const actualCost = progress.costPermille ?? path.length * 1000;
     if (canStep(state, actor, to) && actualCost + stepCost <= movementBudget(state, actor).remainingPermille) {
-      if (!applyMediumEntry(state, host, frame, actor, to)) {
+      const slipped = applyMediumEntry(state, host, frame, actor, to);
+      if (slipped === null) return false;
+      if (!slipped) {
         actor.facing = signFacing(actor, to);
         Object.assign(actor, pos(to.x, to.y));
         refreshFollowingZones(state, vmHost);
@@ -2155,11 +2157,11 @@ function continueJump(state, actor, plan, progress, host, frame, options) {
   Object.assign(actor, pos(to.x, to.y));
   refreshFollowingZones(state, vmHost);
   const landing = pointAt(state, actor);
-  applyMediumEntry(state, host, frame, actor, landing);
   record(state, actor, 'jump', `${actor.name}纵跃至 (${landing.x}, ${landing.y}, z=${landing.z})`,
     { from, to: landing, path: [landing], steps: plan.steps });
   dispatchVMHook(state, 'after_move', { actorId: actor.id, targetId: actor.id, fromX: from.x, fromY: from.y,
     toX: landing.x, toY: landing.y, moveKind: 'jump', steps: plan.steps, traversedCells: [landing] });
+  applyMediumEntry(state, host, null, actor, landing);
   return false;
 }
 

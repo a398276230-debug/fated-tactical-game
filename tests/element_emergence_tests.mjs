@@ -156,6 +156,27 @@ test('ice costs two movement units and a failed balance roll stops before entry'
   assert.equal(after.rng, rollDie(seed, 20).rng);
 });
 
+for (const immune of [false, true]) test(`ice entry resumes after ${immune ? 'prone immunity' : 'a successful save'}`, () => {
+  const state = fixture();
+  zone(state, 'ice', [point(2)]);
+  const actor = state.units.swordsman;
+  actor.stats.agi = 0;
+  const seed = Array.from({ length: 100 }, (_, i) => i + 1).find(i => rollDie(i, 20).value < 12);
+  state.rng = seed;
+  if (immune) actor.rules = [{ id: 'ignore_slip', hook: 'before_status', filter: "event.statusId == 'prone'",
+    program: [{ op: 'mutate_event', patch: { cancel: true } }] }];
+  else actor.mods = [{ stat: 'checkBonus', flat: 12, when: "event.statusId == 'prone' && event.stat == 'agi'" }];
+  const api = boot(state);
+  api.playAction(step(2));
+  const after = api.getBattleState();
+  assert.deepEqual(standingAt(after, actor.id), point(2));
+  assert.equal(after.units[actor.id].statuses.prone, undefined);
+  assert.equal(after.units[actor.id].moveSpentPermille, 2000);
+  assert.equal(after.rng, rollDie(seed, 20).rng);
+  assert.equal(after.logs.findLast(entry => entry.type === 'save').detail.saved, !immune);
+  assert.equal(after.logs.some(entry => entry.type === 'status_immune' && entry.detail.statusId === 'prone'), immune);
+});
+
 test('water movement applies wet, and grounded travel pays weighted costs', () => {
   const state = fixture();
   zone(state, 'oil', [point(2)]);

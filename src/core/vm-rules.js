@@ -111,6 +111,30 @@ export const ruleOps = {
   },
 };
 
+export function continueEnvironmentalSave({ state, frame, host }) {
+  const { targetId, statusId, stat, label, cell, resumeFrameId } = frame.data;
+  const target = own(state.units, targetId);
+  const child = { ownerId: frame.ownerId, sourceId: frame.sourceId, ruleId: frame.ruleId,
+    carrier: frame.carrier, attribution: frame.attribution, scope: frame.scope, callerId: frame.frameId };
+  if (frame.pc === 0 && stat && live(target)) {
+    frame.pc = 1;
+    pushFrame(state, { ...child, native: 'check', halfAttribute: true, checkLabel: label,
+      data: { kind: 'save', stat, dc: 12, statusId, out: 'saved' } });
+    return;
+  }
+  if (frame.pc < 2 && (!stat || frame.vars.saved === false) && live(target)) {
+    frame.pc = 2;
+    pushFrame(state, { ...child, native: 'apply_status', statusSourceId: frame.sourceId, applicationResult: 'applied',
+      data: { statusId, turns: frame.data.turns ?? 1 } });
+    return;
+  }
+  const slipped = frame.vars.applied === true;
+  const resume = resumeFrameId && state.vm.stack.find(entry => entry.frameId === resumeFrameId);
+  if (resume) resume.mediumResult = slipped;
+  if (cell && slipped) host.log(state, target, 'terrain', `${target.name}在冰面滑倒`, { targetId, ...cell });
+  state.vm.stack.pop();
+}
+
 export function continueCheck({ state, frame, host, context }) {
   const { data: op } = frame;
   if (frame.concentrationSave && (!context.self || !live(context.target))) { state.vm.stack.pop(); return; }
@@ -118,8 +142,10 @@ export function continueCheck({ state, frame, host, context }) {
     const dc = evaluate(op.dc, context, op.kind === 'chance' ? undefined : 10);
     if (op.kind === 'chance' && !Number.isFinite(dc)) host.log(state, context.self, 'warning', '概率判定缺少有效 dc，忽略该检定');
     if (!Number.isFinite(dc)) { state.vm.stack.pop(); return; }
-    frame.eventRef = newEvent(state, { checkKind: op.kind, actorId: context.self.id, targetId: context.target.id,
-      dc, baseDC: dc, stat: Array.isArray(op.stat) ? (op.stat[0] ?? null) : (op.stat ?? null), statusId: op.statusId ?? null, tags: op.tags ?? [] });
+    frame.eventRef = newEvent(state, { checkKind: op.kind,
+      actorId: frame.halfAttribute ? frame.sourceId : context.self.id, targetId: context.target.id,
+      dc, baseDC: dc, stat: Array.isArray(op.stat) ? (op.stat[0] ?? null) : (op.stat ?? null), statusId: op.statusId ?? null,
+      tags: op.tags ?? (frame.halfAttribute ? host.statusTemplate(state, op.statusId)?.tags : null) ?? [] });
     frame.pc++;
     scheduleHooks(state, frame, 'before_check', frame.eventRef, host);
     return;
@@ -167,11 +193,12 @@ export function continueCheck({ state, frame, host, context }) {
       const defenderStat = op.defenderStat ?? key;
       const defenderEvent = { ...event, stat: defenderStat ?? null };
       const checkBonus = host.checkBonus?.(state, subject, checkEvent) ?? 0;
-      const total = roll + (key ? stat(subject, key) : 0) + checkBonus + (event.bonusDelta ?? 0);
+      const attribute = key ? stat(subject, key) : 0;
+      const total = roll + (frame.halfAttribute ? Math.floor(attribute / 2) : attribute) + checkBonus + (event.bonusDelta ?? 0);
       const difficulty = kind === 'contest' ? defenderRoll + stat(context.target, defenderStat)
         + (host.checkBonus?.(state, context.target, defenderEvent) ?? 0) + (host.resistBonus?.(state, context.target, defenderEvent) ?? 0)
         - (host.dcBonus?.(state, context.self, checkEvent) ?? 0)
-        : event.dc + (event.dcDelta ?? 0) + (host.dcBonus?.(state, context.self, checkEvent) ?? 0);
+        : event.dc + (event.dcDelta ?? 0) + (event.actorId ? host.dcBonus?.(state, context.self, checkEvent) ?? 0 : 0);
       const passed = kind === 'chance' ? roll <= difficulty : total >= difficulty;
       return { roll, total, difficulty, passed };
     });
@@ -188,7 +215,7 @@ export function continueCheck({ state, frame, host, context }) {
     Object.assign(event, { stat: stats[0] ?? null, roll, total, dc, finalDC: dc, passed, rating: CHECK_TIERS[idx] });
     const verdict = passed ? '成功' : '失败';
     const label = { save: '豁免', chance: '概率判定', d20: '检定', contest: '对抗检定', attack: '攻击检定' }[kind];
-    const text = `${subject.name}${label}${verdict}（${outcomes.map(outcome => kind === 'chance'
+    const text = `${subject.name}${frame.checkLabel ?? ''}${label}${verdict}（${outcomes.map(outcome => kind === 'chance'
       ? `d100 掷出 ${outcome.roll}，阈值 ${outcome.difficulty}`
       : `d20 掷出 ${outcome.roll}，合计 ${outcome.total} 对 ${outcome.difficulty}`).join('；')}）`;
     const targetId = context.target.id;
@@ -198,7 +225,8 @@ export function continueCheck({ state, frame, host, context }) {
         saveTotal: outcome.total, saveDC: outcome.difficulty, saved: outcome.passed,
       }));
       const detail = checks.length > 1 ? { checks, mode: op.mode ?? 'all' } : checks[0];
-      host.log(state, subject, 'save', text, { targetId, ...detail, saved: passed });
+      host.log(state, subject, 'save', text, { targetId, ...detail, saved: passed,
+        ...(frame.checkLabel && { sourceName: frame.checkLabel, statusId: op.statusId }) });
     } else {
       host.log(state, subject, 'vm_check', text, { targetId, kind, outcomes, success: passed });
     }
@@ -226,7 +254,8 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
   const template = host.statusTemplate?.(state, op.statusId);
   if (!target || !template) { state.vm.stack.pop(); return; }
   if (frame.pc === 0) {
-    frame.awaitEvent = newEvent(state, { actorId: context.self?.id ?? null, targetId: target.id, statusId: op.statusId,
+    frame.awaitEvent = newEvent(state, { actorId: Object.hasOwn(frame, 'statusSourceId') ? frame.statusSourceId : context.self?.id ?? null,
+      targetId: target.id, statusId: op.statusId,
       tags: template.tags ?? [], category: template.category ?? 'special', tier: template.tier ?? 1 });
     frame.pc++;
     scheduleHooks(state, frame, 'before_status', frame.awaitEvent, host);
@@ -256,7 +285,8 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     if (!live(target)) return;
     const evaluatedVars = Object.fromEntries(Object.entries(op.vars ?? {}).map(([key, value]) => [key, typeof value === 'string' && !validExpr(value) ? value : evaluateExpr(value, context)]).filter(([, value]) => value !== null));
     const lifecycle = effectLifecycle(state, frame, context.event, op, template);
-    const sourceId = lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
+    const sourceId = Object.hasOwn(frame, 'statusSourceId') ? frame.statusSourceId
+      : lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
     const result = resolveStatusApplication(state, target, op.statusId, {
       ...op, ...lifecycle, vars: evaluatedVars, contextVars: context.vars, sourceId: sourceId ?? null, sourceCarrier: frame.carrier ?? null,
       effectiveTier: context.effectiveTier,
@@ -279,6 +309,7 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     if (displaced?.pools) status.pools = displaced.pools;
     else delete status.pools;
     target.statuses[op.statusId] = status;
+    output(state, frame, frame.applicationResult, true);
     host.log(state, context.self, 'status', `${target.name}获得${status.name}（${status.stacks}层）`, host.statusLogDetail(target, status));
     if (hasActiveConcentration(state, target.id) && unitSkipped(state, target)) {
       frame.notifyAfterConcentrationBreak = true;

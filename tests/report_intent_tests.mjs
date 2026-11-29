@@ -205,6 +205,42 @@ test('VM 状态与护盾记录施加当时的数值，同名单位各用自己�
   assert.doesNotMatch(report, /同名\([^)]+\)\(/);
 });
 
+test('先攻重排战报列出新顺序并呈现修正结束', () => {
+  const state = buildScenario('ruins');
+  const { swordsman, scout } = state.units;
+  swordsman.name = scout.name = '同名棋子';
+  beginBattle(state);
+  const opening = state.order.slice();
+  state.units[opening.at(-1)].mods = [{ stat: 'initiativeFlat', flat: 100, when: 'round == 2' }];
+  const api = createGameAPI();
+  api.createBattle({ kind: 'custom_state', state });
+  const orders = [];
+  for (const round of [2, 3]) {
+    for (let i = 0; i < opening.length; i++) api.playAction({ type: 'end' });
+    const battle = api.getBattleState();
+    assert.equal(battle.round, round);
+    orders.push(battle.order);
+  }
+  assert.equal(orders[0][0], opening.at(-1));
+  assert.notEqual(orders[1][0], opening.at(-1));
+  const report = api.exportBattleReport();
+  const text = api.exportBattleReportText();
+  for (const [round, modified, order] of [[2, true, orders[0]], [3, false, orders[1]]]) {
+    const event = report.rounds.find(row => row.round === round).events.find(row => row.type === 'initiative_order');
+    assert.deepEqual(event.detail, { modified, order });
+    const labels = order.map(id => {
+      const { x, y, z } = event.positions[id];
+      const unit = state.units[id];
+      return `${unit.name}${unit.name === '同名棋子' ? `〔${id}〕` : ''}(${x}, ${y}, z=${z})`;
+    });
+    assert.ok(text.includes(`  - ${event.text}\n  - 新顺序：${labels.join(' → ')}`));
+  }
+  const ended = formatBattleReportText({ ...report, rounds: [{ round: 3, events: [{
+    type: 'initiative_order', text: '先攻修正结束', detail: { modified: false, order: opening },
+  }] }] });
+  assert.ok(ended.includes('先攻修正结束\n  - 新顺序：'));
+});
+
 test('同名单位在同格战报中仍用稳定 ID 区分', () => {
   const report = formatBattleReportText({ title: '同名测试', units: [
     { id: 'e1', name: '刺壳寄居蟹', x: 2, y: 2, z: 0 },

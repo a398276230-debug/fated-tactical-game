@@ -184,6 +184,10 @@ export function formatBattleReportText(report, unitNames = {}) {
         case 'initiative':
           rows.push(`确定先攻次序：${detail.initiative.map(u => name(event, u.unitId)).join(' → ')}`);
           break;
+        case 'initiative_order':
+          rows.push(text);
+          if (detail.order?.length) rows.push(`新顺序：${detail.order.map(id => name(event, id)).join(' → ')}`);
+          break;
         case 'turn':
           turn = { text: replaceUnitNames(event, text), actor, parts: [] }; rows.push(turn);
           break;

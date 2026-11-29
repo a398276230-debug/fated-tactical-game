@@ -697,14 +697,20 @@ function putMedium(state, host, zone, rank = mediumRank(zone)) {
   return incoming;
 }
 function applyMediumEntry(state, host, frame, unit, to) {
+  if (frame && Object.hasOwn(frame, "mediumResult")) {
+    const slipped = frame.mediumResult;
+    delete frame.mediumResult;
+    return slipped;
+  }
   if (!physicsEnabled(state) || unit.altitude > 0 || !Object.values(state.zones ?? {}).some((zone) => isMedium(zone) && zone.medium === "ice" && zoneContains(state, zone, { x: to.x, y: to.y }))) return false;
-  const roll = rollDie(state.rng, 20);
-  state.rng = roll.rng;
-  const total2 = roll.value + Math.floor((unit.stats?.agi ?? 0) / 2);
-  if (total2 >= 12) return false;
-  host.grantStatus(state, unit, "prone", { remainingTurns: 1 });
-  host.log(state, unit, "terrain", `${unit.name}\u5728\u51B0\u9762\u6ED1\u5012`, { targetId: unit.id, x: to.x, y: to.y, roll: roll.value, total: total2 });
-  return true;
+  host.environmentalSave(state, null, unit, {
+    statusId: "prone",
+    stat: "agi",
+    label: "\u51B0\u9762\u5E73\u8861",
+    cell: { x: to.x, y: to.y },
+    resumeFrameId: frame?.frameId
+  });
+  return null;
 }
 
 // src/core/util.js
@@ -3601,13 +3607,20 @@ function continueMove({ state, frame, host, context }) {
     state.vm.stack.pop();
     return;
   }
-  const unit = own7(state.units, unitIds[frame.pc++]);
+  const unit = own7(state.units, unitIds[frame.pc]);
   const forced = op.mode === "push" || op.mode === "pull" || op.mode === "step" && op.ignoreLocks;
-  if (!live(unit) || !forced && aggregateModifiers(state, unit.id).locks.move) return;
+  frame.pc++;
+  const resumed = frame.moveProgress;
+  delete frame.moveProgress;
+  if (!unit || !resumed && (!live(unit) || !forced && aggregateModifiers(state, unit.id).locks.move)) return;
   const scope = { ...context, target: unit };
-  const from = at(state, unit);
-  const path2 = [];
-  let collision, cliffDrop = 0;
+  const from = resumed?.from ?? at(state, unit);
+  const path2 = resumed?.path ?? [];
+  let collision, cliffDrop = resumed?.cliffDrop ?? 0;
+  const pause = (extra) => {
+    frame.pc--;
+    frame.moveProgress = { from, path: path2, cliffDrop, ...extra };
+  };
   if (op.mode === "altitude") {
     const delta2 = op.deltaZ === void 0 ? 3 : evaluateExpr(op.deltaZ, scope);
     if (!op.land && !Number.isFinite(delta2)) return;
@@ -3615,24 +3628,39 @@ function continueMove({ state, frame, host, context }) {
     if (altitude === (unit.altitude ?? 0) || altitude > (unit.altitude ?? 0) && aggregateModifiers(state, unit.id).locks.fly) return;
     unit.altitude = altitude;
   } else if (op.mode === "step") {
-    const to = resolvePoint(op.to, scope);
-    const distance2 = moveDistance(state, frame, scope, op);
-    if (!point3(to) || !Number.isFinite(distance2)) return;
-    const steps = findPath(state, unit, to, Math.floor(distance2));
+    let steps = resumed?.steps;
+    if (!steps) {
+      const to = resolvePoint(op.to, scope);
+      const distance2 = moveDistance(state, frame, scope, op);
+      if (!point3(to) || !Number.isFinite(distance2)) return;
+      steps = findPath(state, unit, to, Math.floor(distance2));
+    }
     if (!steps?.length) return;
-    for (const step of steps) {
-      if (applyMediumEntry(state, host, frame, unit, step)) break;
+    for (let i = path2.length; i < steps.length; i++) {
+      const step = steps[i];
+      if (!live(unit)) break;
+      const slipped = applyMediumEntry(state, host, frame, unit, step);
+      if (slipped === null) {
+        pause({ steps });
+        return;
+      }
+      if (slipped || !canStep(state, unit, step) || !forced && aggregateModifiers(state, unit.id).locks.move) break;
       Object.assign(unit, xy(step));
       path2.push(step);
     }
     if (!path2.length) return;
   } else {
-    const origin = op.to === void 0 ? context.self ?? context.source : resolvePoint(op.to, scope);
-    const distance2 = moveDistance(state, frame, scope, op);
-    if (!point3(origin) || !Number.isFinite(distance2)) return;
-    const away = facingToward(origin, unit);
-    if (!away.some(Boolean)) return;
-    for (let step = 0; step < Math.floor(distance2); step++) {
+    let { origin, distance: distance2, away } = resumed ?? {};
+    if (!resumed) {
+      const pointFrom = op.to === void 0 ? context.self ?? context.source : resolvePoint(op.to, scope);
+      distance2 = moveDistance(state, frame, scope, op);
+      if (!point3(pointFrom) || !Number.isFinite(distance2)) return;
+      origin = xy(pointFrom);
+      away = facingToward(origin, unit);
+      if (!away.some(Boolean)) return;
+    }
+    const slipped = resumed && applyMediumEntry(state, host, frame, unit, unit);
+    for (let step = path2.length; !slipped && live(unit) && step < Math.floor(distance2); step++) {
       const [dx, dy] = op.mode === "push" ? away : facingToward(unit, origin);
       if (!dx && !dy) break;
       const next = { x: unit.x + dx, y: unit.y + dy, altitude: unit.altitude ?? 0 };
@@ -3644,7 +3672,10 @@ function continueMove({ state, frame, host, context }) {
       cliffDrop += displacementDrop(state, unit, next);
       Object.assign(unit, xy(next));
       path2.push(at(state, unit));
-      if (forced && applyMediumEntry(state, host, frame, unit, next)) break;
+      if (forced && applyMediumEntry(state, host, frame, unit, next) === null) {
+        pause({ origin, distance: distance2, away });
+        return;
+      }
     }
     if (!path2.length && !collision) return;
   }
@@ -4642,6 +4673,46 @@ var ruleOps = {
     }
   }
 };
+function continueEnvironmentalSave({ state, frame, host }) {
+  const { targetId, statusId: statusId3, stat: stat3, label, cell, resumeFrameId } = frame.data;
+  const target2 = own10(state.units, targetId);
+  const child = {
+    ownerId: frame.ownerId,
+    sourceId: frame.sourceId,
+    ruleId: frame.ruleId,
+    carrier: frame.carrier,
+    attribution: frame.attribution,
+    scope: frame.scope,
+    callerId: frame.frameId
+  };
+  if (frame.pc === 0 && stat3 && live2(target2)) {
+    frame.pc = 1;
+    pushFrame(state, {
+      ...child,
+      native: "check",
+      halfAttribute: true,
+      checkLabel: label,
+      data: { kind: "save", stat: stat3, dc: 12, statusId: statusId3, out: "saved" }
+    });
+    return;
+  }
+  if (frame.pc < 2 && (!stat3 || frame.vars.saved === false) && live2(target2)) {
+    frame.pc = 2;
+    pushFrame(state, {
+      ...child,
+      native: "apply_status",
+      statusSourceId: frame.sourceId,
+      applicationResult: "applied",
+      data: { statusId: statusId3, turns: frame.data.turns ?? 1 }
+    });
+    return;
+  }
+  const slipped = frame.vars.applied === true;
+  const resume = resumeFrameId && state.vm.stack.find((entry2) => entry2.frameId === resumeFrameId);
+  if (resume) resume.mediumResult = slipped;
+  if (cell && slipped) host.log(state, target2, "terrain", `${target2.name}\u5728\u51B0\u9762\u6ED1\u5012`, { targetId, ...cell });
+  state.vm.stack.pop();
+}
 function continueCheck({ state, frame, host, context }) {
   const { data: op } = frame;
   if (frame.concentrationSave && (!context.self || !live2(context.target))) {
@@ -4657,13 +4728,13 @@ function continueCheck({ state, frame, host, context }) {
     }
     frame.eventRef = newEvent(state, {
       checkKind: op.kind,
-      actorId: context.self.id,
+      actorId: frame.halfAttribute ? frame.sourceId : context.self.id,
       targetId: context.target.id,
       dc,
       baseDC: dc,
       stat: Array.isArray(op.stat) ? op.stat[0] ?? null : op.stat ?? null,
       statusId: op.statusId ?? null,
-      tags: op.tags ?? []
+      tags: op.tags ?? (frame.halfAttribute ? host.statusTemplate(state, op.statusId)?.tags : null) ?? []
     });
     frame.pc++;
     scheduleHooks(state, frame, "before_check", frame.eventRef, host);
@@ -4715,8 +4786,9 @@ function continueCheck({ state, frame, host, context }) {
       const defenderStat = op.defenderStat ?? key5;
       const defenderEvent = { ...event, stat: defenderStat ?? null };
       const checkBonus = host.checkBonus?.(state, subject2, checkEvent) ?? 0;
-      const total3 = roll2 + (key5 ? stat3(subject2, key5) : 0) + checkBonus + (event.bonusDelta ?? 0);
-      const difficulty = kind === "contest" ? defenderRoll + stat3(context.target, defenderStat) + (host.checkBonus?.(state, context.target, defenderEvent) ?? 0) + (host.resistBonus?.(state, context.target, defenderEvent) ?? 0) - (host.dcBonus?.(state, context.self, checkEvent) ?? 0) : event.dc + (event.dcDelta ?? 0) + (host.dcBonus?.(state, context.self, checkEvent) ?? 0);
+      const attribute2 = key5 ? stat3(subject2, key5) : 0;
+      const total3 = roll2 + (frame.halfAttribute ? Math.floor(attribute2 / 2) : attribute2) + checkBonus + (event.bonusDelta ?? 0);
+      const difficulty = kind === "contest" ? defenderRoll + stat3(context.target, defenderStat) + (host.checkBonus?.(state, context.target, defenderEvent) ?? 0) + (host.resistBonus?.(state, context.target, defenderEvent) ?? 0) - (host.dcBonus?.(state, context.self, checkEvent) ?? 0) : event.dc + (event.dcDelta ?? 0) + (event.actorId ? host.dcBonus?.(state, context.self, checkEvent) ?? 0 : 0);
       const passed2 = kind === "chance" ? roll2 <= difficulty : total3 >= difficulty;
       return { roll: roll2, total: total3, difficulty, passed: passed2 };
     });
@@ -4732,7 +4804,7 @@ function continueCheck({ state, frame, host, context }) {
     Object.assign(event, { stat: stats[0] ?? null, roll, total: total2, dc, finalDC: dc, passed, rating: CHECK_TIERS[idx] });
     const verdict = passed ? "\u6210\u529F" : "\u5931\u8D25";
     const label = { save: "\u8C41\u514D", chance: "\u6982\u7387\u5224\u5B9A", d20: "\u68C0\u5B9A", contest: "\u5BF9\u6297\u68C0\u5B9A", attack: "\u653B\u51FB\u68C0\u5B9A" }[kind];
-    const text8 = `${subject2.name}${label}${verdict}\uFF08${outcomes.map((outcome) => kind === "chance" ? `d100 \u63B7\u51FA ${outcome.roll}\uFF0C\u9608\u503C ${outcome.difficulty}` : `d20 \u63B7\u51FA ${outcome.roll}\uFF0C\u5408\u8BA1 ${outcome.total} \u5BF9 ${outcome.difficulty}`).join("\uFF1B")}\uFF09`;
+    const text8 = `${subject2.name}${frame.checkLabel ?? ""}${label}${verdict}\uFF08${outcomes.map((outcome) => kind === "chance" ? `d100 \u63B7\u51FA ${outcome.roll}\uFF0C\u9608\u503C ${outcome.difficulty}` : `d20 \u63B7\u51FA ${outcome.roll}\uFF0C\u5408\u8BA1 ${outcome.total} \u5BF9 ${outcome.difficulty}`).join("\uFF1B")}\uFF09`;
     const targetId = context.target.id;
     if (kind === "save") {
       const checks2 = outcomes.map((outcome, index) => ({
@@ -4744,7 +4816,12 @@ function continueCheck({ state, frame, host, context }) {
         saved: outcome.passed
       }));
       const detail = checks2.length > 1 ? { checks: checks2, mode: op.mode ?? "all" } : checks2[0];
-      host.log(state, subject2, "save", text8, { targetId, ...detail, saved: passed });
+      host.log(state, subject2, "save", text8, {
+        targetId,
+        ...detail,
+        saved: passed,
+        ...frame.checkLabel && { sourceName: frame.checkLabel, statusId: op.statusId }
+      });
     } else {
       host.log(state, subject2, "vm_check", text8, { targetId, kind, outcomes, success: passed });
     }
@@ -4784,7 +4861,7 @@ function continueApplyStatus({ state, frame, host, context, options }) {
   }
   if (frame.pc === 0) {
     frame.awaitEvent = newEvent(state, {
-      actorId: context.self?.id ?? null,
+      actorId: Object.hasOwn(frame, "statusSourceId") ? frame.statusSourceId : context.self?.id ?? null,
       targetId: target2.id,
       statusId: op.statusId,
       tags: template.tags ?? [],
@@ -4822,7 +4899,7 @@ function continueApplyStatus({ state, frame, host, context, options }) {
     if (!live2(target2)) return;
     const evaluatedVars = Object.fromEntries(Object.entries(op.vars ?? {}).map(([key5, value]) => [key5, typeof value === "string" && !validExpr(value) ? value : evaluateExpr(value, context)]).filter(([, value]) => value !== null));
     const lifecycle = effectLifecycle(state, frame, context.event, op, template);
-    const sourceId2 = lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
+    const sourceId2 = Object.hasOwn(frame, "statusSourceId") ? frame.statusSourceId : lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
     const result = resolveStatusApplication(state, target2, op.statusId, {
       ...op,
       ...lifecycle,
@@ -4853,6 +4930,7 @@ function continueApplyStatus({ state, frame, host, context, options }) {
     if (displaced?.pools) status.pools = displaced.pools;
     else delete status.pools;
     target2.statuses[op.statusId] = status;
+    output(state, frame, frame.applicationResult, true);
     host.log(state, context.self, "status", `${target2.name}\u83B7\u5F97${status.name}\uFF08${status.stacks}\u5C42\uFF09`, host.statusLogDetail(target2, status));
     if (hasActiveConcentration(state, target2.id) && unitSkipped(state, target2)) {
       frame.notifyAfterConcentrationBreak = true;
@@ -5754,26 +5832,13 @@ function continueSpatialImpulse({ state, host, frame }) {
   if (!alive4(target2)) return;
   if (effect.op === "damage") scheduleCommit(state, frame, effect);
   else if (effect.op === "status") {
-    if (effect.turns > 0) host.grantStatus(state, target2, effect.statusId, { sourceId: frame.sourceId, remainingTurns: effect.turns });
+    if (effect.turns > 0) host.environmentalSave(state, frame, target2, { statusId: effect.statusId, turns: effect.turns });
     else {
       const status = get(target2.statuses, effect.statusId);
       if (status) removeStatus(state, target2, status, "elemental_reaction", actor, host, frame);
     }
   } else if (effect.op === "shock" && (effect.inWater || get(target2.statuses, "wet"))) {
-    const roll = rollDie(state.rng, 20);
-    state.rng = roll.rng;
-    const bonus = Math.floor((target2.stats?.con ?? 0) / 2);
-    const total2 = roll.value + bonus, success = total2 >= 12;
-    host.log(state, actor, "save", `${target2.name}${success ? "\u62B5\u6297\u4E86" : "\u672A\u62B5\u6297"}\u9EBB\u75F9`, {
-      targetId: target2.id,
-      saveStat: "con",
-      saveRoll: roll.value,
-      saveBonus: bonus,
-      saveTotal: total2,
-      saveDC: 12,
-      saved: success
-    });
-    if (!success) host.grantStatus(state, target2, "stun", { sourceId: frame.sourceId, remainingTurns: 1 });
+    host.environmentalSave(state, frame, target2, { statusId: "stun", stat: "con", label: "\u5BFC\u7535\u9EBB\u75F9" });
   }
 }
 
@@ -6159,6 +6224,7 @@ var handlers = {
   remove_status: continueRemoveStatus,
   ...spatialContinuations,
   spatial_impulse: continueSpatialImpulse,
+  environment_save: continueEnvironmentalSave,
   strike: continueStrike,
   round: continueRound
 };
@@ -6241,6 +6307,19 @@ function commitVMEffect(state, data) {
 var vmHost = {
   grantStatus,
   coverDamage,
+  environmentalSave(state, parent, target2, options) {
+    const sourceId2 = own13(state.units, parent?.sourceId)?.id ?? null;
+    pushFrame(state, {
+      native: "environment_save",
+      ownerId: sourceId2 ?? target2.id,
+      sourceId: sourceId2,
+      ruleId: parent?.ruleId ?? null,
+      carrier: parent?.carrier ?? null,
+      attribution: parent?.attribution ?? null,
+      scope: { target: { type: "unit", id: target2.id } },
+      data: { targetId: target2.id, ...options }
+    });
+  },
   ops: { ...ruleOps, ...commitOps, ...spatialOps, perform },
   log: recordVM,
   isAI: isAiControlled,
@@ -8651,7 +8730,6 @@ function knockback(state, actor, target2, effect) {
     cliffDrop += displacementDrop(state, target2, at3);
     Object.assign(target2, at3);
     traversedCells.push(pointAt(state, target2));
-    if (applyMediumEntry(state, vmHost, null, target2, at3)) break;
   }
   if (cliffDrop >= 2 && alive5(target2)) {
     damageTarget(state, target2, actor.id, Math.max(4, cliffDrop * 5), "true", "\u5760\u843D");
@@ -8675,6 +8753,7 @@ function knockback(state, actor, target2, effect) {
     });
   }
   record(state, actor, "knockback", `${target2.name}\u906D\u5230\u51FB\u9000`, { targetId: target2.id, from, to });
+  if (steps && alive5(target2)) applyMediumEntry(state, vmHost, null, target2, to);
 }
 function retargetStrike(state, actor, action, target2, plan, previous = {}) {
   const weapon2 = action.type === "attack" ? weaponInfo(state, actor) : null;
@@ -9007,7 +9086,9 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
     const stepCost = cellStepCost(state, actor, to) * 1e3;
     const actualCost = progress.costPermille ?? path2.length * 1e3;
     if (canStep(state, actor, to) && actualCost + stepCost <= movementBudget(state, actor).remainingPermille) {
-      if (!applyMediumEntry(state, host, frame, actor, to)) {
+      const slipped = applyMediumEntry(state, host, frame, actor, to);
+      if (slipped === null) return false;
+      if (!slipped) {
         actor.facing = facingToward(actor, to);
         Object.assign(actor, pos(to.x, to.y));
         refreshFollowingZones(state, vmHost);
@@ -9088,7 +9169,6 @@ function continueJump(state, actor, plan, progress, host, frame, options) {
   Object.assign(actor, pos(to.x, to.y));
   refreshFollowingZones(state, vmHost);
   const landing = pointAt(state, actor);
-  applyMediumEntry(state, host, frame, actor, landing);
   record(
     state,
     actor,
@@ -9107,6 +9187,7 @@ function continueJump(state, actor, plan, progress, host, frame, options) {
     steps: plan.steps,
     traversedCells: [landing]
   });
+  applyMediumEntry(state, host, null, actor, landing);
   return false;
 }
 function launchOpportunity(state, { unit, weapon: weapon2 }, mover, to, host) {
@@ -11745,6 +11826,10 @@ function formatBattleReportText(report, unitNames = {}) {
       switch (type) {
         case "initiative":
           rows2.push(`\u786E\u5B9A\u5148\u653B\u6B21\u5E8F\uFF1A${detail.initiative.map((u) => name(event, u.unitId)).join(" \u2192 ")}`);
+          break;
+        case "initiative_order":
+          rows2.push(text8);
+          if (detail.order?.length) rows2.push(`\u65B0\u987A\u5E8F\uFF1A${detail.order.map((id3) => name(event, id3)).join(" \u2192 ")}`);
           break;
         case "turn":
           turn = { text: replaceUnitNames(event, text8), actor, parts: [] };

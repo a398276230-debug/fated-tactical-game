@@ -3,7 +3,7 @@ import { answerVM, newEvent, newVM, pushFrame, scheduleHooks, stepVM } from './t
 import { aggregateModifiers, applyStatMod, collectRules, carrierScope, eventOwners } from './vm-carriers.js';
 import { isStatusImmune } from './vm-immunity.js';
 import { commitOps, continueCommit, continueLethal, scheduleCommit } from './vm-commit.js';
-import { continueApplyStatus, continueCheck, continueRemoveStatus, removeStatus, ruleOps } from './vm-rules.js';
+import { continueApplyStatus, continueCheck, continueRemoveStatus, continueEnvironmentalSave, removeStatus, ruleOps } from './vm-rules.js';
 import { continueAction, perform, queueVMAction } from './vm-action.js';
 import { createPool, getPool, initializeUnitPools, poolNumber, syncUnitPools, updatePoolCurrent } from './vm-pools.js';
 import { spatialOps, spatialContinuations, refreshFollowingZones, expireSpatialEffects } from './vm-spatial-ops.js';
@@ -33,6 +33,7 @@ const handlers = {
   apply_status: continueApplyStatus, remove_status: continueRemoveStatus,
   ...spatialContinuations,
   spatial_impulse: continueSpatialImpulse,
+  environment_save: continueEnvironmentalSave,
   strike: continueStrike,
   round: continueRound,
 };
@@ -118,6 +119,12 @@ export function commitVMEffect(state, data) {
 
 export const vmHost = {
   grantStatus, coverDamage,
+  environmentalSave(state, parent, target, options) {
+    const sourceId = own(state.units, parent?.sourceId)?.id ?? null;
+    pushFrame(state, { native: 'environment_save', ownerId: sourceId ?? target.id, sourceId,
+      ruleId: parent?.ruleId ?? null, carrier: parent?.carrier ?? null, attribution: parent?.attribution ?? null,
+      scope: { target: { type: 'unit', id: target.id } }, data: { targetId: target.id, ...options } });
+  },
   ops: { ...ruleOps, ...commitOps, ...spatialOps, perform },
   log: recordVM,
   isAI: isAiControlled,

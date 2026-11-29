@@ -1,5 +1,4 @@
 import { isMedium, mediaCells, mediumRank, mediumZone, physicsEnabled, putMedium, removeMediumCells } from './element-media.js';
-import { rollDie } from './rng.js';
 import { aoeCells, distance3D, isGround } from './spatial.js';
 import { pushFrame } from './tactical-vm.js';
 import { scheduleCommit } from './vm-commit.js';
@@ -379,19 +378,12 @@ export function continueSpatialImpulse({ state, host, frame }) {
   if (!alive(target)) return;
   if (effect.op === 'damage') scheduleCommit(state, frame, effect);
   else if (effect.op === 'status') {
-    if (effect.turns > 0) host.grantStatus(state, target, effect.statusId, { sourceId: frame.sourceId, remainingTurns: effect.turns });
+    if (effect.turns > 0) host.environmentalSave(state, frame, target, { statusId: effect.statusId, turns: effect.turns });
     else {
       const status = get(target.statuses, effect.statusId);
       if (status) removeStatus(state, target, status, 'elemental_reaction', actor, host, frame);
     }
   } else if (effect.op === 'shock' && (effect.inWater || get(target.statuses, 'wet'))) {
-    const roll = rollDie(state.rng, 20);
-    state.rng = roll.rng;
-    const bonus = Math.floor((target.stats?.con ?? 0) / 2);
-    const total = roll.value + bonus, success = total >= 12;
-    host.log(state, actor, 'save', `${target.name}${success ? '抵抗了' : '未抵抗'}麻痹`, {
-      targetId: target.id, saveStat: 'con', saveRoll: roll.value, saveBonus: bonus, saveTotal: total, saveDC: 12, saved: success,
-    });
-    if (!success) host.grantStatus(state, target, 'stun', { sourceId: frame.sourceId, remainingTurns: 1 });
+    host.environmentalSave(state, frame, target, { statusId: 'stun', stat: 'con', label: '导电麻痹' });
   }
 }

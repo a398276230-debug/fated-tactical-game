@@ -159,13 +159,20 @@ function move(env) {
 function continueMove({ state, frame, host, context }) {
   const { op, unitIds } = frame.data;
   if (frame.pc >= unitIds.length) { state.vm.stack.pop(); return; }
-  const unit = own(state.units, unitIds[frame.pc++]);
+  const unit = own(state.units, unitIds[frame.pc]);
   const forced = op.mode === 'push' || op.mode === 'pull' || op.mode === 'step' && op.ignoreLocks;
-  if (!live(unit) || (!forced && aggregateModifiers(state, unit.id).locks.move)) return;
+  frame.pc++;
+  const resumed = frame.moveProgress;
+  delete frame.moveProgress;
+  if (!unit || (!resumed && (!live(unit) || (!forced && aggregateModifiers(state, unit.id).locks.move)))) return;
   const scope = { ...context, target: unit };
-  const from = at(state, unit);
-  const path = [];
-  let collision, cliffDrop = 0;
+  const from = resumed?.from ?? at(state, unit);
+  const path = resumed?.path ?? [];
+  let collision, cliffDrop = resumed?.cliffDrop ?? 0;
+  const pause = extra => {
+    frame.pc--;
+    frame.moveProgress = { from, path, cliffDrop, ...extra };
+  };
   if (op.mode === 'altitude') {
     const delta = op.deltaZ === undefined ? 3 : evaluateExpr(op.deltaZ, scope);
     if (!op.land && !Number.isFinite(delta)) return;
@@ -173,24 +180,36 @@ function continueMove({ state, frame, host, context }) {
     if (altitude === (unit.altitude ?? 0) || altitude > (unit.altitude ?? 0) && aggregateModifiers(state, unit.id).locks.fly) return;
     unit.altitude = altitude;
   } else if (op.mode === 'step') {
-    const to = resolvePoint(op.to, scope);
-    const distance = moveDistance(state, frame, scope, op);
-    if (!point(to) || !Number.isFinite(distance)) return;
-    const steps = findPath(state, unit, to, Math.floor(distance));
+    let steps = resumed?.steps;
+    if (!steps) {
+      const to = resolvePoint(op.to, scope);
+      const distance = moveDistance(state, frame, scope, op);
+      if (!point(to) || !Number.isFinite(distance)) return;
+      steps = findPath(state, unit, to, Math.floor(distance));
+    }
     if (!steps?.length) return;
-    for (const step of steps) {
-      if (applyMediumEntry(state, host, frame, unit, step)) break;
+    for (let i = path.length; i < steps.length; i++) {
+      const step = steps[i];
+      if (!live(unit)) break;
+      const slipped = applyMediumEntry(state, host, frame, unit, step);
+      if (slipped === null) { pause({ steps }); return; }
+      if (slipped || !canStep(state, unit, step) || (!forced && aggregateModifiers(state, unit.id).locks.move)) break;
       Object.assign(unit, xy(step));
       path.push(step);
     }
     if (!path.length) return;
   } else {
-    const origin = op.to === undefined ? context.self ?? context.source : resolvePoint(op.to, scope);
-    const distance = moveDistance(state, frame, scope, op);
-    if (!point(origin) || !Number.isFinite(distance)) return;
-    const away = facingToward(origin, unit);
-    if (!away.some(Boolean)) return;
-    for (let step = 0; step < Math.floor(distance); step++) {
+    let { origin, distance, away } = resumed ?? {};
+    if (!resumed) {
+      const pointFrom = op.to === undefined ? context.self ?? context.source : resolvePoint(op.to, scope);
+      distance = moveDistance(state, frame, scope, op);
+      if (!point(pointFrom) || !Number.isFinite(distance)) return;
+      origin = xy(pointFrom);
+      away = facingToward(origin, unit);
+      if (!away.some(Boolean)) return;
+    }
+    const slipped = resumed && applyMediumEntry(state, host, frame, unit, unit);
+    for (let step = path.length; !slipped && live(unit) && step < Math.floor(distance); step++) {
       const [dx, dy] = op.mode === 'push' ? away : facingToward(unit, origin);
       if (!dx && !dy) break;
       const next = { x: unit.x + dx, y: unit.y + dy, altitude: unit.altitude ?? 0 };
@@ -199,7 +218,7 @@ function continueMove({ state, frame, host, context }) {
       cliffDrop += displacementDrop(state, unit, next);
       Object.assign(unit, xy(next));
       path.push(at(state, unit));
-      if (forced && applyMediumEntry(state, host, frame, unit, next)) break;
+      if (forced && applyMediumEntry(state, host, frame, unit, next) === null) { pause({ origin, distance, away }); return; }
     }
     if (!path.length && !collision) return;
   }

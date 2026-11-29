@@ -1,5 +1,4 @@
 import { isGround, zoneContains } from './spatial.js';
-import { rollDie } from './rng.js';
 
 export const ZONE_LAYERS = Object.freeze(['surface', 'cloud']);
 export const SURFACE_MEDIA = Object.freeze(['water', 'ice', 'oil', 'fire', 'acid', 'electrified_water']);
@@ -98,13 +97,16 @@ export function putMedium(state, host, zone, rank = mediumRank(zone)) {
 }
 
 export function applyMediumEntry(state, host, frame, unit, to) {
+  if (frame && Object.hasOwn(frame, 'mediumResult')) {
+    const slipped = frame.mediumResult;
+    delete frame.mediumResult;
+    return slipped;
+  }
   if (!physicsEnabled(state) || unit.altitude > 0 || !Object.values(state.zones ?? {})
     .some(zone => isMedium(zone) && zone.medium === 'ice' && zoneContains(state, zone, { x: to.x, y: to.y }))) return false;
-  const roll = rollDie(state.rng, 20);
-  state.rng = roll.rng;
-  const total = roll.value + Math.floor((unit.stats?.agi ?? 0) / 2);
-  if (total >= 12) return false;
-  host.grantStatus(state, unit, 'prone', { remainingTurns: 1 });
-  host.log(state, unit, 'terrain', `${unit.name}在冰面滑倒`, { targetId: unit.id, x: to.x, y: to.y, roll: roll.value, total });
-  return true;
+  // null suspends movement until the VM returns the actual status outcome.
+  host.environmentalSave(state, null, unit, {
+    statusId: 'prone', stat: 'agi', label: '冰面平衡', cell: { x: to.x, y: to.y }, resumeFrameId: frame?.frameId,
+  });
+  return null;
 }

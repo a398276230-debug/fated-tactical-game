@@ -5,6 +5,7 @@ import { newVM, pushFrame, stepVM } from '../src/core/tactical-vm.js';
 import { continueCommit } from '../src/core/vm-commit.js';
 import { initializeUnitPools } from '../src/core/vm-pools.js';
 import { grantStatus } from '../src/core/combat-actions.js';
+import { vmHost } from '../src/core/vm-runtime.js';
 
 const at = (x, y) => ({ x, y });
 const makeState = () => ({
@@ -22,9 +23,11 @@ const addUnit = (state, id, x, y, altitude = 0) => {
   return unit;
 };
 const host = {
+  ...vmHost,
   continue(env) {
     const { state, frame } = env;
     if (frame.native === 'spatial_impulse') continueSpatialImpulse(env);
+    else if (['environment_save', 'check', 'apply_status'].includes(frame.native)) vmHost.continue(env);
     else if (frame.native === 'commit') continueCommit(env);
     else if (frame.native === 'test_root') state.vm.stack.pop();
     else assert.fail(`Unexpected VM frame ${frame.native}`);
@@ -66,6 +69,41 @@ const apply = (state, impulse) => {
 
 {
   const state = makeState();
+  const target = addUnit(state, 'modified', 1, 1);
+  target.stats = { con: 0 };
+  target.mods = [
+    { stat: 'con', flat: 20 },
+    { stat: 'checkBonus', flat: 5, when: "event.checkKind == 'save'" },
+    { stat: 'resistBonus', flat: 5, when: "event.statusId == 'stun' && event.stat == 'con'" },
+  ];
+  addZone(state, 'water', 'water', [at(1, 1)]);
+  apply(state, { cells: [at(1, 1)], traits: ['shock'], directTargetIds: [target.id] });
+  const save = state.logs.find(entry => entry.type === 'save');
+  assert.equal(save.detail.saveBonus, 20);
+  assert.equal(save.detail.saved, true);
+  assert.equal(target.statuses.stun, undefined);
+}
+
+{
+  const state = makeState();
+  const target = addUnit(state, 'immune', 1, 1);
+  target.stats = { con: 0 };
+  target.rules = [
+    { id: 'force-fail', hook: 'before_check', filter: "event.statusId == 'stun'", program: [{ op: 'mutate_event', patch: { forceOutcome: 'fail' } }] },
+    { id: 'observe-failure', hook: 'after_check', filter: "event.statusId == 'stun' && event.passed == false",
+      program: [{ op: 'let', scope: 'owner', name: 'failedShockSave', value: true }] },
+    { id: 'immune-stun', hook: 'before_status', filter: "event.statusId == 'stun'", program: [{ op: 'mutate_event', patch: { cancel: true } }] },
+  ];
+  addZone(state, 'water', 'water', [at(1, 1)]);
+  apply(state, { cells: [at(1, 1)], traits: ['shock'], directTargetIds: [target.id] });
+  assert.equal(target.statuses.stun, undefined);
+  assert.equal(state.logs.find(entry => entry.type === 'save').detail.saved, false);
+  assert.equal(target.vars.failedShockSave, true);
+  assert.equal(state.logs.some(entry => entry.type === 'status_immune' && entry.detail.statusId === 'stun'), true);
+}
+
+{
+  const state = makeState();
   const direct = addUnit(state, 'direct', 1, 1);
   const ground = addUnit(state, 'ground', 3, 1);
   const air = addUnit(state, 'air', 3, 1, 1);
@@ -78,6 +116,8 @@ const apply = (state, impulse) => {
   assert.deepEqual(preview.secondaryTargets, [{ id: ground.id, kind: 'conduct', expectedDamage: 6 }]);
   assert.deepEqual(apply(state, impulse), preview);
   assert.equal(direct.hp, 100);
+  assert.equal(direct.statuses.stun, undefined);
+  assert.equal(state.logs.find(entry => entry.type === 'save' && entry.detail.targetId === direct.id).detail.saveBonus, 12);
   assert.equal(ground.hp, 94);
   assert.equal(ground.statuses.stun.remainingTurns, 1);
   assert.equal(air.hp, 100);
