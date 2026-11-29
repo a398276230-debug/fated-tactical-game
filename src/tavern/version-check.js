@@ -61,7 +61,7 @@ export function inspectWorldbook(entries, expectedPrefix = '[沙盘战斗]') {
   const current = uniqueVersions.sort(compareVersions).at(-1) ?? null;
   const hasDisabled = core.some(entry => entry.disable === true || entry.enabled === false);
   const hasConflict = new Set(enabled.map(versionFromEntry).filter(Boolean).map(version => version.text)).size > 1;
-  return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0 };
+  return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0, hasCore: core.length > 0, hasUnversionedCore: core.length > 0 && versions.length === 0 };
 }
 
 export function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
@@ -71,6 +71,7 @@ export function assessVersionState(info, worldbookState, { scriptVersion, worldb
   const reasons = [];
   let status = 'matched';
   if (!worldbookState?.interfaceAvailable) status = 'unavailable';
+  else if (worldbookState.hasUnversionedCore) { status = 'worldbook-unmarked'; reasons.push('已找到沙盘战斗核心条目，但世界书没有版本标记，建议更新至 v0.5.0'); }
   else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) { status = 'abnormal'; reasons.push('世界书核心条目未完整启用或存在多套版本冲突'); }
   else if (current && script && compareVersions(current, script) > 0) { status = 'script-low'; reasons.push(`脚本版本偏低，请更新/切换脚本至 v${current.major}.${current.minor}.x`); }
   else if (current && expected && compareVersions(current, expected) < 0) { status = 'worldbook-old'; reasons.push(`世界书过旧，建议更新世界书至 ${expected.text}`); }
@@ -79,24 +80,73 @@ export function assessVersionState(info, worldbookState, { scriptVersion, worldb
   return { status, update, attention: status !== 'matched' || update, reasons, current, expected, latestCompatible, latestFrontend: info?.latestFrontend ?? null, latestWorldbook: info?.latestWorldbook ?? null };
 }
 
-export function hostWorldbookEntries(host, { hostScopes = scopes } = {}) {
+function worldbookNames(value) {
+  if (Array.isArray(value)) return value.flatMap(worldbookNames);
+  if (typeof value === 'string') return [value];
+  if (!value || typeof value !== 'object') return [];
+  return [value.primary, ...(Array.isArray(value.additional) ? value.additional : [])].flatMap(worldbookNames);
+}
+
+export async function hostWorldbookEntries(host, { hostScopes = scopes } = {}) {
   const names = [];
   const entries = [];
-  for (const scope of hostScopes(host)) {
-    for (const name of ['getChatWorldbookNames', 'getCharWorldbookNames', 'getGlobalWorldbookNames']) {
-      try { const result = scope?.[name]?.(); if (Array.isArray(result)) names.push(...result); } catch (_) {}
-    }
-    for (const name of ['getWorldbook', 'getLorebookEntries']) {
-      try { const result = scope?.[name]?.(); entries.push(...entriesFrom(result)); } catch (_) {}
+  const scopesForHost = hostScopes(host);
+  for (const scope of scopesForHost) {
+    for (const name of ['getChatWorldbookName', 'getChatWorldbookNames', 'getCharWorldbookNames', 'getGlobalWorldbookNames']) {
+      try { names.push(...worldbookNames(await scope?.[name]?.(name === 'getChatWorldbookName' || name === 'getCharWorldbookNames' ? 'current' : undefined))); } catch (_) {}
     }
   }
-  return { interfaceAvailable: names.length > 0 || entries.length > 0, names: [...new Set(names.map(String))], entries };
+  const uniqueNames = [...new Set(names.map(String).filter(Boolean))];
+  for (const bookName of uniqueNames) {
+    let loaded = false;
+    for (const scope of scopesForHost) {
+      for (const name of ['getWorldbook', 'getLorebookEntries']) {
+        try {
+          const result = await scope?.[name]?.(bookName);
+          if (result != null) {
+            entries.push(...entriesFrom(result));
+            loaded = true;
+          }
+          if (loaded) break;
+        } catch (_) {}
+      }
+      if (loaded) break;
+      try {
+        const context = await scope?.SillyTavern?.getContext?.();
+        const result = await context?.loadWorldInfo?.(bookName);
+        if (result != null) {
+          entries.push(...entriesFrom(result));
+          loaded = true;
+        }
+      } catch (_) {}
+      if (loaded) break;
+    }
+  }
+  return { interfaceAvailable: uniqueNames.length > 0 || entries.length > 0, names: uniqueNames, entries };
 }
 
 export function scopes(host, local = globalThis) {
   const result = new Set([local, host]);
   for (const scope of [...result]) { try { if (scope?.TavernHelper) result.add(scope.TavernHelper); } catch (_) {} }
   return [...result].filter(Boolean);
+}
+
+const JSDELIVR_URL = 'https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game';
+const GITHUB_TAGS_URL = 'https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100';
+
+export function extractVersionTags(payload) {
+  const pick = item => (typeof item === 'string' ? item : (item?.name ?? item?.tag_name ?? item?.version ?? ''));
+  if (Array.isArray(payload)) return payload.map(pick).filter(Boolean);
+  if (payload && typeof payload === 'object') {
+    const tagsPart = Array.isArray(payload.tags)
+      ? payload.tags
+      : payload.tags && typeof payload.tags === 'object'
+        ? Object.values(payload.tags)
+        : [];
+    const versionsPart = Array.isArray(payload.versions) ? payload.versions : [];
+    return [...tagsPart, ...versionsPart].map(pick).filter(Boolean);
+  }
+  return [];
 }
 
 async function fetchJSON(fetchImpl, url) {
@@ -110,16 +160,26 @@ export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, stora
   let cached = null;
   try { cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? 'null'); } catch (_) {}
   if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS) return { ...cached.result, cached: true };
-  let tags = [], source = 'github', error = null;
-  try { tags = (await fetchJSON(fetchImpl, 'https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100')).map(item => item.name); }
-  catch (cause) {
-    error = String(cause?.message ?? cause); source = 'jsdelivr';
-    try { const data = await fetchJSON(fetchImpl, 'https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game'); tags = [...(data.tags ?? []), ...(data.versions ?? [])].map(item => typeof item === 'string' ? item : item?.version ?? item?.name).filter(Boolean); }
-    catch (fallback) { error = `${error}; ${String(fallback?.message ?? fallback)}`; }
+  let tags = [], source = 'jsdelivr', error = null;
+  let primaryError = null;
+  try {
+    const data = await fetchJSON(fetchImpl, JSDELIVR_URL);
+    tags = extractVersionTags(data);
+    if (!formalVersions(tags).length) throw new Error('jsDelivr 未返回有效语义化版本');
+  } catch (cause) {
+    primaryError = String(cause?.message ?? cause);
+    source = 'github';
+    try {
+      const data = await fetchJSON(fetchImpl, GITHUB_TAGS_URL);
+      tags = extractVersionTags(data);
+      error = null;
+    } catch (fallback) {
+      error = `${primaryError}; ${String(fallback?.message ?? fallback)}`;
+    }
   }
-  const worldbook = readWorldbook(host);
+  const worldbook = await readWorldbook(host);
   const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
-  const info = deriveReleaseInfo(tags, scriptVersion, worldbookVersion ?? worldbookState.current);
+  const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
   const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
   const result = { ...state, info, source, error, worldbookState, checkedAt: now };
   try { store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, result })); } catch (_) {}

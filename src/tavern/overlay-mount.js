@@ -30,7 +30,7 @@ import { computeStorageDiagnostics, loadCustomElements, mergeCustomElements, pru
   toPersistedOpeningSource, toStoredCharSnapshot } from './overlay-storage.js';
 import { detectLegacyCombatScripts, washChatMessages, washPromptText } from './preset-stripper.js';
 import { assessVersionState, checkVersions } from './version-check.js';
-import { setTheme } from '../ui/theme-preference.js';
+import { setTheme, THEMES } from '../ui/theme-preference.js';
 
 /*
  * Tavern integration.  This file deliberately has no dependency on SillyTavern: it
@@ -140,6 +140,12 @@ export function mountTavernOverlay(options = {}) {
   const configKey = `fated-tactical/tavern/${id}`;
   const stateKey = `fated-tactical/instances/${id}`;
   let config = configFor(storage, configKey);
+  const storedLlmAi = (() => { try { return storage?.getItem('fated-tactical/llm-enemy-ai'); } catch (_) { return null; } })();
+  if (storedLlmAi !== null) {
+    config.battleAiEnabled = storedLlmAi === 'true' || storedLlmAi === '1';
+  } else {
+    try { storage?.setItem('fated-tactical/llm-enemy-ai', String(Boolean(config.battleAiEnabled))); } catch (_) {}
+  }
   const aiSessions = createAiSessions(config.aiSessions, value => persistSettings({ aiSessions: value }));
 
   let disposed = false, gameMount = null, sources = {}, currentState = null, scanEpoch = 0, activeBattleKey = null;
@@ -269,39 +275,89 @@ function hydrateBaseline(input, { seed } = {}) {
 const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打开命定战术控制台 · v${TAVERN_VERSION}`, 'aria-label': `打开命定战术控制台 · v${TAVERN_VERSION}`, type: 'button' }, '🪄');
   const panel = el(doc, 'section', { class: 'fated-tavern-panel', role: 'dialog', 'aria-label': '命定战术酒馆控制台', hidden: '' });
   const header = el(doc, 'header', { class: 'fated-tavern-header' });
-  const title = el(doc, 'strong', {}, `命定战术控制台 v${TAVERN_VERSION}`);
-  const themeButton = el(doc, 'button', { type: 'button', class: 'fated-tavern-theme', title: '切换主题', 'aria-label': '切换主题' }, '◐');
-  const fullscreen = el(doc, 'button', { type: 'button', class: 'fated-tavern-fullscreen', title: '全屏', 'aria-label': '全屏' }, '□');
-  const minimize = el(doc, 'button', { type: 'button', title: '最小化', 'aria-label': '最小化' }, '−');
-  const close = el(doc, 'button', { type: 'button', title: '关闭', 'aria-label': '关闭' }, '×');
-  const resizeHandle = el(doc, 'span', { class: 'fated-tavern-resize', 'aria-hidden': 'true' });
+  const headerBrand = el(doc, 'div', { class: 'fated-header-brand' });
+  const brandMark = el(doc, 'span', { class: 'fated-brand-mark', 'aria-hidden': 'true' }, '◆');
+  const title = el(doc, 'strong', {}, '命定战术沙盘');
   const versionBadge = el(doc, 'button', { type: 'button', class: 'fated-tavern-version', title: '版本与世界书维护', 'aria-label': '版本与世界书维护' }, `v${TAVERN_VERSION}`);
+  headerBrand.append(brandMark, title, versionBadge);
+  const themeButton = el(doc, 'button', { type: 'button', class: 'fated-tavern-theme', title: '切换主题', 'aria-label': '切换主题' }, `◐ ${THEMES[initialTheme]}`);
+  const settingsQuickBtn = el(doc, 'button', { type: 'button', class: 'fated-header-settings', 'data-open-api-drawer': '', title: '打开战斗选项与 API 设置', 'aria-label': '战斗选项' }, '⚙ 战斗选项');
+  const drawerMenu = el(doc, 'button', { type: 'button', class: 'fated-drawer-menu', 'data-drawer-menu': '', 'aria-expanded': 'false', title: '打开控制台抽屉', 'aria-label': '打开控制台抽屉' }, '☰ 控制台');
+  const headerDivider = el(doc, 'span', { class: 'fated-header-divider', 'aria-hidden': 'true' });
+  const fullscreen = el(doc, 'button', { type: 'button', class: 'fated-tavern-fullscreen', title: '全屏', 'aria-label': '全屏' }, '□');
+  const minimize = el(doc, 'button', { type: 'button', class: 'fated-header-win', title: '最小化', 'aria-label': '最小化' }, '−');
+  const close = el(doc, 'button', { type: 'button', class: 'fated-header-win fated-header-close', title: '关闭', 'aria-label': '关闭' }, '×');
+  const resizeHandle = el(doc, 'span', { class: 'fated-tavern-resize', 'aria-hidden': 'true' });
   const headerTools = el(doc, 'div', { class: 'fated-tavern-header-tools' });
-  headerTools.append(versionBadge, themeButton, fullscreen, minimize, close);
-  header.append(title, headerTools);
-  const tabs = el(doc, 'nav', { class: 'fated-tavern-tabs', role: 'tablist' });
-  const content = el(doc, 'div', { class: 'fated-tavern-content' });
+  headerTools.append(themeButton, settingsQuickBtn, drawerMenu, headerDivider, fullscreen, minimize, close);
+  header.append(headerBrand, headerTools);
+
+  const panelBody = el(doc, 'div', { class: 'fated-panel-body' });
+  const tabs = el(doc, 'nav', { class: 'fated-tavern-tabs', role: 'tablist', 'aria-label': '控制台子面板' });
+  const drawerShell = el(doc, 'aside', { class: 'fated-drawer-shell', 'data-drawer': 'closed', 'aria-label': '控制台抽屉' });
+  const drawerHead = el(doc, 'header', { class: 'fated-drawer-head' });
+  const drawerHeadTitles = el(doc, 'div', { class: 'fated-drawer-head-titles' });
+  const drawerTitle = el(doc, 'strong', {}, '控制台');
+  const drawerSubtitle = el(doc, 'span', { class: 'fated-drawer-subtitle' }, '实例维护');
+  drawerHeadTitles.append(drawerTitle, drawerSubtitle);
+  const drawerClose = el(doc, 'button', { type: 'button', class: 'fated-drawer-close', 'data-close-drawer': '', 'aria-label': '收起控制台抽屉，返回沙盘' }, '← 返回沙盘');
+  drawerHead.append(drawerHeadTitles, drawerClose);
+  drawerShell.append(drawerHead, tabs);
+
+  const content = el(doc, 'div', { class: 'fated-tavern-content', 'data-drawer': 'closed' });
   const scrim = el(doc, 'button', { class: 'fated-drawer-scrim', type: 'button', 'aria-label': '收起抽屉，返回沙盘', hidden: '' });
-  const pages = {};
-  for (const [key, label] of [['instances', '📦 实例维护'], ['prompt', '🧩 提示词组装'], ['api', '🔌 API 设置'], ['ai', '🤖 辅助 AI'], ['sandbox', '⚔️ 沙盘']]) {
-    const isHome = key === 'sandbox';
-    const button = el(doc, 'button', { type: 'button', role: 'tab', 'aria-selected': isHome ? 'true' : 'false', 'data-tab': key }, label);
-    const page = el(doc, 'div', { class: `fated-tab ${isHome ? 'active' : ''}${isHome ? '' : 'fated-drawer-page'}`, 'data-page': key });
-    if (!isHome) {
-      const closeDrawer = el(doc, 'button', { type: 'button', class: 'fated-drawer-close', 'data-close-drawer': '', 'aria-label': '收起返回沙盘' }, '← 收起返回沙盘');
-      on(closeDrawer, 'click', () => switchTab('sandbox'));
-      page.append(closeDrawer);
+  const sandboxPage = el(doc, 'div', { class: 'fated-sandbox-home active', 'data-page': 'sandbox' });
+  content.append(sandboxPage);
+
+  const drawerSubtitles = {
+    instances: '实例与战场维护',
+    prompt: '提示词槽位组装',
+    api: '战斗选项与 AI 接口',
+    ai: '辅助 AI 对话与补丁',
+  };
+  const pages = { sandbox: sandboxPage };
+  let drawerOpen = false;
+  let activeDrawerTab = 'instances';
+  function setDrawerState(open, tab) {
+    if (!open || tab === 'sandbox') {
+      drawerOpen = false;
+      content.dataset.drawer = 'closed';
+      drawerShell.dataset.drawer = 'closed';
+      scrim.hidden = true;
+      drawerMenu.setAttribute('aria-expanded', 'false');
+      drawerMenu.classList.remove('is-open');
+      settingsQuickBtn.classList.remove('is-open');
+      pages.sandbox.classList.add('active');
+      return;
     }
-    tabs.append(button); content.append(page); pages[key] = page;
-    on(button, 'click', () => {
-      const drawerOpen = !isHome;
-      content.dataset.drawer = drawerOpen ? 'open' : 'closed';
-      scrim.hidden = !drawerOpen;
-      Object.entries(pages).forEach(([name, node]) => { node.classList.toggle('active', name === key); });
-      [...tabs.children].forEach(x => x.setAttribute('aria-selected', String(x === button)));
-      if (key === 'prompt' || key === 'api') renderSettings(page, key, settingsContext());
-      if (key === 'ai') aiPage?.show();
-    });
+    const targetTab = ['instances', 'prompt', 'api', 'ai'].includes(tab) ? tab : activeDrawerTab;
+    drawerOpen = true;
+    activeDrawerTab = targetTab;
+    content.dataset.drawer = 'open';
+    drawerShell.dataset.drawer = 'open';
+    scrim.hidden = false;
+    drawerMenu.setAttribute('aria-expanded', 'true');
+    drawerMenu.classList.add('is-open');
+    settingsQuickBtn.classList.toggle('is-open', targetTab === 'api');
+    drawerSubtitle.textContent = drawerSubtitles[targetTab] || '控制台';
+    pages.sandbox.classList.add('active');
+    for (const key of ['instances', 'prompt', 'api', 'ai']) {
+      pages[key].classList.toggle('active', key === targetTab);
+    }
+    for (const btn of tabs.children) {
+      btn.setAttribute('aria-selected', String(btn.dataset.tab === targetTab));
+    }
+    if (targetTab === 'prompt' || targetTab === 'api') renderSettings(pages[targetTab], targetTab, settingsContext());
+    if (targetTab === 'ai') aiPage?.show();
+  }
+
+  for (const [key, label] of [['instances', '实例维护'], ['prompt', '提示词'], ['api', '战斗与 API'], ['ai', '辅助 AI']]) {
+    const button = el(doc, 'button', { type: 'button', role: 'tab', 'aria-selected': key === 'instances' ? 'true' : 'false', 'data-tab': key }, label);
+    const page = el(doc, 'div', { class: `fated-tab fated-drawer-page${key === 'instances' ? ' active' : ''}`, 'data-page': key });
+    tabs.append(button);
+    drawerShell.append(page);
+    pages[key] = page;
+    on(button, 'click', () => setDrawerState(true, key));
   }
   const toast = el(doc, 'aside', { class: 'fated-toast', hidden: '', role: 'status', 'aria-live': 'polite' });
   const noticeTitle = el(doc, 'strong'), noticeBody = el(doc, 'p');
@@ -424,18 +480,78 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     dismiss.hidden = busy;
     toast.hidden = false;
   }
-  content.append(scrim);
-  panel.append(header, tabs, content, resizeHandle); root.append(launcher, panel, toast); (doc.body || doc.documentElement)?.append(root);
-  content.dataset.drawer = 'closed';
-  on(scrim, 'click', () => switchTab('sandbox'));
+  panelBody.append(content, scrim, drawerShell);
+  panel.append(header, panelBody, resizeHandle); root.append(launcher, panel, toast); (doc.body || doc.documentElement)?.append(root);
+  on(drawerMenu, 'click', () => {
+    if (drawerOpen) setDrawerState(false);
+    else setDrawerState(true, activeDrawerTab || 'instances');
+  });
+  on(settingsQuickBtn, 'click', () => {
+    if (drawerOpen && activeDrawerTab === 'api') setDrawerState(false);
+    else setDrawerState(true, 'api');
+  });
+  on(drawerClose, 'click', () => setDrawerState(false));
+  on(scrim, 'click', () => setDrawerState(false));
+  on(doc, 'keydown', event => {
+    if (event.key !== 'Escape' || panel.hidden) return;
+    if (!versionPanel.hidden) {
+      versionPanel.hidden = true;
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (drawerOpen) {
+      setDrawerState(false);
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
   const applyTheme = theme => {
     if (!['amethyst', 'night-gold', 'frost-silver'].includes(theme)) return;
     root.dataset.dlcTheme = theme;
+    themeButton.textContent = `◐ ${THEMES[theme]}`;
+    for (const select of root.querySelectorAll('[data-fated-theme-select]')) select.value = theme;
+    for (const swatch of root.querySelectorAll('.settings-theme-previews [data-theme]')) {
+      const active = swatch.dataset.theme === theme;
+      swatch.classList.toggle('is-active', active);
+      swatch.setAttribute('aria-pressed', String(active));
+    }
+    const dockTheme = gameMount?.root?.querySelector('#theme-select');
+    if (dockTheme) dockTheme.value = theme;
     try { storage?.setItem('fated-tactical/theme', theme); } catch (_) {}
     if (gameMount?.root) gameMount.root.dataset.dlcTheme = theme;
     for (const entry of doc.querySelectorAll('.fated-battle-entry')) entry.dataset.dlcTheme = theme;
   };
   on(doc, 'fated-tactical:theme-change', event => applyTheme(event.detail?.theme));
+  on(doc, 'fated-tactical:animation-change', event => {
+    const value = String(event.detail?.value ?? '1');
+    for (const select of pages.api.querySelectorAll('[data-fated-anim-select]')) select.value = value;
+  });
+  on(doc, 'fated-tactical:prefs-change', event => {
+    const { key, value, source } = event.detail || {};
+    if (key === 'llm-enemy-ai') {
+      const enabled = Boolean(value);
+      if (config.battleAiEnabled !== enabled) persistSettings({ battleAiEnabled: enabled });
+      if (source !== 'overlay') {
+        for (const input of pages.api.querySelectorAll('input[name="battleAiEnabled"], input[data-sandbox-pref="llm-enemy-ai"]')) input.checked = enabled;
+      }
+    } else if (key === 'auto-ai') {
+      if (source !== 'overlay') {
+        for (const input of pages.api.querySelectorAll('input[data-sandbox-pref="auto-ai"]')) input.checked = Boolean(value);
+      }
+    } else if (key === 'ai-speed') {
+      if (source !== 'overlay') {
+        for (const select of pages.api.querySelectorAll('select[data-sandbox-pref="ai-speed"]')) select.value = String(value);
+      }
+    } else if (key === 'autoDeliverBattleReport') {
+      const cb = pages.sandbox.querySelector('[data-auto-deliver-report]');
+      if (cb) cb.checked = Boolean(value);
+      for (const input of pages.api.querySelectorAll('input[name="autoDeliverBattleReport"]')) input.checked = Boolean(value);
+    } else if (key === 'hideLauncher') {
+      const cb = pages.sandbox.querySelector('[data-hide-launcher]');
+      if (cb) cb.checked = Boolean(value);
+      for (const input of pages.api.querySelectorAll('input[name="hideLauncher"]')) input.checked = Boolean(value);
+      updateMagic();
+    }
+  });
   on(doc, 'fated-tactical:open-console-drawer', event => {
     const tab = event.detail?.tab;
     if (!['instances', 'prompt', 'api', 'ai', 'sandbox'].includes(tab)) return;
@@ -445,17 +561,23 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   });
   on(themeButton, 'click', () => {
     const current = root.dataset.dlcTheme || 'amethyst';
-    applyTheme(current === 'amethyst' ? 'night-gold' : current === 'night-gold' ? 'frost-silver' : 'amethyst');
-    doc.dispatchEvent(new CustomEvent('fated-tactical:theme-change', { detail: { theme: root.dataset.dlcTheme } }));
+    const theme = current === 'amethyst' ? 'night-gold' : current === 'night-gold' ? 'frost-silver' : 'amethyst';
+    doc.dispatchEvent(new CustomEvent('fated-tactical:theme-change', { detail: { theme } }));
   });
   const versionPanel = el(doc, 'aside', { class: 'fated-version-popover', hidden: '', role: 'dialog', 'aria-label': '版本与世界书维护' });
   const versionPanelHead = el(doc, 'header', { class: 'fated-version-popover-head' });
+  const versionPanelStatus = el(doc, 'span', { class: 'fated-version-status' }, '检查中');
   const versionPanelClose = el(doc, 'button', { type: 'button', class: 'fated-drawer-close', 'aria-label': '关闭版本维护面板' }, '×');
-  versionPanelHead.append(el(doc, 'strong', {}, '版本与世界书维护'), versionPanelClose);
+  versionPanelHead.append(el(doc, 'strong', {}, '版本与世界书检测'), versionPanelStatus, versionPanelClose);
   const versionPanelBody = el(doc, 'div', { class: 'fated-version-popover-body' });
   versionPanel.append(versionPanelHead, versionPanelBody);
   panel.append(versionPanel);
-  const refreshVersionPanel = () => { versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody), el(doc, 'a', { href: '#', class: 'fated-version-link' }, '去实例页查看详情')); };
+  const refreshVersionPanel = () => {
+    versionPanelStatus.textContent = versionStatusLabel(versionState);
+    if (versionState.attention) versionPanelStatus.dataset.attention = 'true';
+    else delete versionPanelStatus.dataset.attention;
+    versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody, { embedded: true }));
+  };
   on(versionPanelClose, 'click', () => { versionPanel.hidden = true; });
   on(versionBadge, 'click', () => { refreshVersionPanel(); versionPanel.hidden = false; });
   on(versionPanelBody, 'click', event => {
@@ -724,7 +846,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     on(resizeHandle, 'pointerdown', event => {
       if (panelFullscreen || event.button !== 0) return;
       const rect = panel.getBoundingClientRect();
-      resize = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, width: rect.width, height: rect.height };
+      resize = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, width: rect.width, height: rect.height };
       try { resizeHandle.setPointerCapture?.(event.pointerId); } catch (_) {} event.preventDefault();
     });
     on(resizeHandle, 'pointermove', event => {
@@ -733,6 +855,10 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const vh = host.innerHeight || doc.documentElement.clientHeight || resize.height;
       const width = Math.min(vw - 16, Math.max(480, resize.width + event.clientX - resize.x));
       const height = Math.min(vh - 16, Math.max(360, resize.height + event.clientY - resize.y));
+      const left = Math.max(16, Math.min(resize.left, vw - width - 16));
+      const top = Math.max(16, Math.min(resize.top, vh - height - 16));
+      panel.style.right = 'auto'; panel.style.bottom = 'auto';
+      panel.style.left = `${left}px`; panel.style.top = `${top}px`;
       panel.style.width = `${width}px`; panel.style.height = `${height}px`; event.preventDefault();
     });
     const stop = event => { if (resize?.pointerId === event.pointerId) resize = null; };
@@ -826,16 +952,11 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     gameMount.setOpeningPreparation(remaining ? `还有 ${remaining} 项待标准化，请在「实例」页完成处理。` : '');
   }
   function versionStatusLabel(state) {
-    return state.status === 'worldbook-old' ? '世界书过旧' : state.status === 'script-low' ? '脚本偏低' : state.status === 'abnormal' ? '启用异常' : state.status === 'unavailable' ? '未接入酒馆' : state.update ? '有可用更新' : '匹配';
+    return state.status === 'worldbook-unmarked' ? '旧版未标注' : state.status === 'worldbook-old' ? '世界书过旧' : state.status === 'script-low' ? '脚本偏低' : state.status === 'abnormal' ? '启用异常' : state.status === 'unavailable' ? '未接入酒馆' : state.update ? '有可用更新' : '匹配';
   }
-  function renderVersionCard(page) {
-    const card = el(doc, 'article', { class: 'fated-version-card', 'data-version-card': '' });
-    const head = el(doc, 'div', { class: 'fated-version-card-head' });
-    const title = el(doc, 'strong', {}, '版本与世界书维护');
-    const badge = el(doc, 'span', { class: 'fated-version-status' }, versionStatusLabel(versionState));
-    if (versionState.attention) badge.dataset.attention = 'true';
+  function renderVersionCard(page, { embedded = false } = {}) {
+    const card = el(doc, 'article', { class: embedded ? 'fated-version-card is-embedded' : 'fated-version-card', 'data-version-card': '' });
     const check = el(doc, 'button', { type: 'button', class: 'pill-btn' }, '立即检查');
-    head.append(title, badge, check);
     const lines = el(doc, 'div', { class: 'fated-version-lines' });
     const worldbook = versionState.current?.text ?? '未识别';
     const latestWorldbook = versionState.latestWorldbook?.text ?? '未识别';
@@ -849,9 +970,21 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     on(check, 'click', async () => {
       check.disabled = true;
       versionState = await checkVersionState(true);
+      refreshVersionPanel();
       renderInstances();
     });
-    card.append(head, lines);
+    if (embedded) {
+      const foot = el(doc, 'div', { class: 'fated-version-popover-foot' });
+      foot.append(check, el(doc, 'a', { href: '#', class: 'fated-version-link' }, '去实例页查看详情 →'));
+      card.append(lines, foot);
+    } else {
+      const head = el(doc, 'div', { class: 'fated-version-card-head' });
+      const title = el(doc, 'strong', {}, '版本与世界书维护');
+      const badge = el(doc, 'span', { class: 'fated-version-status' }, versionStatusLabel(versionState));
+      if (versionState.attention) badge.dataset.attention = 'true';
+      head.append(title, badge, check);
+      card.append(head, lines);
+    }
     return card;
   }
   async function checkVersionState(force = false) {
@@ -867,6 +1000,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     }
   }
   function renderInstances() {
+    drawerMenu.dataset.attention = String(Boolean(versionState.attention || warningGroups().pending.length));
     updateOpeningPreparation();
     diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
     diagnostics.presetWash = currentPresetWashDiagnostics();
@@ -881,10 +1015,10 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const globalGroups = warningGroups((sources.warnings ?? []).filter(w => w.unitId === null));
     appendBattleZones(battleCard, globalGroups, zones);
     const battleActions = el(doc, 'div', { class: 'fated-actions' });
-    const loadBattle = el(doc, 'button', { type: 'button', class: 'fated-primary' }, battle ? '加载战场' : '扫描并加载');
+    const loadBattle = el(doc, 'button', { type: 'button', class: 'fated-primary', 'data-tone': 'primary' }, battle ? '加载战场' : '扫描并加载');
     const showSource = el(doc, 'details', { class: 'fated-battle-source-box' });
     showSource.append(el(doc, 'summary', {}, '查看原始 battle_init'), el(doc, 'pre', { class: 'fated-battle-source' }, sources.battleRaw || '暂无原始数据'));
-    const normalize = el(doc,'button',{type:'button','data-normalize':''},'标准化');
+    const normalize = el(doc,'button',{type:'button','data-normalize':'','data-tone':'primary'},'标准化');
     const selected = selectedIds();
     const unitPending = selected.length ? warningGroups(warningsForUnit(sources.warnings, selected, false)).pending : [];
     const scenePending = globalGroups.pending.filter(isSceneZoneWarning);
@@ -909,7 +1043,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     on(loadBattle, 'click', async () => { switchTab('sandbox'); await scan(); });
     const toolbar = el(doc, 'div', { class: 'fated-actions' });
     const refresh = el(doc, 'button', { type: 'button' }, '从当前聊天重新水合'); toolbar.append(refresh); page.append(toolbar);
-    const cleanup = el(doc,'button',{type:'button','data-script-reset':''},'清理脚本缓存'); toolbar.append(cleanup);
+    const cleanup = el(doc,'button',{type:'button','data-script-reset':'','data-tone':'danger'},'清理脚本缓存'); toolbar.append(cleanup);
     on(cleanup,'click',()=>{
       if (!host.confirm('彻底初始化本浏览器当前站点的命定战术脚本？将删除所有聊天的沙盘战局（含当前进度）、实例、标准化结果、辅助 AI 会话与补丁、API 密钥和设置。不会删除酒馆聊天、MVU、世界书或其他脚本数据。此操作不可撤销，建议先下载快照。')) return;
       try {
@@ -941,7 +1075,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
           canDiscardEntry: path => operations(activeBattleKey).some(operation => operation.path === path || operation.path.startsWith(`${path}/`)) ||
             groups.approximated.some(({ warning }) => warning.originPath === path), onDiscardEntry: ref => discardStandardizedEntry(activeBattleKey, { ...ref, unitId: key }), onToggle: value => setFolded([key], value) });
       appendWarningGroups(body, groups, true);
-      const actions = el(doc, 'div', { class: 'fated-actions' }); const edit = el(doc, 'button', { type: 'button' }, '编辑 JSON'); const remove = el(doc, 'button', { type: 'button' }, '删除');
+      const actions = el(doc, 'div', { class: 'fated-actions' }); const edit = el(doc, 'button', { type: 'button' }, '编辑 JSON'); const remove = el(doc, 'button', { type: 'button', 'data-tone': 'danger' }, '删除');
       actions.append(edit, remove); body.append(actions); list.append(box);
       remove.title = '删除本场该角色及其标准化结果；重新水合时从源数据重读';
       on(remove, 'click', () => {
@@ -973,8 +1107,13 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     });
   }
   function switchTab(key) {
-    const button = tabs.querySelector(`[data-tab="${key}"]`);
-    button?.click();
+    if (key === 'sandbox') {
+      setDrawerState(false);
+      return;
+    }
+    if (['instances', 'prompt', 'api', 'ai'].includes(key)) {
+      setDrawerState(true, key);
+    }
   }
 
   let previewSink, lastSent = null;
@@ -1001,16 +1140,44 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   }
   function settingsContext() {
     syncSettings();
+    const readPref = (key, fallback) => { try { return storage?.getItem(key) ?? fallback; } catch (_) { return fallback; } };
     return { host, settings: config, slots: config.slots, assemblyContext, prepareMessages, lastSent: () => lastSent,
       presetWash: () => clone({ ...presetWashState, enabled: config.runtimePresetWash !== false }),
       onPreview(fn) { previewSink = fn; }, fetchImpl: options.fetch, save: persistSettings,
       theme: (() => { try { return storage?.getItem('fated-tactical/theme') || root.dataset.dlcTheme; } catch (_) { return root.dataset.dlcTheme; } })(),
       animation: (() => { try { return storage?.getItem('fated-tactical/anim') || '1'; } catch (_) { return '1'; } })(),
+      autoAi: readPref('fated-tactical/auto', 'true') !== 'false',
+      aiSpeed: readPref('fated-tactical/ai-speed', '350'),
+      llmEnemyAi: (() => {
+        const stored = readPref('fated-tactical/llm-enemy-ai', null);
+        return stored !== null ? (stored === 'true' || stored === '1') : Boolean(config.battleAiEnabled);
+      })(),
       setTheme: theme => setTheme(doc, storage, theme),
       setAnimation: value => {
         const animation = ['0', '0.5', '1', '1.6'].includes(String(value)) ? String(value) : '1';
         try { storage?.setItem('fated-tactical/anim', animation); } catch (_) {}
         doc.dispatchEvent(new CustomEvent('fated-tactical:animation-change', { detail: { value: animation } }));
+      },
+      setSandboxPref: (key, value) => {
+        if (key === 'auto-ai') {
+          try { storage?.setItem('fated-tactical/auto', String(Boolean(value))); } catch (_) {}
+        } else if (key === 'ai-speed') {
+          try { storage?.setItem('fated-tactical/ai-speed', String(value)); } catch (_) {}
+        } else if (key === 'llm-enemy-ai') {
+          const enabled = Boolean(value);
+          try { storage?.setItem('fated-tactical/llm-enemy-ai', String(enabled)); } catch (_) {}
+          persistSettings({ battleAiEnabled: enabled });
+        }
+        doc.dispatchEvent(new CustomEvent('fated-tactical:prefs-change', { detail: { key, value, source: 'overlay' } }));
+      },
+      setOverlayToggle: (key, value) => {
+        const enabled = Boolean(value);
+        persistSettings({ [key]: enabled });
+        doc.dispatchEvent(new CustomEvent('fated-tactical:prefs-change', { detail: { key, value: enabled, source: 'overlay' } }));
+      },
+      openSandboxSettings: () => {
+        setDrawerState(false);
+        doc.dispatchEvent(new CustomEvent('fated-tactical:open-sandbox-drawer', { detail: { drawer: 'settings' } }));
       } };
   }
   async function runNormalize(unitIds = Object.keys(characters), { includeScene = true } = {}) {
@@ -1286,7 +1453,14 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       });
     }
   }
-  function showError(error) { const node = pages.sandbox.querySelector('[data-status]'); if (node) node.textContent = `错误：${error?.message || error}`; }
+  function setSandboxStatus(message) {
+    const node = pages.sandbox.querySelector('[data-status]');
+    if (!node) return;
+    const value = text(message);
+    node.textContent = value;
+    node.title = value;
+  }
+  function showError(error) { setSandboxStatus(`错误：${error?.message || error}`); }
   function narrativeSourceFor(records) {
     return (id, entryKey) => {
       if (id !== null) return records[id]?.entryHashes?.[entryKey] ?? records[id]?.hash;
@@ -1437,7 +1611,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   }
   async function scan({ rehydrate = false, refreshSource = false } = {}) {
     const epoch = ++scanEpoch;
-    const node = pages.sandbox.querySelector('[data-status]'); if (node) node.textContent = '正在读取 MVU、最新楼层并转换…';
+    setSandboxStatus('正在读取 MVU、最新楼层并转换…');
     try {
       const chat = chatId(host);
       const messages = await tavernMessages(host);
@@ -1455,7 +1629,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
         diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
         const diagnosticNode = pages.instances.querySelector('[data-diagnostics]');
         if (diagnosticNode) diagnosticNode.textContent = JSON.stringify(diagnostics, null, 2);
-        if (node) node.textContent = `已续接当前战局 · ${scanStatus}`;
+        setSandboxStatus(`已续接当前战局 · ${scanStatus}`);
         return;
       }
       if ((rehydrate || activeBattleKey !== key) && aiController) {
@@ -1552,9 +1726,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       scanStatus = firstEntry && (changed.length || sceneNeedsNorm) ? `待标准化 ${changed.length} 个角色${sceneNeedsNorm ? '及战场效果' : ''}` : '可手动标准化待编译词条';
       renderInstances();
       if (firstEntry && (changed.length || sceneNeedsNorm)) void runNormalize(changed, { includeScene: sceneNeedsNorm });
-      if (node) node.textContent = currentState
+      setSandboxStatus(currentState
         ? `扫描完成：${Object.values(currentState.units || {}).map(unit => `${unit.name}(${unit.id})`).join('、')} · ${scanStatus}`
-        : '扫描完成（未找到可挂载的战局）。';
+        : '扫描完成（未找到可挂载的战局）。');
     } catch (e) {
       diagnostics = { ...diagnostics, phase: 'scan-error', error: e?.stack || e?.message || String(e),
         storage: computeStorageDiagnostics(storage, activeBattleKey) };
@@ -1652,29 +1826,37 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
         await clipboard.writeText(result);
       }
       if (disposed || gameMount !== mount) return;
-      pages.sandbox.querySelector('[data-status]').textContent = result;
+      setSandboxStatus(result);
       closePanel();
     } catch (error) {
       showError(error);
     }
   }
   function renderSandbox() {
-    const page = pages.sandbox; page.replaceChildren(el(doc, 'h3', {}, '沙盘'));
-    const status = el(doc, 'div', { class: 'fated-status', 'data-status': '' }, '打开此页会自动侦测当前聊天。'); page.append(status);
+    const page = pages.sandbox; page.replaceChildren();
+    const initialStatus = '打开此页会自动侦测当前聊天。';
+    const status = el(doc, 'div', { class: 'fated-status', 'data-status': '', title: initialStatus }, initialStatus); page.append(status);
     const mountTarget = el(doc, 'div', { 'data-sandbox-mount': '' }); page.append(mountTarget);
-    const actions = el(doc, 'div', { class: 'fated-actions' }); const report = el(doc, 'button', { type: 'button' }, '战报交付'); const refresh = el(doc, 'button', { type: 'button' }, '重新扫描'); actions.append(report, refresh); page.append(actions);
+    const actions = el(doc, 'div', { class: 'fated-actions' }); const report = el(doc, 'button', { type: 'button', 'data-tone': 'primary' }, '战报交付'); const refresh = el(doc, 'button', { type: 'button' }, '重新扫描'); actions.append(report, refresh); page.append(actions);
     const autoDeliver = el(doc, 'input', { type: 'checkbox', 'data-auto-deliver-report': '' });
     autoDeliver.checked = config.autoDeliverBattleReport !== false;
-    const deliveryLabel = el(doc, 'label');
-    deliveryLabel.append(autoDeliver, ' 胜负已定时自动交付战报');
+    const deliveryLabel = el(doc, 'label', { class: 'fated-bar-toggle' });
+    deliveryLabel.append(autoDeliver, el(doc, 'span', { class: 'fated-bar-pill', 'aria-hidden': 'true' }), el(doc, 'span', {}, '胜负已定时自动交付战报'));
     actions.append(deliveryLabel);
-    on(autoDeliver, 'change', () => persistSettings({ autoDeliverBattleReport: autoDeliver.checked }));
+    on(autoDeliver, 'change', () => {
+      persistSettings({ autoDeliverBattleReport: autoDeliver.checked });
+      doc.dispatchEvent(new CustomEvent('fated-tactical:prefs-change', { detail: { key: 'autoDeliverBattleReport', value: autoDeliver.checked, source: 'sandbox-bar' } }));
+    });
     const hideLauncher = el(doc, 'input', { type: 'checkbox', 'data-hide-launcher': '' });
     hideLauncher.checked = Boolean(config.hideLauncher);
-    const hideLabel = el(doc, 'label');
-    hideLabel.append(hideLauncher, ' 隐藏悬浮按钮到魔术棒菜单');
+    const hideLabel = el(doc, 'label', { class: 'fated-bar-toggle' });
+    hideLabel.append(hideLauncher, el(doc, 'span', { class: 'fated-bar-pill', 'aria-hidden': 'true' }), el(doc, 'span', {}, '隐藏悬浮球'));
     actions.append(hideLabel);
-    on(hideLauncher, 'change', () => { persistSettings({ hideLauncher: hideLauncher.checked }); updateMagic(); });
+    on(hideLauncher, 'change', () => {
+      persistSettings({ hideLauncher: hideLauncher.checked });
+      updateMagic();
+      doc.dispatchEvent(new CustomEvent('fated-tactical:prefs-change', { detail: { key: 'hideLauncher', value: hideLauncher.checked, source: 'sandbox-bar' } }));
+    });
     on(refresh, 'click', () => scan().catch(showError));
     const settlement = el(doc, 'section', { 'data-mvu-settlement': '', hidden: '' });
     const plain = el(doc, 'button', { type: 'button', 'data-mvu-deliver-only': '' }, '仅交付战报');

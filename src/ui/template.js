@@ -109,18 +109,30 @@ export const TEMPLATE = `<div class="ft-app" data-busy="false">
   <aside class="ft-drawer" data-drawer="settings" aria-label="战局设置" hidden>
     <header class="ft-drawer-head"><h2>⚙ 战局设置</h2><button type="button" class="ft-close" data-close-drawer aria-label="关闭">×</button></header>
     <div class="ft-form">
-      <label data-scenario-only>预设战局 <select id="scenario-select"></select></label>
-      <p id="scenario-preview" class="muted"></p>
-      <span>每回合：1 动作 + 1 攻击</span>
-      <label>随机种子 <input id="seed-input" type="number" min="0" max="4294967295" step="1" required></label>
-      <div class="ft-row">
-        <button type="button" id="reset-button" class="game-button primary">重开战局</button>
-        <button type="button" id="clear-persistent" class="game-button" hidden>清除跨战数据</button>
-      </div>
-      <h3 class="ft-section">显示</h3>
-      <label>动画速度 <select id="anim-speed"><option value="1.6">慢（看清每一步）</option><option value="1" selected>标准</option><option value="0.5">快</option><option value="0">关闭</option></select></label>
-      <label>面板配色 <select id="theme-select"><option value="amethyst">紫晶</option><option value="night-gold">夜金</option><option value="frost-silver">霜银</option></select></label>
-      <button type="button" class="game-button" data-tavern-only hidden>全局战斗 AI 与结算选项 →</button>
+      <section class="ft-settings-card">
+        <h3 class="ft-section">战局控制</h3>
+        <label data-scenario-only>预设战局 <select id="scenario-select"></select></label>
+        <p id="scenario-preview" class="muted"></p>
+        <span>每回合：1 动作 + 1 攻击</span>
+        <label>随机种子 <input id="seed-input" type="number" min="0" max="4294967295" step="1" required></label>
+        <div class="ft-row">
+          <button type="button" id="reset-button" class="game-button primary">重开战局</button>
+          <button type="button" id="clear-persistent" class="game-button" hidden>清除跨战数据</button>
+        </div>
+      </section>
+      <section class="ft-settings-card">
+        <h3 class="ft-section">战斗自动化与节拍</h3>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="auto-ai"> 自动敌方</label>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="llm-enemy-ai"> LLM 接手敌方回合</label>
+        <label class="ft-mini-select">敌方 AI 间隔 <select data-mirror-for="ai-speed"><option value="800">慢</option><option value="350">标准</option><option value="80">快</option></select></label>
+        <p class="muted">这些选项与底部行动栏同步，调整后立即影响下一次敌方行动。</p>
+      </section>
+      <section class="ft-settings-card">
+        <h3 class="ft-section">外观、动效与全局 AI</h3>
+        <label>动画速度 <select id="anim-speed"><option value="1.6">慢（看清每一步）</option><option value="1" selected>标准</option><option value="0.5">快</option><option value="0">关闭</option></select></label>
+        <label>面板配色 <select id="theme-select"><option value="amethyst">紫晶</option><option value="night-gold">夜金</option><option value="frost-silver">霜银</option></select></label>
+        <button type="button" class="game-button" data-tavern-only hidden>打开酒馆 API 与联动设置 →</button>
+      </section>
     </div>
   </aside>
 

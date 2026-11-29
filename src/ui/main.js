@@ -363,7 +363,10 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   const tavernOnly = root.querySelector('[data-tavern-only]');
   if (tavernOnly) {
     tavernOnly.hidden = !root.closest('[data-fated-tavern-overlay]');
-    tavernOnly.addEventListener('click', () => document.dispatchEvent(new CustomEvent('fated-tactical:open-drawer', { detail: { tab: 'api', anchor: 'fated-settings-battle-ai' } })), { signal });
+    tavernOnly.addEventListener('click', () => {
+      closeDrawer();
+      document.dispatchEvent(new CustomEvent('fated-tactical:open-console-drawer', { detail: { tab: 'api', anchor: 'fated-settings-battle-ai' } }));
+    }, { signal });
   }
   function scenarioDescription() {
     $('scenario-preview').textContent = customBattle ? '来自当前聊天 · 10×10' : SCENARIOS[scenario.value].description + (carry ? ' · 已载入跨战装备与状态' : '');
@@ -822,9 +825,49 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       window.clearTimeout(timer);
       void stepEnemy();
     });
-    on('auto-ai', 'change', () => { storage.setItem('fated-tactical/auto', String($('auto-ai').checked)); schedule(); });
-    on('llm-enemy-ai', 'change', () => { storage.setItem('fated-tactical/llm-enemy-ai', String($('llm-enemy-ai').checked)); schedule(); });
-    on('ai-speed', 'change', () => { storage.setItem('fated-tactical/ai-speed', $('ai-speed').value); schedule(); });
+    const mirrorControls = () => root.querySelectorAll('[data-mirror-for]').forEach(mirror => {
+      const source = $(mirror.dataset.mirrorFor);
+      if (!source) return;
+      if (mirror.type === 'checkbox') mirror.checked = source.checked;
+      else mirror.value = source.value;
+    });
+    root.addEventListener('change', event => {
+      const mirror = event.target.closest('[data-mirror-for]');
+      if (!mirror) return;
+      const source = $(mirror.dataset.mirrorFor);
+      if (!source) return;
+      if (mirror.type === 'checkbox') source.checked = mirror.checked;
+      else source.value = mirror.value;
+      source.dispatchEvent(new Event('change', { bubbles: true }));
+    }, { signal });
+    document.addEventListener('fated-tactical:open-sandbox-drawer', event => {
+      const name = event.detail?.drawer || 'settings';
+      if (openDrawer !== name) setDrawer(name);
+    }, { signal });
+    const dispatchPref = (key, value) => {
+      document.dispatchEvent(new CustomEvent('fated-tactical:prefs-change', { detail: { key, value, source: 'sandbox' } }));
+    };
+    on('auto-ai', 'change', () => { storage.setItem('fated-tactical/auto', String($('auto-ai').checked)); mirrorControls(); dispatchPref('auto-ai', $('auto-ai').checked); schedule(); });
+    on('llm-enemy-ai', 'change', () => { storage.setItem('fated-tactical/llm-enemy-ai', String($('llm-enemy-ai').checked)); mirrorControls(); dispatchPref('llm-enemy-ai', $('llm-enemy-ai').checked); schedule(); });
+    on('ai-speed', 'change', () => { storage.setItem('fated-tactical/ai-speed', $('ai-speed').value); mirrorControls(); dispatchPref('ai-speed', $('ai-speed').value); schedule(); });
+    document.addEventListener('fated-tactical:prefs-change', event => {
+      const { key, value, source } = event.detail || {};
+      if (source === 'sandbox') return;
+      if (key === 'auto-ai') {
+        $('auto-ai').checked = Boolean(value);
+        storage.setItem('fated-tactical/auto', String($('auto-ai').checked));
+        mirrorControls(); schedule();
+      } else if (key === 'llm-enemy-ai') {
+        $('llm-enemy-ai').checked = Boolean(value);
+        storage.setItem('fated-tactical/llm-enemy-ai', String($('llm-enemy-ai').checked));
+        mirrorControls(); schedule();
+      } else if (key === 'ai-speed' && [...$('ai-speed').options].some(o => o.value === String(value))) {
+        $('ai-speed').value = String(value);
+        storage.setItem('fated-tactical/ai-speed', $('ai-speed').value);
+        mirrorControls(); schedule();
+      }
+    }, { signal });
+    mirrorControls();
     on('skip-playback', 'click', () => playback.skip());
     bindZoom();
     on('fullscreen-toggle', 'click', () => { toggleFullscreen().then(syncFullscreen); });
@@ -1025,7 +1068,8 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     carry = JSON.parse(storage.getItem(crossedKey));
   } catch { /* 存储不可用不影响游戏 */ }
   $('auto-ai').checked = storage.getItem('fated-tactical/auto') !== 'false';
-  $('llm-enemy-ai').checked = storage.getItem('fated-tactical/llm-enemy-ai') === 'true';
+  const storedLlm = storage.getItem('fated-tactical/llm-enemy-ai');
+  $('llm-enemy-ai').checked = storedLlm === 'true' || storedLlm === '1';
   const theme = storage.getItem('fated-tactical/theme');
   if (THEMES.includes(theme)) { root.dataset.dlcTheme = theme; $('theme-select').value = theme; }
   else if (THEMES.includes(root.dataset.dlcTheme)) $('theme-select').value = root.dataset.dlcTheme;

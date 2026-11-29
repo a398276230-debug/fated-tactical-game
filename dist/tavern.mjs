@@ -12495,18 +12495,30 @@ var TEMPLATE = `<div class="ft-app" data-busy="false">
   <aside class="ft-drawer" data-drawer="settings" aria-label="\u6218\u5C40\u8BBE\u7F6E" hidden>
     <header class="ft-drawer-head"><h2>\u2699 \u6218\u5C40\u8BBE\u7F6E</h2><button type="button" class="ft-close" data-close-drawer aria-label="\u5173\u95ED">\xD7</button></header>
     <div class="ft-form">
-      <label data-scenario-only>\u9884\u8BBE\u6218\u5C40 <select id="scenario-select"></select></label>
-      <p id="scenario-preview" class="muted"></p>
-      <span>\u6BCF\u56DE\u5408\uFF1A1 \u52A8\u4F5C + 1 \u653B\u51FB</span>
-      <label>\u968F\u673A\u79CD\u5B50 <input id="seed-input" type="number" min="0" max="4294967295" step="1" required></label>
-      <div class="ft-row">
-        <button type="button" id="reset-button" class="game-button primary">\u91CD\u5F00\u6218\u5C40</button>
-        <button type="button" id="clear-persistent" class="game-button" hidden>\u6E05\u9664\u8DE8\u6218\u6570\u636E</button>
-      </div>
-      <h3 class="ft-section">\u663E\u793A</h3>
-      <label>\u52A8\u753B\u901F\u5EA6 <select id="anim-speed"><option value="1.6">\u6162\uFF08\u770B\u6E05\u6BCF\u4E00\u6B65\uFF09</option><option value="1" selected>\u6807\u51C6</option><option value="0.5">\u5FEB</option><option value="0">\u5173\u95ED</option></select></label>
-      <label>\u9762\u677F\u914D\u8272 <select id="theme-select"><option value="amethyst">\u7D2B\u6676</option><option value="night-gold">\u591C\u91D1</option><option value="frost-silver">\u971C\u94F6</option></select></label>
-      <button type="button" class="game-button" data-tavern-only hidden>\u5168\u5C40\u6218\u6597 AI \u4E0E\u7ED3\u7B97\u9009\u9879 \u2192</button>
+      <section class="ft-settings-card">
+        <h3 class="ft-section">\u6218\u5C40\u63A7\u5236</h3>
+        <label data-scenario-only>\u9884\u8BBE\u6218\u5C40 <select id="scenario-select"></select></label>
+        <p id="scenario-preview" class="muted"></p>
+        <span>\u6BCF\u56DE\u5408\uFF1A1 \u52A8\u4F5C + 1 \u653B\u51FB</span>
+        <label>\u968F\u673A\u79CD\u5B50 <input id="seed-input" type="number" min="0" max="4294967295" step="1" required></label>
+        <div class="ft-row">
+          <button type="button" id="reset-button" class="game-button primary">\u91CD\u5F00\u6218\u5C40</button>
+          <button type="button" id="clear-persistent" class="game-button" hidden>\u6E05\u9664\u8DE8\u6218\u6570\u636E</button>
+        </div>
+      </section>
+      <section class="ft-settings-card">
+        <h3 class="ft-section">\u6218\u6597\u81EA\u52A8\u5316\u4E0E\u8282\u62CD</h3>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="auto-ai"> \u81EA\u52A8\u654C\u65B9</label>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="llm-enemy-ai"> LLM \u63A5\u624B\u654C\u65B9\u56DE\u5408</label>
+        <label class="ft-mini-select">\u654C\u65B9 AI \u95F4\u9694 <select data-mirror-for="ai-speed"><option value="800">\u6162</option><option value="350">\u6807\u51C6</option><option value="80">\u5FEB</option></select></label>
+        <p class="muted">\u8FD9\u4E9B\u9009\u9879\u4E0E\u5E95\u90E8\u884C\u52A8\u680F\u540C\u6B65\uFF0C\u8C03\u6574\u540E\u7ACB\u5373\u5F71\u54CD\u4E0B\u4E00\u6B21\u654C\u65B9\u884C\u52A8\u3002</p>
+      </section>
+      <section class="ft-settings-card">
+        <h3 class="ft-section">\u5916\u89C2\u3001\u52A8\u6548\u4E0E\u5168\u5C40 AI</h3>
+        <label>\u52A8\u753B\u901F\u5EA6 <select id="anim-speed"><option value="1.6">\u6162\uFF08\u770B\u6E05\u6BCF\u4E00\u6B65\uFF09</option><option value="1" selected>\u6807\u51C6</option><option value="0.5">\u5FEB</option><option value="0">\u5173\u95ED</option></select></label>
+        <label>\u9762\u677F\u914D\u8272 <select id="theme-select"><option value="amethyst">\u7D2B\u6676</option><option value="night-gold">\u591C\u91D1</option><option value="frost-silver">\u971C\u94F6</option></select></label>
+        <button type="button" class="game-button" data-tavern-only hidden>\u6253\u5F00\u9152\u9986 API \u4E0E\u8054\u52A8\u8BBE\u7F6E \u2192</button>
+      </section>
     </div>
   </aside>
 
@@ -14599,7 +14611,10 @@ ${height2}\uFF0C${sight}`;
   const tavernOnly = root2.querySelector("[data-tavern-only]");
   if (tavernOnly) {
     tavernOnly.hidden = !root2.closest("[data-fated-tavern-overlay]");
-    tavernOnly.addEventListener("click", () => document2.dispatchEvent(new CustomEvent("fated-tactical:open-drawer", { detail: { tab: "api", anchor: "fated-settings-battle-ai" } })), { signal });
+    tavernOnly.addEventListener("click", () => {
+      closeDrawer();
+      document2.dispatchEvent(new CustomEvent("fated-tactical:open-console-drawer", { detail: { tab: "api", anchor: "fated-settings-battle-ai" } }));
+    }, { signal });
   }
   function scenarioDescription() {
     $("scenario-preview").textContent = customBattle ? "\u6765\u81EA\u5F53\u524D\u804A\u5929 \xB7 10\xD710" : SCENARIOS[scenario.value].description + (carry ? " \xB7 \u5DF2\u8F7D\u5165\u8DE8\u6218\u88C5\u5907\u4E0E\u72B6\u6001" : "");
@@ -15102,18 +15117,67 @@ ${height2}\uFF0C${sight}`;
       window2.clearTimeout(timer);
       void stepEnemy();
     });
+    const mirrorControls = () => root2.querySelectorAll("[data-mirror-for]").forEach((mirror) => {
+      const source = $(mirror.dataset.mirrorFor);
+      if (!source) return;
+      if (mirror.type === "checkbox") mirror.checked = source.checked;
+      else mirror.value = source.value;
+    });
+    root2.addEventListener("change", (event) => {
+      const mirror = event.target.closest("[data-mirror-for]");
+      if (!mirror) return;
+      const source = $(mirror.dataset.mirrorFor);
+      if (!source) return;
+      if (mirror.type === "checkbox") source.checked = mirror.checked;
+      else source.value = mirror.value;
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    }, { signal });
+    document2.addEventListener("fated-tactical:open-sandbox-drawer", (event) => {
+      const name = event.detail?.drawer || "settings";
+      if (openDrawer !== name) setDrawer(name);
+    }, { signal });
+    const dispatchPref = (key5, value) => {
+      document2.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key5, value, source: "sandbox" } }));
+    };
     on("auto-ai", "change", () => {
       storage.setItem("fated-tactical/auto", String($("auto-ai").checked));
+      mirrorControls();
+      dispatchPref("auto-ai", $("auto-ai").checked);
       schedule();
     });
     on("llm-enemy-ai", "change", () => {
       storage.setItem("fated-tactical/llm-enemy-ai", String($("llm-enemy-ai").checked));
+      mirrorControls();
+      dispatchPref("llm-enemy-ai", $("llm-enemy-ai").checked);
       schedule();
     });
     on("ai-speed", "change", () => {
       storage.setItem("fated-tactical/ai-speed", $("ai-speed").value);
+      mirrorControls();
+      dispatchPref("ai-speed", $("ai-speed").value);
       schedule();
     });
+    document2.addEventListener("fated-tactical:prefs-change", (event) => {
+      const { key: key5, value, source } = event.detail || {};
+      if (source === "sandbox") return;
+      if (key5 === "auto-ai") {
+        $("auto-ai").checked = Boolean(value);
+        storage.setItem("fated-tactical/auto", String($("auto-ai").checked));
+        mirrorControls();
+        schedule();
+      } else if (key5 === "llm-enemy-ai") {
+        $("llm-enemy-ai").checked = Boolean(value);
+        storage.setItem("fated-tactical/llm-enemy-ai", String($("llm-enemy-ai").checked));
+        mirrorControls();
+        schedule();
+      } else if (key5 === "ai-speed" && [...$("ai-speed").options].some((o) => o.value === String(value))) {
+        $("ai-speed").value = String(value);
+        storage.setItem("fated-tactical/ai-speed", $("ai-speed").value);
+        mirrorControls();
+        schedule();
+      }
+    }, { signal });
+    mirrorControls();
     on("skip-playback", "click", () => playback.skip());
     bindZoom();
     on("fullscreen-toggle", "click", () => {
@@ -15377,7 +15441,8 @@ ${height2}\uFF0C${sight}`;
   } catch {
   }
   $("auto-ai").checked = storage.getItem("fated-tactical/auto") !== "false";
-  $("llm-enemy-ai").checked = storage.getItem("fated-tactical/llm-enemy-ai") === "true";
+  const storedLlm = storage.getItem("fated-tactical/llm-enemy-ai");
+  $("llm-enemy-ai").checked = storedLlm === "true" || storedLlm === "1";
   const theme = storage.getItem("fated-tactical/theme");
   if (THEMES.includes(theme)) {
     root2.dataset.dlcTheme = theme;
@@ -16338,7 +16403,7 @@ body { margin: 0; background: var(--ink-2); }
 
 .ft-app {
   /* --hud-top / --hud-bottom / --hud-right \u7531 main.js \u6309 HUD \u5B9E\u6D4B\u5C3A\u5BF8\u5199\u5165\uFF1B\u8FD9\u91CC\u662F\u9996\u5E27\u9ED8\u8BA4\u503C */
-  --hud-top: 58px; --hud-bottom: 118px; --hud-right: 0px; --zoom: 1; --drawer-w: min(400px, 92vw);
+  --hud-top: 58px; --hud-bottom: 118px; --hud-right: 0px; --zoom: 1; --drawer-w: min(400px, 92vw); isolation:isolate;
   --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px);
   --tone-hit: #f2d58b; --tone-crit: #ffd700; --tone-miss: #a9b0c2; --tone-damage: #ff9a90;
   --tone-heal: #96e6b3; --tone-status: #c6aef2; --tone-move: #a6e3c8; --tone-turn: #dfc080; --tone-defeat: #e07a7a;
@@ -16358,7 +16423,7 @@ body { margin: 0; background: var(--ink-2); }
 .ft-app :is(button, select, input, summary, textarea, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---------- \u821E\u53F0\u4E0E\u68CB\u76D8 ---------- */
-.ft-stage { position: absolute; inset: 0; container-type: size; }
+.ft-stage { position: absolute; inset: 0; container-type: size; isolation: isolate; }
 .ft-scroll {
   position: absolute; inset: 0; display: grid; place-items: start; overflow: auto; touch-action: pan-x pan-y;
   padding: calc(var(--hud-top) + 10px) calc(var(--hud-right) + 16px) calc(var(--hud-bottom) + 10px) calc(var(--safe-l) + 16px);
@@ -16542,14 +16607,15 @@ body { margin: 0; background: var(--ink-2); }
 .ft-app .turn-chip.is-defeated { opacity: .45; text-decoration: line-through; }
 .ft-hud-menu { display: flex; flex: none; gap: 6px; }
 .ft-icon-button {
-  position: relative; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--line-mid); border-radius: 9px;
-  background: linear-gradient(160deg, var(--raised-a), var(--raised-b)); color: var(--accent-text); font-size: 17px; cursor: pointer;
-  transition: transform .15s var(--ease-out), border-color .15s;
+  position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line-mid); border-radius: 10px;
+  background: linear-gradient(160deg, var(--raised-a), var(--raised-b)); color: var(--accent-text); font-size: 16px; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .08), 0 4px 12px rgb(0 0 0 / .24);
+  transition: transform .15s var(--ease-out), border-color .15s ease, box-shadow .15s ease;
 }
 .ft-icon-button:active { transform: scale(.94); }
-.ft-icon-button[aria-pressed="true"] { border-color: var(--gold); background: linear-gradient(160deg, var(--btn-a), var(--btn-b)); }
+.ft-icon-button[aria-pressed="true"] { border-color: var(--gold); background: linear-gradient(160deg, var(--btn-a), var(--btn-b)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 0 14px rgb(var(--gold-rgb) / .24); }
 .ft-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold-bright); box-shadow: 0 0 6px var(--gold-bright); }
-@media (hover: hover) and (pointer: fine) { .ft-icon-button:hover { border-color: var(--gold); } }
+@media (hover: hover) and (pointer: fine) { .ft-icon-button:hover { border-color: var(--gold); box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .14), 0 6px 14px rgb(0 0 0 / .32); } }
 
 .ft-inspector {
   position: absolute; z-index: 45; top: calc(var(--hud-top) + 2px); left: 50%; transform: translateX(-50%); max-width: min(720px, 92%); margin: 0; padding: 3px 12px;
@@ -16565,8 +16631,9 @@ body { margin: 0; background: var(--ink-2); }
 }
 .ft-dock > * { pointer-events: auto; }
 .ft-actor {
-  display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; align-items: center; width: min(340px, 46%); padding: 9px 11px;
-  border: 1px solid var(--line-mid); border-radius: 10px; background: var(--panel-bg); box-shadow: 0 8px 22px rgb(0 0 0 / .4);
+  display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; align-items: center; width: min(340px, 46%); padding: 10px 12px;
+  border: 1px solid var(--line-mid); border-radius: 12px; background: var(--panel-bg);
+  box-shadow: 0 10px 28px rgb(0 0 0 / .44), inset 0 1px 0 rgb(var(--sheen-rgb) / .09);
 }
 .ft-actor[data-faction="blue"] { border-color: rgb(95 147 200 / .7); }
 .ft-actor[data-faction="red"] { border-color: rgb(192 114 122 / .7); }
@@ -16609,13 +16676,20 @@ body { margin: 0; background: var(--ink-2); }
 .ft-error { margin: 0; padding: 2px 10px; border-radius: 6px; background: rgb(120 30 30 / .6); color: #ffd0c8; font-size: 12px; }
 .ft-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .ft-app .game-button {
-  min-height: 34px; padding: 4px 12px; border: 1px solid var(--line-mid); border-radius: 7px; background: linear-gradient(160deg, var(--raised-a), var(--raised-b));
-  color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: transform .12s var(--ease-out), border-color .15s;
+  min-height: 34px; padding: 4px 12px; border: 1px solid var(--line-mid); border-radius: 8px; background: linear-gradient(160deg, var(--raised-a), var(--raised-b));
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .07), 0 3px 10px rgb(0 0 0 / .22);
+  transition: transform .12s var(--ease-out), border-color .15s ease, box-shadow .15s ease;
 }
 .ft-app .game-button:active:not(:disabled) { transform: scale(.97); }
-.ft-app .game-button.primary, .ft-app .game-button[aria-pressed="true"] { background: linear-gradient(160deg, var(--btn-a), var(--btn-b)); border-color: rgb(var(--btn-line-rgb) / .75); color: var(--btn-text); }
+.ft-app .game-button.primary, .ft-app .game-button[aria-pressed="true"] {
+  background: linear-gradient(155deg, var(--btn-a), var(--btn-b)); border-color: rgb(var(--btn-line-rgb) / .78); color: var(--btn-text); font-weight: 600;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 4px 14px rgb(0 0 0 / .28);
+}
 .ft-app .game-button:disabled { opacity: .45; cursor: not-allowed; }
-@media (hover: hover) and (pointer: fine) { .ft-app .game-button:not(:disabled):hover { border-color: var(--gold); } }
+@media (hover: hover) and (pointer: fine) {
+  .ft-app .game-button:not(:disabled):hover { border-color: var(--gold); box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .14), 0 5px 14px rgb(0 0 0 / .3); }
+}
 .ft-switch, .ft-mini-select { display: inline-flex; align-items: center; gap: 4px; color: var(--text-soft); font-size: 12px; }
 .ft-app select, .ft-app textarea, .ft-app input:not([type="checkbox"]):not([type="file"]) {
   min-width: 0; max-width: 100%; min-height: 32px; padding: 3px 7px; border: 1px solid var(--line-mid); border-radius: 6px; background: var(--field); color: var(--text); font: inherit; font-size: 13px;
@@ -16705,7 +16779,7 @@ body { margin: 0; background: var(--ink-2); }
 
 /* ---------- \u76EE\u6807\u6D6E\u5361 ---------- */
 #target-actions.ft-target-card {
-  position: fixed; z-index: 70; inset: 8px auto auto 8px; width: 290px; margin: 0; padding: 10px; overflow: auto; overscroll-behavior: contain;
+  position: fixed; z-index: 1000; inset: 8px auto auto 8px; width: 290px; margin: 0; padding: 10px; overflow: auto; overscroll-behavior: contain;
   border: 1px solid rgb(var(--gold-rgb) / .45); border-radius: 12px; background: var(--ink-1); color: var(--text); font-size: 13px;
   box-shadow: 0 14px 34px rgb(0 0 0 / .6);
 }
@@ -16742,8 +16816,9 @@ body { margin: 0; background: var(--ink-2); }
 /* ---------- \u62BD\u5C49 ---------- */
 .ft-drawer {
   position: absolute; z-index: 80; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: var(--drawer-w);
-  border-left: 1px solid rgb(var(--gold-rgb) / .3); background: var(--panel-bg); box-shadow: -18px 0 40px rgb(0 0 0 / .45);
-  animation: ft-drawer-in .28s var(--ease-out);
+  border-left: 1px solid rgb(var(--gold-rgb) / .3); background: var(--panel-bg);
+  box-shadow: -20px 0 48px rgb(0 0 0 / .5), inset 1px 0 0 rgb(var(--sheen-rgb) / .08);
+  animation: ft-drawer-in .26s cubic-bezier(.22, 1, .36, 1);
 }
 @keyframes ft-drawer-in { from { transform: translateX(100%); } }
 .ft-drawer-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line-mid); background: var(--header-bg); }
@@ -16752,6 +16827,9 @@ body { margin: 0; background: var(--ink-2); }
 .ft-drawer > :last-child { flex: 1; overflow: auto; padding-bottom: 16px; scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 .ft-section { margin: 14px 0 6px; color: var(--accent-label); font: 600 13px var(--font-display); letter-spacing: .06em; }
 .ft-form { display: grid; align-content: start; gap: 8px; padding-top: 4px; }
+.ft-settings-card { display:grid; gap:8px; padding:12px; border:1px solid rgb(var(--accent-rgb) / .22); border-radius:12px; background:linear-gradient(145deg, rgb(var(--accent-rgb) / .11), rgb(255 255 255 / .025)); box-shadow:inset 0 1px 0 rgb(255 255 255 / .06), 0 8px 22px rgb(0 0 0 / .16); }
+.ft-settings-card .ft-section { margin:0 0 2px; }
+.ft-settings-card .muted { margin:0; }
 .ft-form > label, .ft-dev label { display: grid; gap: 3px; color: var(--text-soft); font-size: 12px; }
 .ft-form .ft-row { justify-content: flex-start; }
 .ft-readout { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--row-bg); color: var(--text-soft); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -16820,10 +16898,35 @@ body { margin: 0; background: var(--ink-2); }
   inset-inline: max(10px, var(--safe-l)) calc(var(--hud-right) + max(10px, var(--safe-r)));
   width: fit-content; max-width: min(440px, calc(100% - var(--hud-right) - var(--safe-l) - var(--safe-r) - 20px));
   margin-inline: auto; display: flex; align-items: center; gap: 8px clamp(10px, 3vw, 24px);
-  padding: 9px 12px; border: var(--panel-border); border-top-color: var(--gold-dim); border-radius: 8px;
-  background: var(--panel-bg); box-shadow: 0 6px 20px rgb(var(--shade-rgb) / .65);
+  padding: 10px 14px; border: 1px solid rgb(var(--gold-rgb) / .38); border-radius: 12px;
+  background: var(--panel-bg); box-shadow: 0 12px 32px rgb(var(--shade-rgb) / .65), inset 0 1px 0 rgb(var(--sheen-rgb) / .1);
 }
 .ft-opening[hidden] { display: none; }
+
+/* Glass surfaces keep their own contrast against the tactical board. */
+.ft-app :is(.ft-hud-top, .ft-actor, .ft-opening, .ft-ask, .ft-drawer),
+#target-actions.ft-target-card {
+  background: color-mix(in srgb, var(--ink-1) 86%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .09), 0 10px 32px rgb(var(--shade-rgb) / .46);
+}
+.ft-opening, #target-actions.ft-target-card { animation: ft-card-in 150ms var(--ease-out); }
+@keyframes ft-card-in { from { opacity: .65; transform: translateY(3px); } }
+.ft-app .ft-switch input[type="checkbox"] {
+  appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0;
+  border: 1px solid var(--line-mid); border-radius: 999px; background: var(--field, var(--ink-0)); cursor: pointer;
+}
+.ft-app .ft-switch input[type="checkbox"]::before {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--text-soft); transition: transform 140ms var(--ease-out);
+}
+.ft-app .ft-switch input:checked { border-color: var(--gold); background: rgb(var(--gold-rgb) / .25); }
+.ft-app .ft-switch input:checked::before { transform: translateX(12px); background: var(--gold-bright); }
+@media (prefers-reduced-motion: reduce) {
+  .ft-opening, #target-actions.ft-target-card { animation: none; }
+  .ft-app .ft-switch input::before { transition: none; }
+}
 .ft-opening strong { color: var(--gold); font: 700 16px/1.35 var(--font-display); letter-spacing: .08em; }
 .ft-opening p { margin: 2px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .ft-opening button { flex: none; white-space: nowrap; }
@@ -20503,149 +20606,444 @@ async function readChatMessages(host) {
 }
 
 // src/tavern/theme.js
-var ciDark = `--ci-bg:#121417;--ci-surface:#1b1e22;--ci-surface-raised:#23272c;--ci-surface-soft:#2c3137;--ci-input:#0f1114;--ci-border:#494236;--ci-border-strong:#6a5b43;--ci-text:#f7f2e9;--ci-text-secondary:#d9cfbf;--ci-text-muted:#aea290;--ci-primary:#d2ac6d;--ci-primary-strong:#b88a46;--ci-primary-soft:rgb(210 172 109 / 18%);--ci-on-primary:#1d1811;--ci-success:#88a18e;--ci-danger:#d4878c;--ci-warning:#d2ad71;--ci-shadow:rgb(0 0 0 / 58%);color-scheme:dark`;
-var ciLight = `--ci-bg:#e3ded6;--ci-surface:#f0ece6;--ci-surface-raised:#f6f2ec;--ci-surface-soft:#d5cec4;--ci-input:#f8f5ef;--ci-border:#b9aa96;--ci-border-strong:#806b50;--ci-text:#1f1d1a;--ci-text-secondary:#403a34;--ci-text-muted:#5d544a;--ci-primary:#6b4a22;--ci-primary-strong:#513615;--ci-primary-soft:rgb(107 74 34 / 12%);--ci-on-primary:#fff8ee;--ci-success:#365844;--ci-danger:#873941;--ci-warning:#68451f;--ci-shadow:rgb(58 47 36 / 24%);color-scheme:light`;
+var ciAmethyst = `--ci-bg:#141222;--ci-surface:#1d1a30;--ci-surface-raised:#26213d;--ci-surface-soft:#312b4d;--ci-input:#12101f;--ci-border:rgba(185,150,255,.26);--ci-border-strong:rgba(223,192,128,.55);--ci-text:#f3ecff;--ci-text-secondary:#d6cbe8;--ci-text-muted:#a89ec0;--ci-primary:#b996ff;--ci-primary-strong:#9b72f2;--ci-primary-soft:rgba(185,150,255,.18);--ci-on-primary:#161124;--ci-success:#7fd1ae;--ci-danger:#ef8a9a;--ci-warning:#e5c378;--ci-shadow:rgba(6,4,14,.52);color-scheme:dark;`;
+var ciNightGold = `--ci-bg:#0f0e11;--ci-surface:#18161a;--ci-surface-raised:#231f21;--ci-surface-soft:#2e2824;--ci-input:#100f12;--ci-border:rgba(229,184,92,.26);--ci-border-strong:rgba(240,202,120,.58);--ci-text:#f4ece0;--ci-text-secondary:#d5c8b4;--ci-text-muted:#9f927f;--ci-primary:#e5b85c;--ci-primary-strong:#f0ca78;--ci-primary-soft:rgba(229,184,92,.18);--ci-on-primary:#19140b;--ci-success:#88c49e;--ci-danger:#e8878f;--ci-warning:#e8c476;--ci-shadow:rgba(0,0,0,.6);color-scheme:dark;`;
+var ciFrostSilver = `--ci-bg:#0f1620;--ci-surface:#16202e;--ci-surface-raised:#1f2c3f;--ci-surface-soft:#2a3a52;--ci-input:#0d141e;--ci-border:rgba(124,196,250,.26);--ci-border-strong:rgba(200,223,245,.55);--ci-text:#ebf3fc;--ci-text-secondary:#c4d4e6;--ci-text-muted:#8da2b8;--ci-primary:#7cc4fa;--ci-primary-strong:#c8dff5;--ci-primary-soft:rgba(124,196,250,.18);--ci-on-primary:#0c1520;--ci-success:#84cfb8;--ci-danger:#ea8b96;--ci-warning:#d9c484;--ci-shadow:rgba(4,9,16,.6);color-scheme:dark;`;
 var tavernTheme = `
 :where([data-fated-tavern-overlay], .fated-battle-entry) {
-  --ink-0:#141423; --ink-1:#1e1e32; --ink-2:#11111d;
-  --surface:#252035; --surface-hover:#2f2a42; --raised-a:#393045; --raised-b:#292536;
-  --field:#252035; --accent-rgb:176 142 92; --gold:#dfc080; --gold-rgb:223 192 128;
-  --gold-bright:#ffd700; --gold-soft:#d7bb7c; --gold-dim:#8b7355;
-  --frame-rgb:139 115 85; --glow-rgb:120 100 190; --sheen-rgb:255 240 220;
-  --accent-text:#f0dfb9; --accent-label:#e0cb9d; --selected-bg:#3a3045;
-  --btn-a:#776044; --btn-b:#5b4b3e; --btn-hover-a:#856d4f; --btn-hover-b:#665342;
-  --btn-text:#fff0ca; --btn-line-rgb:209 179 118; --focus:#ffe2a0;
-  --text:#e8d5b7; --text-soft:#d2c3ab; --text-key:#c7b4e2; --text-muted:#c9c0d0;
-  --neutral-rgb:200 188 208; --scrollbar:#927753;
-  --panel-bg:linear-gradient(180deg, rgba(30, 30, 50, .95) 0%, rgba(20, 20, 35, .98) 100%);
-  --panel-border:2px solid #8b7355;
-  --topline:linear-gradient(90deg, transparent, #ffd700, transparent);
-  --topline-left:0px; --topline-width:100%; --topline-height:3px;
-  --header-bg:linear-gradient(90deg, #2d2d44 0%, #3d3d5c 50%, #2d2d44 100%);
-  --header-hover:linear-gradient(90deg, #3d3d5c 0%, #4d4d6c 50%, #3d3d5c 100%);
-  --header-line:#8b7355; --title-shadow:0 0 10px rgba(255, 215, 0, .3);
-  --row-bg:rgba(0, 0, 0, .3); --row-border:rgba(139, 115, 85, .3);
-  --heading:#dfc080; --entry-text:#d2cbdc; --entry-current:#f4d98d;
-  --icon-glow:0 0 10px rgba(255, 215, 0, .5);
+  --ink-0:#141222; --ink-1:#1c1930; --ink-2:#0f0d1b;
+  --surface:#241f3a; --surface-hover:#2e2849; --raised-a:#382f57; --raised-b:#241f3a;
+  --field:#161326; --accent:#b996ff; --accent-rgb:185 150 255; --gold:#dfc080; --gold-rgb:223 192 128;
+  --gold-bright:#f3d89b; --gold-soft:#d5b87c; --gold-dim:#958268;
+  --frame-rgb:185 150 255; --glow-rgb:148 112 232; --sheen-rgb:255 248 255;
+  --accent-text:#f6edff; --accent-label:#e7d5a8; --selected-bg:#382e54;
+  --btn-a:#8d6bd6; --btn-b:#6548a8; --btn-hover-a:#9f7ee8; --btn-hover-b:#7456ba;
+  --btn-text:#fff9ef; --btn-line-rgb:223 192 128; --focus:#e8d3ff;
+  --text:#efe7fa; --text-soft:#d2c6e4; --text-key:#cab5f5; --text-muted:#a69ab9;
+  --neutral-rgb:206 196 226; --scrollbar:#76619e;
+  --panel-bg:linear-gradient(180deg, rgba(22, 19, 36, .95) 0%, rgba(15, 13, 27, .98) 100%);
+  --drawer-bg:linear-gradient(165deg, rgba(28, 24, 46, .88), rgba(18, 15, 31, .94));
+  --popover-bg:linear-gradient(165deg, rgba(30, 26, 50, .96), rgba(17, 15, 30, .98));
+  --card-bg:linear-gradient(165deg, rgba(42, 35, 66, .72), rgba(25, 22, 42, .86));
+  --panel-border:1px solid rgba(185, 150, 255, .28);
+  --drawer-border:rgba(223, 192, 128, .28);
+  --topline:linear-gradient(90deg, transparent, rgba(223, 192, 128, .7), rgba(185, 150, 255, .75), transparent);
+  --topline-left:0px; --topline-width:100%; --topline-height:2px;
+  --header-bg:linear-gradient(90deg, rgba(34, 28, 56, .95) 0%, rgba(44, 36, 72, .95) 50%, rgba(30, 25, 49, .95) 100%);
+  --header-hover:rgba(185, 150, 255, .12);
+  --header-line:rgba(185, 150, 255, .22); --title-shadow:0 0 12px rgba(185, 150, 255, .28);
+  --row-bg:rgba(10, 8, 20, .34); --row-border:rgba(185, 150, 255, .16);
+  --heading:#dfc080; --entry-text:#d8cee8; --entry-current:#f4d98d;
+  --icon-glow:0 0 10px rgba(223, 192, 128, .4);
   --font-display:"Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", serif;
-  --font-body:"Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", serif;
-  --line:rgb(var(--accent-rgb) / .13); --line-mid:rgb(var(--accent-rgb) / .26); --line-strong:rgb(var(--accent-rgb) / .46);
-  --blue-line:#5f93c8; --blue-text:#cfe3f7; --red-line:#c0727a; --red-text:#f6d3d6;
+  --font-body:"Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --line:rgba(185, 150, 255, .14); --line-mid:rgba(185, 150, 255, .26); --line-strong:rgba(223, 192, 128, .48);
+  --blue-line:#68a2dc; --blue-text:#d4e8fb; --red-line:#d87886; --red-text:#ffd4da;
   color-scheme:dark; color:var(--text); text-align:start;
-  font:14px/1.55 var(--font-body);
+  font:13.5px/1.55 var(--font-body);
+  ${ciAmethyst}
 }
-[data-fated-tavern-overlay] { position:fixed; z-index:2147483000; pointer-events:none }
+
+[data-fated-tavern-overlay][data-dlc-theme="night-gold"],
+.fated-battle-entry[data-dlc-theme="night-gold"] {
+  --ink-0:#0f0e11; --ink-1:#171519; --ink-2:#0b0a0d;
+  --surface:#201c1a; --surface-hover:#2a2420; --raised-a:#332a21; --raised-b:#211c18;
+  --field:#131113; --accent:#e5b85c; --accent-rgb:229 184 92; --gold:#f0ca78; --gold-rgb:240 202 120;
+  --gold-bright:#ffe09c; --gold-soft:#d7af62; --gold-dim:#8f7852;
+  --frame-rgb:229 184 92; --glow-rgb:198 148 64; --sheen-rgb:255 244 218;
+  --accent-text:#fdf2da; --accent-label:#ebd29c; --selected-bg:#2d251b;
+  --btn-a:#9a7736; --btn-b:#6b5122; --btn-hover-a:#ae8840; --btn-hover-b:#7c5e28;
+  --btn-text:#fff8e6; --btn-line-rgb:240 202 120; --focus:#ffe19c;
+  --text:#f0e7d8; --text-soft:#d0c4b0; --text-key:#e3c68a; --text-muted:#9f9381;
+  --neutral-rgb:198 184 160; --scrollbar:#7d643b;
+  --panel-bg:linear-gradient(180deg, rgba(19, 17, 20, .96) 0%, rgba(13, 12, 15, .98) 100%);
+  --drawer-bg:linear-gradient(165deg, rgba(25, 22, 23, .88), rgba(16, 14, 16, .94));
+  --popover-bg:linear-gradient(165deg, rgba(28, 24, 24, .96), rgba(16, 14, 16, .98));
+  --card-bg:linear-gradient(165deg, rgba(38, 32, 25, .78), rgba(20, 18, 17, .90));
+  --panel-border:1px solid rgba(229, 184, 92, .32);
+  --drawer-border:rgba(240, 202, 120, .32);
+  --topline:linear-gradient(90deg, transparent, rgba(240, 202, 120, .82), transparent);
+  --header-bg:linear-gradient(90deg, rgba(26, 22, 20, .96) 0%, rgba(36, 29, 22, .96) 50%, rgba(22, 19, 18, .96) 100%);
+  --header-line:rgba(229, 184, 92, .22); --title-shadow:0 0 10px rgba(229, 184, 92, .22);
+  --row-bg:rgba(0, 0, 0, .3); --row-border:rgba(229, 184, 92, .16);
+  --line:rgba(229, 184, 92, .14); --line-mid:rgba(229, 184, 92, .26); --line-strong:rgba(240, 202, 120, .5);
+  ${ciNightGold}
+}
+
+[data-fated-tavern-overlay][data-dlc-theme="frost-silver"],
+.fated-battle-entry[data-dlc-theme="frost-silver"] {
+  --ink-0:#0f1620; --ink-1:#151f2d; --ink-2:#0b1119;
+  --surface:#1a2637; --surface-hover:#223247; --raised-a:#26384f; --raised-b:#182434;
+  --field:#0f1722; --accent:#7cc4fa; --accent-rgb:124 196 250; --gold:#c8dff5; --gold-rgb:200 223 245;
+  --gold-bright:#e8f3ff; --gold-soft:#a5c2dd; --gold-dim:#6f88a3;
+  --frame-rgb:124 196 250; --glow-rgb:86 154 224; --sheen-rgb:235 245 255;
+  --accent-text:#eef6ff; --accent-label:#c8dff5; --selected-bg:#1e3046;
+  --btn-a:#3e6f9e; --btn-b:#2a4f75; --btn-hover-a:#4b82b5; --btn-hover-b:#345e8a;
+  --btn-text:#f3f9ff; --btn-line-rgb:160 208 248; --focus:#bce0ff;
+  --text:#e6eff9; --text-soft:#bed0e3; --text-key:#9fd2fc; --text-muted:#899fb5;
+  --neutral-rgb:170 192 214; --scrollbar:#4f6b8a;
+  --panel-bg:linear-gradient(180deg, rgba(16, 24, 35, .95) 0%, rgba(11, 17, 26, .98) 100%);
+  --drawer-bg:linear-gradient(165deg, rgba(21, 31, 45, .88), rgba(14, 21, 32, .94));
+  --popover-bg:linear-gradient(165deg, rgba(22, 33, 49, .96), rgba(14, 21, 32, .98));
+  --card-bg:linear-gradient(165deg, rgba(31, 43, 61, .78), rgba(19, 27, 40, .90));
+  --panel-border:1px solid rgba(124, 196, 250, .3);
+  --drawer-border:rgba(200, 223, 245, .3);
+  --topline:linear-gradient(90deg, transparent, rgba(124, 196, 250, .78), rgba(200, 223, 245, .75), transparent);
+  --header-bg:linear-gradient(90deg, rgba(18, 28, 41, .96) 0%, rgba(25, 39, 58, .96) 50%, rgba(16, 25, 37, .96) 100%);
+  --header-line:rgba(124, 196, 250, .22); --title-shadow:0 0 10px rgba(124, 196, 250, .25);
+  --row-bg:rgba(6, 12, 20, .32); --row-border:rgba(124, 196, 250, .16);
+  --line:rgba(124, 196, 250, .14); --line-mid:rgba(124, 196, 250, .26); --line-strong:rgba(200, 223, 245, .48);
+  ${ciFrostSilver}
+}
+
+[data-fated-tavern-overlay] { position:fixed; z-index:2147483647; pointer-events:none }
 [data-fated-tavern-overlay] *, .fated-battle-entry { box-sizing:border-box }
 [data-fated-tavern-overlay] [hidden] { display:none !important }
 
-/* ---------- panels ---------- */
+/* ---------- panels & cards ---------- */
 [data-fated-tavern-overlay] :is(.action-panel,.form-card,.wf-card,.fated-battle-card,.fated-instance,.fated-prompt):not([data-sandbox-mount] *) {
-  position:relative; overflow:hidden; margin:0 0 12px;
-  color:var(--text); background:var(--panel-bg); border:var(--panel-border); border-radius:10px;
-  box-shadow:0 6px 20px rgba(0,0,0,.26), inset 0 1px 0 rgb(var(--sheen-rgb) / .035);
+  position:relative; overflow:hidden; margin:0;
+  color:var(--text); background:var(--card-bg); border:1px solid var(--line-mid); border-radius:12px;
+  box-shadow:0 6px 20px rgba(0,0,0,.22), inset 0 1px 0 rgb(var(--sheen-rgb) / .07);
   overflow-wrap:anywhere;
 }
-[data-fated-tavern-overlay] :is(.action-panel,.form-card,.wf-card,.fated-battle-card,.fated-instance,.fated-prompt):not([data-sandbox-mount] *)::before {
-  content:""; position:absolute; z-index:1; top:0; left:var(--topline-left); width:var(--topline-width);
-  height:var(--topline-height); background:var(--topline); pointer-events:none;
+[data-fated-tavern-overlay] :is(.action-panel,.form-card,.fated-battle-card,.fated-prompt):not([data-sandbox-mount] *)::before {
+  content:""; position:absolute; z-index:1; top:0; left:0; width:100%;
+  height:1px; background:var(--topline); opacity:.72; pointer-events:none;
 }
-.panel-header-bar { display:flex; align-items:center; gap:8px; min-width:0; padding:8px 12px; background:var(--header-bg); border-bottom:1px solid var(--header-line) }
-.panel-title { flex:1; min-width:0; color:var(--gold-bright); font-family:var(--font-display); font-size:1.02em; font-weight:700; line-height:1.45; letter-spacing:.06em; text-shadow:var(--title-shadow); overflow-wrap:anywhere }
+.panel-header-bar { display:flex; align-items:center; gap:8px; min-width:0; padding:9px 12px; background:var(--header-bg); border-bottom:1px solid var(--header-line) }
+.panel-title { flex:1; min-width:0; color:var(--gold-bright); font-family:var(--font-display); font-size:.98em; font-weight:700; line-height:1.4; letter-spacing:.05em; overflow-wrap:anywhere }
 .panel-content { padding:10px 12px 12px }
 
-/* ---------- buttons ---------- */
+/* ---------- buttons (primary / secondary / danger hierarchy) ---------- */
 [data-fated-tavern-overlay] button:not([data-sandbox-mount] *), .fated-battle-entry button {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; cursor:pointer;
-  min-height:30px; padding:4px 10px; border:1px solid var(--line-mid); border-radius:6px;
+  min-height:30px; padding:4px 11px; border:1px solid var(--line-mid); border-radius:8px;
   background:linear-gradient(160deg, var(--raised-a), var(--raised-b)); color:var(--text);
-  font:inherit; font-size:.88em; overflow-wrap:anywhere;
+  font:inherit; font-size:.86em; overflow-wrap:anywhere;
+  transition:border-color 150ms ease, background 150ms ease, color 150ms ease, transform 110ms ease, box-shadow 150ms ease;
 }
-[data-fated-tavern-overlay] .game-button.primary, [data-fated-tavern-overlay] button:not([data-sandbox-mount] *)[data-tone=primary] {
-  background:linear-gradient(160deg, var(--btn-a), var(--btn-b)); border-color:rgb(var(--btn-line-rgb) / .75); color:var(--btn-text); font-weight:600;
+[data-fated-tavern-overlay] button:not([data-sandbox-mount] *):active:not(:disabled) { transform:scale(.97); }
+[data-fated-tavern-overlay] :is(.game-button.primary, .fated-primary, button[data-tone="primary"]):not([data-sandbox-mount] *),
+.fated-battle-entry button.fated-battle-enter {
+  background:linear-gradient(155deg, var(--btn-a), var(--btn-b));
+  border-color:rgb(var(--btn-line-rgb) / .72);
+  color:var(--btn-text); font-weight:600;
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .18), 0 4px 12px rgb(0 0 0 / .24);
+}
+[data-fated-tavern-overlay] button[data-tone="danger"]:not([data-sandbox-mount] *) {
+  border-color:rgba(216, 120, 134, .44);
+  background:linear-gradient(160deg, rgba(128, 42, 54, .34), rgba(74, 24, 34, .44));
+  color:var(--red-text);
 }
 @media (hover:hover) and (pointer:fine) {
-  [data-fated-tavern-overlay] button:not([data-sandbox-mount] *):not(:disabled):hover, .fated-battle-entry button:hover { border-color:var(--gold); background:linear-gradient(160deg, var(--btn-hover-a), var(--btn-hover-b)); }
+  [data-fated-tavern-overlay] button:not([data-sandbox-mount] *):not(:disabled):hover, .fated-battle-entry button:hover {
+    border-color:var(--gold);
+    background:linear-gradient(160deg, var(--surface-hover), var(--raised-b));
+  }
+  [data-fated-tavern-overlay] :is(.game-button.primary, .fated-primary, button[data-tone="primary"]):not([data-sandbox-mount] *):not(:disabled):hover,
+  .fated-battle-entry button.fated-battle-enter:hover {
+    border-color:var(--gold-bright);
+    background:linear-gradient(155deg, var(--btn-hover-a), var(--btn-hover-b));
+    box-shadow:inset 0 1px 0 rgb(255 255 255 / .24), 0 6px 16px rgb(var(--glow-rgb) / .28);
+  }
+  [data-fated-tavern-overlay] button[data-tone="danger"]:not([data-sandbox-mount] *):not(:disabled):hover {
+    border-color:#f08898;
+    background:linear-gradient(160deg, rgba(164, 52, 68, .5), rgba(102, 30, 42, .56));
+    color:#ffe6ea;
+  }
 }
-[data-fated-tavern-overlay] button:disabled { opacity:.45; cursor:not-allowed }
+[data-fated-tavern-overlay] button:disabled { opacity:.44; cursor:not-allowed }
 [data-fated-tavern-overlay] :focus-visible, .fated-battle-entry :focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 
 /* ---------- fields ---------- */
 [data-fated-tavern-overlay] :is(input:not([type=checkbox]),textarea,select):not([data-sandbox-mount] *) {
-  width:100%; min-width:0; min-height:32px; padding:5px 8px; border:1px solid var(--line-mid); border-radius:6px;
-  background:var(--field); color:var(--text); font:inherit; font-size:.9em;
+  width:100%; min-width:0; min-height:32px; padding:5px 9px; border:1px solid var(--line-mid); border-radius:8px;
+  background:var(--field); color:var(--text); font:inherit; font-size:.88em;
+  transition:border-color 150ms ease, box-shadow 150ms ease;
 }
 [data-fated-tavern-overlay] :is(input,textarea,select):not([data-sandbox-mount] *):focus { border-color:var(--gold); box-shadow:0 0 0 2px rgb(var(--gold-rgb) / .22); outline:none }
-[data-fated-tavern-overlay] textarea:not([data-sandbox-mount] *) { min-height:56px; resize:vertical; font:.86em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace }
+[data-fated-tavern-overlay] textarea:not([data-sandbox-mount] *) { min-height:56px; resize:vertical; font:.85em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace }
 [data-fated-tavern-overlay] .masked-key-input { -webkit-text-security:disc }
-[data-fated-tavern-overlay] .field { display:grid; gap:3px; min-width:0 }
-[data-fated-tavern-overlay] .field > label, [data-fated-tavern-overlay] label.field { display:grid; gap:3px; min-width:0; color:var(--text-soft); font-size:.84em }
-[data-fated-tavern-overlay] .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:8px 10px; padding:10px 12px 12px }
+[data-fated-tavern-overlay] .field { display:grid; gap:4px; min-width:0 }
+[data-fated-tavern-overlay] .field > label, [data-fated-tavern-overlay] label.field { display:grid; gap:4px; min-width:0; color:var(--text-soft); font-size:.82em }
+[data-fated-tavern-overlay] .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:10px 12px; padding:12px }
 [data-fated-tavern-overlay] .row-inline { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0 }
 [data-fated-tavern-overlay] .row-inline input:not([type=checkbox]) { flex:1 1 10rem }
 [data-fated-tavern-overlay] .pill-btn { border-radius:999px; padding-inline:12px }
 
-/* ---------- console shell ---------- */
+/* ---------- console shell & clipping layers ---------- */
 [data-fated-tavern-overlay] .fated-tavern-launcher {
   position:fixed; right:18px; bottom:18px; width:52px; height:52px; border-radius:50%;
-  border-color:var(--gold); font-size:22px; box-shadow:0 8px 24px rgb(var(--accent-rgb) / .25); pointer-events:auto;
+  border-color:var(--gold); font-size:22px; box-shadow:0 10px 28px rgba(0,0,0,.45), 0 0 18px rgb(var(--glow-rgb) / .3); pointer-events:auto;
   touch-action:none; user-select:none; cursor:grab;
 }
 [data-fated-tavern-overlay] .fated-tavern-launcher[data-dragged="true"] { cursor:grabbing }
 .fated-tavern-panel {
-  position:fixed; right:16px; bottom:16px; width:min(1100px,calc(100vw - 32px));
-  height:min(820px,calc(100dvh - 32px)); display:flex; flex-direction:column;
-  border:var(--panel-border); border-radius:10px; background:var(--panel-bg);
-  box-shadow:0 18px 54px rgba(0,0,0,.55); pointer-events:auto; overflow:hidden; min-width:480px; min-height:360px;
+  position:fixed; right:16px; bottom:16px; width:min(1180px,calc(100vw - 32px));
+  height:min(840px,calc(100dvh - 32px)); display:flex; flex-direction:column;
+  z-index:2147483646; border:var(--panel-border); border-radius:14px; background:var(--panel-bg);
+  box-shadow:0 24px 68px rgba(0,0,0,.62), inset 0 1px 0 rgb(var(--sheen-rgb) / .08);
+  pointer-events:auto; overflow:visible; min-width:480px; min-height:360px;
 }
 .fated-tavern-panel.is-fullscreen { border-radius:0; max-width:none; max-height:none }
-.fated-tavern-resize { position:absolute; z-index:5; right:0; bottom:0; width:20px; height:20px; cursor:nwse-resize; touch-action:none }
-.fated-tavern-resize::after { content:'\u25E2'; position:absolute; right:2px; bottom:0; color:var(--gold-dim); font-size:14px; opacity:.85 }
+.fated-tavern-panel.is-fullscreen .fated-tavern-header,
+.fated-tavern-panel.is-fullscreen .fated-panel-body { border-radius:0; }
+.fated-tavern-resize { position:absolute; z-index:430; right:0; bottom:0; width:20px; height:20px; cursor:nwse-resize; touch-action:none }
+.fated-tavern-resize::after { content:'\u25E2'; position:absolute; right:3px; bottom:1px; color:var(--gold-dim); font-size:13px; opacity:.8 }
 .fated-tavern-panel.is-fullscreen .fated-tavern-resize { display:none }
-[data-fated-tavern-overlay] .fated-tavern-panel::before {
-  content:""; position:absolute; z-index:2; top:0; left:var(--topline-left); width:var(--topline-width);
-  height:var(--topline-height); background:var(--topline); pointer-events:none;
-}
-.fated-tavern-header { display:flex; align-items:center; gap:8px; padding:8px 12px; cursor:move; touch-action:none; user-select:none; background:var(--header-bg); border-bottom:1px solid var(--header-line) }
-.fated-tavern-header strong { flex:1; color:var(--gold); font-family:var(--font-display); font-size:1.02rem; font-weight:700; letter-spacing:.07em; text-shadow:var(--title-shadow) }
-.fated-tavern-tabs { display:flex; flex-wrap:wrap; gap:4px; padding:6px 10px; background:var(--row-bg); border-bottom:1px solid var(--header-line) }
-[data-fated-tavern-overlay] .fated-tavern-tabs button {
-  min-height:28px; border-radius:5px; border-color:transparent; background:transparent; color:var(--text-soft); font-size:.85em; letter-spacing:.04em;
-}
-[data-fated-tavern-overlay] .fated-tavern-tabs button[aria-selected=true] {
-  background:linear-gradient(160deg, var(--btn-a), var(--btn-b)); border-color:rgb(var(--btn-line-rgb) / .75); color:var(--btn-text); font-weight:600;
-}
-.fated-tavern-content { position:relative; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:10px 12px 14px; scrollbar-color:var(--scrollbar) transparent; scrollbar-width:thin }
-.fated-tab { display:none }.fated-tab.active { display:block }
-.fated-tab[data-page="sandbox"] { min-height:100%; }
-.fated-drawer-page { position:absolute; z-index:4; inset:0 0 0 auto; width:min(560px,100%); padding:12px; overflow:auto; background:var(--panel-bg); border-inline-start:1px solid var(--header-line); transform:translateX(105%); opacity:0; pointer-events:none; transition:transform 220ms cubic-bezier(.22,1,.36,1), opacity 180ms ease; }
-.fated-tavern-content[data-drawer=open] .fated-drawer-page.active { transform:translateX(0); opacity:1; pointer-events:auto; }
-.fated-drawer-scrim { position:absolute; z-index:3; inset:0; width:100%; height:100%; border:0; border-radius:0; background:rgb(4 6 12 / 42%); backdrop-filter:blur(3px); cursor:pointer; }
-.fated-drawer-close { width:100%; justify-content:flex-start !important; margin:0 0 10px; border-color:rgb(var(--gold-rgb) / .38) !important; color:var(--gold) !important; }
-.fated-version-popover { position:absolute; z-index:7; top:52px; right:12px; width:min(420px,calc(100% - 24px)); max-height:calc(100% - 64px); overflow:auto; padding:10px; border:1px solid var(--header-line); border-radius:12px; background:var(--panel-bg); box-shadow:0 18px 48px rgb(0 0 0 / 48%); }
-.fated-version-popover-head { display:flex; align-items:center; gap:8px; padding:4px 2px 8px; color:var(--gold); }
-.fated-version-popover-head strong { flex:1; }
-.fated-version-popover-head .fated-drawer-close { width:auto; margin:0; padding:2px 9px; }
-.fated-version-link { display:block; padding:8px 2px; color:var(--accent-label); }
-.fated-tavern-content[data-drawer=open] .fated-tab.active[data-page="sandbox"] { display:block; }
-.fated-tab > h3 { margin:0 0 10px; color:var(--gold); font-family:var(--font-display); font-size:1rem; font-weight:700; letter-spacing:.08em }
-.fated-tavern-header-tools { display:flex; align-items:center; gap:5px; flex:none; }
-.fated-tavern-header-tools button { min-width:30px; padding-inline:7px; }
-.fated-tavern-version { position:relative; color:var(--gold); font:600 .78em ui-monospace,monospace; }
-.fated-tavern-version[data-attention=true]::after { content:""; position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--ci-danger,var(--red-text)); box-shadow:0 0 0 2px var(--ci-bg,var(--ink-0)); }
-@media (prefers-reduced-motion:reduce) { .fated-drawer-page { transition:opacity 120ms ease; transform:none; } .fated-drawer-scrim { backdrop-filter:none; } }
 
-/* ---------- instances / sandbox chrome ---------- */
-.fated-battle-card h4 { margin:2px 0 4px; padding:0 12px; color:var(--accent-text); font-family:var(--font-display); font-size:1.1rem }
-.fated-card-kicker { padding:8px 12px 0; color:var(--gold-dim); font:600 .72em/1.5 ui-monospace,monospace; letter-spacing:.08em }
-.fated-card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); gap:10px; align-items:start; }
+/* ---------- minimalist single-row header ---------- */
+.fated-tavern-header {
+  position:relative; z-index:20; flex:none; display:flex; align-items:center; justify-content:space-between; gap:10px;
+  height:44px; min-height:44px; padding:0 10px 0 14px; border-radius:14px 14px 0 0;
+  cursor:move; touch-action:none; user-select:none; background:var(--header-bg); border-bottom:1px solid var(--header-line);
+}
+.fated-tavern-header::before {
+  content:""; position:absolute; top:0; left:14px; right:14px; height:1px;
+  background:var(--topline); opacity:.85; pointer-events:none;
+}
+.fated-header-brand { display:flex; align-items:center; gap:8px; min-width:0; flex:1; }
+.fated-brand-mark { color:var(--gold); font-size:.95rem; text-shadow:var(--icon-glow); flex:none; }
+.fated-tavern-header strong {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--accent-text); font-family:var(--font-display); font-size:.98rem; font-weight:700; letter-spacing:.06em; text-shadow:var(--title-shadow);
+}
+.fated-tavern-header-tools { display:flex; align-items:center; gap:6px; flex:none; }
+.fated-tavern-header-tools button { min-height:28px; padding:3px 10px; font-size:.82em; }
+.fated-tavern-version {
+  position:relative; min-height:24px !important; padding:2px 9px !important; border-radius:999px !important;
+  border-color:var(--line-mid) !important; background:rgb(0 0 0 / .24) !important;
+  color:var(--gold-soft) !important; font:600 .74em/1.3 ui-monospace,SFMono-Regular,Consolas,monospace !important;
+}
+.fated-tavern-version::before {
+  content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--ci-success); margin-inline-end:2px;
+}
+.fated-tavern-version[data-attention="true"]::before {
+  background:var(--ci-danger); box-shadow:0 0 8px var(--ci-danger);
+}
+.fated-tavern-theme, .fated-header-settings, .fated-drawer-menu { border-radius:999px !important; }
+.fated-drawer-menu { position:relative; color:var(--accent-text) !important; }
+.fated-drawer-menu.is-open, .fated-header-settings.is-open {
+  border-color:var(--gold) !important;
+  background:linear-gradient(155deg, var(--btn-a), var(--btn-b)) !important;
+  color:var(--btn-text) !important;
+}
+.fated-drawer-menu[data-attention="true"]::after {
+  content:""; position:absolute; top:2px; right:3px; width:7px; height:7px; border-radius:50%;
+  background:var(--ci-danger); box-shadow:0 0 0 2px var(--ink-0), 0 0 8px var(--ci-danger);
+}
+.fated-header-divider { width:1px; height:18px; background:var(--line-mid); margin:0 2px; flex:none; }
+.fated-tavern-fullscreen, .fated-header-win {
+  min-width:28px !important; width:28px; height:28px; padding:0 !important; border-radius:7px !important;
+  background:transparent !important; border-color:transparent !important; color:var(--text-soft) !important;
+}
+@media (hover:hover) and (pointer:fine) {
+  .fated-tavern-fullscreen:hover, .fated-header-win:hover {
+    background:rgb(255 255 255 / .08) !important; border-color:var(--line-mid) !important; color:var(--accent-text) !important;
+  }
+  .fated-header-close:hover {
+    background:rgba(216, 76, 92, .34) !important; border-color:rgba(240, 128, 142, .65) !important; color:#fff !important;
+  }
+}
+
+/* ---------- panel body: sandbox always visible, drawer clipped cleanly ---------- */
+.fated-panel-body {
+  flex:1; min-height:0; position:relative; overflow:hidden; border-radius:0 0 14px 14px;
+  display:flex; flex-direction:column;
+}
+.fated-tavern-content {
+  flex:1; min-height:0; display:flex; flex-direction:column; position:relative; z-index:1; overflow:hidden;
+}
+.fated-sandbox-home[data-page="sandbox"] {
+  display:grid !important; grid-template-rows:minmax(0, 1fr) auto auto; grid-template-columns:auto minmax(0, 1fr);
+  flex:1; min-height:0; width:100%; height:100%;
+  position:relative; z-index:1; isolation:isolate; padding:0;
+}
+[data-page="sandbox"] > [data-sandbox-mount] {
+  grid-column:1 / -1; grid-row:1; min-height:0; min-width:0; width:100%; display:flex; flex-direction:column;
+}
+[data-page="sandbox"] > .fated-actions {
+  grid-column:1; grid-row:2; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  min-height:36px; margin:0; padding:4px 10px 4px 12px; border-top:1px solid var(--line-mid);
+  background:linear-gradient(180deg, rgba(16, 14, 28, .76), rgba(10, 9, 20, .88));
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  font-size:.76rem; color:var(--text-soft);
+}
+[data-page="sandbox"] > .fated-actions > button { min-height:26px; padding:2px 10px; border-radius:999px; font-size:.77rem; }
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle {
+  position:relative; display:inline-flex; align-items:center; gap:6px;
+  min-height:24px; padding:2px 9px 2px 6px; border:1px solid var(--line); border-radius:999px;
+  background:rgb(255 255 255 / .035); color:var(--text-soft); font-size:.75rem; line-height:1.3;
+  cursor:pointer; user-select:none;
+  transition:border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle input[type="checkbox"] {
+  position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer;
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle .fated-bar-pill {
+  position:relative; flex:none; width:22px; height:12px; border-radius:999px;
+  border:1px solid var(--line-mid); background:rgb(0 0 0 / .42);
+  box-shadow:inset 0 1px 2px rgba(0, 0, 0, .5);
+  transition:background-color 160ms ease, border-color 160ms ease; pointer-events:none;
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle .fated-bar-pill::after {
+  content:""; position:absolute; top:1px; left:1px; width:8px; height:8px; border-radius:50%;
+  background:var(--text-muted); box-shadow:0 1px 2px rgba(0, 0, 0, .5);
+  transition:transform 160ms cubic-bezier(.23,1,.32,1), background-color 160ms ease;
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle input:checked + .fated-bar-pill {
+  background:rgb(var(--accent-rgb) / .38); border-color:var(--gold);
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle input:checked + .fated-bar-pill::after {
+  transform:translateX(10px); background:var(--gold-bright); box-shadow:0 0 6px rgb(var(--gold-rgb) / .65);
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle:has(input:checked) {
+  border-color:rgb(var(--accent-rgb) / .48);
+  background:rgb(var(--accent-rgb) / .13);
+  color:var(--accent-text);
+  box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .08);
+}
+[data-page="sandbox"] > .fated-actions > label.fated-bar-toggle:has(input:focus-visible) {
+  outline:2px solid var(--focus); outline-offset:2px;
+}
+@media (hover:hover) and (pointer:fine) {
+  [data-page="sandbox"] > .fated-actions > label.fated-bar-toggle:hover {
+    border-color:var(--line-mid); background:rgb(255 255 255 / .07); color:var(--accent-text);
+  }
+}
+[data-page="sandbox"] > [data-status] {
+  grid-column:2; grid-row:2; min-width:0; margin:0; padding:4px 12px 4px 8px;
+  border:0; border-top:1px solid var(--line-mid); border-radius:0;
+  background:linear-gradient(180deg, rgba(16, 14, 28, .76), rgba(10, 9, 20, .88));
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  color:var(--text-muted); font-size:.73rem; line-height:28px; text-align:right;
+  max-height:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+[data-page="sandbox"] > [data-mvu-settlement] {
+  grid-column:1 / -1; grid-row:3; margin:6px 12px 8px; padding:10px 12px;
+  border:1px solid var(--drawer-border); border-radius:12px; background:var(--card-bg);
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  box-shadow:0 10px 28px rgba(0,0,0,.45), inset 0 1px 0 rgb(var(--sheen-rgb) / .08);
+}
+[data-page="sandbox"] > [data-mvu-settlement] p { flex:1 1 100%; margin:0; font-size:.82em; color:var(--text-soft); }
+@media (max-width:780px) {
+  .fated-sandbox-home[data-page="sandbox"] {
+    grid-template-columns:minmax(0, 1fr); grid-template-rows:minmax(0, 1fr) auto auto auto;
+  }
+  [data-page="sandbox"] > .fated-actions { grid-column:1; grid-row:2; padding-inline:10px; }
+  [data-page="sandbox"] > [data-status] {
+    grid-column:1; grid-row:3; border-top:1px solid var(--line); padding:3px 10px 4px;
+    line-height:1.45; text-align:left;
+  }
+  [data-page="sandbox"] > [data-mvu-settlement] { grid-column:1; grid-row:4; }
+}
+
+/* ---------- slide-over drawer & light scrim ---------- */
+.fated-drawer-scrim {
+  position:absolute; inset:0; z-index:200; width:100%; height:100%;
+  border:0 !important; border-radius:0 !important; padding:0 !important;
+  background:rgba(6, 8, 16, .18) !important; cursor:pointer;
+}
+.fated-drawer-shell {
+  position:absolute; top:0; right:0; bottom:0; width:min(500px, 44vw); min-width:360px; z-index:220;
+  display:flex; flex-direction:column; overflow:hidden;
+  background:var(--drawer-bg); backdrop-filter:blur(22px) saturate(145%); -webkit-backdrop-filter:blur(22px) saturate(145%);
+  border-inline-start:1px solid var(--drawer-border);
+  box-shadow:-20px 0 56px rgba(0, 0, 0, .48), inset 1px 0 0 rgb(var(--sheen-rgb) / .08);
+  transform:translateX(102%); opacity:0; visibility:hidden; pointer-events:none;
+  transition:transform 260ms cubic-bezier(.22,1,.36,1), opacity 200ms ease, visibility 0s linear 260ms;
+}
+.fated-drawer-shell[data-drawer="open"] {
+  transform:translateX(0); opacity:1; visibility:visible; pointer-events:auto;
+  transition:transform 260ms cubic-bezier(.22,1,.36,1), opacity 180ms ease, visibility 0s;
+}
+.fated-drawer-head {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex:none;
+  padding:12px 16px 10px; border-bottom:1px solid var(--line);
+}
+.fated-drawer-head-titles { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.fated-drawer-head strong { color:var(--gold-bright); font-family:var(--font-display); font-size:1rem; letter-spacing:.05em; }
+.fated-drawer-subtitle { color:var(--text-muted); font-size:.78em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fated-drawer-head .fated-drawer-close {
+  flex:none; min-height:28px; padding:3px 11px; border-radius:999px;
+  border-color:rgb(var(--gold-rgb) / .35); color:var(--accent-label); font-size:.8em;
+}
+.fated-tavern-tabs {
+  flex:none; margin:10px 16px 6px; padding:4px; border-radius:10px;
+  border:1px solid var(--line); background:rgb(0 0 0 / .24);
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px;
+}
+[data-fated-tavern-overlay] .fated-tavern-tabs button {
+  min-height:30px; padding:4px 6px; border-radius:7px; border-color:transparent;
+  background:transparent; color:var(--text-soft); font-size:.8em; font-weight:500; letter-spacing:.02em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+[data-fated-tavern-overlay] .fated-tavern-tabs button[aria-selected="true"] {
+  background:linear-gradient(155deg, var(--btn-a), var(--btn-b));
+  border-color:rgb(var(--btn-line-rgb) / .65);
+  color:var(--btn-text); font-weight:600;
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .2), 0 3px 10px rgb(0 0 0 / .28);
+}
+.fated-drawer-page { display:none; }
+.fated-drawer-page.active {
+  display:flex; flex-direction:column; gap:12px; flex:1; min-height:0;
+  overflow-y:auto; overscroll-behavior:contain; padding:10px 16px 22px;
+  scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;
+}
+.fated-drawer-page:not([data-page="ai"]) > * { flex-shrink:0; }
+.fated-drawer-page > h3 {
+  margin:0; color:var(--gold); font-family:var(--font-display); font-size:.96rem; font-weight:700; letter-spacing:.06em;
+}
+
+/* ---------- version popover (outside .fated-panel-body, always topmost) ---------- */
+.fated-version-popover {
+  position:absolute; top:48px; right:12px; z-index:420; width:min(420px, calc(100% - 24px));
+  max-height:calc(100% - 64px); overflow:auto; padding:12px;
+  border:1px solid var(--drawer-border); border-radius:14px;
+  background:var(--popover-bg); backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%);
+  box-shadow:0 22px 54px rgba(0,0,0,.58), inset 0 1px 0 rgb(var(--sheen-rgb) / .1);
+  isolation:isolate; pointer-events:auto;
+}
+.fated-tavern-panel > .fated-version-popover { z-index:420; pointer-events:auto; }
+.fated-version-popover-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 2px 10px; color:var(--gold-bright); border-bottom:1px solid var(--line); margin-bottom:8px; }
+.fated-version-popover-head strong { flex:1; font-family:var(--font-display); font-size:.96em; letter-spacing:.04em; }
+.fated-version-popover-head .fated-drawer-close { width:28px; min-width:28px; height:28px; padding:0; border-radius:7px; }
+.fated-version-popover .fated-version-card.is-embedded {
+  padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; overflow:visible;
+}
+.fated-version-popover .fated-version-card.is-embedded::before { display:none; }
+.fated-version-popover .fated-version-lines p:first-child { margin-top:2px; }
+.fated-version-popover-foot {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  margin-top:12px; padding-top:10px; border-top:1px solid var(--line);
+}
+.fated-version-link { display:inline-flex; align-items:center; gap:4px; margin:0; padding:4px 2px; color:var(--accent-label); font-size:.84em; text-decoration:none; }
+.fated-version-link:hover { color:var(--gold-bright); text-decoration:underline; }
+
+@media (max-width:820px) {
+  .fated-drawer-shell { width:min(92vw, 480px); min-width:0; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .fated-drawer-shell { transition:opacity 120ms ease; transform:none; }
+}
+
+/* ---------- instances & version cards ---------- */
+.fated-battle-card { padding-bottom:12px; }
+.fated-battle-card h4 { margin:4px 0 4px; padding:0 14px; color:var(--accent-text); font-family:var(--font-display); font-size:1.08rem; letter-spacing:.03em; }
+.fated-card-kicker { padding:10px 14px 0; color:var(--gold-soft); font:600 .72em/1.4 ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.08em }
+.fated-card-grid { display:grid; grid-template-columns:1fr; gap:10px; align-items:start; }
 .fated-card-grid > .fated-instance { margin:0; }
-.fated-instance { padding:10px 12px 12px; overflow-wrap:anywhere }
-.fated-version-card { position:relative; overflow:hidden; margin:0 0 12px; padding:12px; border:1px solid var(--ci-border,var(--line-mid)); border-radius:12px; background:linear-gradient(145deg,rgb(var(--accent-rgb) / .12),rgb(255 255 255 / .025)); box-shadow:inset 0 1px 0 rgb(255 255 255 / .08),0 8px 22px rgb(0 0 0 / .18); }
-.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:linear-gradient(90deg,transparent,var(--gold),transparent); }
+.fated-version-card {
+  position:relative; overflow:hidden; margin:0; padding:12px 14px;
+  border:1px solid var(--line-mid); border-radius:12px; background:var(--card-bg);
+  box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .08), 0 6px 18px rgb(0 0 0 / .2);
+}
+.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--topline); opacity:.7; }
 .fated-version-card-head { display:flex; align-items:center; gap:8px; }
-.fated-version-card-head strong { flex:1; color:var(--gold); }
-.fated-version-status { padding:2px 8px; border:1px solid var(--line-mid); border-radius:999px; color:var(--text-soft); font-size:.75em; }
-.fated-version-status[data-attention=true] { border-color:var(--red-line); color:var(--red-text); }
+.fated-version-card-head strong { flex:1; color:var(--gold-bright); font-family:var(--font-display); }
+.fated-version-status { padding:2px 9px; border:1px solid var(--line-mid); border-radius:999px; background:rgb(0 0 0 / .22); color:var(--text-soft); font-size:.74em; font-weight:600; }
+.fated-version-status[data-attention="true"] { border-color:var(--red-line); color:var(--red-text); background:rgba(216, 120, 134, .14); }
 .fated-version-lines p { margin:6px 0 0; color:var(--text-soft); font-size:.82em; }
 .fated-version-reason { color:var(--red-text) !important; }
 .fated-tavern-diagnostics { display:grid; gap:8px; }
@@ -20656,150 +21054,190 @@ var tavernTheme = `
 .fated-tavern-diagnostics__entry-text { color:var(--text-soft); overflow-wrap:anywhere; }
 .fated-tavern-diagnostics__entry-path { color:var(--text-muted); font:.75em ui-monospace,monospace; overflow-wrap:anywhere; }
 .fated-tavern-diagnostics__progress { color:var(--accent-label); font-size:.8em; }
-.fated-instance > * { margin-inline:0 }
-.fated-battle-card > :is(p,details,.fated-actions,.fated-status,.fated-battle-zones) { margin-inline:12px }
+.fated-battle-card > :is(p,details,.fated-actions,.fated-status,.fated-battle-zones) { margin-inline:14px }
 .fated-battle-zones { display:grid; gap:6px; padding:0; list-style:none }
-.fated-battle-zone-item { padding:6px 0; border-top:1px solid var(--line) }
-.fated-battle-zone-item > p { margin:2px 0 0 }
+.fated-battle-zone-item { padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:rgb(0 0 0 / .2); font-size:.84em; }
+.fated-battle-zone-item > p { margin:3px 0 0 }
 .fated-mini,.fated-battle-meta { margin:5px 0; color:var(--text-muted); font-size:.82em }
 .fated-status,.fated-battle-source {
-  margin:6px 0; padding:7px 10px; border:1px solid var(--row-border); border-radius:6px;
+  margin:6px 0; padding:8px 10px; border:1px solid var(--row-border); border-radius:8px;
   background:var(--row-bg); color:var(--text-soft); max-height:10lh; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;
-  overflow-wrap:anywhere; white-space:pre-wrap; font:.78em/1.5 ui-monospace,monospace;
+  overflow-wrap:anywhere; white-space:pre-wrap; font:.78em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
 }
 .fated-status:empty { display:none }
-:is(.fated-battle-source-box,.fated-diagnostics) > summary { cursor:pointer; color:var(--accent-label); padding-block:4px }
+:is(.fated-battle-source-box,.fated-diagnostics) > summary { cursor:pointer; color:var(--accent-label); padding-block:4px; font-size:.84em; }
 .fated-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 }
-.fated-instance > strong { display:block; color:var(--accent-text) }
-.fated-instance > .fated-status { max-height:8lh; scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent }
 .fated-chat { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 }
-.fated-chat textarea { flex:1 1 230px }
-.fated-ai-log { display:flex; flex-direction:column; gap:8px; max-height:380px; min-height:180px; overflow:auto; padding:4px; border:1px solid var(--line); border-radius:8px; background:rgb(0 0 0/.12); }
-.fated-ai-message { flex:none; max-width:92%; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:rgb(255 255 255/.04); white-space:pre-wrap; overflow-wrap:anywhere; }
-.fated-ai-message[data-role=user] { align-self:flex-end; background:rgb(95 147 200/.12); }
-.fated-ai-message[data-role=assistant] { align-self:flex-start; border-color:rgb(var(--gold-rgb)/.35); }
-.fated-ai-message[data-role=system] { align-self:center; opacity:.78; font-size:.86em; }
-.fated-ai-message[data-role=tool] { align-self:flex-start; border-style:dashed; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.84em; }
-.fated-ai-message[data-status=error] { border-color:#d66; }.fated-ai-message[data-status=aborted] { opacity:.7; }
-.fated-ai-message header { display:flex; justify-content:space-between; gap:12px; color:var(--gold); font-size:.72em; margin-bottom:4px; }
-.fated-ai-message header time { color:var(--text-muted, var(--blue-text)); font-weight:400; }.fated-ai-body p { margin:0 0 6px; }.fated-ai-body p:last-child { margin-bottom:0; }.fated-ai-body pre { margin:5px 0; padding:6px; overflow:auto; background:#0005; border-radius:5px; }.fated-ai-msg-actions { display:flex; gap:6px; margin-top:7px; }.fated-ai-icon-btn { min-width:30px; padding-inline:6px !important; }.fated-ai-msg-feedback { margin-top:5px; color:var(--text-soft); white-space:pre-wrap; }.fated-ai-msg-feedback[data-tone=ok] { color:var(--ci-success); }.fated-ai-msg-feedback[data-tone=error] { color:var(--red-text); }
-.fated-ai-msg-actions { flex-wrap:wrap; align-items:center; }
-.fated-ai-msg-actions [data-ai-versions] { color:var(--text-muted, var(--blue-text)); font-size:.78em; }
+.fated-chat textarea { flex:1 1 220px }
+.fated-ai-log { display:flex; flex-direction:column; gap:8px; max-height:380px; min-height:180px; overflow:auto; padding:8px; border:1px solid var(--line); border-radius:12px; background:rgb(0 0 0 / .2); }
+.fated-ai-message { flex:none; max-width:92%; padding:8px 11px; border:1px solid var(--line); border-radius:12px; background:var(--card-bg); white-space:pre-wrap; overflow-wrap:anywhere; box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .05); }
+.fated-ai-message[data-role=user] { align-self:flex-end; border-color:rgba(104, 162, 220, .38); background:linear-gradient(160deg, rgba(46, 78, 122, .42), rgba(28, 46, 76, .55)); }
+.fated-ai-message[data-role=assistant] { align-self:flex-start; border-color:rgb(var(--gold-rgb) / .32); }
+.fated-ai-message[data-role=system] { align-self:center; opacity:.8; font-size:.85em; }
+.fated-ai-message[data-role=tool] { align-self:flex-start; border-style:dashed; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.82em; }
+.fated-ai-message[data-status=error] { border-color:var(--red-line); }
+.fated-ai-message[data-status=aborted] { opacity:.7; }
+.fated-ai-message header { display:flex; justify-content:space-between; gap:12px; color:var(--gold); font-size:.74em; margin-bottom:4px; }
+.fated-ai-message header time { color:var(--text-muted); font-weight:400; }
+.fated-ai-body p { margin:0 0 6px; }
+.fated-ai-body p:last-child { margin-bottom:0; }
+.fated-ai-body pre { margin:5px 0; padding:8px; overflow:auto; background:rgb(0 0 0 / .38); border:1px solid var(--line); border-radius:8px; }
+.fated-ai-msg-actions { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:7px; }
+.fated-ai-icon-btn { min-width:30px; padding-inline:6px !important; }
+.fated-ai-msg-feedback { margin-top:5px; color:var(--text-soft); white-space:pre-wrap; }
+.fated-ai-msg-feedback[data-tone=ok] { color:var(--ci-success); }
+.fated-ai-msg-feedback[data-tone=error] { color:var(--red-text); }
+.fated-ai-msg-actions [data-ai-versions] { color:var(--text-muted); font-size:.78em; }
 .fated-ai-editor { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .fated-ai-editor textarea { flex-basis:100%; min-width:0; }
-.fated-ai-info { color:var(--text-muted, var(--blue-text)); font-size:.78em; margin:5px 0; }
-[data-fated-tavern-overlay] { ${ciDark} }
-[data-fated-tavern-overlay][data-dlc-theme="night-gold"] { --ink-0:#090c12;--ink-1:#0e121a;--ink-2:#0a0d14;--surface:#151a23;--surface-hover:#1b212c;--raised-a:#1f2531;--raised-b:#161b25;--field:#121721;--accent-rgb:185 149 89;--gold:#c9a463;--gold-rgb:201 164 99;--gold-bright:#e4cb92;--gold-soft:#b99559;--gold-dim:#8f7650;--frame-rgb:157 126 74;--glow-rgb:117 92 51;--sheen-rgb:255 244 218;--accent-text:#f0dfb9;--accent-label:#dcc79f;--selected-bg:#211d16;--btn-a:#6d5732;--btn-b:#4d3d24;--btn-hover-a:#7d653b;--btn-hover-b:#5a482a;--btn-text:#fff0c4;--btn-line-rgb:214 180 112;--focus:#f0d79a;--text:#e4dccb;--text-soft:#c2b9a8;--text-key:#a39985;--text-muted:#948e83;--neutral-rgb:185 174 153;--scrollbar:#6b5838;--panel-bg:radial-gradient(120% 150% at 0% 0%,rgba(117,92,51,.12),transparent 46%),linear-gradient(160deg,#0e121a,#090c12 60%,#0a0d14);--panel-border:1px solid rgba(157,126,74,.36);--topline:linear-gradient(90deg,transparent,rgba(215,183,121,.62),transparent);--topline-left:18px;--topline-width:min(34%,190px);--topline-height:1px;--header-bg:linear-gradient(90deg,rgba(185,149,89,.06),transparent 56%);--header-line:rgba(185,149,89,.13);--title-shadow:none;--row-bg:rgba(255,255,255,.02);--row-border:rgba(185,149,89,.13);--heading:#c9a463;--font-display:"Noto Serif SC","Source Han Serif SC",serif;--font-body:var(--font-display);color-scheme:dark; }
-[data-fated-tavern-overlay][data-dlc-theme="frost-silver"] { --ink-0:#0a0e14;--ink-1:#111821;--ink-2:#0b1017;--surface:#151c26;--surface-hover:#1c2532;--raised-a:#1d2531;--raised-b:#151c26;--field:#10161f;--accent-rgb:150 166 184;--gold:#b4c3d3;--gold-rgb:180 195 211;--gold-bright:#e2eaf3;--gold-soft:#a2b2c3;--gold-dim:#6d7b8a;--frame-rgb:112 128 146;--glow-rgb:78 104 138;--sheen-rgb:232 240 250;--accent-text:#e6edf5;--accent-label:#bccad8;--selected-bg:#1b2533;--btn-a:#4a5d72;--btn-b:#34465a;--btn-hover-a:#566b82;--btn-hover-b:#3d5167;--btn-text:#f1f6fc;--btn-line-rgb:168 188 210;--focus:#d6e6f7;--text:#e3e8ee;--text-soft:#b8c1cc;--text-key:#8e9aa8;--text-muted:#8a95a2;--neutral-rgb:162 174 188;--scrollbar:#4e5e70;--panel-bg:radial-gradient(120% 150% at 0% 0%,rgba(78,104,138,.14),transparent 46%),linear-gradient(160deg,#111821,#0a0e14 60%,#0b1017);--panel-border:1px solid rgba(112,128,146,.4);--topline:linear-gradient(90deg,transparent,rgba(205,220,236,.62),transparent);--topline-left:18px;--topline-width:min(34%,190px);--topline-height:1px;--header-bg:linear-gradient(90deg,rgba(150,166,184,.08),transparent 56%);--header-line:rgba(150,166,184,.16);--title-shadow:none;--row-bg:rgba(255,255,255,.022);--row-border:rgba(150,166,184,.14);--heading:#b4c3d3;--font-display:"Noto Serif SC","Source Han Serif SC",serif;--font-body:var(--font-display);color-scheme:dark; }
-[data-fated-tavern-overlay][data-dlc-theme="amethyst"], [data-fated-tavern-overlay][data-dlc-theme="amethyst"] .fated-battle-entry, .fated-battle-entry[data-dlc-theme="amethyst"], [data-fated-tavern-overlay] .fated-tavern-panel[data-dlc-theme="amethyst"] { ${ciDark} --ci-primary:#b18ee8;--ci-primary-strong:#8e69cf;--ci-primary-soft:rgb(177 142 232 / 18%);--ci-border:#51456d;--ci-border-strong:#8069aa;--ci-success:#88b9a2;--ci-danger:#e58a9a; }
-[data-fated-tavern-overlay][data-dlc-theme="night-gold"], [data-fated-tavern-overlay][data-dlc-theme="night-gold"] .fated-battle-entry, .fated-battle-entry[data-dlc-theme="night-gold"] { --ci-bg:#090c12;--ci-surface:#151a23;--ci-surface-raised:#1f2531;--ci-surface-soft:#242b35;--ci-input:#121721;--ci-border:#594a30;--ci-border-strong:#9d7e4a;--ci-text:#e4dccb;--ci-text-secondary:#c2b9a8;--ci-text-muted:#948e83;--ci-primary:#c9a463;--ci-primary-strong:#e4cb92;--ci-primary-soft:rgb(201 164 99 / 18%);--ci-on-primary:#17130c;--ci-success:#8bb69c;--ci-danger:#df8990;--ci-warning:#d9b978;--ci-shadow:rgb(0 0 0 / 62%);color-scheme:dark; }
-[data-fated-tavern-overlay][data-dlc-theme="frost-silver"], [data-fated-tavern-overlay][data-dlc-theme="frost-silver"] .fated-battle-entry, .fated-battle-entry[data-dlc-theme="frost-silver"] { --ci-bg:#0a0e14;--ci-surface:#151c26;--ci-surface-raised:#1d2531;--ci-surface-soft:#273241;--ci-input:#10161f;--ci-border:#536477;--ci-border-strong:#8092a6;--ci-text:#e3e8ee;--ci-text-secondary:#b8c1cc;--ci-text-muted:#8a95a2;--ci-primary:#b4c3d3;--ci-primary-strong:#e2eaf3;--ci-primary-soft:rgb(180 195 211 / 18%);--ci-on-primary:#10161f;--ci-success:#91c4b0;--ci-danger:#e28c96;--ci-warning:#c9b782;--ci-shadow:rgb(0 0 0 / 62%);color-scheme:dark; }
-@media(prefers-color-scheme:light) { [data-fated-tavern-overlay] { ${ciLight} } }
-.fated-ci-dark,.fated-ci-dark [data-fated-tavern-overlay] { ${ciDark} }
-.fated-ci-light,.fated-ci-light [data-fated-tavern-overlay] { ${ciLight} }
-[data-fated-tavern-overlay] article.fated-instance.fated-instance { position:relative; padding:0; margin-block:8px; overflow:hidden; color:var(--ci-text); border:1px solid var(--ci-border); border-radius:10px; background:var(--ci-surface); box-shadow:0 2px 10px var(--ci-shadow) }
+.fated-ai-info { color:var(--text-muted); font-size:.78em; margin:4px 0; }
+
+/* ---------- chat stream tactical battle entry banner ---------- */
+details.fated-battle-entry {
+  position:relative; overflow:hidden; margin:10px 0; padding:10px 14px;
+  border:1px solid var(--line-mid); border-radius:12px;
+  background:var(--card-bg); color:var(--text);
+  box-shadow:0 8px 24px rgba(0,0,0,.32), inset 0 1px 0 rgb(var(--sheen-rgb) / .08);
+}
+details.fated-battle-entry::before {
+  content:""; position:absolute; top:0; left:0; right:0; height:2px; background:var(--topline); pointer-events:none;
+}
+details.fated-battle-entry > summary {
+  display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none;
+  color:var(--gold-bright); font-family:var(--font-display); font-weight:700; font-size:.96em; letter-spacing:.05em;
+}
+details.fated-battle-entry > summary::-webkit-details-marker { display:none; }
+details.fated-battle-entry > summary::after {
+  content:"\u25BE"; margin-inline-start:auto; color:var(--gold-soft); transition:transform 180ms ease;
+}
+details.fated-battle-entry[open] > summary::after { transform:rotate(180deg); }
+details.fated-battle-entry .fated-battle-meta { margin:8px 0 6px; color:var(--text-muted); font-size:.82em; }
+details.fated-battle-entry pre.fated-battle-source { margin:6px 0 10px; max-height:14em; }
+details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36px; border-radius:9px; font-size:.9em; }
+
+/* ---------- character instance cards ---------- */
+[data-fated-tavern-overlay] article.fated-instance.fated-instance {
+  position:relative; padding:0; margin:0; overflow:hidden; color:var(--ci-text);
+  border:1px solid var(--ci-border); border-radius:12px; background:var(--ci-surface);
+  box-shadow:0 4px 16px var(--ci-shadow), inset 0 1px 0 rgb(var(--sheen-rgb) / .06);
+}
 [data-fated-tavern-overlay] article.fated-instance::before { display:none }
-.fated-char-card { --team:var(--ci-primary); --hp:#d9575a; --mp:#4f8fd8; --sp:#4fae6d }
-.fated-char-card[data-team=blue] { --team:#6a9fd6 }.fated-char-card[data-team=red] { --team:#d6737b }
+.fated-char-card { --team:var(--ci-primary); --hp:#df5c62; --mp:#5496e0; --sp:#52b875 }
+.fated-char-card[data-team=blue] { --team:#6aa4df }
+.fated-char-card[data-team=red] { --team:#e07882 }
 .fated-char-card::after { content:""; position:absolute; inset:0 auto 0 0; width:3px; background:var(--team); pointer-events:none }
-.fated-char-heading { display:flex; align-items:center; gap:10px; padding:10px 12px 10px 15px; cursor:pointer; user-select:none }
+.fated-char-heading { display:flex; align-items:center; gap:10px; padding:10px 12px 10px 15px; cursor:pointer; user-select:none; transition:background-color 140ms ease; }
 .fated-char-card[data-collapsed=false] .fated-char-heading { border-bottom:1px solid var(--ci-border) }
 .fated-char-heading:hover { background:var(--ci-surface-raised) }
-.fated-char-heading input { flex:none; width:18px; height:18px; margin:0; accent-color:var(--ci-primary); cursor:pointer }
-.fated-char-avatar { flex:none; display:grid; place-items:center; width:38px; height:38px; border-radius:9px; border:1px solid color-mix(in srgb,var(--team) 60%,transparent);
-  background:color-mix(in srgb,var(--team) 22%,var(--ci-surface-soft)); color:var(--ci-text); font-weight:700; font-size:1.05em }
+.fated-char-heading input { flex:none; width:17px; height:17px; margin:0; accent-color:var(--ci-primary); cursor:pointer }
+.fated-char-avatar {
+  flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:10px;
+  border:1px solid color-mix(in srgb,var(--team) 60%,transparent);
+  background:color-mix(in srgb,var(--team) 22%,var(--ci-surface-soft)); color:var(--ci-text); font-weight:700; font-size:1.02em;
+}
 .fated-char-title { flex:1; min-width:0; display:grid; gap:3px }
-.fated-char-name-row { display:flex; align-items:baseline; gap:8px; min-width:0 }
-.fated-char-name { overflow:hidden; color:var(--ci-text); font-size:1.02em; white-space:nowrap; text-overflow:ellipsis }
-.fated-char-warn { flex:none; padding:0 6px; border-radius:8px; background:rgb(210 173 113 / 18%); color:var(--ci-warning); font-size:.75em }
+.fated-char-name-row { display:flex; align-items:baseline; gap:6px; min-width:0 }
+.fated-char-name { overflow:hidden; color:var(--ci-text); font-size:1em; white-space:nowrap; text-overflow:ellipsis }
+.fated-char-warn { flex:none; padding:0 6px; border-radius:999px; background:rgba(229, 195, 120, .18); color:var(--ci-warning); font-size:.74em }
 .fated-char-tags { display:flex; flex-wrap:wrap; gap:4px }
-.fated-char-tag { padding:0 7px; border:1px solid var(--ci-border); border-radius:9px; color:var(--ci-text-muted); font-size:.74em; line-height:1.6 }
+.fated-char-tag { padding:0 7px; border:1px solid var(--ci-border); border-radius:999px; color:var(--ci-text-muted); font-size:.72em; line-height:1.6 }
 .fated-char-tag:first-child { border-color:color-mix(in srgb,var(--team) 55%,transparent); color:var(--team) }
-.fated-char-mini { flex:none; display:grid; gap:3px; width:72px }
-.fated-char-mini-bar { position:relative; display:block; height:5px; overflow:hidden; border-radius:3px; background:var(--ci-input) }
+.fated-char-mini { flex:none; display:grid; gap:3px; width:64px }
+.fated-char-mini-bar { position:relative; display:block; height:4px; overflow:hidden; border-radius:3px; background:var(--ci-input) }
 .fated-char-mini-bar::after { content:""; position:absolute; inset:0 auto 0 0; width:calc(100% * var(--ratio,0)); border-radius:3px; background:var(--bar) }
 .fated-char-card[data-collapsed=false] .fated-char-mini { display:none }
-[data-fated-tavern-overlay] .fated-char-card .fated-char-toggle { font-size:1.15em !important;  flex:none; display:grid; place-items:center; width:30px; min-width:0; height:30px; padding:0; border-radius:7px; line-height:1; transition:transform .2s ease }
+[data-fated-tavern-overlay] .fated-char-card .fated-char-toggle {
+  font-size:1.1em !important; flex:none; display:grid; place-items:center; width:28px; min-width:0; height:28px; padding:0;
+  border-radius:8px; line-height:1; transition:transform .2s ease;
+}
 .fated-char-card[data-collapsed=true] .fated-char-toggle { transform:rotate(-90deg) }
-.fated-char-toggle::before { content:""; width:8px; height:8px; margin-top:-4px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) }
+.fated-char-toggle::before { content:""; width:7px; height:7px; margin-top:-3px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) }
 .fated-char-body { display:grid; gap:10px; padding:12px 14px 12px 17px }
 .fated-char-body[hidden] { display:none }
-.is-hp { --bar:linear-gradient(90deg,#a83a3e,var(--hp)) }.is-mp { --bar:linear-gradient(90deg,#2f63a3,var(--mp)) }.is-sp { --bar:linear-gradient(90deg,#327a4a,var(--sp)) }
+.is-hp { --bar:linear-gradient(90deg,#a83a3e,var(--hp)) }
+.is-mp { --bar:linear-gradient(90deg,#2f63a3,var(--mp)) }
+.is-sp { --bar:linear-gradient(90deg,#327a4a,var(--sp)) }
 .fated-char-resources { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:0 }
-.fated-char-bar { position:relative; display:flex; align-items:center; justify-content:space-between; gap:6px; height:22px; padding:0 8px; overflow:hidden; border-radius:6px; background:var(--ci-input); font-size:.8em; font-variant-numeric:tabular-nums }
+.fated-char-bar { position:relative; display:flex; align-items:center; justify-content:space-between; gap:6px; height:22px; padding:0 8px; overflow:hidden; border-radius:7px; background:var(--ci-input); font-size:.78em; font-variant-numeric:tabular-nums }
 .fated-char-bar > i { position:absolute; inset:0 auto 0 0; width:calc(100% * var(--ratio,0)); background:var(--bar); opacity:.9; transition:width .4s ease }
 .fated-char-bar > b, .fated-char-bar > span { position:relative; color:#fff; text-shadow:0 1px 2px rgb(0 0 0 / 70%); white-space:nowrap }
 .fated-char-bar > span { overflow:hidden; text-overflow:ellipsis }
 .fated-char-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; margin:0 }
-.fated-char-stats div { display:grid; justify-items:center; padding:5px 2px; border:1px solid var(--ci-border); border-radius:7px; background:var(--ci-surface-raised) }
-.fated-char-stats dt { color:var(--ci-text-muted); font-size:.74em }.fated-char-stats dd { margin:0; color:var(--ci-primary); font-size:1.08em; font-weight:700; font-variant-numeric:tabular-nums }
-.fated-char-section { display:grid; gap:4px }
+.fated-char-stats div { display:grid; justify-items:center; padding:5px 2px; border:1px solid var(--ci-border); border-radius:8px; background:var(--ci-surface-raised) }
+.fated-char-stats dt { color:var(--ci-text-muted); font-size:.72em }
+.fated-char-stats dd { margin:0; color:var(--ci-primary); font-size:1.05em; font-weight:700; font-variant-numeric:tabular-nums }
+.fated-char-section { display:grid; gap:5px }
 .fated-instance h5 { margin:0; color:var(--ci-primary); font-size:.82em; letter-spacing:.06em }
-.fated-char-row { padding:6px 9px; border:1px solid var(--ci-border); border-radius:7px; background:var(--ci-surface-raised) }
-.fated-char-row > summary { list-style:none }.fated-char-row > summary::-webkit-details-marker { display:none }
+.fated-char-row { padding:6px 9px; border:1px solid var(--ci-border); border-radius:8px; background:var(--ci-surface-raised) }
+.fated-char-row > summary { list-style:none }
+.fated-char-row > summary::-webkit-details-marker { display:none }
 .fated-char-row-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px }
 .fated-char-row-name { color:var(--ci-text); font-weight:600; margin-inline-end:2px }
-.fated-char-chip { padding:0 6px; border-radius:8px; background:var(--ci-surface-soft); color:var(--ci-text-secondary); font-size:.75em; line-height:1.6 }
+.fated-char-chip { padding:0 7px; border-radius:999px; background:var(--ci-surface-soft); color:var(--ci-text-secondary); font-size:.74em; line-height:1.6 }
 .fated-char-fx { margin-inline-start:auto; color:var(--ci-primary); font-size:.75em }
-.fated-char-fx::after { content:" \u25BE" }.fated-char-row[open] .fated-char-fx::after { content:" \u25B4" }
-.fated-entry-discard { margin-inline-start:auto; padding:2px 6px; color:var(--ci-warning); font-size:.72em; opacity:.8 }
+.fated-char-fx::after { content:" \u25BE" }
+.fated-char-row[open] .fated-char-fx::after { content:" \u25B4" }
+.fated-entry-discard { margin-inline-start:auto; padding:2px 7px; color:var(--ci-warning); font-size:.72em; opacity:.85 }
 .fated-entry-discard:hover { color:var(--ci-danger); border-color:var(--ci-danger) }
 .fated-char-row > p { margin:5px 0 0; padding-top:5px; border-top:1px dashed var(--ci-border) }
-.fated-instance .fated-mini { color:var(--ci-text-muted); font-size:.82em }.fated-instance summary { cursor:pointer }
-.fated-char-diagnostics { padding:6px 9px; border:1px solid currentColor; border-radius:7px; background:rgb(160 180 200 / 8%); color:var(--ci-text-secondary) }
-.fated-char-diagnostics[data-normalization-diagnostics="pending"] { background:rgb(210 173 113 / 8%); color:var(--ci-warning) }
-.fated-char-diagnostics[data-normalization-diagnostics="approximated"] { color:var(--ci-success, #86c8b0) }
+.fated-instance .fated-mini { color:var(--ci-text-muted); font-size:.82em }
+.fated-instance summary { cursor:pointer }
+.fated-char-diagnostics { padding:7px 10px; border:1px solid currentColor; border-radius:8px; background:rgb(160 180 200 / 8%); color:var(--ci-text-secondary) }
+.fated-char-diagnostics[data-normalization-diagnostics="pending"] { background:rgb(229 195 120 / 8%); color:var(--ci-warning) }
+.fated-char-diagnostics[data-normalization-diagnostics="approximated"] { color:var(--ci-success) }
 .fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] { color:#a9bfd5 }
 .fated-char-diagnostics ul { margin:5px 0 0; padding-inline-start:18px; color:var(--ci-text-secondary) }
-.fated-char-raw { padding:6px 9px; border:1px dashed var(--ci-border); border-radius:7px; background:var(--ci-input); color:var(--ci-text-secondary); font-size:.85em }.fated-char-raw pre { max-height:12rem; overflow:auto; color:inherit }
+.fated-char-raw { padding:6px 9px; border:1px dashed var(--ci-border); border-radius:8px; background:var(--ci-input); color:var(--ci-text-secondary); font-size:.84em }
+.fated-char-raw pre { max-height:12rem; overflow:auto; color:inherit }
 .fated-char-body > .fated-actions { justify-content:flex-end; margin:0 }
-@media (max-width:520px) { .fated-char-stats { grid-template-columns:repeat(auto-fit,minmax(66px,1fr)); gap:4px } .fated-char-resources { grid-template-columns:1fr } .fated-char-mini { width:52px } }
-[data-fated-tavern-overlay] .fated-instance button:not([data-sandbox-mount] *) {background:var(--ci-surface-raised);border-color:var(--ci-border);color:var(--ci-text-secondary)}
-[data-fated-tavern-overlay] .fated-instance button:not([data-sandbox-mount] *):hover {background:var(--ci-primary-soft);border-color:var(--ci-primary);color:var(--ci-primary)}
+@media (max-width:520px) { .fated-char-stats { grid-template-columns:repeat(auto-fit,minmax(62px,1fr)); gap:4px } .fated-char-resources { grid-template-columns:1fr } .fated-char-mini { width:52px } }
+[data-fated-tavern-overlay] .fated-instance button:not([data-sandbox-mount] *):not([data-tone="danger"]) {
+  background:var(--ci-surface-raised); border-color:var(--ci-border); color:var(--ci-text-secondary);
+}
+[data-fated-tavern-overlay] .fated-instance button:not([data-sandbox-mount] *):not([data-tone="danger"]):hover {
+  background:var(--ci-primary-soft); border-color:var(--ci-primary); color:var(--ci-primary);
+}
+
+/* ---------- toast ---------- */
 .fated-toast {
-  position:fixed; z-index:2; top:max(16px,env(safe-area-inset-top)); right:16px; width:min(380px,calc(100vw - 32px));
-  padding:12px 14px; border:1px solid var(--header-line); border-inline-start:3px solid var(--notice-color,var(--blue-text)); border-radius:8px;
-  background:var(--panel-bg); color:var(--text); box-shadow:0 12px 40px rgba(0,0,0,.5);
+  position:fixed; z-index:2147483647; top:max(16px,env(safe-area-inset-top)); right:16px; width:min(380px,calc(100vw - 32px));
+  padding:12px 14px; border:1px solid var(--drawer-border); border-inline-start:3px solid var(--notice-color,var(--blue-text)); border-radius:12px;
+  background:var(--popover-bg); backdrop-filter:blur(16px); color:var(--text); box-shadow:0 16px 44px rgba(0,0,0,.55);
   pointer-events:auto; overflow-wrap:anywhere; max-height:calc(100dvh - 32px); overflow:auto;
 }
-.fated-toast[data-tone="success"] { --notice-color:var(--accent-text) }
+.fated-toast[data-tone="success"] { --notice-color:var(--ci-success) }
 .fated-toast[data-tone="error"] { --notice-color:var(--red-text) }
 .fated-toast[data-tone="warning"] { --notice-color:var(--gold) }
 .fated-toast header { display:flex; align-items:center; gap:8px; color:var(--notice-color,var(--blue-text)) }
 .fated-toast header span { display:grid; place-items:center; width:1.4em; height:1.4em; border:1px solid currentColor; border-radius:50%; font-weight:bold }
 .fated-toast p { margin:6px 0; white-space:pre-wrap; color:var(--text-soft) }
 .fated-toast-issues { border-top:1px solid var(--line); margin-top:8px; padding-top:8px }
-.fated-toast-issues h4 { margin:0; color:var(--text-key) }.fated-toast-issues ul { margin:4px 0; padding-inline-start:1.5em }
+.fated-toast-issues h4 { margin:0; color:var(--text-key) }
+.fated-toast-issues ul { margin:4px 0; padding-inline-start:1.5em }
 .fated-toast-raw { margin-top:8px; border-top:1px solid var(--line); padding-top:8px }
 .fated-toast-raw summary { display:list-item; cursor:pointer; color:var(--text-key) }
 .fated-toast-raw summary:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
-.fated-toast-raw pre { margin:6px 0 0; padding:8px; max-height:min(12rem,35dvh); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); background:var(--surface); border-radius:4px }
-.fated-toast footer { display:flex; justify-content:flex-end; gap:6px; margin-top:8px }.fated-toast footer:has(button:not([hidden])) { border-top:1px solid var(--line); padding-top:8px }
+.fated-toast-raw pre { margin:6px 0 0; padding:8px; max-height:min(12rem,35dvh); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); background:var(--field); border-radius:6px }
+.fated-toast footer { display:flex; justify-content:flex-end; gap:6px; margin-top:8px }
+.fated-toast footer:has(button:not([hidden])) { border-top:1px solid var(--line); padding-top:8px }
 
 /* ---------- switch ---------- */
 [data-fated-tavern-overlay] .switch { position:relative; flex:none; display:inline-flex; align-items:center; width:42px; height:22px; margin-left:auto; cursor:pointer }
 [data-fated-tavern-overlay] .switch input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
 [data-fated-tavern-overlay] .switch-track { position:absolute; inset:0; border:1px solid var(--line-mid); border-radius:999px; background:var(--row-bg); box-shadow:inset 0 1px 3px rgba(0,0,0,.45); transition:background-color .18s ease, border-color .18s ease; pointer-events:none }
-[data-fated-tavern-overlay] .switch-track::after { content:""; position:absolute; top:1px; left:1px; width:18px; height:18px; border-radius:50%; background:var(--text-muted); box-shadow:0 1px 3px rgba(0,0,0,.55); transition:transform .18s cubic-bezier(.23,1,.32,1), background-color .18s ease }
-[data-fated-tavern-overlay] .switch input:checked + .switch-track { background:rgb(var(--gold-rgb) / .22); border-color:var(--gold) }
-[data-fated-tavern-overlay] .switch input:checked + .switch-track::after { transform:translateX(20px); background:var(--gold) }
+[data-fated-tavern-overlay] .switch-track::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--text-muted); box-shadow:0 1px 3px rgba(0,0,0,.55); transition:transform .18s cubic-bezier(.23,1,.32,1), background-color .18s ease }
+[data-fated-tavern-overlay] .switch input:checked + .switch-track { background:rgb(var(--accent-rgb) / .28); border-color:var(--gold) }
+[data-fated-tavern-overlay] .switch input:checked + .switch-track::after { transform:translateX(20px); background:var(--gold-bright) }
 [data-fated-tavern-overlay] .switch input:focus-visible + .switch-track { outline:2px solid var(--focus); outline-offset:2px }
 @media (prefers-reduced-motion:reduce) { [data-fated-tavern-overlay] .switch-track, [data-fated-tavern-overlay] .switch-track::after { transition:none } }
 
-/* ---------- sandbox game root keeps its own layout variables ---------- */
-[data-fated-tavern-overlay] [data-sandbox-mount]:not(:empty) { min-width:0; margin:8px 0 }
+/* ---------- sandbox game root keeps its own theme & layout variables ---------- */
+[data-fated-tavern-overlay] [data-sandbox-mount]:not(:empty) { min-width:0; min-height:0; flex:1; }
+[data-fated-tavern-overlay] [data-sandbox-mount] > .fated-tactical-root { height:100%; }
+[data-fated-tavern-overlay] [data-sandbox-mount] .ft-app:not(.is-expanded):not(.ft-fullscreen):not(:fullscreen) { height:100%; min-height:0; border-radius:0; }
 [data-fated-tavern-overlay] .fated-tactical-root {
-  --font-display:"Noto Sans SC",'PingFang SC','Microsoft YaHei',system-ui,sans-serif;
-  --font-body:var(--font-display); min-height:0;
-}
-[data-fated-tavern-overlay] .fated-tactical-root[data-dlc-theme=amethyst] {
-  --ink-0:#0b1120; --ink-1:#0f172a; --ink-2:#0b1120; --surface:#131c2e; --surface-hover:#18243a;
-  --field:#0b1120; --gold:#d4af37; --gold-rgb:212 175 55; --gold-bright:#f1cd59; --focus:#38bdf8;
-  --heading:#d4af37; --text:#e5edf8; --text-muted:#a7b8cf; --text-key:#a6e3ff;
-  --frame-rgb:52 72 103; --accent-rgb:100 155 205; --glow-rgb:56 189 248;
-  --panel-bg:#0f172a; --panel-border:1px solid #283750; --header-bg:linear-gradient(100deg,#18243a,#131c2e);
-  --header-line:#283750; --title-shadow:none; --row-bg:#131c2e; --row-border:#283750;
-  --line:#283750; --line-mid:#475979; --btn-a:#ebc751; --btn-b:#d4af37; --btn-text:#111827;
+  --font-display:"Noto Serif SC", "Source Han Serif SC", serif;
+  --font-body:"Noto Sans SC",'PingFang SC','Microsoft YaHei',system-ui,sans-serif; min-height:0;
 }
 [data-fated-tavern-overlay] .fated-tactical-root > .game-layout { container:fated-board / inline-size; padding:0 }
 [data-fated-tavern-overlay] .game-header { border-inline-start:3px solid var(--gold) }
@@ -20808,7 +21246,7 @@ var tavernTheme = `
 @media (max-width:660px),(max-height:460px) {
   .fated-tavern-panel { inset:6px !important; width:auto; height:auto; min-width:0; min-height:0 }
   .fated-tavern-header { cursor:default; touch-action:auto }
-  [data-fated-tavern-overlay] button:not([data-sandbox-mount] *) { min-height:36px }
+  [data-fated-tavern-overlay] button:not([data-sandbox-mount] *) { min-height:34px }
 }
 `;
 
@@ -21743,53 +22181,65 @@ function makeThemeSelect(doc, theme, onChange) {
 }
 
 // src/tavern/settings.js
+var SETTINGS_STYLE_ID = "fated-settings-style";
 var css = `
-.fated-settings {display:grid;gap:12px;min-width:0}
-.fated-settings .settings-nav {display:flex;flex-wrap:wrap;gap:6px 14px;padding:9px 12px;border:var(--panel-border);border-radius:10px;background:var(--panel-bg)}
-.fated-settings .settings-nav-group {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.fated-settings .settings-nav-label {font-size:.78em;color:var(--text-muted)}
-.fated-settings .settings-jump {display:inline-flex;align-items:center;min-height:30px;color:var(--blue-text);text-decoration:underline;text-underline-offset:.18em}
+.fated-settings {display:grid;gap:14px;min-width:0}
+.fated-settings .settings-nav {display:flex;flex-wrap:wrap;gap:6px 10px;padding:10px 12px;border:1px solid var(--line-mid);border-radius:12px;background:var(--card-bg,var(--panel-bg));box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .06)}
+.fated-settings .settings-nav-group {display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px}
+.fated-settings .settings-nav-label {font-size:.74em;font-weight:600;letter-spacing:.04em;color:var(--text-muted);margin-inline-end:2px}
+.fated-settings .settings-jump {display:inline-flex;align-items:center;min-height:26px;color:var(--text-soft);padding:2px 10px;border:1px solid var(--line-mid);border-radius:999px;background:rgb(255 255 255 / .035);font-size:.78em;text-decoration:none;transition:border-color 150ms ease,background-color 150ms ease,color 150ms ease}
+.fated-settings .settings-jump:hover,.fated-settings .settings-jump:focus-visible {border-color:var(--gold);background:rgb(var(--gold-rgb) / .14);color:var(--accent-text);text-decoration:none}
 .fated-settings .settings-jump[hidden] {display:none}
 .fated-settings .settings-anchor:focus-visible {outline-offset:-3px}
-.fated-settings .settings-appearance {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:var(--panel-border);border-radius:10px;background:var(--panel-bg);color:var(--text-soft)}
-.fated-settings .settings-appearance {display:grid;gap:8px}
-.fated-settings .settings-appearance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.fated-settings .settings-appearance select[data-fated-theme-select],.fated-settings .settings-appearance select {width:100%;max-width:100%}
-.fated-settings .settings-preference-hint {margin:0;color:var(--text-muted);font-size:.78em}
+.fated-settings .settings-theme-previews {display:flex;flex-wrap:wrap;gap:8px;color:var(--text-soft);font-size:.76rem;grid-column:1/-1;padding-top:2px}
+.fated-settings .settings-theme-previews button.theme-swatch {display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:2px 11px;border:1px solid var(--line);border-radius:999px;background:rgb(255 255 255 / .03);color:var(--text-soft);font-size:.78rem;font-weight:500;cursor:pointer;box-shadow:none;transition:border-color 150ms ease,background-color 150ms ease,color 150ms ease,box-shadow 150ms ease}
+.fated-settings .settings-theme-previews button.theme-swatch::before {content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--swatch);box-shadow:0 0 6px var(--swatch);flex:none}
+[data-fated-tavern-overlay] .fated-settings .settings-theme-previews button.theme-swatch:not(:disabled):hover,
+.fated-settings .settings-theme-previews button.theme-swatch:hover {border-color:color-mix(in srgb,var(--swatch) 62%,transparent);background:color-mix(in srgb,var(--swatch) 12%,rgb(255 255 255 / .03));color:var(--accent-text)}
+[data-fated-tavern-overlay] .fated-settings .settings-theme-previews button.theme-swatch.is-active,
+[data-fated-tavern-overlay] .fated-settings .settings-theme-previews button.theme-swatch[aria-pressed="true"],
+.fated-settings .settings-theme-previews button.theme-swatch.is-active,
+.fated-settings .settings-theme-previews button.theme-swatch[aria-pressed="true"] {border-color:var(--swatch);background:color-mix(in srgb,var(--swatch) 18%,rgb(255 255 255 / .04));color:var(--accent-text);font-weight:600;box-shadow:0 0 0 1px color-mix(in srgb,var(--swatch) 34%,transparent),0 0 12px color-mix(in srgb,var(--swatch) 24%,transparent)}
+.settings-theme-previews [data-theme="amethyst"] {--swatch:#b996ff}
+.settings-theme-previews [data-theme="night-gold"] {--swatch:#e5b85c}
+.settings-theme-previews [data-theme="frost-silver"] {--swatch:#7cc4fa}
+.fated-settings .settings-sandbox-jump {justify-content:center;width:100%;margin-top:2px;font-weight:600}
 .fated-settings .api-group {display:grid;gap:10px;min-width:0}
 .fated-settings .api-group > .api-card {margin:0}
-.fated-settings .api-group-title {margin:0;padding-inline:2px;color:var(--gold-soft);font:700 .9em/1.4 var(--font-display)}
+.fated-settings .api-group-title {margin:2px 0 0;padding-inline:2px;color:var(--gold);font:700 .88em/1.4 var(--font-display);letter-spacing:.06em;display:flex;align-items:center;gap:6px}
+.fated-settings .api-group-title::after {content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--line-mid),transparent)}
 .fated-settings .api-card .panel-header-bar {flex-wrap:wrap}
 .fated-settings .api-card .panel-title {flex:1 1 10em}
-.fated-settings .api-readiness {padding:2px 8px;border:1px solid var(--row-border);border-radius:999px;background:var(--row-bg);color:var(--text-soft);font-size:.75em}
+.fated-settings .api-readiness {padding:2px 9px;border:1px solid var(--row-border);border-radius:999px;background:var(--row-bg);color:var(--text-soft);font-size:.74em;font-weight:600}
 .fated-settings .api-readiness[data-state=ready] {border-color:var(--blue-line);color:var(--blue-text);background:color-mix(in srgb,var(--blue-line) 14%,var(--row-bg))}
 .fated-settings .api-readiness[data-state=missing] {border-color:var(--red-line);color:var(--red-text);background:color-mix(in srgb,var(--red-line) 12%,var(--row-bg))}
 .fated-settings .wf-dashboard {margin:0}
 .fated-settings .wf-dashboard .wf-hero {flex:none;color:var(--gold-soft);font-size:.8em;letter-spacing:.05em;font-family:var(--font-display)}
 .fated-settings .wf-toolbar {display:flex;flex-wrap:wrap;gap:6px;padding:9px 12px}
-.fated-settings .slot-pipeline {display:grid;gap:0;min-width:0}
-.fated-settings .wf-card {display:block;margin:0 0 8px}
-.fated-settings .slot-head {display:flex;align-items:center;gap:8px;min-width:0;padding:7px 10px 7px 12px;background:var(--header-bg);border-bottom:1px solid var(--header-line)}
+.fated-settings .slot-pipeline {display:grid;gap:8px;min-width:0}
+.fated-settings .wf-card {display:block;margin:0;border:1px solid var(--line-mid) !important;border-radius:12px !important;background:var(--card-bg,var(--panel-bg)) !important;box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .06), 0 4px 14px rgb(0 0 0 / .18) !important}
+.fated-settings .wf-card::before {height:1px !important;opacity:.55}
+.fated-settings .slot-head {display:flex;align-items:center;gap:8px;min-width:0;padding:8px 10px 8px 12px;background:var(--header-bg);border-bottom:1px solid var(--header-line)}
 .fated-settings .slot-head:last-child {border-bottom:0}
-.fated-settings .slot-title {flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gold);font-family:var(--font-display);font-size:1em;font-weight:700;letter-spacing:.05em;text-shadow:var(--title-shadow)}
-.fated-settings .wf-card:has(> .slot-head input.toggle-switch:not(:checked)) .slot-desc {opacity:.55}
-.fated-settings .wf-card:has(> .slot-head input.toggle-switch:not(:checked)) .role-badge {opacity:.65}
+.fated-settings .slot-title {flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gold);font-family:var(--font-display);font-size:.96em;font-weight:700;letter-spacing:.04em}
+.fated-settings .wf-card:has(> .slot-head input.toggle-switch:not(:checked)) .slot-desc {opacity:.52}
+.fated-settings .wf-card:has(> .slot-head input.toggle-switch:not(:checked)) .role-badge {opacity:.6}
 .fated-settings .role-badge {flex:none;padding:0 7px;border:1px solid;border-radius:999px;background:transparent;font:600 .7em/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.06em;text-transform:lowercase}
 .fated-settings .role-badge[data-role=system] {border-color:rgb(var(--gold-rgb)/.6);background:rgb(var(--gold-rgb)/.1);color:var(--gold)}
-.fated-settings .role-badge[data-role=user] {border-color:var(--blue-line);background:rgb(95 147 200/.12);background:color-mix(in srgb, var(--blue-line) 14%, transparent);color:var(--blue-text)}
+.fated-settings .role-badge[data-role=user] {border-color:var(--blue-line);background:color-mix(in srgb, var(--blue-line) 14%, transparent);color:var(--blue-text)}
 .fated-settings .role-badge[data-role=assistant] {border-color:rgb(var(--glow-rgb)/.6);background:rgb(var(--glow-rgb)/.16);color:var(--text-key)}
-.fated-settings .slot-actions {display:flex;flex:none;gap:1px;margin-left:auto}
+.fated-settings .slot-actions {display:flex;flex:none;gap:2px;margin-left:auto}
 .fated-settings .slot-actions button {min-height:24px;padding:0 7px;border-color:transparent;background:transparent;color:var(--gold-soft);font-size:.8em;opacity:.85}
 .fated-settings .slot-actions button:hover,.fated-settings .slot-actions button:focus-visible {border-color:var(--line-mid);background:var(--row-bg);opacity:1}
 .fated-settings .slot-actions button:disabled {opacity:.22;border-color:transparent;background:transparent}
 .fated-settings .slot-actions .danger:hover {border-color:var(--red-line);color:var(--red-text)}
 .fated-settings .wf-card .switch {margin-left:6px}
-.fated-settings .slot-desc {margin:0;padding:6px 12px 8px;color:var(--text-muted);font-size:.78em;line-height:1.5;overflow-wrap:anywhere}
-.fated-settings .slot-editor {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px 10px;padding:9px 12px 12px;border-top:1px solid var(--row-border);background:var(--row-bg)}
+.fated-settings .slot-desc {margin:0;padding:7px 12px 9px;color:var(--text-muted);font-size:.78em;line-height:1.5;overflow-wrap:anywhere}
+.fated-settings .slot-editor {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px 10px;padding:10px 12px 12px;border-top:1px solid var(--row-border);background:var(--row-bg)}
 .fated-settings .slot-editor .wide {grid-column:1/-1}
 .fated-settings .slot-editor .hint {color:var(--gold-dim);font-size:.74em;line-height:1.5;overflow-wrap:anywhere}
 .fated-settings .slot-editor textarea {min-height:8.5em}
-.fated-settings .slot-preview {margin:0;padding:7px 9px;border:1px solid var(--line-mid);border-radius:6px;background:var(--field);color:var(--text-soft);max-height:16em;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent;font:.8em/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap}
+.fated-settings .slot-preview {margin:0;padding:7px 9px;border:1px solid var(--line-mid);border-radius:8px;background:var(--field);color:var(--text-soft);max-height:16em;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent;font:.8em/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap}
 .fated-settings .wf-empty {padding:14px 12px;color:var(--text-muted);text-align:center}
 .fated-settings pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:.78em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
 .fated-settings .preview-panel pre {max-height:22em;overflow:auto;padding:9px 12px 12px;color:var(--text-soft);background:var(--row-bg)}
@@ -21802,15 +22252,14 @@ var css = `
 .fated-settings .api-card .hint {margin:0;color:var(--text-muted);font-size:.8em;line-height:1.5}
 .fated-settings .api-card .field:has(:disabled):not(:has(.cmd-row)) {opacity:.65}
 .fated-settings .field.wide {grid-column:1/-1}
-.fated-settings .switch-field {display:flex;align-items:center;justify-content:flex-start;gap:14px;min-height:32px}
+.fated-settings .switch-field {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:rgb(255 255 255 / .02)}
 .fated-settings .switch-field > span {color:var(--text-soft);font-size:.84em}
 .fated-settings .cmd-row {display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .fated-settings .api-card .api-status {margin:6px 0 0}
-.fated-settings .api-status {margin:0 12px 12px;padding:7px 10px;border:1px solid var(--row-border);border-radius:6px;background:var(--row-bg);color:var(--text-soft);font-size:.82em;white-space:pre-wrap;overflow-wrap:anywhere}
+.fated-settings .api-status {margin:0 12px 12px;padding:8px 10px;border:1px solid var(--row-border);border-radius:8px;background:var(--row-bg);color:var(--text-soft);font-size:.82em;white-space:pre-wrap;overflow-wrap:anywhere}
 .fated-settings .api-status:empty {display:none}
 .fated-settings .api-status:is([data-state=ready],[data-state=success]) {border-color:var(--blue-line);color:var(--blue-text);background:color-mix(in srgb,var(--blue-line) 10%,var(--row-bg))}
-.fated-settings .api-status[data-state=warning],.fated-settings .api-status[data-error=true] {border-color:var(--red-line);color:var(--red-text);background:rgb(192 114 122/.1);background:color-mix(in srgb, var(--red-line) 12%, transparent)}
-/* Narrow windows: keep the switch and target sizes usable without scaling the layout. */
+.fated-settings .api-status[data-state=warning],.fated-settings .api-status[data-error=true] {border-color:var(--red-line);color:var(--red-text);background:color-mix(in srgb, var(--red-line) 12%, transparent)}
 @media (max-width:560px) {
   .fated-settings .slot-head {flex-wrap:wrap;row-gap:6px}
   .fated-settings .slot-title {flex:1 1 auto}
@@ -21820,12 +22269,21 @@ var css = `
   .fated-settings .slot-editor {grid-template-columns:1fr}
   .fated-settings .api-card .form-grid {grid-template-columns:1fr}
   .fated-settings .wf-toolbar button,.fated-settings .settings-jump {min-height:34px}
-  [data-fated-tavern-overlay] .fated-tavern-tabs {gap:2px;padding:5px 6px}
-  [data-fated-tavern-overlay] .fated-tavern-tabs button {padding:4px 6px;font-size:.8em}
 }
 `;
+function ensureSettingsStyle(doc) {
+  if (!doc || typeof doc.createElement !== "function") return;
+  let node = doc.getElementById?.(SETTINGS_STYLE_ID) ?? doc.querySelector?.(`#${SETTINGS_STYLE_ID}`);
+  if (!node) {
+    node = doc.createElement("style");
+    node.id = SETTINGS_STYLE_ID;
+    (doc.head || doc.documentElement)?.append?.(node);
+  }
+  if (node.textContent !== css) node.textContent = css;
+}
 function mount2(page) {
   const doc = page.ownerDocument;
+  ensureSettingsStyle(doc);
   const make = (tag2, cls, text8) => {
     const node = doc.createElement(tag2);
     if (cls) node.className = cls;
@@ -21834,7 +22292,7 @@ function mount2(page) {
   };
   const scrollTop = page.scrollTop;
   const root2 = make("div", "fated-settings");
-  page.replaceChildren(make("style", "", css), root2);
+  page.replaceChildren(root2);
   const button = (text8, cls = "pill-btn") => Object.assign(make("button", cls, text8), { type: "button" });
   const panel = (title) => {
     const section = make("section", "action-panel form-card");
@@ -22086,22 +22544,8 @@ function renderApiTab(page, ctx) {
   const tavern = (settings.apiMode ?? "tavern") === "tavern";
   const separate = settings.normalizationAiMode === "custom";
   const separateBattle = settings.battleAiMode === "custom";
-  const nav = settingsNav(make, "API \u8BBE\u7F6E\u5BFC\u822A");
+  const nav = settingsNav(make, "\u6218\u6597\u4E0E API \u8BBE\u7F6E\u5BFC\u822A");
   root2.append(nav);
-  const appearance = make("section", "settings-appearance");
-  const appearanceTitle = make("strong", "", "\u{1F39B} \u5916\u89C2\u4E0E\u6C99\u76D8\u504F\u597D");
-  const appearanceGrid = make("div", "settings-appearance-grid");
-  const themeField = make("label", "field", "\u827A\u672F\u98CE\u683C");
-  themeField.append(makeThemeSelect(page.ownerDocument, ctx.theme, (theme) => ctx.setTheme?.(theme)));
-  const animField = make("label", "field", "\u52A8\u753B\u901F\u5EA6");
-  const anim = make("select");
-  for (const [value, label] of [["1.6", "\u6162\uFF08\u770B\u6E05\u6BCF\u4E00\u6B65\uFF09"], ["1", "\u6807\u51C6"], ["0.5", "\u5FEB"], ["0", "\u5173\u95ED"]]) anim.append(Object.assign(make("option", "", label), { value }));
-  anim.value = ctx.animation ?? "1";
-  anim.onchange = () => ctx.setAnimation?.(anim.value);
-  animField.append(anim);
-  appearanceGrid.append(themeField, animField);
-  appearance.append(appearanceTitle, appearanceGrid, make("p", "settings-preference-hint", "\u6C99\u76D8\u5185\u7684\u663E\u793A\u4E0E\u7ED3\u7B97\u9009\u9879\u4F1A\u540C\u6B65\u5230\u8FD9\u91CC\u3002\u53EF\u5728\u6C99\u76D8\u9F7F\u8F6E\u4E2D\u6253\u5F00\u5B8C\u6574\u6218\u6597\u9009\u9879\u3002"));
-  root2.append(appearance);
   function group(title) {
     const section = make("section", "api-group");
     const heading = make("h3", "api-group-title", title);
@@ -22111,18 +22555,19 @@ function renderApiTab(page, ctx) {
     nav.append(links);
     return { section, links };
   }
-  const aiGroup = group("AI \u63A5\u53E3");
-  const battleGroup = group("\u6218\u6597\u914D\u7F6E");
-  root2.append(aiGroup.section, battleGroup.section);
+  const sandboxGroup = group("\u6C99\u76D8\u753B\u9762\u4E0E\u56DE\u5408\u6258\u7BA1");
+  const tavernGroup = group("\u9152\u9986\u8054\u52A8\u4E0E\u6218\u62A5\u4EA4\u4ED8");
+  const aiGroup = group("AI \u6A21\u578B\u63A5\u53E3\u914D\u7F6E");
+  root2.append(sandboxGroup.section, tavernGroup.section, aiGroup.section);
   const connectionBadges = /* @__PURE__ */ new Map();
-  function card(group2, id3, title, linkTitle = title) {
+  function card(groupObj, id3, title, linkTitle = title) {
     const { section, bar } = panel(title);
     const grid = make("div", "form-grid");
     section.className = "action-panel form-card api-card";
     anchor(section, id3);
     section.append(grid);
-    group2.section.append(section);
-    group2.links.append(settingsJump(page, make, linkTitle, section));
+    groupObj.section.append(section);
+    groupObj.links.append(settingsJump(page, make, linkTitle, section));
     if (["assistant-api", "normalization-api", "battle-ai"].includes(id3)) {
       const badge = make("span", "api-readiness");
       badge.setAttribute("role", "status");
@@ -22130,6 +22575,18 @@ function renderApiTab(page, ctx) {
       connectionBadges.set(id3, badge);
     }
     return grid;
+  }
+  function makeSwitchRow(labelText, { name, checked, ariaLabel, dataAttr, onChange }) {
+    const wrap = make("div", "field wide switch-field");
+    const sw = make("label", "switch");
+    const inputEl = Object.assign(make("input"), { type: "checkbox", checked: Boolean(checked) });
+    if (name) inputEl.name = name;
+    if (ariaLabel || labelText) inputEl.setAttribute("aria-label", ariaLabel || labelText);
+    if (dataAttr) for (const [k, v] of Object.entries(dataAttr)) inputEl.setAttribute(k, v);
+    sw.append(inputEl, make("span", "switch-track"));
+    inputEl.onchange = () => onChange?.(inputEl);
+    wrap.append(make("span", "", labelText), sw);
+    return { wrap, inputEl };
   }
   function refreshReadiness() {
     const current = ctx.settings;
@@ -22143,40 +22600,157 @@ function renderApiTab(page, ctx) {
     }, ctx.host) : [assistant[0], `\u590D\u7528\u8F85\u52A9 AI \xB7 ${assistant[1]}`];
     for (const [id3, [state, label]] of [["assistant-api", assistant], ["normalization-api", normalization2], ["battle-ai", battle2]]) {
       const badge = connectionBadges.get(id3);
-      badge.dataset.state = state;
-      badge.textContent = label;
+      if (badge) {
+        badge.dataset.state = state;
+        badge.textContent = label;
+      }
     }
   }
   function rerender(control) {
     const focused = page.ownerDocument.activeElement === control;
     renderApiTab(page, ctx);
-    if (focused) page.querySelector(`[name="${control.name}"]`)?.focus({ preventScroll: true });
+    if (focused && control?.name) page.querySelector(`[name="${control.name}"]`)?.focus({ preventScroll: true });
   }
-  function field2(grid, key5, title, input2, fallback, disabled = false, wide = false) {
+  function field2(grid, key5, title, inputEl, fallback, disabled = false, wide = false) {
     const wrap = make("div", wide ? "field wide" : "field");
     const label = make("label", "", title);
-    input2.name = key5;
-    input2.disabled = disabled;
-    const checkbox = input2.type === "checkbox";
-    if (checkbox) input2.checked = settings[key5] ?? fallback;
-    else input2.value = settings[key5] ?? fallback;
-    input2.onchange = () => {
-      if (input2.type === "number" && (!input2.reportValidity() || !Number.isFinite(input2.valueAsNumber))) return;
-      ctx.save({ [key5]: checkbox ? input2.checked : input2.type === "number" ? input2.valueAsNumber : input2.value });
-      if (["apiMode", "apiTransport", "normalizationAiMode", "normalizationAiApiTransport", "battleAiMode"].includes(key5)) rerender(input2);
+    inputEl.name = key5;
+    inputEl.disabled = disabled;
+    const checkbox = inputEl.type === "checkbox";
+    if (checkbox) inputEl.checked = settings[key5] ?? fallback;
+    else inputEl.value = settings[key5] ?? fallback;
+    inputEl.onchange = () => {
+      if (inputEl.type === "number" && (!inputEl.reportValidity() || !Number.isFinite(inputEl.valueAsNumber))) return;
+      ctx.save({ [key5]: checkbox ? inputEl.checked : inputEl.type === "number" ? inputEl.valueAsNumber : inputEl.value });
+      if (["apiMode", "apiTransport", "normalizationAiMode", "normalizationAiApiTransport", "battleAiMode"].includes(key5)) rerender(inputEl);
       else refreshReadiness();
     };
-    label.append(input2);
+    label.append(inputEl);
     wrap.append(label);
     grid.append(wrap);
     return wrap;
   }
   const select = (options) => {
-    const input2 = make("select");
-    for (const [value, text8] of options) input2.append(Object.assign(make("option", "", text8), { value }));
-    return input2;
+    const inputEl = make("select");
+    for (const [value, text8] of options) inputEl.append(Object.assign(make("option", "", text8), { value }));
+    return inputEl;
   };
   const input = (type, props = {}) => Object.assign(make("input"), { type }, props);
+  const displayCard = card(sandboxGroup, "sandbox-prefs", "\u753B\u9762\u3001\u8282\u594F\u4E0E\u654C\u65B9\u6258\u7BA1", "\u753B\u9762\u4E0E\u6258\u7BA1");
+  const themeWrap = make("div", "field");
+  const themeLabel = make("label", "", "\u827A\u672F\u98CE\u683C\u4E3B\u9898");
+  themeLabel.append(makeThemeSelect(page.ownerDocument, ctx.theme, (theme) => ctx.setTheme?.(theme)));
+  themeWrap.append(themeLabel);
+  const animWrap = make("div", "field");
+  const animLabel = make("label", "", "\u52A8\u753B\u901F\u5EA6");
+  const anim = select([["1.6", "\u6162\uFF08\u770B\u6E05\u6BCF\u4E00\u6B65\uFF09"], ["1", "\u6807\u51C6"], ["0.5", "\u5FEB"], ["0", "\u5173\u95ED"]]);
+  anim.setAttribute("data-fated-anim-select", "");
+  anim.value = ctx.animation ?? "1";
+  anim.onchange = () => ctx.setAnimation?.(anim.value);
+  animLabel.append(anim);
+  animWrap.append(animLabel);
+  const speedWrap = make("div", "field wide");
+  const speedLabel = make("label", "", "\u654C\u65B9\u884C\u52A8\u8282\u594F");
+  const speedSelect = select([["800", "\u6162\uFF08800ms\uFF09"], ["350", "\u6807\u51C6\uFF08350ms\uFF09"], ["80", "\u5FEB\uFF0880ms\uFF09"]]);
+  speedSelect.setAttribute("data-sandbox-pref", "ai-speed");
+  speedSelect.value = ctx.aiSpeed ?? "350";
+  speedSelect.onchange = () => ctx.setSandboxPref?.("ai-speed", speedSelect.value);
+  speedLabel.append(speedSelect);
+  speedWrap.append(speedLabel);
+  const previews = make("div", "settings-theme-previews");
+  previews.setAttribute("role", "group");
+  previews.setAttribute("aria-label", "\u4E3B\u9898\u5FEB\u6377\u8272\u5361");
+  const currentTheme = ctx.theme || "amethyst";
+  const swatches = [];
+  const syncSwatches = (activeTheme) => {
+    for (const swatch of swatches) {
+      const active3 = swatch.dataset.theme === activeTheme;
+      swatch.classList.toggle("is-active", active3);
+      swatch.setAttribute("aria-pressed", String(active3));
+    }
+  };
+  for (const [theme, name] of Object.entries(THEMES2)) {
+    const swatch = button(name, "theme-swatch");
+    swatch.dataset.theme = theme;
+    swatch.onclick = () => {
+      syncSwatches(theme);
+      ctx.setTheme?.(theme);
+    };
+    swatches.push(swatch);
+    previews.append(swatch);
+  }
+  syncSwatches(currentTheme);
+  page.__fatedThemeCleanup?.();
+  const onThemeChange = (event) => {
+    const next = event?.detail?.theme;
+    if (next && Object.hasOwn(THEMES2, next)) syncSwatches(next);
+  };
+  page.ownerDocument?.addEventListener?.("fated-tactical:theme-change", onThemeChange);
+  page.__fatedThemeCleanup = () => page.ownerDocument?.removeEventListener?.("fated-tactical:theme-change", onThemeChange);
+  const autoAiRow = makeSwitchRow("\u81EA\u52A8\u6267\u884C\u654C\u65B9\u56DE\u5408", {
+    checked: ctx.autoAi ?? true,
+    dataAttr: { "data-sandbox-pref": "auto-ai" },
+    onChange: (el2) => ctx.setSandboxPref?.("auto-ai", el2.checked)
+  });
+  const llmAiChecked = ctx.llmEnemyAi ?? Boolean(settings.battleAiEnabled);
+  const llmAiRow = makeSwitchRow("\u542F\u7528\u6218\u6597 AI\uFF08LLM \u63A5\u7BA1\u654C\u65B9\u56DE\u5408\uFF09", {
+    checked: llmAiChecked,
+    dataAttr: { "data-sandbox-pref": "llm-enemy-ai" },
+    onChange: (el2) => {
+      ctx.setSandboxPref?.("llm-enemy-ai", el2.checked);
+      for (const other of page.querySelectorAll('input[name="battleAiEnabled"]')) other.checked = el2.checked;
+      refreshReadiness();
+    }
+  });
+  const openSandboxBtn = button("\u2694\uFE0F \u6253\u5F00\u5C40\u5185\u6218\u5C40\u8BBE\u7F6E\uFF08\u5267\u672C/\u79CD\u5B50/\u91CD\u7F6E\uFF09", "pill-btn settings-sandbox-jump field wide");
+  openSandboxBtn.setAttribute("data-open-sandbox-settings", "");
+  openSandboxBtn.onclick = () => ctx.openSandboxSettings?.();
+  displayCard.append(themeWrap, animWrap, previews, autoAiRow.wrap, speedWrap, llmAiRow.wrap, openSandboxBtn);
+  const settlement = card(tavernGroup, "settlement", "\u6218\u62A5\u4EA4\u4ED8\u4E0E\u9152\u9986\u8054\u52A8", "\u6218\u62A5\u4E0E\u8054\u52A8");
+  field2(settlement, "mvuWritebackMode", "\u6218\u679C\u540C\u6B65\u81F3 MVU", select([["confirm", "\u5199\u56DE\u524D\u786E\u8BA4"], ["auto", "\u81EA\u52A8\u540C\u6B65\u5E76\u4EA4\u4ED8"], ["off", "\u4EC5\u4EA4\u4ED8\u6218\u62A5"]]), "confirm", false, true);
+  const autoDeliverRow = makeSwitchRow("\u80DC\u8D1F\u5DF2\u5B9A\u65F6\u81EA\u52A8\u4EA4\u4ED8\u6218\u62A5", {
+    name: "autoDeliverBattleReport",
+    checked: settings.autoDeliverBattleReport !== false,
+    onChange: (el2) => ctx.setOverlayToggle ? ctx.setOverlayToggle("autoDeliverBattleReport", el2.checked) : ctx.save({ autoDeliverBattleReport: el2.checked })
+  });
+  const hideLauncherRow = makeSwitchRow("\u9690\u85CF\u53F3\u4E0B\u60AC\u6D6E\u7403\u5230\u9B54\u672F\u68D2\u83DC\u5355", {
+    name: "hideLauncher",
+    checked: Boolean(settings.hideLauncher),
+    onChange: (el2) => ctx.setOverlayToggle ? ctx.setOverlayToggle("hideLauncher", el2.checked) : ctx.save({ hideLauncher: el2.checked })
+  });
+  settlement.append(autoDeliverRow.wrap, hideLauncherRow.wrap);
+  const wash = card(tavernGroup, "preset-wash", "\u8FD0\u884C\u65F6\u9884\u8BBE\u6D17\u8131", "\u9884\u8BBE\u6D17\u8131");
+  const washRow = makeSwitchRow("\u751F\u6210\u524D\u81EA\u52A8\u6D17\u8131\u547D\u5B9A\u539F\u7248\u6218\u6597\u534F\u8BAE", {
+    name: "runtimePresetWash",
+    checked: settings.runtimePresetWash !== false,
+    onChange: (el2) => {
+      ctx.save({ runtimePresetWash: el2.checked });
+      rerender(el2);
+    }
+  });
+  wash.append(washRow.wrap);
+  wash.append(make("p", "hint wide", "\u4EC5\u5728\u53D1\u5F80\u6A21\u578B\u524D\u5B9E\u65F6\u6539\u5199\u672C\u6B21\u8BF7\u6C42\u6D88\u606F\uFF0C\u7EDD\u4E0D\u4FEE\u6539\u672C\u5730\u9884\u8BBE\u6587\u4EF6\uFF1B\u5173\u95ED\u5F00\u5173\u6216\u505C\u7528\u811A\u672C\u5373\u53EF\u96F6\u6B8B\u7559\u5207\u56DE\u539F\u7248\u6218\u6597\u3002\u6C99\u76D8\u4E16\u754C\u4E66\u4E0E\u975E\u547D\u5B9A\u9884\u8BBE\u81EA\u52A8\u8C41\u514D\u3002"));
+  const washInfo = typeof ctx.presetWash === "function" ? ctx.presetWash() : null;
+  if (washInfo) {
+    const statusBox = make("div", "api-status wide");
+    statusBox.setAttribute("role", "status");
+    const lines = [];
+    if (!washInfo.enabled) lines.push("\u72B6\u6001\uFF1A\u5DF2\u5173\u95ED\uFF08\u751F\u6210\u524D\u5B8C\u5168\u900F\u4F20\uFF09");
+    else if (!washInfo.eventBound) lines.push("\u72B6\u6001\uFF1A\u5DF2\u5F00\u542F\uFF08\u7B49\u5F85\u9152\u9986\u4E8B\u4EF6\u603B\u7EBF\uFF09");
+    else if (washInfo.status === "idle" || washInfo.status === "disabled") lines.push(`\u72B6\u6001\uFF1A\u5DF2\u5C31\u7EEA\uFF08\u76D1\u542C ${washInfo.events.join(" / ")}\uFF09\uFF0C\u7B49\u5F85\u4E0B\u4E00\u6B21\u751F\u6210`);
+    else if (washInfo.status === "passthrough") lines.push(`\u6700\u8FD1\u4E00\u6B21\uFF1A\u975E\u547D\u5B9A\u9884\u8BBE\uFF0C\u5DF2\u96F6\u6539\u52A8\u900F\u4F20${washInfo.dryRun ? "\uFF08dryRun\uFF09" : ""}`);
+    else if (washInfo.status === "already_sandbox") lines.push(`\u6700\u8FD1\u4E00\u6B21\uFF1A\u5DF2\u662F\u6C99\u76D8\u534F\u8BAE\uFF0C\u65E0\u9700\u6539\u5199${washInfo.dryRun ? "\uFF08dryRun\uFF09" : ""}`);
+    else if (washInfo.status === "washed") {
+      lines.push(`\u6700\u8FD1\u4E00\u6B21\uFF1A\u5DF2\u6D17\u8131 ${washInfo.modifiedCount} \u6761\u6D88\u606F\u3001\u5C4F\u853D ${washInfo.droppedCount} \u6761\u65E7\u6218\u6597\u6761\u76EE${washInfo.dryRun ? "\uFF08dryRun\uFF09" : ""}`);
+      if (washInfo.actions?.length) lines.push(`\u547D\u4E2D\u9879\uFF1A${washInfo.actions.slice(0, 6).join("\uFF1B")}${washInfo.actions.length > 6 ? ` \u7B49\u5171 ${washInfo.actions.length} \u9879` : ""}`);
+    }
+    if (washInfo.legacyScripts?.length) {
+      lines.push(`\u26A0 \u68C0\u6D4B\u5230\u9884\u8BBE\u5185\u4ECD\u542F\u7528\u65E7\u7248\u6218\u6597\u8F85\u52A9\u811A\u672C\uFF1A${washInfo.legacyScripts.join("\u3001")}\uFF08\u4E0D\u5E72\u6270\u63D0\u793A\u8BCD\u6D17\u8131\uFF1B\u5982\u754C\u9762\u51FA\u73B0\u65E7\u6218\u6597\u6309\u94AE\u53EF\u5728\u9152\u9986\u52A9\u624B\u4E2D\u624B\u52A8\u5173\u95ED\uFF09`);
+    }
+    statusBox.dataset.state = !washInfo.enabled ? "off" : !washInfo.eventBound || washInfo.legacyScripts?.length ? "warning" : "ready";
+    statusBox.textContent = lines.join("\n");
+    wash.append(statusBox);
+  }
   const api = card(aiGroup, "assistant-api", "\u8F85\u52A9 AI\uFF08\u804A\u5929\uFF09", "\u8F85\u52A9 AI");
   field2(api, "apiMode", "\u63A5\u53E3\u8C03\u7528\u65B9\u5F0F", select([
     ["custom", "\u{1F680} \u72EC\u7ACB\u81EA\u5B9A\u4E49 API"],
@@ -22195,14 +22769,14 @@ function renderApiTab(page, ctx) {
   field2(api, "apiKey", "API \u5BC6\u94A5 (API Key)", input("password", { className: "masked-key-input", autocomplete: "off" }), "", tavern);
   const model = input("text");
   const modelField = field2(api, "model", "\u6A21\u578B\u540D\u79F0", model, "", tavern, true);
-  function modelCommands(modelField2, model2, getSettings, { viaTavern = false, pickerLabel = "\u53EF\u7528\u6A21\u578B" } = {}) {
+  function modelCommands(modelFieldNode, modelInput, getSettings, { viaTavern = false, pickerLabel = "\u53EF\u7528\u6A21\u578B" } = {}) {
     const commands2 = make("div", "cmd-row");
     const load = button("\u{1F504} \u62C9\u53D6\u6A21\u578B");
     const test = button("\u26A1 \u6D4B\u8BD5\u8FDE\u63A5");
     commands2.append(load, test);
     const status = make("div", "api-status");
     status.setAttribute("role", "status");
-    modelField2.append(commands2, status);
+    modelFieldNode.append(commands2, status);
     load.disabled = viaTavern;
     const requestOptions = { host: ctx.host, fetchImpl: ctx.fetchImpl };
     async function run(pending, action) {
@@ -22231,11 +22805,11 @@ function renderApiTab(page, ctx) {
       picker.setAttribute("aria-label", pickerLabel);
       picker.onchange = () => {
         if (!picker.value) return;
-        model2.value = picker.value;
-        ctx.save({ [model2.name]: model2.value });
+        modelInput.value = picker.value;
+        ctx.save({ [modelInput.name]: modelInput.value });
         refreshReadiness();
       };
-      modelField2.append(picker);
+      modelFieldNode.append(picker);
       return `\u5DF2\u62C9\u53D6 ${names.length} \u4E2A\u6A21\u578B`;
     });
     test.onclick = () => run("\u6B63\u5728\u6D4B\u8BD5\u8FDE\u63A5\u2026", async () => {
@@ -22267,44 +22841,18 @@ function renderApiTab(page, ctx) {
   const normalizationModelField = field2(normalization, "normalizationAiModel", "\u6807\u51C6\u5316 AI \u6A21\u578B", normalizationModel, "", !separate, true);
   if (separate) modelCommands(normalizationModelField, normalizationModel, () => normalizationApiConfig(ctx.settings), { pickerLabel: "\u6807\u51C6\u5316\u53EF\u7528\u6A21\u578B" });
   normalization.append(make("p", "hint wide", "\u81EA\u52A8\u6807\u51C6\u5316\u3001\u624B\u52A8\u6807\u51C6\u5316\u548C\u5931\u8D25\u8865\u4E01\u7684\u4FEE\u590D\u8BF7\u6C42\u5171\u7528\u6B64\u901A\u9053\u3002"));
-  const settlement = card(battleGroup, "settlement", "\u6218\u540E\u7ED3\u7B97");
-  field2(settlement, "mvuWritebackMode", "\u6218\u679C\u540C\u6B65\u81F3 MVU", select([["confirm", "\u5199\u56DE\u524D\u786E\u8BA4"], ["auto", "\u81EA\u52A8\u540C\u6B65\u5E76\u4EA4\u4ED8"], ["off", "\u4EC5\u4EA4\u4ED8\u6218\u62A5"]]), "confirm");
-  const wash = card(battleGroup, "preset-wash", "\u8FD0\u884C\u65F6\u9884\u8BBE\u6D17\u8131", "\u9884\u8BBE\u6D17\u8131");
-  const washField = make("div", "field wide switch-field");
-  const washSwitch = make("label", "switch");
-  const washInput = Object.assign(make("input"), { type: "checkbox", name: "runtimePresetWash", checked: settings.runtimePresetWash !== false });
-  washInput.setAttribute("aria-label", "\u751F\u6210\u524D\u81EA\u52A8\u6D17\u8131\u547D\u5B9A\u539F\u7248\u6218\u6597\u534F\u8BAE");
-  washSwitch.append(washInput, make("span", "switch-track"));
-  washInput.onchange = () => {
-    ctx.save({ runtimePresetWash: washInput.checked });
-    rerender(washInput);
-  };
-  washField.append(make("span", "", "\u751F\u6210\u524D\u81EA\u52A8\u6D17\u8131\u547D\u5B9A\u539F\u7248\u6218\u6597\u534F\u8BAE"), washSwitch);
-  wash.append(washField);
-  wash.append(make("p", "hint wide", "\u4EC5\u5728\u53D1\u5F80\u6A21\u578B\u524D\u5B9E\u65F6\u6539\u5199\u672C\u6B21\u8BF7\u6C42\u6D88\u606F\uFF0C\u7EDD\u4E0D\u4FEE\u6539\u672C\u5730\u9884\u8BBE\u6587\u4EF6\uFF1B\u5173\u95ED\u5F00\u5173\u6216\u505C\u7528\u811A\u672C\u5373\u53EF\u96F6\u6B8B\u7559\u5207\u56DE\u539F\u7248\u6218\u6597\u3002\u6C99\u76D8\u4E16\u754C\u4E66\u4E0E\u975E\u547D\u5B9A\u9884\u8BBE\u81EA\u52A8\u8C41\u514D\u3002"));
-  const washInfo = typeof ctx.presetWash === "function" ? ctx.presetWash() : null;
-  if (washInfo) {
-    const statusBox = make("div", "api-status wide");
-    statusBox.setAttribute("role", "status");
-    const lines = [];
-    if (!washInfo.enabled) lines.push("\u72B6\u6001\uFF1A\u5DF2\u5173\u95ED\uFF08\u751F\u6210\u524D\u5B8C\u5168\u900F\u4F20\uFF09");
-    else if (!washInfo.eventBound) lines.push("\u72B6\u6001\uFF1A\u5DF2\u5F00\u542F\uFF08\u7B49\u5F85\u9152\u9986\u4E8B\u4EF6\u603B\u7EBF\uFF09");
-    else if (washInfo.status === "idle" || washInfo.status === "disabled") lines.push(`\u72B6\u6001\uFF1A\u5DF2\u5C31\u7EEA\uFF08\u76D1\u542C ${washInfo.events.join(" / ")}\uFF09\uFF0C\u7B49\u5F85\u4E0B\u4E00\u6B21\u751F\u6210`);
-    else if (washInfo.status === "passthrough") lines.push(`\u6700\u8FD1\u4E00\u6B21\uFF1A\u975E\u547D\u5B9A\u9884\u8BBE\uFF0C\u5DF2\u96F6\u6539\u52A8\u900F\u4F20${washInfo.dryRun ? "\uFF08dryRun\uFF09" : ""}`);
-    else if (washInfo.status === "already_sandbox") lines.push(`\u6700\u8FD1\u4E00\u6B21\uFF1A\u5DF2\u662F\u6C99\u76D8\u534F\u8BAE\uFF0C\u65E0\u9700\u6539\u5199${washInfo.dryRun ? "\uFF08dryRun\uFF09" : ""}`);
-    else if (washInfo.status === "washed") {
-      lines.push(`\u6700\u8FD1\u4E00\u6B21\uFF1A\u5DF2\u6D17\u8131 ${washInfo.modifiedCount} \u6761\u6D88\u606F\u3001\u5C4F\u853D ${washInfo.droppedCount} \u6761\u65E7\u6218\u6597\u6761\u76EE${washInfo.dryRun ? "\uFF08dryRun\uFF09" : ""}`);
-      if (washInfo.actions?.length) lines.push(`\u547D\u4E2D\u9879\uFF1A${washInfo.actions.slice(0, 6).join("\uFF1B")}${washInfo.actions.length > 6 ? ` \u7B49\u5171 ${washInfo.actions.length} \u9879` : ""}`);
+  const battle = card(aiGroup, "battle-ai", "\u6218\u6597 AI\uFF08\u654C\u65B9\u966A\u73A9\uFF09", "\u6218\u6597 AI");
+  const battleSwitchRow = makeSwitchRow("\u542F\u7528\u6218\u6597 AI", {
+    name: "battleAiEnabled",
+    checked: llmAiChecked,
+    onChange: (el2) => {
+      if (ctx.setSandboxPref) ctx.setSandboxPref("llm-enemy-ai", el2.checked);
+      else ctx.save({ battleAiEnabled: el2.checked });
+      for (const other of page.querySelectorAll('input[data-sandbox-pref="llm-enemy-ai"]')) other.checked = el2.checked;
+      refreshReadiness();
     }
-    if (washInfo.legacyScripts?.length) {
-      lines.push(`\u26A0 \u68C0\u6D4B\u5230\u9884\u8BBE\u5185\u4ECD\u542F\u7528\u65E7\u7248\u6218\u6597\u8F85\u52A9\u811A\u672C\uFF1A${washInfo.legacyScripts.join("\u3001")}\uFF08\u4E0D\u5E72\u6270\u63D0\u793A\u8BCD\u6D17\u8131\uFF1B\u5982\u754C\u9762\u51FA\u73B0\u65E7\u6218\u6597\u6309\u94AE\u53EF\u5728\u9152\u9986\u52A9\u624B\u4E2D\u624B\u52A8\u5173\u95ED\uFF09`);
-    }
-    statusBox.dataset.state = !washInfo.enabled ? "off" : !washInfo.eventBound || washInfo.legacyScripts?.length ? "warning" : "ready";
-    statusBox.textContent = lines.join("\n");
-    wash.append(statusBox);
-  }
-  const battle = card(battleGroup, "battle-ai", "\u6218\u6597 AI\uFF08\u654C\u65B9\u966A\u73A9\uFF09", "\u6218\u6597 AI");
-  field2(battle, "battleAiEnabled", "\u542F\u7528\u6218\u6597 AI", Object.assign(input("checkbox"), { type: "checkbox" }), false);
+  });
+  battle.append(battleSwitchRow.wrap);
   field2(battle, "battleAiMode", "\u8C03\u7528\u901A\u9053", select([["same", "\u590D\u7528\u8F85\u52A9 AI \u914D\u7F6E"], ["custom", "\u72EC\u7ACB\u6218\u6597 AI API"]]), "same");
   field2(battle, "battleAiBaseUrl", "\u6218\u6597 AI API \u5730\u5740", input("text", { placeholder: "http://127.0.0.1:8317/v1" }), "", settings.battleAiMode !== "custom");
   field2(battle, "battleAiApiKey", "\u6218\u6597 AI API \u5BC6\u94A5", input("password", { autocomplete: "off" }), "", settings.battleAiMode !== "custom");
@@ -22318,15 +22866,13 @@ function renderApiTab(page, ctx) {
     const { fallback, max } = normalizationLimits[key5];
     field2(sampling, key5, label, input("number", { min: "1", max: String(max), step: "1", required: true }), fallback);
   }
-  const streamField = make("div", "field switch-field");
-  const streamSwitch = make("label", "switch");
-  const streamInput = Object.assign(make("input"), { type: "checkbox", name: "stream", checked: settings.stream ?? true });
-  streamInput.setAttribute("aria-label", "\u6D41\u5F0F\u54CD\u5E94 (stream)");
-  streamSwitch.append(streamInput, make("span", "switch-track"));
-  streamInput.onchange = () => ctx.save({ stream: streamInput.checked });
-  streamField.append(make("span", "", "\u6D41\u5F0F\u54CD\u5E94 (stream)"), streamSwitch);
-  sampling.append(streamField);
-  const timeoutField = make("div", "field");
+  const streamRow = makeSwitchRow("\u6D41\u5F0F\u54CD\u5E94 (stream)", {
+    name: "stream",
+    checked: settings.stream ?? true,
+    onChange: (el2) => ctx.save({ stream: el2.checked })
+  });
+  sampling.append(streamRow.wrap);
+  const timeoutField = make("div", "field wide");
   const timeoutLabel = make("label", "", "\u8BF7\u6C42\u8D85\u65F6\uFF08\u79D2\uFF09");
   const timeout = input("number", { name: "timeoutMs", min: "5", max: "3600", step: "5", required: true, value: (settings.timeoutMs ?? 24e4) / 1e3 });
   timeout.onchange = () => {
@@ -23047,9 +23593,10 @@ function renderMarkdown(target2, content, make) {
     }
   }
 }
+var AI_STYLE_ID = "fated-ai-page-style";
 var pageStyles = `
 .fated-drawer-page[data-page="ai"].active {
-  display:flex; flex-direction:column; gap:6px; min-height:0; overflow:hidden;
+  display:flex; flex-direction:column; gap:8px; flex:1; min-height:0; overflow:hidden; padding:12px 16px 14px;
 }
 [data-page="ai"] > :not(.fated-ai-log) { flex:none; }
 [data-page="ai"] > :is(h3, .fated-actions, .fated-ai-info, .fated-chat) { margin:0; }
@@ -23057,30 +23604,37 @@ var pageStyles = `
 [data-page="ai"] > .fated-ai-info:empty, [data-page="ai"] .fated-ai-msg-feedback:empty,
 [data-page="ai"] .fated-ai-message header span:empty { display:none; }
 [data-page="ai"] > .fated-ai-log {
-  flex:1 1 0; min-height:0; max-height:none; gap:6px; padding:6px;
+  flex:1 1 0; min-height:0; max-height:none; gap:8px; padding:10px;
   overflow:auto; overscroll-behavior:contain; overflow-anchor:none;
   scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;
 }
-[data-fated-tavern-overlay] [data-page="ai"] > .fated-chat textarea {
-  box-sizing:border-box; flex:1 1 11em; min-width:0; max-height:5.5em; resize:none;
+[data-page="ai"] .fated-ai-empty {
+  margin:auto; max-width:340px; padding:18px 16px; text-align:center;
+  border:1px dashed var(--line-mid); border-radius:12px; background:rgb(255 255 255 / .025);
+  color:var(--text-muted); font-size:.84em; line-height:1.6;
 }
+[data-page="ai"] .fated-ai-empty strong { display:block; margin-bottom:4px; color:var(--gold); font-size:1.05em; }
+[data-fated-tavern-overlay] [data-page="ai"] > .fated-chat textarea {
+  box-sizing:border-box; flex:1 1 11em; min-width:0; max-height:6em; resize:none;
+}
+[data-page="ai"] > .fated-chat { padding:10px; border:1px solid var(--line-mid); border-radius:12px; background:var(--card-bg, var(--panel-bg)); box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .06); }
 [data-page="ai"] > .fated-chat [role="status"]:empty { display:none; }
-[data-page="ai"] .fated-ai-message { max-width:100%; min-width:0; padding:5px 8px; }
+[data-page="ai"] .fated-ai-message { max-width:100%; min-width:0; padding:8px 11px; }
 [data-page="ai"] .fated-ai-message[data-role="user"] { max-width:92%; }
 [data-page="ai"] .fated-ai-message header {
-  justify-content:flex-start; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:0 0 3px;
+  justify-content:flex-start; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:0 0 4px;
 }
 [data-page="ai"] .fated-ai-message header time { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
 [data-page="ai"] .fated-ai-message header span { color:var(--text-muted); }
 [data-page="ai"] .fated-ai-message[data-status="error"] header span { color:var(--red-text); }
-[data-page="ai"] .fated-ai-msg-actions { gap:4px; margin-top:4px; }
+[data-page="ai"] .fated-ai-msg-actions { gap:4px; margin-top:6px; }
 [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) {
-  min-height:26px; padding-block:2px; padding-inline:6px; font-size:.8em;
+  min-height:26px; padding-block:2px; padding-inline:8px; font-size:.8em;
 }
 @media (pointer:coarse) {
   [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) { min-height:36px; }
 }
-[data-page="ai"] .fated-ai-msg-feedback { margin-top:3px; font-size:.8em; }
+[data-page="ai"] .fated-ai-msg-feedback { margin-top:4px; font-size:.8em; }
 [data-page="ai"] .fated-ai-body :is(h1,h2,h3,h4,h5,h6) { margin:6px 0 3px; color:var(--gold); font-size:1em; }
 [data-page="ai"] .fated-ai-body :is(h1,h2) { font-size:1.1em; }
 [data-page="ai"] .fated-ai-body :is(ul,ol) { margin:4px 0; padding-inline-start:1.6em; }
@@ -23091,31 +23645,42 @@ var pageStyles = `
 }
 [data-page="ai"] .fated-ai-body hr { margin:6px 0; border:0; border-top:1px solid var(--line); }
 [data-page="ai"] .fated-ai-body a { color:var(--accent-label); text-decoration:underline; }
-[data-page="ai"] .fated-ai-body :not(pre) > code { padding:1px 3px; border-radius:3px; background:var(--row-bg); }
+[data-page="ai"] .fated-ai-body :not(pre) > code { padding:1px 4px; border-radius:4px; background:var(--row-bg); }
 [data-page="ai"] .fated-ai-body pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:visible; }
 [data-page="ai"] .fated-ai-body > :first-child { margin-block-start:0; }
 [data-page="ai"] .fated-ai-body > :last-child { margin-block-end:0; }
 `;
+function ensureAiStyle(doc) {
+  if (!doc || typeof doc.createElement !== "function") return;
+  let node = doc.getElementById?.(AI_STYLE_ID) ?? doc.querySelector?.(`#${AI_STYLE_ID}`);
+  if (!node) {
+    node = doc.createElement("style");
+    node.id = AI_STYLE_ID;
+    (doc.head || doc.documentElement)?.append?.(node);
+  }
+  if (node.textContent !== pageStyles) node.textContent = pageStyles;
+}
 function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, editMessage, applyJson, undoJson, copyText, rawSummary, extractJson = () => [] }) {
-  const button = (label) => make("button", { type: "button" }, label);
+  ensureAiStyle(page.ownerDocument);
+  const button = (label, attrs3 = {}) => make("button", { type: "button", ...attrs3 }, label);
   const toolbar = make("div", { class: "fated-actions" });
   const select = make("select", { "aria-label": "\u5207\u6362\u4F1A\u8BDD" });
-  const create = button("\u65B0\u5EFA"), rename = button("\u91CD\u547D\u540D"), remove = button("\u5220\u9664"), clear2 = button("\u6E05\u7A7A\u5F53\u524D\u4F1A\u8BDD");
+  const create = button("\u65B0\u5EFA"), rename = button("\u91CD\u547D\u540D"), remove = button("\u5220\u9664", { "data-tone": "danger" }), clear2 = button("\u6E05\u7A7A\u5F53\u524D\u4F1A\u8BDD", { "data-tone": "danger" });
   toolbar.append(select, create, rename, remove, clear2);
   const edit = make("form", { class: "fated-actions", hidden: "" });
   const title = make("input", { "aria-label": "\u4F1A\u8BDD\u540D\u79F0", maxlength: "80", required: "" });
   const cancel = button("\u53D6\u6D88");
-  edit.append(title, make("button", { type: "submit" }, "\u4FDD\u5B58\u540D\u79F0"), cancel);
+  edit.append(title, make("button", { type: "submit", "data-tone": "primary" }, "\u4FDD\u5B58\u540D\u79F0"), cancel);
   const info = make("p", { class: "fated-ai-info" });
   const log = make("div", { class: "fated-ai-log", role: "log", "aria-label": "\u6D88\u606F\u6D41", tabindex: "0" });
   const composer = make("form", { class: "fated-chat" });
   const sourceHint = make("small", { class: "fated-ai-info" });
   const input = make("textarea", { rows: "2", "aria-label": "\u8F93\u5165\u6D88\u606F", placeholder: "\u8F93\u5165\u6D88\u606F \xB7 Shift+Enter \u6362\u884C" });
-  const submit = make("button", { type: "submit" }, "\u53D1\u9001");
-  const abort = button("\u505C\u6B62");
+  const submit = make("button", { type: "submit", "data-tone": "primary" }, "\u53D1\u9001");
+  const abort = button("\u505C\u6B62", { "data-tone": "danger" });
   const status = make("span", { role: "status" });
   composer.append(input, submit, abort, status);
-  page.append(make("style", {}, pageStyles), make("h3", {}, "\u8F85\u52A9 AI"), toolbar, edit, info, sourceHint, log, composer);
+  page.append(toolbar, edit, info, sourceHint, log, composer);
   let shownId, busy = false, pinned = true;
   const rows2 = /* @__PURE__ */ new Map(), drafts = /* @__PURE__ */ new Map();
   function scrollToEnd() {
@@ -23233,7 +23798,13 @@ function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, edit
     }
     rows2.clear();
     log.replaceChildren();
-    for (const message of session.messages) updateMessage(message);
+    if (!session.messages.length) {
+      const empty = make("div", { class: "fated-ai-empty" });
+      empty.append(make("strong", {}, "\u8F85\u52A9 AI \u6218\u672F\u5DE5\u574A"), "\u8F93\u5165\u81EA\u7136\u8BED\u8A00\u6307\u4EE4\u4EE5\u5FAE\u8C03\u89D2\u8272\u6280\u80FD\u3001\u8865\u5145\u8BCD\u6761\u6216\u751F\u6210 JSON \u8865\u4E01\uFF0C\u751F\u6210\u540E\u53EF\u4E00\u952E\u5E94\u7528\u5E76\u652F\u6301\u64A4\u9500\u3002");
+      log.append(empty);
+    } else {
+      for (const message of session.messages) updateMessage(message);
+    }
     if (scrollTop !== null) log.scrollTop = scrollTop;
     refresh();
   }
@@ -23335,6 +23906,7 @@ function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, edit
     },
     feed(id3, ...messages) {
       if (id3 !== shownId) return;
+      log.querySelector(".fated-ai-empty")?.remove();
       for (const message of messages) updateMessage(message);
       refresh();
     }
@@ -25552,7 +26124,7 @@ function inspectWorldbook(entries3, expectedPrefix = "[\u6C99\u76D8\u6218\u6597]
   const current = uniqueVersions.sort(compareVersions).at(-1) ?? null;
   const hasDisabled = core.some((entry2) => entry2.disable === true || entry2.enabled === false);
   const hasConflict = new Set(enabled.map(versionFromEntry).filter(Boolean).map((version2) => version2.text)).size > 1;
-  return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0 };
+  return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0, hasCore: core.length > 0, hasUnversionedCore: core.length > 0 && versions.length === 0 };
 }
 function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
   const script = parseVersion(scriptVersion ?? info?.script);
@@ -25561,7 +26133,10 @@ function assessVersionState(info, worldbookState, { scriptVersion, worldbookVers
   const reasons = [];
   let status = "matched";
   if (!worldbookState?.interfaceAvailable) status = "unavailable";
-  else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) {
+  else if (worldbookState.hasUnversionedCore) {
+    status = "worldbook-unmarked";
+    reasons.push("\u5DF2\u627E\u5230\u6C99\u76D8\u6218\u6597\u6838\u5FC3\u6761\u76EE\uFF0C\u4F46\u4E16\u754C\u4E66\u6CA1\u6709\u7248\u672C\u6807\u8BB0\uFF0C\u5EFA\u8BAE\u66F4\u65B0\u81F3 v0.5.0");
+  } else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) {
     status = "abnormal";
     reasons.push("\u4E16\u754C\u4E66\u6838\u5FC3\u6761\u76EE\u672A\u5B8C\u6574\u542F\u7528\u6216\u5B58\u5728\u591A\u5957\u7248\u672C\u51B2\u7A81");
   } else if (current && script && compareVersions(current, script) > 0) {
@@ -25575,26 +26150,53 @@ function assessVersionState(info, worldbookState, { scriptVersion, worldbookVers
   const update = Boolean(latestCompatible && script && compareVersions(latestCompatible, script) > 0 || info?.latestWorldbook && expected && compareVersions(info.latestWorldbook, expected) > 0);
   return { status, update, attention: status !== "matched" || update, reasons, current, expected, latestCompatible, latestFrontend: info?.latestFrontend ?? null, latestWorldbook: info?.latestWorldbook ?? null };
 }
-function hostWorldbookEntries(host, { hostScopes: hostScopes2 = scopes2 } = {}) {
+function worldbookNames(value) {
+  if (Array.isArray(value)) return value.flatMap(worldbookNames);
+  if (typeof value === "string") return [value];
+  if (!value || typeof value !== "object") return [];
+  return [value.primary, ...Array.isArray(value.additional) ? value.additional : []].flatMap(worldbookNames);
+}
+async function hostWorldbookEntries(host, { hostScopes: hostScopes2 = scopes2 } = {}) {
   const names = [];
   const entries3 = [];
-  for (const scope of hostScopes2(host)) {
-    for (const name of ["getChatWorldbookNames", "getCharWorldbookNames", "getGlobalWorldbookNames"]) {
+  const scopesForHost = hostScopes2(host);
+  for (const scope of scopesForHost) {
+    for (const name of ["getChatWorldbookName", "getChatWorldbookNames", "getCharWorldbookNames", "getGlobalWorldbookNames"]) {
       try {
-        const result = scope?.[name]?.();
-        if (Array.isArray(result)) names.push(...result);
-      } catch (_) {
-      }
-    }
-    for (const name of ["getWorldbook", "getLorebookEntries"]) {
-      try {
-        const result = scope?.[name]?.();
-        entries3.push(...entriesFrom(result));
+        names.push(...worldbookNames(await scope?.[name]?.(name === "getChatWorldbookName" || name === "getCharWorldbookNames" ? "current" : void 0)));
       } catch (_) {
       }
     }
   }
-  return { interfaceAvailable: names.length > 0 || entries3.length > 0, names: [...new Set(names.map(String))], entries: entries3 };
+  const uniqueNames = [...new Set(names.map(String).filter(Boolean))];
+  for (const bookName of uniqueNames) {
+    let loaded = false;
+    for (const scope of scopesForHost) {
+      for (const name of ["getWorldbook", "getLorebookEntries"]) {
+        try {
+          const result = await scope?.[name]?.(bookName);
+          if (result != null) {
+            entries3.push(...entriesFrom(result));
+            loaded = true;
+          }
+          if (loaded) break;
+        } catch (_) {
+        }
+      }
+      if (loaded) break;
+      try {
+        const context = await scope?.SillyTavern?.getContext?.();
+        const result = await context?.loadWorldInfo?.(bookName);
+        if (result != null) {
+          entries3.push(...entriesFrom(result));
+          loaded = true;
+        }
+      } catch (_) {
+      }
+      if (loaded) break;
+    }
+  }
+  return { interfaceAvailable: uniqueNames.length > 0 || entries3.length > 0, names: uniqueNames, entries: entries3 };
 }
 function scopes2(host, local = globalThis) {
   const result = /* @__PURE__ */ new Set([local, host]);
@@ -25605,6 +26207,18 @@ function scopes2(host, local = globalThis) {
     }
   }
   return [...result].filter(Boolean);
+}
+var JSDELIVR_URL = "https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game";
+var GITHUB_TAGS_URL = "https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100";
+function extractVersionTags(payload) {
+  const pick = (item) => typeof item === "string" ? item : item?.name ?? item?.tag_name ?? item?.version ?? "";
+  if (Array.isArray(payload)) return payload.map(pick).filter(Boolean);
+  if (payload && typeof payload === "object") {
+    const tagsPart = Array.isArray(payload.tags) ? payload.tags : payload.tags && typeof payload.tags === "object" ? Object.values(payload.tags) : [];
+    const versionsPart = Array.isArray(payload.versions) ? payload.versions : [];
+    return [...tagsPart, ...versionsPart].map(pick).filter(Boolean);
+  }
+  return [];
 }
 async function fetchJSON(fetchImpl, url) {
   const response = await fetchImpl(url, { headers: { accept: "application/json" } });
@@ -25619,22 +26233,26 @@ async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, for
   } catch (_) {
   }
   if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS) return { ...cached.result, cached: true };
-  let tags = [], source = "github", error2 = null;
+  let tags = [], source = "jsdelivr", error2 = null;
+  let primaryError = null;
   try {
-    tags = (await fetchJSON(fetchImpl, "https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100")).map((item) => item.name);
+    const data = await fetchJSON(fetchImpl, JSDELIVR_URL);
+    tags = extractVersionTags(data);
+    if (!formalVersions(tags).length) throw new Error("jsDelivr \u672A\u8FD4\u56DE\u6709\u6548\u8BED\u4E49\u5316\u7248\u672C");
   } catch (cause) {
-    error2 = String(cause?.message ?? cause);
-    source = "jsdelivr";
+    primaryError = String(cause?.message ?? cause);
+    source = "github";
     try {
-      const data = await fetchJSON(fetchImpl, "https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game");
-      tags = [...data.tags ?? [], ...data.versions ?? []].map((item) => typeof item === "string" ? item : item?.version ?? item?.name).filter(Boolean);
+      const data = await fetchJSON(fetchImpl, GITHUB_TAGS_URL);
+      tags = extractVersionTags(data);
+      error2 = null;
     } catch (fallback) {
-      error2 = `${error2}; ${String(fallback?.message ?? fallback)}`;
+      error2 = `${primaryError}; ${String(fallback?.message ?? fallback)}`;
     }
   }
-  const worldbook = readWorldbook(host);
+  const worldbook = await readWorldbook(host);
   const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
-  const info = deriveReleaseInfo(tags, scriptVersion, worldbookVersion ?? worldbookState.current);
+  const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
   const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
   const result = { ...state, info, source, error: error2, worldbookState, checkedAt: now };
   try {
@@ -25734,6 +26352,21 @@ function mountTavernOverlay(options = {}) {
   const configKey = `fated-tactical/tavern/${id3}`;
   const stateKey = `fated-tactical/instances/${id3}`;
   let config = configFor(storage, configKey);
+  const storedLlmAi = (() => {
+    try {
+      return storage?.getItem("fated-tactical/llm-enemy-ai");
+    } catch (_) {
+      return null;
+    }
+  })();
+  if (storedLlmAi !== null) {
+    config.battleAiEnabled = storedLlmAi === "true" || storedLlmAi === "1";
+  } else {
+    try {
+      storage?.setItem("fated-tactical/llm-enemy-ai", String(Boolean(config.battleAiEnabled)));
+    } catch (_) {
+    }
+  }
   const aiSessions = createAiSessions(config.aiSessions, (value) => persistSettings({ aiSessions: value }));
   let disposed = false, gameMount = null, sources = {}, currentState = null, scanEpoch = 0, activeBattleKey = null;
   let selectedMessageId = null, selectedBattleText = "", aiController = null, aiFinished, retryAI = null, aiPage = null;
@@ -25866,43 +26499,85 @@ function mountTavernOverlay(options = {}) {
   const launcher = el(doc, "button", { class: "fated-tavern-launcher", title: `\u6253\u5F00\u547D\u5B9A\u6218\u672F\u63A7\u5236\u53F0 \xB7 v${TAVERN_VERSION}`, "aria-label": `\u6253\u5F00\u547D\u5B9A\u6218\u672F\u63A7\u5236\u53F0 \xB7 v${TAVERN_VERSION}`, type: "button" }, "\u{1FA84}");
   const panel = el(doc, "section", { class: "fated-tavern-panel", role: "dialog", "aria-label": "\u547D\u5B9A\u6218\u672F\u9152\u9986\u63A7\u5236\u53F0", hidden: "" });
   const header = el(doc, "header", { class: "fated-tavern-header" });
-  const title = el(doc, "strong", {}, `\u547D\u5B9A\u6218\u672F\u63A7\u5236\u53F0 v${TAVERN_VERSION}`);
-  const themeButton = el(doc, "button", { type: "button", class: "fated-tavern-theme", title: "\u5207\u6362\u4E3B\u9898", "aria-label": "\u5207\u6362\u4E3B\u9898" }, "\u25D0");
-  const fullscreen = el(doc, "button", { type: "button", class: "fated-tavern-fullscreen", title: "\u5168\u5C4F", "aria-label": "\u5168\u5C4F" }, "\u25A1");
-  const minimize = el(doc, "button", { type: "button", title: "\u6700\u5C0F\u5316", "aria-label": "\u6700\u5C0F\u5316" }, "\u2212");
-  const close = el(doc, "button", { type: "button", title: "\u5173\u95ED", "aria-label": "\u5173\u95ED" }, "\xD7");
-  const resizeHandle = el(doc, "span", { class: "fated-tavern-resize", "aria-hidden": "true" });
+  const headerBrand = el(doc, "div", { class: "fated-header-brand" });
+  const brandMark = el(doc, "span", { class: "fated-brand-mark", "aria-hidden": "true" }, "\u25C6");
+  const title = el(doc, "strong", {}, "\u547D\u5B9A\u6218\u672F\u6C99\u76D8");
   const versionBadge = el(doc, "button", { type: "button", class: "fated-tavern-version", title: "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4", "aria-label": "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4" }, `v${TAVERN_VERSION}`);
+  headerBrand.append(brandMark, title, versionBadge);
+  const themeButton = el(doc, "button", { type: "button", class: "fated-tavern-theme", title: "\u5207\u6362\u4E3B\u9898", "aria-label": "\u5207\u6362\u4E3B\u9898" }, `\u25D0 ${THEMES2[initialTheme]}`);
+  const settingsQuickBtn = el(doc, "button", { type: "button", class: "fated-header-settings", "data-open-api-drawer": "", title: "\u6253\u5F00\u6218\u6597\u9009\u9879\u4E0E API \u8BBE\u7F6E", "aria-label": "\u6218\u6597\u9009\u9879" }, "\u2699 \u6218\u6597\u9009\u9879");
+  const drawerMenu = el(doc, "button", { type: "button", class: "fated-drawer-menu", "data-drawer-menu": "", "aria-expanded": "false", title: "\u6253\u5F00\u63A7\u5236\u53F0\u62BD\u5C49", "aria-label": "\u6253\u5F00\u63A7\u5236\u53F0\u62BD\u5C49" }, "\u2630 \u63A7\u5236\u53F0");
+  const headerDivider = el(doc, "span", { class: "fated-header-divider", "aria-hidden": "true" });
+  const fullscreen = el(doc, "button", { type: "button", class: "fated-tavern-fullscreen", title: "\u5168\u5C4F", "aria-label": "\u5168\u5C4F" }, "\u25A1");
+  const minimize = el(doc, "button", { type: "button", class: "fated-header-win", title: "\u6700\u5C0F\u5316", "aria-label": "\u6700\u5C0F\u5316" }, "\u2212");
+  const close = el(doc, "button", { type: "button", class: "fated-header-win fated-header-close", title: "\u5173\u95ED", "aria-label": "\u5173\u95ED" }, "\xD7");
+  const resizeHandle = el(doc, "span", { class: "fated-tavern-resize", "aria-hidden": "true" });
   const headerTools = el(doc, "div", { class: "fated-tavern-header-tools" });
-  headerTools.append(versionBadge, themeButton, fullscreen, minimize, close);
-  header.append(title, headerTools);
-  const tabs = el(doc, "nav", { class: "fated-tavern-tabs", role: "tablist" });
-  const content = el(doc, "div", { class: "fated-tavern-content" });
+  headerTools.append(themeButton, settingsQuickBtn, drawerMenu, headerDivider, fullscreen, minimize, close);
+  header.append(headerBrand, headerTools);
+  const panelBody = el(doc, "div", { class: "fated-panel-body" });
+  const tabs = el(doc, "nav", { class: "fated-tavern-tabs", role: "tablist", "aria-label": "\u63A7\u5236\u53F0\u5B50\u9762\u677F" });
+  const drawerShell = el(doc, "aside", { class: "fated-drawer-shell", "data-drawer": "closed", "aria-label": "\u63A7\u5236\u53F0\u62BD\u5C49" });
+  const drawerHead = el(doc, "header", { class: "fated-drawer-head" });
+  const drawerHeadTitles = el(doc, "div", { class: "fated-drawer-head-titles" });
+  const drawerTitle = el(doc, "strong", {}, "\u63A7\u5236\u53F0");
+  const drawerSubtitle = el(doc, "span", { class: "fated-drawer-subtitle" }, "\u5B9E\u4F8B\u7EF4\u62A4");
+  drawerHeadTitles.append(drawerTitle, drawerSubtitle);
+  const drawerClose = el(doc, "button", { type: "button", class: "fated-drawer-close", "data-close-drawer": "", "aria-label": "\u6536\u8D77\u63A7\u5236\u53F0\u62BD\u5C49\uFF0C\u8FD4\u56DE\u6C99\u76D8" }, "\u2190 \u8FD4\u56DE\u6C99\u76D8");
+  drawerHead.append(drawerHeadTitles, drawerClose);
+  drawerShell.append(drawerHead, tabs);
+  const content = el(doc, "div", { class: "fated-tavern-content", "data-drawer": "closed" });
   const scrim = el(doc, "button", { class: "fated-drawer-scrim", type: "button", "aria-label": "\u6536\u8D77\u62BD\u5C49\uFF0C\u8FD4\u56DE\u6C99\u76D8", hidden: "" });
-  const pages = {};
-  for (const [key5, label] of [["instances", "\u{1F4E6} \u5B9E\u4F8B\u7EF4\u62A4"], ["prompt", "\u{1F9E9} \u63D0\u793A\u8BCD\u7EC4\u88C5"], ["api", "\u{1F50C} API \u8BBE\u7F6E"], ["ai", "\u{1F916} \u8F85\u52A9 AI"], ["sandbox", "\u2694\uFE0F \u6C99\u76D8"]]) {
-    const isHome = key5 === "sandbox";
-    const button = el(doc, "button", { type: "button", role: "tab", "aria-selected": isHome ? "true" : "false", "data-tab": key5 }, label);
-    const page = el(doc, "div", { class: `fated-tab ${isHome ? "active" : ""}${isHome ? "" : "fated-drawer-page"}`, "data-page": key5 });
-    if (!isHome) {
-      const closeDrawer = el(doc, "button", { type: "button", class: "fated-drawer-close", "data-close-drawer": "", "aria-label": "\u6536\u8D77\u8FD4\u56DE\u6C99\u76D8" }, "\u2190 \u6536\u8D77\u8FD4\u56DE\u6C99\u76D8");
-      on(closeDrawer, "click", () => switchTab("sandbox"));
-      page.append(closeDrawer);
+  const sandboxPage = el(doc, "div", { class: "fated-sandbox-home active", "data-page": "sandbox" });
+  content.append(sandboxPage);
+  const drawerSubtitles = {
+    instances: "\u5B9E\u4F8B\u4E0E\u6218\u573A\u7EF4\u62A4",
+    prompt: "\u63D0\u793A\u8BCD\u69FD\u4F4D\u7EC4\u88C5",
+    api: "\u6218\u6597\u9009\u9879\u4E0E AI \u63A5\u53E3",
+    ai: "\u8F85\u52A9 AI \u5BF9\u8BDD\u4E0E\u8865\u4E01"
+  };
+  const pages = { sandbox: sandboxPage };
+  let drawerOpen = false;
+  let activeDrawerTab = "instances";
+  function setDrawerState(open2, tab) {
+    if (!open2 || tab === "sandbox") {
+      drawerOpen = false;
+      content.dataset.drawer = "closed";
+      drawerShell.dataset.drawer = "closed";
+      scrim.hidden = true;
+      drawerMenu.setAttribute("aria-expanded", "false");
+      drawerMenu.classList.remove("is-open");
+      settingsQuickBtn.classList.remove("is-open");
+      pages.sandbox.classList.add("active");
+      return;
     }
+    const targetTab = ["instances", "prompt", "api", "ai"].includes(tab) ? tab : activeDrawerTab;
+    drawerOpen = true;
+    activeDrawerTab = targetTab;
+    content.dataset.drawer = "open";
+    drawerShell.dataset.drawer = "open";
+    scrim.hidden = false;
+    drawerMenu.setAttribute("aria-expanded", "true");
+    drawerMenu.classList.add("is-open");
+    settingsQuickBtn.classList.toggle("is-open", targetTab === "api");
+    drawerSubtitle.textContent = drawerSubtitles[targetTab] || "\u63A7\u5236\u53F0";
+    pages.sandbox.classList.add("active");
+    for (const key5 of ["instances", "prompt", "api", "ai"]) {
+      pages[key5].classList.toggle("active", key5 === targetTab);
+    }
+    for (const btn of tabs.children) {
+      btn.setAttribute("aria-selected", String(btn.dataset.tab === targetTab));
+    }
+    if (targetTab === "prompt" || targetTab === "api") renderSettings(pages[targetTab], targetTab, settingsContext());
+    if (targetTab === "ai") aiPage?.show();
+  }
+  for (const [key5, label] of [["instances", "\u5B9E\u4F8B\u7EF4\u62A4"], ["prompt", "\u63D0\u793A\u8BCD"], ["api", "\u6218\u6597\u4E0E API"], ["ai", "\u8F85\u52A9 AI"]]) {
+    const button = el(doc, "button", { type: "button", role: "tab", "aria-selected": key5 === "instances" ? "true" : "false", "data-tab": key5 }, label);
+    const page = el(doc, "div", { class: `fated-tab fated-drawer-page${key5 === "instances" ? " active" : ""}`, "data-page": key5 });
     tabs.append(button);
-    content.append(page);
+    drawerShell.append(page);
     pages[key5] = page;
-    on(button, "click", () => {
-      const drawerOpen = !isHome;
-      content.dataset.drawer = drawerOpen ? "open" : "closed";
-      scrim.hidden = !drawerOpen;
-      Object.entries(pages).forEach(([name, node]) => {
-        node.classList.toggle("active", name === key5);
-      });
-      [...tabs.children].forEach((x) => x.setAttribute("aria-selected", String(x === button)));
-      if (key5 === "prompt" || key5 === "api") renderSettings(page, key5, settingsContext());
-      if (key5 === "ai") aiPage?.show();
-    });
+    on(button, "click", () => setDrawerState(true, key5));
   }
   const toast = el(doc, "aside", { class: "fated-toast", hidden: "", role: "status", "aria-live": "polite" });
   const noticeTitle = el(doc, "strong"), noticeBody = el(doc, "p");
@@ -26051,15 +26726,44 @@ function mountTavernOverlay(options = {}) {
     dismiss.hidden = busy;
     toast.hidden = false;
   }
-  content.append(scrim);
-  panel.append(header, tabs, content, resizeHandle);
+  panelBody.append(content, scrim, drawerShell);
+  panel.append(header, panelBody, resizeHandle);
   root2.append(launcher, panel, toast);
   (doc.body || doc.documentElement)?.append(root2);
-  content.dataset.drawer = "closed";
-  on(scrim, "click", () => switchTab("sandbox"));
+  on(drawerMenu, "click", () => {
+    if (drawerOpen) setDrawerState(false);
+    else setDrawerState(true, activeDrawerTab || "instances");
+  });
+  on(settingsQuickBtn, "click", () => {
+    if (drawerOpen && activeDrawerTab === "api") setDrawerState(false);
+    else setDrawerState(true, "api");
+  });
+  on(drawerClose, "click", () => setDrawerState(false));
+  on(scrim, "click", () => setDrawerState(false));
+  on(doc, "keydown", (event) => {
+    if (event.key !== "Escape" || panel.hidden) return;
+    if (!versionPanel.hidden) {
+      versionPanel.hidden = true;
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (drawerOpen) {
+      setDrawerState(false);
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
   const applyTheme = (theme) => {
     if (!["amethyst", "night-gold", "frost-silver"].includes(theme)) return;
     root2.dataset.dlcTheme = theme;
+    themeButton.textContent = `\u25D0 ${THEMES2[theme]}`;
+    for (const select of root2.querySelectorAll("[data-fated-theme-select]")) select.value = theme;
+    for (const swatch of root2.querySelectorAll(".settings-theme-previews [data-theme]")) {
+      const active3 = swatch.dataset.theme === theme;
+      swatch.classList.toggle("is-active", active3);
+      swatch.setAttribute("aria-pressed", String(active3));
+    }
+    const dockTheme = gameMount?.root?.querySelector("#theme-select");
+    if (dockTheme) dockTheme.value = theme;
     try {
       storage?.setItem("fated-tactical/theme", theme);
     } catch (_) {
@@ -26068,6 +26772,37 @@ function mountTavernOverlay(options = {}) {
     for (const entry2 of doc.querySelectorAll(".fated-battle-entry")) entry2.dataset.dlcTheme = theme;
   };
   on(doc, "fated-tactical:theme-change", (event) => applyTheme(event.detail?.theme));
+  on(doc, "fated-tactical:animation-change", (event) => {
+    const value = String(event.detail?.value ?? "1");
+    for (const select of pages.api.querySelectorAll("[data-fated-anim-select]")) select.value = value;
+  });
+  on(doc, "fated-tactical:prefs-change", (event) => {
+    const { key: key5, value, source } = event.detail || {};
+    if (key5 === "llm-enemy-ai") {
+      const enabled = Boolean(value);
+      if (config.battleAiEnabled !== enabled) persistSettings({ battleAiEnabled: enabled });
+      if (source !== "overlay") {
+        for (const input of pages.api.querySelectorAll('input[name="battleAiEnabled"], input[data-sandbox-pref="llm-enemy-ai"]')) input.checked = enabled;
+      }
+    } else if (key5 === "auto-ai") {
+      if (source !== "overlay") {
+        for (const input of pages.api.querySelectorAll('input[data-sandbox-pref="auto-ai"]')) input.checked = Boolean(value);
+      }
+    } else if (key5 === "ai-speed") {
+      if (source !== "overlay") {
+        for (const select of pages.api.querySelectorAll('select[data-sandbox-pref="ai-speed"]')) select.value = String(value);
+      }
+    } else if (key5 === "autoDeliverBattleReport") {
+      const cb = pages.sandbox.querySelector("[data-auto-deliver-report]");
+      if (cb) cb.checked = Boolean(value);
+      for (const input of pages.api.querySelectorAll('input[name="autoDeliverBattleReport"]')) input.checked = Boolean(value);
+    } else if (key5 === "hideLauncher") {
+      const cb = pages.sandbox.querySelector("[data-hide-launcher]");
+      if (cb) cb.checked = Boolean(value);
+      for (const input of pages.api.querySelectorAll('input[name="hideLauncher"]')) input.checked = Boolean(value);
+      updateMagic();
+    }
+  });
   on(doc, "fated-tactical:open-console-drawer", (event) => {
     const tab = event.detail?.tab;
     if (!["instances", "prompt", "api", "ai", "sandbox"].includes(tab)) return;
@@ -26077,18 +26812,22 @@ function mountTavernOverlay(options = {}) {
   });
   on(themeButton, "click", () => {
     const current = root2.dataset.dlcTheme || "amethyst";
-    applyTheme(current === "amethyst" ? "night-gold" : current === "night-gold" ? "frost-silver" : "amethyst");
-    doc.dispatchEvent(new CustomEvent("fated-tactical:theme-change", { detail: { theme: root2.dataset.dlcTheme } }));
+    const theme = current === "amethyst" ? "night-gold" : current === "night-gold" ? "frost-silver" : "amethyst";
+    doc.dispatchEvent(new CustomEvent("fated-tactical:theme-change", { detail: { theme } }));
   });
   const versionPanel = el(doc, "aside", { class: "fated-version-popover", hidden: "", role: "dialog", "aria-label": "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4" });
   const versionPanelHead = el(doc, "header", { class: "fated-version-popover-head" });
+  const versionPanelStatus = el(doc, "span", { class: "fated-version-status" }, "\u68C0\u67E5\u4E2D");
   const versionPanelClose = el(doc, "button", { type: "button", class: "fated-drawer-close", "aria-label": "\u5173\u95ED\u7248\u672C\u7EF4\u62A4\u9762\u677F" }, "\xD7");
-  versionPanelHead.append(el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4"), versionPanelClose);
+  versionPanelHead.append(el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u68C0\u6D4B"), versionPanelStatus, versionPanelClose);
   const versionPanelBody = el(doc, "div", { class: "fated-version-popover-body" });
   versionPanel.append(versionPanelHead, versionPanelBody);
   panel.append(versionPanel);
   const refreshVersionPanel = () => {
-    versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody), el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u67E5\u770B\u8BE6\u60C5"));
+    versionPanelStatus.textContent = versionStatusLabel(versionState);
+    if (versionState.attention) versionPanelStatus.dataset.attention = "true";
+    else delete versionPanelStatus.dataset.attention;
+    versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody, { embedded: true }));
   };
   on(versionPanelClose, "click", () => {
     versionPanel.hidden = true;
@@ -26443,7 +27182,7 @@ function mountTavernOverlay(options = {}) {
     on(resizeHandle, "pointerdown", (event) => {
       if (panelFullscreen || event.button !== 0) return;
       const rect = panel.getBoundingClientRect();
-      resize = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, width: rect.width, height: rect.height };
+      resize = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, width: rect.width, height: rect.height };
       try {
         resizeHandle.setPointerCapture?.(event.pointerId);
       } catch (_) {
@@ -26456,6 +27195,12 @@ function mountTavernOverlay(options = {}) {
       const vh = host.innerHeight || doc.documentElement.clientHeight || resize.height;
       const width = Math.min(vw - 16, Math.max(480, resize.width + event.clientX - resize.x));
       const height2 = Math.min(vh - 16, Math.max(360, resize.height + event.clientY - resize.y));
+      const left = Math.max(16, Math.min(resize.left, vw - width - 16));
+      const top = Math.max(16, Math.min(resize.top, vh - height2 - 16));
+      panel.style.right = "auto";
+      panel.style.bottom = "auto";
+      panel.style.left = `${left}px`;
+      panel.style.top = `${top}px`;
       panel.style.width = `${width}px`;
       panel.style.height = `${height2}px`;
       event.preventDefault();
@@ -26552,16 +27297,11 @@ ${tag2.textContent || ""}
     gameMount.setOpeningPreparation(remaining ? `\u8FD8\u6709 ${remaining} \u9879\u5F85\u6807\u51C6\u5316\uFF0C\u8BF7\u5728\u300C\u5B9E\u4F8B\u300D\u9875\u5B8C\u6210\u5904\u7406\u3002` : "");
   }
   function versionStatusLabel(state) {
-    return state.status === "worldbook-old" ? "\u4E16\u754C\u4E66\u8FC7\u65E7" : state.status === "script-low" ? "\u811A\u672C\u504F\u4F4E" : state.status === "abnormal" ? "\u542F\u7528\u5F02\u5E38" : state.status === "unavailable" ? "\u672A\u63A5\u5165\u9152\u9986" : state.update ? "\u6709\u53EF\u7528\u66F4\u65B0" : "\u5339\u914D";
+    return state.status === "worldbook-unmarked" ? "\u65E7\u7248\u672A\u6807\u6CE8" : state.status === "worldbook-old" ? "\u4E16\u754C\u4E66\u8FC7\u65E7" : state.status === "script-low" ? "\u811A\u672C\u504F\u4F4E" : state.status === "abnormal" ? "\u542F\u7528\u5F02\u5E38" : state.status === "unavailable" ? "\u672A\u63A5\u5165\u9152\u9986" : state.update ? "\u6709\u53EF\u7528\u66F4\u65B0" : "\u5339\u914D";
   }
-  function renderVersionCard(page) {
-    const card = el(doc, "article", { class: "fated-version-card", "data-version-card": "" });
-    const head = el(doc, "div", { class: "fated-version-card-head" });
-    const title2 = el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4");
-    const badge = el(doc, "span", { class: "fated-version-status" }, versionStatusLabel(versionState));
-    if (versionState.attention) badge.dataset.attention = "true";
+  function renderVersionCard(page, { embedded = false } = {}) {
+    const card = el(doc, "article", { class: embedded ? "fated-version-card is-embedded" : "fated-version-card", "data-version-card": "" });
     const check = el(doc, "button", { type: "button", class: "pill-btn" }, "\u7ACB\u5373\u68C0\u67E5");
-    head.append(title2, badge, check);
     const lines = el(doc, "div", { class: "fated-version-lines" });
     const worldbook = versionState.current?.text ?? "\u672A\u8BC6\u522B";
     const latestWorldbook = versionState.latestWorldbook?.text ?? "\u672A\u8BC6\u522B";
@@ -26575,9 +27315,21 @@ ${tag2.textContent || ""}
     on(check, "click", async () => {
       check.disabled = true;
       versionState = await checkVersionState(true);
+      refreshVersionPanel();
       renderInstances();
     });
-    card.append(head, lines);
+    if (embedded) {
+      const foot = el(doc, "div", { class: "fated-version-popover-foot" });
+      foot.append(check, el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u67E5\u770B\u8BE6\u60C5 \u2192"));
+      card.append(lines, foot);
+    } else {
+      const head = el(doc, "div", { class: "fated-version-card-head" });
+      const title2 = el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4");
+      const badge = el(doc, "span", { class: "fated-version-status" }, versionStatusLabel(versionState));
+      if (versionState.attention) badge.dataset.attention = "true";
+      head.append(title2, badge, check);
+      card.append(head, lines);
+    }
     return card;
   }
   async function checkVersionState(force = false) {
@@ -26593,6 +27345,7 @@ ${tag2.textContent || ""}
     }
   }
   function renderInstances() {
+    drawerMenu.dataset.attention = String(Boolean(versionState.attention || warningGroups().pending.length));
     updateOpeningPreparation();
     diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
     diagnostics.presetWash = currentPresetWashDiagnostics();
@@ -26608,10 +27361,10 @@ ${tag2.textContent || ""}
     const globalGroups = warningGroups((sources.warnings ?? []).filter((w) => w.unitId === null));
     appendBattleZones(battleCard, globalGroups, zones);
     const battleActions = el(doc, "div", { class: "fated-actions" });
-    const loadBattle = el(doc, "button", { type: "button", class: "fated-primary" }, battle ? "\u52A0\u8F7D\u6218\u573A" : "\u626B\u63CF\u5E76\u52A0\u8F7D");
+    const loadBattle = el(doc, "button", { type: "button", class: "fated-primary", "data-tone": "primary" }, battle ? "\u52A0\u8F7D\u6218\u573A" : "\u626B\u63CF\u5E76\u52A0\u8F7D");
     const showSource = el(doc, "details", { class: "fated-battle-source-box" });
     showSource.append(el(doc, "summary", {}, "\u67E5\u770B\u539F\u59CB battle_init"), el(doc, "pre", { class: "fated-battle-source" }, sources.battleRaw || "\u6682\u65E0\u539F\u59CB\u6570\u636E"));
-    const normalize = el(doc, "button", { type: "button", "data-normalize": "" }, "\u6807\u51C6\u5316");
+    const normalize = el(doc, "button", { type: "button", "data-normalize": "", "data-tone": "primary" }, "\u6807\u51C6\u5316");
     const selected2 = selectedIds();
     const unitPending = selected2.length ? warningGroups(warningsForUnit(sources.warnings, selected2, false)).pending : [];
     const scenePending = globalGroups.pending.filter(isSceneZoneWarning);
@@ -26642,7 +27395,7 @@ ${tag2.textContent || ""}
     const refresh = el(doc, "button", { type: "button" }, "\u4ECE\u5F53\u524D\u804A\u5929\u91CD\u65B0\u6C34\u5408");
     toolbar.append(refresh);
     page.append(toolbar);
-    const cleanup = el(doc, "button", { type: "button", "data-script-reset": "" }, "\u6E05\u7406\u811A\u672C\u7F13\u5B58");
+    const cleanup = el(doc, "button", { type: "button", "data-script-reset": "", "data-tone": "danger" }, "\u6E05\u7406\u811A\u672C\u7F13\u5B58");
     toolbar.append(cleanup);
     on(cleanup, "click", () => {
       if (!host.confirm("\u5F7B\u5E95\u521D\u59CB\u5316\u672C\u6D4F\u89C8\u5668\u5F53\u524D\u7AD9\u70B9\u7684\u547D\u5B9A\u6218\u672F\u811A\u672C\uFF1F\u5C06\u5220\u9664\u6240\u6709\u804A\u5929\u7684\u6C99\u76D8\u6218\u5C40\uFF08\u542B\u5F53\u524D\u8FDB\u5EA6\uFF09\u3001\u5B9E\u4F8B\u3001\u6807\u51C6\u5316\u7ED3\u679C\u3001\u8F85\u52A9 AI \u4F1A\u8BDD\u4E0E\u8865\u4E01\u3001API \u5BC6\u94A5\u548C\u8BBE\u7F6E\u3002\u4E0D\u4F1A\u5220\u9664\u9152\u9986\u804A\u5929\u3001MVU\u3001\u4E16\u754C\u4E66\u6216\u5176\u4ED6\u811A\u672C\u6570\u636E\u3002\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\uFF0C\u5EFA\u8BAE\u5148\u4E0B\u8F7D\u5FEB\u7167\u3002")) return;
@@ -26715,7 +27468,7 @@ ${tag2.textContent || ""}
       appendWarningGroups(body, groups, true);
       const actions2 = el(doc, "div", { class: "fated-actions" });
       const edit = el(doc, "button", { type: "button" }, "\u7F16\u8F91 JSON");
-      const remove = el(doc, "button", { type: "button" }, "\u5220\u9664");
+      const remove = el(doc, "button", { type: "button", "data-tone": "danger" }, "\u5220\u9664");
       actions2.append(edit, remove);
       body.append(actions2);
       list4.append(box);
@@ -26771,8 +27524,13 @@ ${tag2.textContent || ""}
     });
   }
   function switchTab(key5) {
-    const button = tabs.querySelector(`[data-tab="${key5}"]`);
-    button?.click();
+    if (key5 === "sandbox") {
+      setDrawerState(false);
+      return;
+    }
+    if (["instances", "prompt", "api", "ai"].includes(key5)) {
+      setDrawerState(true, key5);
+    }
   }
   let previewSink, lastSent = null;
   const characterEntries = () => Object.fromEntries(Object.entries(characters).map(([id4, c]) => [id4, c.entryValues]));
@@ -26801,6 +27559,13 @@ ${tag2.textContent || ""}
   }
   function settingsContext() {
     syncSettings();
+    const readPref = (key5, fallback) => {
+      try {
+        return storage?.getItem(key5) ?? fallback;
+      } catch (_) {
+        return fallback;
+      }
+    };
     return {
       host,
       settings: config,
@@ -26828,6 +27593,12 @@ ${tag2.textContent || ""}
           return "1";
         }
       })(),
+      autoAi: readPref("fated-tactical/auto", "true") !== "false",
+      aiSpeed: readPref("fated-tactical/ai-speed", "350"),
+      llmEnemyAi: (() => {
+        const stored = readPref("fated-tactical/llm-enemy-ai", null);
+        return stored !== null ? stored === "true" || stored === "1" : Boolean(config.battleAiEnabled);
+      })(),
       setTheme: (theme) => setTheme(doc, storage, theme),
       setAnimation: (value) => {
         const animation = ["0", "0.5", "1", "1.6"].includes(String(value)) ? String(value) : "1";
@@ -26836,6 +27607,36 @@ ${tag2.textContent || ""}
         } catch (_) {
         }
         doc.dispatchEvent(new CustomEvent("fated-tactical:animation-change", { detail: { value: animation } }));
+      },
+      setSandboxPref: (key5, value) => {
+        if (key5 === "auto-ai") {
+          try {
+            storage?.setItem("fated-tactical/auto", String(Boolean(value)));
+          } catch (_) {
+          }
+        } else if (key5 === "ai-speed") {
+          try {
+            storage?.setItem("fated-tactical/ai-speed", String(value));
+          } catch (_) {
+          }
+        } else if (key5 === "llm-enemy-ai") {
+          const enabled = Boolean(value);
+          try {
+            storage?.setItem("fated-tactical/llm-enemy-ai", String(enabled));
+          } catch (_) {
+          }
+          persistSettings({ battleAiEnabled: enabled });
+        }
+        doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key5, value, source: "overlay" } }));
+      },
+      setOverlayToggle: (key5, value) => {
+        const enabled = Boolean(value);
+        persistSettings({ [key5]: enabled });
+        doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key5, value: enabled, source: "overlay" } }));
+      },
+      openSandboxSettings: () => {
+        setDrawerState(false);
+        doc.dispatchEvent(new CustomEvent("fated-tactical:open-sandbox-drawer", { detail: { drawer: "settings" } }));
       }
     };
   }
@@ -27153,9 +27954,15 @@ ${tag2.textContent || ""}
       });
     }
   }
-  function showError(error2) {
+  function setSandboxStatus(message) {
     const node = pages.sandbox.querySelector("[data-status]");
-    if (node) node.textContent = `\u9519\u8BEF\uFF1A${error2?.message || error2}`;
+    if (!node) return;
+    const value = text7(message);
+    node.textContent = value;
+    node.title = value;
+  }
+  function showError(error2) {
+    setSandboxStatus(`\u9519\u8BEF\uFF1A${error2?.message || error2}`);
   }
   function narrativeSourceFor(records2) {
     return (id4, entryKey) => {
@@ -27324,8 +28131,7 @@ ${tag2.textContent || ""}
   }
   async function scan({ rehydrate = false, refreshSource = false } = {}) {
     const epoch = ++scanEpoch;
-    const node = pages.sandbox.querySelector("[data-status]");
-    if (node) node.textContent = "\u6B63\u5728\u8BFB\u53D6 MVU\u3001\u6700\u65B0\u697C\u5C42\u5E76\u8F6C\u6362\u2026";
+    setSandboxStatus("\u6B63\u5728\u8BFB\u53D6 MVU\u3001\u6700\u65B0\u697C\u5C42\u5E76\u8F6C\u6362\u2026");
     try {
       const chat = chatId(host);
       const messages = await tavernMessages(host);
@@ -27343,7 +28149,7 @@ ${tag2.textContent || ""}
         diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
         const diagnosticNode = pages.instances.querySelector("[data-diagnostics]");
         if (diagnosticNode) diagnosticNode.textContent = JSON.stringify(diagnostics, null, 2);
-        if (node) node.textContent = `\u5DF2\u7EED\u63A5\u5F53\u524D\u6218\u5C40 \xB7 ${scanStatus}`;
+        setSandboxStatus(`\u5DF2\u7EED\u63A5\u5F53\u524D\u6218\u5C40 \xB7 ${scanStatus}`);
         return;
       }
       if ((rehydrate || activeBattleKey !== key5) && aiController) {
@@ -27430,7 +28236,7 @@ ${tag2.textContent || ""}
       scanStatus = firstEntry && (changed.length || sceneNeedsNorm) ? `\u5F85\u6807\u51C6\u5316 ${changed.length} \u4E2A\u89D2\u8272${sceneNeedsNorm ? "\u53CA\u6218\u573A\u6548\u679C" : ""}` : "\u53EF\u624B\u52A8\u6807\u51C6\u5316\u5F85\u7F16\u8BD1\u8BCD\u6761";
       renderInstances();
       if (firstEntry && (changed.length || sceneNeedsNorm)) void runNormalize(changed, { includeScene: sceneNeedsNorm });
-      if (node) node.textContent = currentState ? `\u626B\u63CF\u5B8C\u6210\uFF1A${Object.values(currentState.units || {}).map((unit) => `${unit.name}(${unit.id})`).join("\u3001")} \xB7 ${scanStatus}` : "\u626B\u63CF\u5B8C\u6210\uFF08\u672A\u627E\u5230\u53EF\u6302\u8F7D\u7684\u6218\u5C40\uFF09\u3002";
+      setSandboxStatus(currentState ? `\u626B\u63CF\u5B8C\u6210\uFF1A${Object.values(currentState.units || {}).map((unit) => `${unit.name}(${unit.id})`).join("\u3001")} \xB7 ${scanStatus}` : "\u626B\u63CF\u5B8C\u6210\uFF08\u672A\u627E\u5230\u53EF\u6302\u8F7D\u7684\u6218\u5C40\uFF09\u3002");
     } catch (e) {
       diagnostics = {
         ...diagnostics,
@@ -27560,7 +28366,7 @@ ${tag2.textContent || ""}
         await clipboard.writeText(result);
       }
       if (disposed || gameMount !== mount3) return;
-      pages.sandbox.querySelector("[data-status]").textContent = result;
+      setSandboxStatus(result);
       closePanel();
     } catch (error2) {
       showError(error2);
@@ -27568,30 +28374,35 @@ ${tag2.textContent || ""}
   }
   function renderSandbox() {
     const page = pages.sandbox;
-    page.replaceChildren(el(doc, "h3", {}, "\u6C99\u76D8"));
-    const status = el(doc, "div", { class: "fated-status", "data-status": "" }, "\u6253\u5F00\u6B64\u9875\u4F1A\u81EA\u52A8\u4FA6\u6D4B\u5F53\u524D\u804A\u5929\u3002");
+    page.replaceChildren();
+    const initialStatus = "\u6253\u5F00\u6B64\u9875\u4F1A\u81EA\u52A8\u4FA6\u6D4B\u5F53\u524D\u804A\u5929\u3002";
+    const status = el(doc, "div", { class: "fated-status", "data-status": "", title: initialStatus }, initialStatus);
     page.append(status);
     const mountTarget = el(doc, "div", { "data-sandbox-mount": "" });
     page.append(mountTarget);
     const actions2 = el(doc, "div", { class: "fated-actions" });
-    const report = el(doc, "button", { type: "button" }, "\u6218\u62A5\u4EA4\u4ED8");
+    const report = el(doc, "button", { type: "button", "data-tone": "primary" }, "\u6218\u62A5\u4EA4\u4ED8");
     const refresh = el(doc, "button", { type: "button" }, "\u91CD\u65B0\u626B\u63CF");
     actions2.append(report, refresh);
     page.append(actions2);
     const autoDeliver = el(doc, "input", { type: "checkbox", "data-auto-deliver-report": "" });
     autoDeliver.checked = config.autoDeliverBattleReport !== false;
-    const deliveryLabel = el(doc, "label");
-    deliveryLabel.append(autoDeliver, " \u80DC\u8D1F\u5DF2\u5B9A\u65F6\u81EA\u52A8\u4EA4\u4ED8\u6218\u62A5");
+    const deliveryLabel = el(doc, "label", { class: "fated-bar-toggle" });
+    deliveryLabel.append(autoDeliver, el(doc, "span", { class: "fated-bar-pill", "aria-hidden": "true" }), el(doc, "span", {}, "\u80DC\u8D1F\u5DF2\u5B9A\u65F6\u81EA\u52A8\u4EA4\u4ED8\u6218\u62A5"));
     actions2.append(deliveryLabel);
-    on(autoDeliver, "change", () => persistSettings({ autoDeliverBattleReport: autoDeliver.checked }));
+    on(autoDeliver, "change", () => {
+      persistSettings({ autoDeliverBattleReport: autoDeliver.checked });
+      doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: "autoDeliverBattleReport", value: autoDeliver.checked, source: "sandbox-bar" } }));
+    });
     const hideLauncher = el(doc, "input", { type: "checkbox", "data-hide-launcher": "" });
     hideLauncher.checked = Boolean(config.hideLauncher);
-    const hideLabel = el(doc, "label");
-    hideLabel.append(hideLauncher, " \u9690\u85CF\u60AC\u6D6E\u6309\u94AE\u5230\u9B54\u672F\u68D2\u83DC\u5355");
+    const hideLabel = el(doc, "label", { class: "fated-bar-toggle" });
+    hideLabel.append(hideLauncher, el(doc, "span", { class: "fated-bar-pill", "aria-hidden": "true" }), el(doc, "span", {}, "\u9690\u85CF\u60AC\u6D6E\u7403"));
     actions2.append(hideLabel);
     on(hideLauncher, "change", () => {
       persistSettings({ hideLauncher: hideLauncher.checked });
       updateMagic();
+      doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: "hideLauncher", value: hideLauncher.checked, source: "sandbox-bar" } }));
     });
     on(refresh, "click", () => scan().catch(showError));
     const settlement = el(doc, "section", { "data-mvu-settlement": "", hidden: "" });

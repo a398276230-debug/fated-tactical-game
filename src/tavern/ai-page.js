@@ -88,9 +88,10 @@ function renderMarkdown(target, content, make) {
   }
 }
 
+const AI_STYLE_ID = 'fated-ai-page-style';
 const pageStyles = `
 .fated-drawer-page[data-page="ai"].active {
-  display:flex; flex-direction:column; gap:6px; min-height:0; overflow:hidden;
+  display:flex; flex-direction:column; gap:8px; flex:1; min-height:0; overflow:hidden; padding:12px 16px 14px;
 }
 [data-page="ai"] > :not(.fated-ai-log) { flex:none; }
 [data-page="ai"] > :is(h3, .fated-actions, .fated-ai-info, .fated-chat) { margin:0; }
@@ -98,30 +99,37 @@ const pageStyles = `
 [data-page="ai"] > .fated-ai-info:empty, [data-page="ai"] .fated-ai-msg-feedback:empty,
 [data-page="ai"] .fated-ai-message header span:empty { display:none; }
 [data-page="ai"] > .fated-ai-log {
-  flex:1 1 0; min-height:0; max-height:none; gap:6px; padding:6px;
+  flex:1 1 0; min-height:0; max-height:none; gap:8px; padding:10px;
   overflow:auto; overscroll-behavior:contain; overflow-anchor:none;
   scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;
 }
-[data-fated-tavern-overlay] [data-page="ai"] > .fated-chat textarea {
-  box-sizing:border-box; flex:1 1 11em; min-width:0; max-height:5.5em; resize:none;
+[data-page="ai"] .fated-ai-empty {
+  margin:auto; max-width:340px; padding:18px 16px; text-align:center;
+  border:1px dashed var(--line-mid); border-radius:12px; background:rgb(255 255 255 / .025);
+  color:var(--text-muted); font-size:.84em; line-height:1.6;
 }
+[data-page="ai"] .fated-ai-empty strong { display:block; margin-bottom:4px; color:var(--gold); font-size:1.05em; }
+[data-fated-tavern-overlay] [data-page="ai"] > .fated-chat textarea {
+  box-sizing:border-box; flex:1 1 11em; min-width:0; max-height:6em; resize:none;
+}
+[data-page="ai"] > .fated-chat { padding:10px; border:1px solid var(--line-mid); border-radius:12px; background:var(--card-bg, var(--panel-bg)); box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .06); }
 [data-page="ai"] > .fated-chat [role="status"]:empty { display:none; }
-[data-page="ai"] .fated-ai-message { max-width:100%; min-width:0; padding:5px 8px; }
+[data-page="ai"] .fated-ai-message { max-width:100%; min-width:0; padding:8px 11px; }
 [data-page="ai"] .fated-ai-message[data-role="user"] { max-width:92%; }
 [data-page="ai"] .fated-ai-message header {
-  justify-content:flex-start; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:0 0 3px;
+  justify-content:flex-start; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:0 0 4px;
 }
 [data-page="ai"] .fated-ai-message header time { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
 [data-page="ai"] .fated-ai-message header span { color:var(--text-muted); }
 [data-page="ai"] .fated-ai-message[data-status="error"] header span { color:var(--red-text); }
-[data-page="ai"] .fated-ai-msg-actions { gap:4px; margin-top:4px; }
+[data-page="ai"] .fated-ai-msg-actions { gap:4px; margin-top:6px; }
 [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) {
-  min-height:26px; padding-block:2px; padding-inline:6px; font-size:.8em;
+  min-height:26px; padding-block:2px; padding-inline:8px; font-size:.8em;
 }
 @media (pointer:coarse) {
   [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) { min-height:36px; }
 }
-[data-page="ai"] .fated-ai-msg-feedback { margin-top:3px; font-size:.8em; }
+[data-page="ai"] .fated-ai-msg-feedback { margin-top:4px; font-size:.8em; }
 [data-page="ai"] .fated-ai-body :is(h1,h2,h3,h4,h5,h6) { margin:6px 0 3px; color:var(--gold); font-size:1em; }
 [data-page="ai"] .fated-ai-body :is(h1,h2) { font-size:1.1em; }
 [data-page="ai"] .fated-ai-body :is(ul,ol) { margin:4px 0; padding-inline-start:1.6em; }
@@ -132,32 +140,44 @@ const pageStyles = `
 }
 [data-page="ai"] .fated-ai-body hr { margin:6px 0; border:0; border-top:1px solid var(--line); }
 [data-page="ai"] .fated-ai-body a { color:var(--accent-label); text-decoration:underline; }
-[data-page="ai"] .fated-ai-body :not(pre) > code { padding:1px 3px; border-radius:3px; background:var(--row-bg); }
+[data-page="ai"] .fated-ai-body :not(pre) > code { padding:1px 4px; border-radius:4px; background:var(--row-bg); }
 [data-page="ai"] .fated-ai-body pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:visible; }
 [data-page="ai"] .fated-ai-body > :first-child { margin-block-start:0; }
 [data-page="ai"] .fated-ai-body > :last-child { margin-block-end:0; }
 `;
 
+function ensureAiStyle(doc) {
+  if (!doc || typeof doc.createElement !== 'function') return;
+  let node = doc.getElementById?.(AI_STYLE_ID) ?? doc.querySelector?.(`#${AI_STYLE_ID}`);
+  if (!node) {
+    node = doc.createElement('style');
+    node.id = AI_STYLE_ID;
+    (doc.head || doc.documentElement)?.append?.(node);
+  }
+  if (node.textContent !== pageStyles) node.textContent = pageStyles;
+}
+
 export function mountAiPage(page, { make, on, sessions, send, stop, reroll, editMessage, applyJson, undoJson, copyText, rawSummary, extractJson = () => [] }) {
-  const button = label => make('button', { type: 'button' }, label);
+  ensureAiStyle(page.ownerDocument);
+  const button = (label, attrs = {}) => make('button', { type: 'button', ...attrs }, label);
   const toolbar = make('div', { class: 'fated-actions' });
   const select = make('select', { 'aria-label': '切换会话' });
-  const create = button('新建'), rename = button('重命名'), remove = button('删除'), clear = button('清空当前会话');
+  const create = button('新建'), rename = button('重命名'), remove = button('删除', { 'data-tone': 'danger' }), clear = button('清空当前会话', { 'data-tone': 'danger' });
   toolbar.append(select, create, rename, remove, clear);
   const edit = make('form', { class: 'fated-actions', hidden: '' });
   const title = make('input', { 'aria-label': '会话名称', maxlength: '80', required: '' });
   const cancel = button('取消');
-  edit.append(title, make('button', { type: 'submit' }, '保存名称'), cancel);
+  edit.append(title, make('button', { type: 'submit', 'data-tone': 'primary' }, '保存名称'), cancel);
   const info = make('p', { class: 'fated-ai-info' });
   const log = make('div', { class: 'fated-ai-log', role: 'log', 'aria-label': '消息流', tabindex: '0' });
   const composer = make('form', { class: 'fated-chat' });
   const sourceHint = make('small', { class: 'fated-ai-info' });
   const input = make('textarea', { rows: '2', 'aria-label': '输入消息', placeholder: '输入消息 · Shift+Enter 换行' });
-  const submit = make('button', { type: 'submit' }, '发送');
-  const abort = button('停止');
+  const submit = make('button', { type: 'submit', 'data-tone': 'primary' }, '发送');
+  const abort = button('停止', { 'data-tone': 'danger' });
   const status = make('span', { role: 'status' });
   composer.append(input, submit, abort, status);
-  page.append(make('style', {}, pageStyles), make('h3', {}, '辅助 AI'), toolbar, edit, info, sourceHint, log, composer);
+  page.append(toolbar, edit, info, sourceHint, log, composer);
 
   let shownId, busy = false, pinned = true;
   const rows = new Map(), drafts = new Map();
@@ -267,7 +287,13 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
     }
     rows.clear();
     log.replaceChildren();
-    for (const message of session.messages) updateMessage(message);
+    if (!session.messages.length) {
+      const empty = make('div', { class: 'fated-ai-empty' });
+      empty.append(make('strong', {}, '辅助 AI 战术工坊'), '输入自然语言指令以微调角色技能、补充词条或生成 JSON 补丁，生成后可一键应用并支持撤销。');
+      log.append(empty);
+    } else {
+      for (const message of session.messages) updateMessage(message);
+    }
     if (scrollTop !== null) log.scrollTop = scrollTop;
     refresh();
   }
@@ -332,6 +358,7 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
     setBusy(value) { busy = value; refresh(); },
     feed(id, ...messages) {
       if (id !== shownId) return;
+      log.querySelector('.fated-ai-empty')?.remove();
       for (const message of messages) updateMessage(message);
       refresh();
     },

@@ -10,6 +10,21 @@ import { setTimeout as pause } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const installVersionFixture = send => send('Page.addScriptToEvaluateOnNewDocument', {
+  source: `(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input?.url ?? input, document.baseURI);
+      if (url.origin === 'https://data.jsdelivr.com' && url.pathname === '/v1/package/gh/a398276230-debug/fated-tactical-game') {
+        return Promise.resolve(Response.json({ tags: { latest: '0.5.7' }, versions: ['0.5.7', '0.5.4'] }));
+      }
+      if (url.origin === 'https://api.github.com' && url.pathname === '/repos/a398276230-debug/fated-tactical-game/tags') {
+        return Promise.resolve(Response.json([{ name: 'v0.5.7' }, { name: 'worldbook-v0.5.0' }]));
+      }
+      return nativeFetch(input, init);
+    };
+  })()`,
+});
 const until = async (probe, description) => {
   for (let i = 0; i < 120; i++) {
     const answer = await probe();
@@ -24,6 +39,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/favicon.ico') { res.writeHead(204).end(); return; }
       if (url.pathname === '/csrf-token') {
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ token: 'test-csrf' }));
         return;
@@ -112,13 +128,50 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   };
   const get = s => `document.querySelector(${JSON.stringify(s)})`;
   const click = async (selector, hover = false) => {
+    if (selector === '[data-tab="sandbox"]') {
+      const isOpen = await run(`Boolean(document.querySelector('.fated-drawer-shell[data-drawer="open"]'))`);
+      if (!isOpen) return;
+      const toastBlocking = await run(`(() => {
+        const el = document.querySelector('.fated-drawer-shell [data-close-drawer]');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return Boolean(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.fated-toast'));
+      })()`);
+      if (toastBlocking) await click('.fated-toast footer button:last-child');
+      await click('.fated-drawer-shell [data-close-drawer]');
+      await pause(280);
+      return;
+    }
     // 新界面把次要控件收在抽屉里：先像玩家一样点开对应抽屉
     const drawer = await run(`(() => { const el = ${get(selector)}; for (let d = el?.parentElement?.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) d.open = true;
-      const d = el?.closest('aside[data-drawer]'); if (!d) { const open = document.querySelector('aside[data-drawer]:not([hidden]) [data-close-drawer]'); open?.click(); }
-      return d?.hidden ? d.dataset.drawer : null; })()`);
-    if (drawer) await click(`[data-open-drawer="${drawer}"]`);
-    const box = await run(`(() => { const el = ${get(selector)}; if (!el) return null; el.scrollIntoView({block:'center',inline:'center'});
-      const r=el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2, clickable:!el.disabled && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)) }; })()`);
+      const shell = el?.closest('.fated-drawer-shell');
+      if (shell && shell.dataset.drawer !== 'open') return 'open-console';
+      const closingShell = !shell && document.querySelector('.fated-drawer-shell[data-drawer="open"]');
+      if (closingShell) document.querySelector('.fated-drawer-shell [data-close-drawer]')?.click();
+      const d = el?.closest('aside[data-drawer]:not(.fated-drawer-shell)');
+      const closingNative = !shell && !d && document.querySelector('aside[data-drawer]:not(.fated-drawer-shell):not([hidden])');
+      if (closingNative) document.querySelector('aside[data-drawer]:not(.fated-drawer-shell):not([hidden]) [data-close-drawer]')?.click();
+      if (d?.hidden) return d.dataset.drawer;
+      return shell ? 'console' : closingShell ? 'closing-console' : closingNative ? 'closing-native' : null; })()`);
+    if (drawer === 'open-console') { await click('[data-drawer-menu]'); await pause(280); }
+    else if (drawer === 'console' || drawer === 'closing-console' || drawer === 'closing-native') await pause(280);
+    else if (drawer) { await click(`[data-open-drawer="${drawer}"]`); await pause(280); }
+    let box = await run(`(() => { const el = ${get(selector)}; if (!el) return null; el.scrollIntoView({block:'center',inline:'center'});
+      const r=el.getBoundingClientRect(); const p=document.querySelector('.fated-tavern-panel')?.getBoundingClientRect(); const s=document.querySelector('.fated-drawer-shell')?.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2, clickable:!el.disabled && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)), panel:p && {left:p.left,right:p.right,width:p.width}, shell:s && {left:s.left,right:s.right,width:s.width} }; })()`);
+    if (!box?.clickable) { await pause(280); box = await run(`(() => { const el = ${get(selector)}; if (!el) return null; const r=el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2, clickable:!el.disabled && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)) }; })()`); }
+    if (!box?.clickable && await run(`(() => {
+      const el = ${get(selector)};
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return Boolean(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.fated-toast'));
+    })()`)) {
+      await click('.fated-toast footer button:last-child');
+      return click(selector, hover);
+    }
+    if (!box?.clickable) {
+      await pause(120);
+      box = await run(`(() => { const el = ${get(selector)}; if (!el) return null; const r=el.getBoundingClientRect(); const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2); return { x:r.left+r.width/2, y:r.top+r.height/2, clickable:!el.disabled && el.contains(hit), hit:hit?.tagName + '.' + hit?.className }; })()`);
+    }
     assert.ok(box?.clickable, `可点击 ${selector}: ${JSON.stringify(box)}`);
     const { x, y } = box;
     await send('Input.dispatchMouseEvent', { type:'mouseMoved', x, y });
@@ -134,6 +187,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   };
   const actor = async () => { const s = await state(); return s.units[s.order[s.turn]]; };
   const cell = (x, y) => `#board [data-x="${x}"][data-y="${y}"]`;
+  await installVersionFixture(send);
   await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/tavern.html` });
   await until(() => run('!!window.__fatedTacticalTavern'), '酒馆控制台加载');
   await run(`(async () => {
@@ -340,7 +394,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await run(`hostMessages.pop(); window.__fatedTacticalTavern.open()`);
   await until(async () => (await tavernState())?.scenarioId === opening.scenarioId, '返回原战场');
   assert.deepEqual(await notes(), { [reuseKey]: notesB }, '返回原战局清除已核销的说明，但保留另一场说明');
-  await run(`document.querySelector('[data-tab="sandbox"]').click();
+  await run(`if (document.querySelector('.fated-drawer-shell[data-drawer="open"]')) document.querySelector('.fated-drawer-shell [data-close-drawer]')?.click();
     const auto = document.querySelector('#auto-ai'); if (auto.checked) auto.click();`);
   await click('#start-battle');
   assert.equal(await run(`${get('#battle-opening')}.hidden`), true);
@@ -491,7 +545,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   assert.equal(await run('document.querySelector(".fated-tavern-fullscreen").getAttribute("aria-label")'), '还原');
   await click('.fated-tavern-fullscreen');
   const panelRestored = await run(`(() => { const r=document.querySelector('.fated-tavern-panel').getBoundingClientRect(); return {left:r.left,top:r.top,width:r.width,height:r.height}; })()`);
-  assert.ok(Math.abs(panelRestored.width-panelBefore.width)<2 && Math.abs(panelRestored.height-panelBefore.height)<2);
+  assert.ok(Math.abs(panelRestored.width-panelBefore.width)<2 && Math.abs(panelRestored.height-panelBefore.height)<2, `窗口恢复尺寸异常：${JSON.stringify({ panelBefore, panelRestored })}`);
   const resizeBefore = panelRestored;
   await run(`(() => { const h=document.querySelector('.fated-tavern-resize'),r=h.getBoundingClientRect(); const fire=(type,x,y)=>h.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:10,button:0,clientX:x,clientY:y})); fire('pointerdown',r.left+2,r.top+2); fire('pointermove',r.left+52,r.top+42); fire('pointerup',r.left+52,r.top+42); })()`);
   const resized = await run(`(() => { const r=document.querySelector('.fated-tavern-panel').getBoundingClientRect(); return {width:r.width,height:r.height}; })()`);
@@ -522,7 +576,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await until(() => run(`!!document.querySelector('[aria-label="可用模型"]')`), '后端返回模型列表');
   await select('[aria-label="可用模型"]', 'aux-model');
   await apiButton('测试连接');
-  await until(() => run(`document.querySelector('.api-status').textContent === '测试连接成功'`), '经酒馆后端测试生成');
+  await until(() => run(`document.querySelector('#fated-settings-assistant-api .api-status').textContent === '测试连接成功'`), '经酒馆后端测试生成');
   await select('[name="apiTransport"]', 'direct');
   await select('[name="apiMode"]', 'tavern');
   assert.equal(await run(`document.querySelector('[name="normalizationAiMode"]').value`), 'same');
@@ -566,9 +620,18 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   assert.notDeepEqual(restarted.grid, imported.grid);
   assert.equal(restarted.units.p1.ap, 2);
   assert.deepEqual(fixedShotRule(restarted), fixedShotRule(imported));
-  assert.deepEqual(await run(`Array.from(document.querySelectorAll('[data-tab]'), b => b.dataset.tab)`), ['instances', 'prompt', 'api', 'ai', 'sandbox']);
+  assert.deepEqual(await run(`Array.from(document.querySelectorAll('[data-tab]'), b => b.dataset.tab)`), ['instances', 'prompt', 'api', 'ai']);
   assert.deepEqual(await run(`Array.from(document.querySelectorAll('[data-page="sandbox"] > .fated-actions button'), b => b.textContent)`), ['战报交付', '重新扫描']);
   assert.equal(await run(`!!document.querySelector('[data-page="sandbox"] > .fated-chat')`), false);
+  await click('[data-tab="instances"]');
+  const sandboxBehindDrawer = await run(`(() => { const s = document.querySelector('[data-page="sandbox"]'); const b = document.querySelector('#board'); const r = b?.getBoundingClientRect(); return { display: getComputedStyle(s).display, width: r?.width ?? 0, height: r?.height ?? 0 }; })()`);
+  assert.notEqual(sandboxBehindDrawer.display, 'none', '抽屉展开时沙盘页不得被隐藏');
+  assert.ok(sandboxBehindDrawer.width > 200 && sandboxBehindDrawer.height > 200, `抽屉展开时背后棋盘应完整渲染：${JSON.stringify(sandboxBehindDrawer)}`);
+  await click('[data-tab="sandbox"]');
+  await run(`document.querySelector('.fated-tavern-version').click()`);
+  const versionGeometry = await run(`(() => { const panel = document.querySelector('.fated-version-popover'); const r = panel.getBoundingClientRect(); const inset = 12; const points = [[r.left + inset, r.top + inset], [r.right - inset, r.top + inset], [r.left + inset, r.bottom - inset], [r.right - inset, r.bottom - inset], [r.left + r.width / 2, r.top + r.height / 2]]; return { points, topmost: points.every(([x, y]) => panel.contains(document.elementFromPoint(x, y))), rect: { left:r.left, top:r.top, right:r.right, bottom:r.bottom } }; })()`);
+  assert.equal(versionGeometry.topmost, true, `版本浮层被遮挡：${JSON.stringify(versionGeometry)}`);
+  await run(`document.querySelector('.fated-version-popover .fated-drawer-close').click()`);
   await run(`
     window.aiListeners = new Map();
     window.eventOn = (name, fn) => { aiListeners.set(name, fn); return () => aiListeners.delete(name); };
@@ -673,7 +736,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
     map[battle].push({ entries: [], receipts: [], patch: [{ op: 'replace', path: '/zones/no-longer-present/name', value: '过期区域' }] });
     localStorage.setItem(storageKey, JSON.stringify(map));
     document.querySelector('[data-tab="prompt"]').click();
-    document.querySelector('[data-tab="sandbox"]').click();
+    document.querySelector('.fated-drawer-shell [data-close-drawer]')?.click();
     document.querySelector('.fated-tavern-panel #reset-button').click();
   })()`);
   assert.deepEqual((await run('window.__fatedTacticalTavern.getConfig().normalizationBatches'))[restartKey], retainedBeforeRestart,
@@ -698,7 +761,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await run(`${lastAssistant}.querySelector('[data-ai-undo]').click()`);
   assert.equal((await tavernState()).units.p1.armor, originalArmor);
   await until(async () => (await boardUnitName()) === originalName, '撤销后当前棋盘原位刷新');
-  await run(`document.querySelector('[data-tab="sandbox"]').click(); document.querySelector('.fated-tavern-panel #reset-button').click();`);
+  await run(`document.querySelector('.fated-drawer-shell [data-close-drawer]')?.click(); document.querySelector('.fated-tavern-panel #reset-button').click();`);
   assert.equal((await tavernState()).units.p1.armor, originalArmor, '重开不会恢复已撤销的补丁');
   assert.equal(await boardUnitName(), originalName);
   await run(`document.querySelector('[data-tab="ai"]').click()`);
@@ -1448,6 +1511,7 @@ test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等�
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/favicon.ico') { res.writeHead(204).end(); return; }
       const path = resolve(root, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
       if (!path.startsWith(resolve(root) + sep)) { res.writeHead(403).end(); return; }
       const type = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css' }[extname(path)];
@@ -1495,6 +1559,18 @@ test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等�
   };
   const get = selector => `document.querySelector(${JSON.stringify(selector)})`;
   const click = async selector => {
+    if (selector === '[data-tab="sandbox"]') {
+      const isOpen = await run(`Boolean(document.querySelector('.fated-drawer-shell[data-drawer="open"]'))`);
+      if (!isOpen) return;
+      await click('.fated-drawer-shell [data-close-drawer]');
+      await pause(280);
+      return;
+    }
+    const needOpen = await run(`(() => { const el=${get(selector)}; const shell=el?.closest('.fated-drawer-shell'); return Boolean(shell && shell.dataset.drawer !== 'open'); })()`);
+    if (needOpen) {
+      await click('[data-drawer-menu]');
+      await pause(280);
+    }
     const box = await run(`(() => { const element=${get(selector)}; if (!element) return null; element.scrollIntoView({block:'center',inline:'center'}); const r=element.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2,disabled:element.disabled}; })()`);
     assert.ok(box && !box.disabled, `黑灵场景可点击 ${selector}; ${await run(`JSON.stringify({output:${get('#sandbox-output')}.textContent,editor:${get('#sandbox-editor')}.value,state:window.__fatedTacticalTavern.getState()})`)}`);
     await send('Input.dispatchMouseEvent', { type:'mousePressed', x:box.x, y:box.y, button:'left', clickCount:1 });
@@ -1510,6 +1586,7 @@ test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等�
     体力值: { 当前:20, 上限:{ _基础:20, 额外:0 } },
     装备: { 黑灵: { 类型:'武器', 位置:'主手', pools:{ souls:{ cap:10, initial:souls } }, 标签:['匕首','攻击: 100',`灵魂计数：${souls}`] } },
   } });
+  await installVersionFixture(send);
   await send('Page.navigate', { url:`http://127.0.0.1:${server.address().port}/tavern.html` });
   await until(() => run('document.readyState === "complete"'), '黑灵酒馆页面加载');
   await run(`(async () => {
