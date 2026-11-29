@@ -6,6 +6,7 @@ export { calculatePrebattleResources, protocolDistance };
 import { PHYSICAL_STATUSES, TACTICAL_STATUSES } from '../presets/status-defaults.js';
 import { applyAction, currentUnit, loadoutStance, equippedActiveSkills, preview, refreshOutcome, settleTurn, skillAvailability, STATUSES, stealthCheck, syncEquipmentEffects, isAiControlled } from '../core/combat.js';
 import { chooseUnitStep } from '../core/battle-ai.js';
+import { isUntouchedOpening } from '../core/combat-actions.js';
 import { linkedUnitsOf } from '../core/turn-routing.js';
 import { applyCommand } from './commands.js';
 import { validateState } from './validation.js';
@@ -18,6 +19,7 @@ const version = 1;
 const battleVersion = 11;
 const maxHistory = 2000;
 const maxBatch = 32;
+const waitingForStart = () => ({ ok: false, error: '请先点击「开始战斗」' });
 const own = (obj, key) => Object.hasOwn(obj, key);
 const shape = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).length === keys.length && keys.every(key => own(value, key));
@@ -103,7 +105,7 @@ function simulate(base, transaction) {
 }
 
 export function createGameAPI() {
-  let state, origin, revision = 0, serial = 0;
+  let state, origin, started, revision = 0, serial = 0;
   let frames = [];
   const pending = new Map(), listeners = new Set();
   function current() { return state ?? fail('请先创建战局'); }
@@ -122,13 +124,16 @@ export function createGameAPI() {
     return { ok: true, revision };
   }
   function undo() {
+    if (api.isWaitingToStart()) return waitingForStart();
     if (!frames.length) return { ok: false, error: '没有可撤销的事务' };
     state = frames.pop().before;
     publish();
     return { ok: true, revision };
   }
-  function restore(snapshot) {
-    if (!shape(snapshot, ['kind', 'version', 'origin', 'state', 'journal'])
+  function restore(snapshot, { requireStart = false } = {}) {
+    const keys = ['kind', 'version', 'origin', 'state', 'journal'];
+    if (snapshot && own(snapshot, 'started')) keys.push('started');
+    if (!shape(snapshot, keys) || (keys.includes('started') && typeof snapshot.started !== 'boolean')
       || snapshot.kind !== 'battle' || snapshot.version !== battleVersion || !Array.isArray(snapshot.journal)
       || snapshot.journal.length > maxHistory) fail('仅支持版本 11 的战局快照');
     validateState(snapshot.origin);
@@ -148,6 +153,11 @@ export function createGameAPI() {
     origin = start;
     state = next;
     frames = history;
+    started = snapshot.started;
+    if (started === undefined && requireStart) {
+      const hasActions = history.some(frame => frame.transaction.kind === 'actions');
+      started = hasActions || !isUntouchedOpening(next);
+    }
     publish();
     return api.getStateSummary();
   }
@@ -158,8 +168,8 @@ export function createGameAPI() {
   const api = {
     calculatePrebattleResources,
     protocolDistance,
-    createBattle(scenarioOrImportSnapshot = 'ruins') {
-      if (scenarioOrImportSnapshot?.kind === 'battle') return restore(scenarioOrImportSnapshot);
+    createBattle(scenarioOrImportSnapshot = 'ruins', { requireStart = false, preserveStart = false } = {}) {
+      if (scenarioOrImportSnapshot?.kind === 'battle') return restore(scenarioOrImportSnapshot, { requireStart });
       const next = buildScenario(scenarioOrImportSnapshot);
       validateState(next);
       if (scenarioOrImportSnapshot?.kind === 'custom_state') {
@@ -168,12 +178,21 @@ export function createGameAPI() {
       }
       origin = state = next;
       frames = [];
+      if (!preserveStart) started = requireStart ? false : undefined;
       publish();
       return api.getStateSummary();
     },
     restoreBattleSnapshot: restore,
+    isWaitingToStart: () => started === false,
+    startBattle() {
+      if (!api.isWaitingToStart()) return false;
+      started = true;
+      publish();
+      return true;
+    },
     exportBattleSnapshot() {
-      return copy({ kind: 'battle', version: battleVersion, origin, state: current(), journal: frames.map(frame => frame.transaction) });
+      return copy({ kind: 'battle', version: battleVersion, origin, state: current(), journal: frames.map(frame => frame.transaction),
+        ...(started !== undefined && { started }) });
     },
     exportPersistentCarryOver() {
       const s = current();
@@ -246,6 +265,7 @@ export function createGameAPI() {
         greatswordMode: u.greatswordMode ?? 'offensive' });
     },
     setWeaponStance(unitId, stance, options = {}) {
+      if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
       if (!own(s.units, unitId)) return { ok: false, error: '未知单位' };
       if (!STANCES.includes(stance)) return { ok: false, error: '未知持械姿态' };
@@ -279,11 +299,13 @@ export function createGameAPI() {
     },
     previewAction(action) { return copy(preview(current(), copy(action))); },
     playAction(action) {
+      if (api.isWaitingToStart()) return waitingForStart();
       if (!action || Object.getPrototypeOf(action) !== Object.prototype) fail('动作须为普通对象');
       const transaction = { kind: 'actions', entries: [copy(action)] };
       return commit(simulate(current(), transaction), transaction);
     },
     stepEnemy() {
+      if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
       const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !isAiControlled(s, owner)) return { ok: false };
@@ -292,6 +314,7 @@ export function createGameAPI() {
       return api.playAction(step ?? { type: 'end' });
     },
     stepLinked() {
+      if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
       const owner = s.units[s.order[s.turn]];
       if (s.outcome || s.vm?.pendingAsk || !owner || isAiControlled(s, owner)) return { ok: false };
@@ -321,6 +344,7 @@ export function createGameAPI() {
       } catch (error) { return { ok: false, dryRun: true, error: error.message }; }
     },
     commitProposal(proposalId) {
+      if (api.isWaitingToStart()) return waitingForStart();
       const p = pending.get(proposalId);
       if (!p || p.revision !== revision) return { ok: false, error: '提案不存在或已过期，请重新试算' };
       try { return p.isUndo ? undo() : commit(p.next, p.transaction); }

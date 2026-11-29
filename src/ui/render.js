@@ -508,7 +508,7 @@ export function createRenderer(root, portraitFor = () => []) {
     const selected = ui.selectedId ?? current?.id;
     const action = ui.action ?? null, hover = ui.hover ?? null;
     const actor = get(state.units, ui.actorId) ?? current;
-    const canAct = !ui.busy && !ui.askLocked && current && !state.outcome
+    const canAct = !ui.waitingToStart && !ui.busy && !ui.askLocked && current && !state.outcome
       && !isAiControlled(state, current) && !isAiControlled(state, actor);
     const run = cmd => canAct ? rulesPreview(state, { ...cmd, actorId: actor.id }) : null;
     const fresh = last?.state !== state;
@@ -541,20 +541,21 @@ export function createRenderer(root, portraitFor = () => []) {
     }
     $('battle-status').textContent = state.outcome
       ? (state.outcome === 'draw' ? '战斗结束：平局' : `战斗结束：${state.outcome === 'blue' ? '我方胜利' : '敌方胜利'}`)
-      : ui.askLocked ? '' : canAct ? '点击格子选择目标，再选要做的事' : current ? `${current.name} 正在行动……` : '';
+      : ui.askLocked || ui.waitingToStart ? '' : canAct ? '点击格子选择目标，再选要做的事' : current ? `${current.name} 正在行动……` : '';
     last = { state, canAct, selected, actorId: actor?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint };
   }
 
   /** 按钮可用性不等动画，总是立刻跟随真实战局。 */
-  function renderControls(state) {
+  function renderControls(state, waitingToStart = false) {
     const current = get(state.units, state.order[state.turn]);
-    const askLocked = !!state.vm?.pendingAsk;
+    const askLocked = !waitingToStart && !!state.vm?.pendingAsk;
     $('turn-controls').hidden = askLocked;
     $('turn-order').inert = askLocked;
     for (const button of root.querySelectorAll('[data-open-drawer]')) button.disabled = askLocked;
     const aiControlled = isAiControlled(state, current);
-    $('end-turn').disabled = askLocked || !current || !!state.outcome || aiControlled;
-    $('ai-step').disabled = askLocked || !!state.outcome || !aiControlled;
+    $('end-turn').disabled = waitingToStart || askLocked || !current || !!state.outcome || aiControlled;
+    $('ai-step').disabled = waitingToStart || askLocked || !!state.outcome || !aiControlled;
+    $('undo-button').disabled = waitingToStart;
   }
 
   return { render, renderControls, renderLog };

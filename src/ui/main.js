@@ -25,7 +25,7 @@ function describeProposal(result) {
   return [`试算通过，确认后会改变 ${lines.length} 处：`, ...lines].join('\n');
 }
 
-export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated-tactical/battle-v1', crossedKey = 'fated-tactical/carry-v1', signal, initialState, customBattle, onVictory, storage: storageArea, battleAiRequest } = {}) {
+export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated-tactical/battle-v1', crossedKey = 'fated-tactical/carry-v1', signal, initialState, customBattle, onVictory, storage: storageArea, battleAiRequest, openingPreparation = '' } = {}) {
   const document = root.ownerDocument, window = document.defaultView;
   let rawStorage = storageArea;
   try { rawStorage ??= window?.localStorage; } catch { /* storage is disabled */ }
@@ -54,9 +54,18 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   let toggleEntityChoice;
 
   let actorId, autoCollaborate = false;
-  const pendingAsk = () => live?.vm?.pendingAsk;
+  const waitingToStart = () => game.isWaitingToStart();
+  const pendingAsk = () => waitingToStart() ? null : live?.vm?.pendingAsk;
+  function renderOpening() {
+    const waiting = waitingToStart();
+    $('battle-opening').hidden = !waiting;
+    $('start-battle').disabled = !waiting || Boolean(openingPreparation);
+    const status = $('battle-opening-status');
+    const message = openingPreparation || '确认双方站位后开始行动。';
+    if (status.textContent !== message) status.textContent = message;
+  }
   const active = (s = state) => s?.units[s.order[s.turn]];
-  const mayActManually = (s, unit = active(s)) => Boolean(unit && !s.outcome
+  const mayActManually = (s, unit = active(s)) => Boolean(!waitingToStart() && unit && !s.outcome
     && !isAiControlled(s, active(s)) && !isAiControlled(s, unit));
   const routed = command => actorId && command.actorId === undefined && !['answer', 'end'].includes(command.type) ? { ...command, actorId } : command;
   const previewSelected = command => game.previewAction(routed(command));
@@ -69,7 +78,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   };
   const safely = fn => { try { error(''); return fn(); } catch (e) { error(e.message); return undefined; } };
   const draw = () => view.render(state, { selectedId, action, hover: target ?? hover, sprint, target, inspectedId, busy, actorId, autoCollaborate,
-    askLocked: !!pendingAsk(), askCells, entityChoices });
+    waitingToStart: waitingToStart(), askLocked: !!pendingAsk(), askCells, entityChoices });
 
   // ---------- 屏幕适配 ----------
   // HUD 高度随换行、横竖屏变化，实测后写回 CSS 变量，棋盘据此留白并计算格子尺寸。
@@ -369,17 +378,17 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       const value = Number(seed.value);
       const opening = await customBattle.restart({ seed: value });
       if (signal?.aborted) return;
-      game.createBattle({ kind: 'custom_state', state: opening });
+      game.createBattle({ kind: 'custom_state', state: opening }, { requireStart: true });
       customBattle.seed = value;
       storage.setItem(`${storageKey}/seed`, String(value));
-    } else game.createBattle({ scenarioId: scenario.value, ruleset: 'protocol', seed: Number(seed.value), ...(carry ? { persistentSnapshot: carry } : {}) });
+    } else game.createBattle({ scenarioId: scenario.value, ruleset: 'protocol', seed: Number(seed.value), ...(carry ? { persistentSnapshot: carry } : {}) }, { requireStart: true });
     closeDrawer();
   }
 
   // ---------- 敌方自动 ----------
   async function runBattleAiTurn() {
     const initial = live;
-    if (!battleAiRequest || !$('llm-enemy-ai')?.checked || battleAiBusy || !initial || pendingAsk() || initial.outcome || !isAiControlled(initial, active(initial))) return false;
+    if (waitingToStart() || !battleAiRequest || !$('llm-enemy-ai')?.checked || battleAiBusy || !initial || pendingAsk() || initial.outcome || !isAiControlled(initial, active(initial))) return false;
     battleAiBusy = true;
     try {
       const entries = await requestBattleAi(initial, battleAiRequest);
@@ -402,20 +411,20 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   }
   function schedule() {
     window.clearTimeout(timer);
-    if (busy || playback.busy || pendingAsk() || live?.outcome || battleAiBusy) return;
+    if (waitingToStart() || busy || playback.busy || pendingAsk() || live?.outcome || battleAiBusy) return;
     if (isAiControlled(live, active(live))) {
       if ($('auto-ai').checked) timer = window.setTimeout(stepEnemy, Number($('ai-speed').value) || 350);
     } else if (active(live) && autoCollaborate) timer = window.setTimeout(stepCollaborate, 120);
   }
   function stepCollaborate() {
-    if (!autoCollaborate || busy || pendingAsk()) return;
+    if (waitingToStart() || !autoCollaborate || busy || pendingAsk()) return;
     if (!safely(() => game.stepLinked())?.ok) {
       autoCollaborate = false;
       draw();
     }
   }
   async function stepEnemy() {
-    if (pendingAsk() || battleAiBusy) return;
+    if (waitingToStart() || pendingAsk() || battleAiBusy) return;
     const before = live;
     const usedExternal = await runBattleAiTurn();
     if (signal?.aborted) return;
@@ -436,7 +445,8 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       storage.setItem(storageKey, JSON.stringify(game.exportBattleSnapshot()));
       if (snapshotSaveFailed) { snapshotSaveFailed = false; error(''); }
     } catch { snapshotSaveFailed = true; error(saveError); }
-    view.renderControls(live);
+    renderOpening();
+    view.renderControls(live, waitingToStart());
     if (pendingAsk()) {
       closeDrawer();
       for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close();
@@ -451,6 +461,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     finishPlayback();
   }
   const execute = command => safely(() => {
+    if (waitingToStart()) return;
     if (command.type !== 'answer' && (pendingAsk() || !mayActManually(live, live?.units[actorId]))) return;
     const result = game.playAction(routed(command));
     if (result.ok && command.type === 'sprint') sprint = false;
@@ -733,6 +744,11 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   }
 
   function bindControls() {
+    on('start-battle', 'click', () => {
+      if (!openingPreparation && game.startBattle() && !pendingAsk()) {
+        $('board').querySelector('.tactical-cell')?.focus({ preventScroll: true });
+      }
+    });
     on('unit-card', 'click', event => {
       const control = event.target.closest('[data-reaction-policy]');
       if (!control || !live?.units[control.dataset.actorId]) return;
@@ -773,7 +789,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       if (!result.ok) error(result.error);
     }));
     on('ai-step', 'click', () => {
-      if (pendingAsk()) return;
+      if (waitingToStart() || pendingAsk()) return;
       window.clearTimeout(timer);
       playback.skip();
       window.clearTimeout(timer);
@@ -804,9 +820,9 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     on('export-persistent', 'click', () => download('persistent', game.exportPersistentCarryOver()));
     on('import-button', 'click', () => { if (!pendingAsk()) $('import-snapshot').click(); });
     on('import-snapshot', 'change', async event => {
-      const file = event.target.files[0];
-      event.target.value = '';
-      if (!file || pendingAsk()) return;
+      const input = event.target;
+      const file = input.files[0];
+      if (!file || pendingAsk()) { input.value = ''; return; }
       const before = live;
       try {
         if (file.size > 8 * 1024 * 1024) throw new Error('文件大于 8 MiB');
@@ -820,13 +836,14 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
           try { storage.setItem(crossedKey, JSON.stringify(carry)); }
           catch { error(saveError); return; }
         } else {
-          const restored = game.restoreBattleSnapshot(data);
+          const restored = game.restoreBattleSnapshot(data, { requireStart: true });
           configure(restored.scenarioId);
           closeDrawer();
           if (restored.migratedFrom) { error('已恢复旧战局，旧撤销记录未迁移。'); return; }
         }
         error('');
       } catch (e) { error(`导入失败：${e.message}`); }
+      finally { if (input.files[0] === file) input.value = ''; }
     });
 
     // 开发者沙盒
@@ -869,13 +886,13 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       if (result.ok) { pending = result.proposalId; $('sandbox-commit').disabled = false; }
     });
     on('sandbox-commit', 'click', () => {
-      if (pendingAsk()) return;
+      if (waitingToStart() || pendingAsk()) return;
       const result = game.commitProposal(pending);
       clearProposal();
       $('sandbox-output').textContent = describeProposal(result);
     });
     on('sandbox-undo', 'click', () => {
-      if (pendingAsk()) return;
+      if (waitingToStart() || pendingAsk()) return;
       pauseAI();
       const result = game.undoLastCommit();
       clearProposal();
@@ -992,16 +1009,16 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   playback.setSpeed(Number($('anim-speed').value));
   try {
     if (snapshot) {
-      const restored = snapshot.kind === 'battle' ? game.restoreBattleSnapshot(snapshot) : game.createBattle({ kind: 'custom_state', state: snapshot });
+      const restored = snapshot.kind === 'battle' ? game.restoreBattleSnapshot(snapshot, { requireStart: true }) : game.createBattle({ kind: 'custom_state', state: snapshot }, { requireStart: true });
       if (restored.migratedFrom) error('已续接旧战局，旧撤销记录未迁移。');
-    } else game.createBattle({ scenarioId: 'ruins', ruleset: 'protocol' });
+    } else game.createBattle({ scenarioId: 'ruins', ruleset: 'protocol' }, { requireStart: true });
   } catch (cause) {
     if (customBattle) {
       if (snapshot === initialState) throw cause;
-      game.createBattle({ kind: 'custom_state', state: initialState });
+      game.createBattle({ kind: 'custom_state', state: initialState }, { requireStart: true });
       error('存档格式不兼容，已重新加载正文战局。');
     } else {
-      game.createBattle({ scenarioId: 'ruins', ruleset: 'protocol' });
+      game.createBattle({ scenarioId: 'ruins', ruleset: 'protocol' }, { requireStart: true });
       error('存档格式不兼容，已打开默认战局。');
     }
   }
@@ -1025,8 +1042,13 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
 
   return {
     setPortraits(next) { portraits = next; draw(); },
-    loadState(next) {
-      const result = next?.kind === 'battle' ? game.restoreBattleSnapshot(next) : game.createBattle({ kind: 'custom_state', state: next });
+    setOpeningPreparation(message) {
+      openingPreparation = message;
+      renderOpening();
+    },
+    loadState(next, { preserveStart = false } = {}) {
+      const start = { requireStart: true, preserveStart };
+      const result = next?.kind === 'battle' ? game.restoreBattleSnapshot(next, start) : game.createBattle({ kind: 'custom_state', state: next }, start);
       if (!customBattle) configure(result.scenarioId);
       error('');
       return result;

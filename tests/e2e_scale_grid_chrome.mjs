@@ -47,6 +47,47 @@ test('Chrome UI: dynamic rectangle, scale badge, stacked units, exact target pic
   const run = async expression => { for (let i = 0; i < 100; i++) { const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text); if (result.result?.value !== undefined) return result.result.value; await pause(50); } throw new Error(`timeout: ${expression}`); };
   for (let i = 0; i < 100 && !(await run('document.readyState === "complete" && !!window.FatedTacticalGame')); i++) await pause(30);
   assert.ok(await run('!!window.FatedTacticalGame'), 'standalone UI loaded');
+  await t.test('独立端开战门禁在点击后才允许 AI 执行首回合', async () => {
+    assert.equal(await run('window.FatedTacticalGame.exportBattleSnapshot().started'), false);
+    const initial = await run(`(() => {
+      const game = window.FatedTacticalGame;
+      const state = game.getBattleState();
+      state.units[state.order[state.turn]].team = 'red';
+      game.createBattle({ kind: 'custom_state', state }, { requireStart: true });
+      const auto = document.querySelector('#auto-ai');
+      auto.checked = true;
+      auto.dispatchEvent(new Event('change'));
+      return game.exportBattleSnapshot();
+    })()`);
+    assert.equal(await run('document.querySelector("#start-battle").disabled'), false);
+    assert.equal(await run('document.querySelector("#battle-opening").hidden'), false);
+    assert.equal(await run('document.querySelector("#ai-step").disabled'), true);
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 850 }, { width: 844, height: 390 }]) {
+      await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
+      for (const theme of ['amethyst', 'night-gold', 'frost-silver']) {
+        const visible = await run(`new Promise(resolve => {
+          const banner = document.querySelector('#battle-opening');
+          banner.closest('.fated-tactical-root').dataset.dlcTheme = ${JSON.stringify(theme)};
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const button = document.querySelector('#start-battle');
+            const r = button.getBoundingClientRect(), b = banner.getBoundingClientRect();
+            resolve(b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight &&
+              button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
+          }));
+        })`);
+        assert.ok(visible, `${theme} ${viewport.width}×${viewport.height} 开战按钮应可点击`);
+      }
+    }
+    await send('Emulation.clearDeviceMetricsOverride');
+    await pause(450);
+    assert.deepEqual(await run('window.FatedTacticalGame.exportBattleSnapshot()'), initial);
+    await run('document.querySelector("#start-battle").click(); true');
+    assert.equal(await run('document.querySelector("#battle-opening").hidden'), true);
+    for (let i = 0; i < 50 && !(await run('window.FatedTacticalGame.exportBattleSnapshot().journal.length')); i++) await pause(30);
+    assert.equal(await run('window.FatedTacticalGame.exportBattleSnapshot().journal[0]?.kind'), 'actions');
+    await run(`const auto = document.querySelector('#auto-ai'); auto.checked = false; auto.dispatchEvent(new Event('change'));
+      window.FatedTacticalGame.createBattle('ruins'); true`);
+  });
   await run(`(() => {
     const game = window.FatedTacticalGame;
     const state = game.getBattleState();

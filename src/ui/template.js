@@ -33,6 +33,14 @@ export const TEMPLATE = `<div class="ft-app" data-busy="false">
       <button type="button" id="zoom-in" aria-label="放大" title="放大（+）">+</button>
     </div>
 
+    <section id="battle-opening" class="ft-opening" aria-labelledby="battle-opening-title" hidden>
+      <div>
+        <strong id="battle-opening-title">等待开战</strong>
+        <p id="battle-opening-status" role="status"></p>
+      </div>
+      <button type="button" id="start-battle" class="game-button primary" aria-describedby="battle-opening-status" disabled>开始战斗</button>
+    </section>
+
     <div class="ft-overlay" aria-live="polite">
       <div id="turn-banner" class="ft-banner" hidden></div>
       <div id="action-ribbon" class="ft-ribbon" hidden></div>

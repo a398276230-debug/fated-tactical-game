@@ -11914,6 +11914,7 @@ var version = 1;
 var battleVersion = 11;
 var maxHistory = 2e3;
 var maxBatch = 32;
+var waitingForStart = () => ({ ok: false, error: "\u8BF7\u5148\u70B9\u51FB\u300C\u5F00\u59CB\u6218\u6597\u300D" });
 var own16 = (obj, key5) => Object.hasOwn(obj, key5);
 var shape = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).length === keys.length && keys.every((key5) => own16(value, key5));
 function diff(before, after, path2 = [], changes = []) {
@@ -11987,7 +11988,7 @@ function simulate(base, transaction) {
   return next;
 }
 function createGameAPI() {
-  let state, origin, revision = 0, serial = 0;
+  let state, origin, started, revision = 0, serial = 0;
   let frames = [];
   const pending = /* @__PURE__ */ new Map(), listeners = /* @__PURE__ */ new Set();
   function current() {
@@ -12012,13 +12013,16 @@ function createGameAPI() {
     return { ok: true, revision };
   }
   function undo() {
+    if (api.isWaitingToStart()) return waitingForStart();
     if (!frames.length) return { ok: false, error: "\u6CA1\u6709\u53EF\u64A4\u9500\u7684\u4E8B\u52A1" };
     state = frames.pop().before;
     publish2();
     return { ok: true, revision };
   }
-  function restore(snapshot) {
-    if (!shape(snapshot, ["kind", "version", "origin", "state", "journal"]) || snapshot.kind !== "battle" || snapshot.version !== battleVersion || !Array.isArray(snapshot.journal) || snapshot.journal.length > maxHistory) fail3("\u4EC5\u652F\u6301\u7248\u672C 11 \u7684\u6218\u5C40\u5FEB\u7167");
+  function restore(snapshot, { requireStart = false } = {}) {
+    const keys = ["kind", "version", "origin", "state", "journal"];
+    if (snapshot && own16(snapshot, "started")) keys.push("started");
+    if (!shape(snapshot, keys) || keys.includes("started") && typeof snapshot.started !== "boolean" || snapshot.kind !== "battle" || snapshot.version !== battleVersion || !Array.isArray(snapshot.journal) || snapshot.journal.length > maxHistory) fail3("\u4EC5\u652F\u6301\u7248\u672C 11 \u7684\u6218\u5C40\u5FEB\u7167");
     validateState(snapshot.origin);
     if (snapshot.origin.vm?.pendingAsk && !snapshot.origin.vm.startingTurn && !snapshot.origin.vm.settlingTurn && !snapshot.origin.vm.endingTurn)
       fail3("\u5FEB\u7167\u8D77\u70B9\u4EC5\u5141\u8BB8\u6302\u8D77\u7684\u56DE\u5408\u7ED3\u7B97");
@@ -12035,6 +12039,11 @@ function createGameAPI() {
     origin = start;
     state = next;
     frames = history;
+    started = snapshot.started;
+    if (started === void 0 && requireStart) {
+      const hasActions = history.some((frame) => frame.transaction.kind === "actions");
+      started = hasActions || !isUntouchedOpening(next);
+    }
     publish2();
     return api.getStateSummary();
   }
@@ -12045,8 +12054,8 @@ function createGameAPI() {
   const api = {
     calculatePrebattleResources,
     protocolDistance,
-    createBattle(scenarioOrImportSnapshot = "ruins") {
-      if (scenarioOrImportSnapshot?.kind === "battle") return restore(scenarioOrImportSnapshot);
+    createBattle(scenarioOrImportSnapshot = "ruins", { requireStart = false, preserveStart = false } = {}) {
+      if (scenarioOrImportSnapshot?.kind === "battle") return restore(scenarioOrImportSnapshot, { requireStart });
       const next = buildScenario(scenarioOrImportSnapshot);
       validateState(next);
       if (scenarioOrImportSnapshot?.kind === "custom_state") {
@@ -12055,12 +12064,27 @@ function createGameAPI() {
       }
       origin = state = next;
       frames = [];
+      if (!preserveStart) started = requireStart ? false : void 0;
       publish2();
       return api.getStateSummary();
     },
     restoreBattleSnapshot: restore,
+    isWaitingToStart: () => started === false,
+    startBattle() {
+      if (!api.isWaitingToStart()) return false;
+      started = true;
+      publish2();
+      return true;
+    },
     exportBattleSnapshot() {
-      return copy2({ kind: "battle", version: battleVersion, origin, state: current(), journal: frames.map((frame) => frame.transaction) });
+      return copy2({
+        kind: "battle",
+        version: battleVersion,
+        origin,
+        state: current(),
+        journal: frames.map((frame) => frame.transaction),
+        ...started !== void 0 && { started }
+      });
     },
     exportPersistentCarryOver() {
       const s = current();
@@ -12175,6 +12199,7 @@ function createGameAPI() {
       });
     },
     setWeaponStance(unitId, stance, options = {}) {
+      if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
       if (!own16(s.units, unitId)) return { ok: false, error: "\u672A\u77E5\u5355\u4F4D" };
       if (!STANCES.includes(stance)) return { ok: false, error: "\u672A\u77E5\u6301\u68B0\u59FF\u6001" };
@@ -12213,11 +12238,13 @@ function createGameAPI() {
       return copy2(preview(current(), copy2(action)));
     },
     playAction(action) {
+      if (api.isWaitingToStart()) return waitingForStart();
       if (!action || Object.getPrototypeOf(action) !== Object.prototype) fail3("\u52A8\u4F5C\u987B\u4E3A\u666E\u901A\u5BF9\u8C61");
       const transaction = { kind: "actions", entries: [copy2(action)] };
       return commit(simulate(current(), transaction), transaction);
     },
     stepEnemy() {
+      if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
       const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !isAiControlled(s, owner)) return { ok: false };
@@ -12226,6 +12253,7 @@ function createGameAPI() {
       return api.playAction(step ?? { type: "end" });
     },
     stepLinked() {
+      if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
       const owner = s.units[s.order[s.turn]];
       if (s.outcome || s.vm?.pendingAsk || !owner || isAiControlled(s, owner)) return { ok: false };
@@ -12256,6 +12284,7 @@ function createGameAPI() {
       }
     },
     commitProposal(proposalId) {
+      if (api.isWaitingToStart()) return waitingForStart();
       const p = pending.get(proposalId);
       if (!p || p.revision !== revision) return { ok: false, error: "\u63D0\u6848\u4E0D\u5B58\u5728\u6216\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u8BD5\u7B97" };
       try {
@@ -12304,6 +12333,14 @@ var TEMPLATE = `<div class="ft-app" data-busy="false">
       <button type="button" id="zoom-reset" aria-label="\u6062\u590D\u6574\u76D8\u53EF\u89C1" title="\u6062\u590D\u6574\u76D8\u53EF\u89C1\uFF080\uFF09">100%</button>
       <button type="button" id="zoom-in" aria-label="\u653E\u5927" title="\u653E\u5927\uFF08+\uFF09">+</button>
     </div>
+
+    <section id="battle-opening" class="ft-opening" aria-labelledby="battle-opening-title" hidden>
+      <div>
+        <strong id="battle-opening-title">\u7B49\u5F85\u5F00\u6218</strong>
+        <p id="battle-opening-status" role="status"></p>
+      </div>
+      <button type="button" id="start-battle" class="game-button primary" aria-describedby="battle-opening-status" disabled>\u5F00\u59CB\u6218\u6597</button>
+    </section>
 
     <div class="ft-overlay" aria-live="polite">
       <div id="turn-banner" class="ft-banner" hidden></div>
@@ -13516,7 +13553,7 @@ function createRenderer(root2, portraitFor = () => []) {
     const selected2 = ui.selectedId ?? current?.id;
     const action = ui.action ?? null, hover = ui.hover ?? null;
     const actor = get3(state.units, ui.actorId) ?? current;
-    const canAct = !ui.busy && !ui.askLocked && current && !state.outcome && !isAiControlled(state, current) && !isAiControlled(state, actor);
+    const canAct = !ui.waitingToStart && !ui.busy && !ui.askLocked && current && !state.outcome && !isAiControlled(state, current) && !isAiControlled(state, actor);
     const run = (cmd) => canAct ? preview(state, { ...cmd, actorId: actor.id }) : null;
     const fresh = last?.state !== state;
     const actorChanged = last?.actorId !== actor?.id;
@@ -13546,18 +13583,19 @@ function createRenderer(root2, portraitFor = () => []) {
       const feature = get3(state.covers, ui.inspectedId) ?? get3(state.interactives, ui.inspectedId);
       renderUnitCard(state, feature ? null : get3(state.units, selected2), feature);
     }
-    $("battle-status").textContent = state.outcome ? state.outcome === "draw" ? "\u6218\u6597\u7ED3\u675F\uFF1A\u5E73\u5C40" : `\u6218\u6597\u7ED3\u675F\uFF1A${state.outcome === "blue" ? "\u6211\u65B9\u80DC\u5229" : "\u654C\u65B9\u80DC\u5229"}` : ui.askLocked ? "" : canAct ? "\u70B9\u51FB\u683C\u5B50\u9009\u62E9\u76EE\u6807\uFF0C\u518D\u9009\u8981\u505A\u7684\u4E8B" : current ? `${current.name} \u6B63\u5728\u884C\u52A8\u2026\u2026` : "";
+    $("battle-status").textContent = state.outcome ? state.outcome === "draw" ? "\u6218\u6597\u7ED3\u675F\uFF1A\u5E73\u5C40" : `\u6218\u6597\u7ED3\u675F\uFF1A${state.outcome === "blue" ? "\u6211\u65B9\u80DC\u5229" : "\u654C\u65B9\u80DC\u5229"}` : ui.askLocked || ui.waitingToStart ? "" : canAct ? "\u70B9\u51FB\u683C\u5B50\u9009\u62E9\u76EE\u6807\uFF0C\u518D\u9009\u8981\u505A\u7684\u4E8B" : current ? `${current.name} \u6B63\u5728\u884C\u52A8\u2026\u2026` : "";
     last = { state, canAct, selected: selected2, actorId: actor?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint };
   }
-  function renderControls(state) {
+  function renderControls(state, waitingToStart = false) {
     const current = get3(state.units, state.order[state.turn]);
-    const askLocked = !!state.vm?.pendingAsk;
+    const askLocked = !waitingToStart && !!state.vm?.pendingAsk;
     $("turn-controls").hidden = askLocked;
     $("turn-order").inert = askLocked;
     for (const button of root2.querySelectorAll("[data-open-drawer]")) button.disabled = askLocked;
     const aiControlled = isAiControlled(state, current);
-    $("end-turn").disabled = askLocked || !current || !!state.outcome || aiControlled;
-    $("ai-step").disabled = askLocked || !!state.outcome || !aiControlled;
+    $("end-turn").disabled = waitingToStart || askLocked || !current || !!state.outcome || aiControlled;
+    $("ai-step").disabled = waitingToStart || askLocked || !!state.outcome || !aiControlled;
+    $("undo-button").disabled = waitingToStart;
   }
   return { render, renderControls, renderLog };
 }
@@ -14083,7 +14121,7 @@ function describeProposal(result) {
   });
   return [`\u8BD5\u7B97\u901A\u8FC7\uFF0C\u786E\u8BA4\u540E\u4F1A\u6539\u53D8 ${lines.length} \u5904\uFF1A`, ...lines].join("\n");
 }
-function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tactical/battle-v1", crossedKey = "fated-tactical/carry-v1", signal, initialState, customBattle, onVictory, storage: storageArea, battleAiRequest } = {}) {
+function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tactical/battle-v1", crossedKey = "fated-tactical/carry-v1", signal, initialState, customBattle, onVictory, storage: storageArea, battleAiRequest, openingPreparation = "" } = {}) {
   const document2 = root2.ownerDocument, window2 = document2.defaultView;
   let rawStorage = storageArea;
   try {
@@ -14124,9 +14162,18 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
   let visibleAsk = null, askCells = null, entityChoices = null;
   let toggleEntityChoice;
   let actorId, autoCollaborate = false;
-  const pendingAsk = () => live3?.vm?.pendingAsk;
+  const waitingToStart = () => game.isWaitingToStart();
+  const pendingAsk = () => waitingToStart() ? null : live3?.vm?.pendingAsk;
+  function renderOpening() {
+    const waiting = waitingToStart();
+    $("battle-opening").hidden = !waiting;
+    $("start-battle").disabled = !waiting || Boolean(openingPreparation);
+    const status = $("battle-opening-status");
+    const message = openingPreparation || "\u786E\u8BA4\u53CC\u65B9\u7AD9\u4F4D\u540E\u5F00\u59CB\u884C\u52A8\u3002";
+    if (status.textContent !== message) status.textContent = message;
+  }
   const active3 = (s = state) => s?.units[s.order[s.turn]];
-  const mayActManually = (s, unit = active3(s)) => Boolean(unit && !s.outcome && !isAiControlled(s, active3(s)) && !isAiControlled(s, unit));
+  const mayActManually = (s, unit = active3(s)) => Boolean(!waitingToStart() && unit && !s.outcome && !isAiControlled(s, active3(s)) && !isAiControlled(s, unit));
   const routed = (command) => actorId && command.actorId === void 0 && !["answer", "end"].includes(command.type) ? { ...command, actorId } : command;
   const previewSelected = (command) => game.previewAction(routed(command));
   const TARGETED = /* @__PURE__ */ new Set(["attack", "skill", "lock_on", "free_ally", "help", "suppress", "grapple", "disarm", "trip", "push", "shield_bash"]);
@@ -14155,6 +14202,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
     busy,
     actorId,
     autoCollaborate,
+    waitingToStart: waitingToStart(),
     askLocked: !!pendingAsk(),
     askCells,
     entityChoices
@@ -14480,15 +14528,15 @@ ${height2}\uFF0C${sight}`;
       const value = Number(seed.value);
       const opening = await customBattle.restart({ seed: value });
       if (signal?.aborted) return;
-      game.createBattle({ kind: "custom_state", state: opening });
+      game.createBattle({ kind: "custom_state", state: opening }, { requireStart: true });
       customBattle.seed = value;
       storage.setItem(`${storageKey}/seed`, String(value));
-    } else game.createBattle({ scenarioId: scenario.value, ruleset: "protocol", seed: Number(seed.value), ...carry ? { persistentSnapshot: carry } : {} });
+    } else game.createBattle({ scenarioId: scenario.value, ruleset: "protocol", seed: Number(seed.value), ...carry ? { persistentSnapshot: carry } : {} }, { requireStart: true });
     closeDrawer();
   }
   async function runBattleAiTurn() {
     const initial2 = live3;
-    if (!battleAiRequest || !$("llm-enemy-ai")?.checked || battleAiBusy || !initial2 || pendingAsk() || initial2.outcome || !isAiControlled(initial2, active3(initial2))) return false;
+    if (waitingToStart() || !battleAiRequest || !$("llm-enemy-ai")?.checked || battleAiBusy || !initial2 || pendingAsk() || initial2.outcome || !isAiControlled(initial2, active3(initial2))) return false;
     battleAiBusy = true;
     try {
       const entries3 = await requestBattleAi(initial2, battleAiRequest);
@@ -14513,20 +14561,20 @@ ${height2}\uFF0C${sight}`;
   }
   function schedule() {
     window2.clearTimeout(timer);
-    if (busy || playback.busy || pendingAsk() || live3?.outcome || battleAiBusy) return;
+    if (waitingToStart() || busy || playback.busy || pendingAsk() || live3?.outcome || battleAiBusy) return;
     if (isAiControlled(live3, active3(live3))) {
       if ($("auto-ai").checked) timer = window2.setTimeout(stepEnemy, Number($("ai-speed").value) || 350);
     } else if (active3(live3) && autoCollaborate) timer = window2.setTimeout(stepCollaborate, 120);
   }
   function stepCollaborate() {
-    if (!autoCollaborate || busy || pendingAsk()) return;
+    if (waitingToStart() || !autoCollaborate || busy || pendingAsk()) return;
     if (!safely(() => game.stepLinked())?.ok) {
       autoCollaborate = false;
       draw();
     }
   }
   async function stepEnemy() {
-    if (pendingAsk() || battleAiBusy) return;
+    if (waitingToStart() || pendingAsk() || battleAiBusy) return;
     const before = live3;
     const usedExternal = await runBattleAiTurn();
     if (signal?.aborted) return;
@@ -14554,7 +14602,8 @@ ${height2}\uFF0C${sight}`;
       snapshotSaveFailed = true;
       error2(saveError);
     }
-    view.renderControls(live3);
+    renderOpening();
+    view.renderControls(live3, waitingToStart());
     if (pendingAsk()) {
       closeDrawer();
       for (const dialog of root2.querySelectorAll("dialog[open]")) dialog.close();
@@ -14572,6 +14621,7 @@ ${height2}\uFF0C${sight}`;
     finishPlayback();
   }
   const execute2 = (command) => safely(() => {
+    if (waitingToStart()) return;
     if (command.type !== "answer" && (pendingAsk() || !mayActManually(live3, live3?.units[actorId]))) return;
     const result = game.playAction(routed(command));
     if (result.ok && command.type === "sprint") sprint = false;
@@ -14877,6 +14927,11 @@ ${height2}\uFF0C${sight}`;
     draw();
   }
   function bindControls() {
+    on("start-battle", "click", () => {
+      if (!openingPreparation && game.startBattle() && !pendingAsk()) {
+        $("board").querySelector(".tactical-cell")?.focus({ preventScroll: true });
+      }
+    });
     on("unit-card", "click", (event) => {
       const control = event.target.closest("[data-reaction-policy]");
       if (!control || !live3?.units[control.dataset.actorId]) return;
@@ -14930,7 +14985,7 @@ ${height2}\uFF0C${sight}`;
       if (!result.ok) error2(result.error);
     }));
     on("ai-step", "click", () => {
-      if (pendingAsk()) return;
+      if (waitingToStart() || pendingAsk()) return;
       window2.clearTimeout(timer);
       playback.skip();
       window2.clearTimeout(timer);
@@ -14986,9 +15041,12 @@ ${height2}\uFF0C${sight}`;
       if (!pendingAsk()) $("import-snapshot").click();
     });
     on("import-snapshot", "change", async (event) => {
-      const file = event.target.files[0];
-      event.target.value = "";
-      if (!file || pendingAsk()) return;
+      const input = event.target;
+      const file = input.files[0];
+      if (!file || pendingAsk()) {
+        input.value = "";
+        return;
+      }
       const before = live3;
       try {
         if (file.size > 8 * 1024 * 1024) throw new Error("\u6587\u4EF6\u5927\u4E8E 8 MiB");
@@ -15011,7 +15069,7 @@ ${height2}\uFF0C${sight}`;
             return;
           }
         } else {
-          const restored = game.restoreBattleSnapshot(data);
+          const restored = game.restoreBattleSnapshot(data, { requireStart: true });
           configure(restored.scenarioId);
           closeDrawer();
           if (restored.migratedFrom) {
@@ -15022,6 +15080,8 @@ ${height2}\uFF0C${sight}`;
         error2("");
       } catch (e) {
         error2(`\u5BFC\u5165\u5931\u8D25\uFF1A${e.message}`);
+      } finally {
+        if (input.files[0] === file) input.value = "";
       }
     });
     const editor = $("sandbox-editor"), reason = $("sandbox-reason");
@@ -15083,13 +15143,13 @@ ${height2}\uFF0C${sight}`;
       }
     });
     on("sandbox-commit", "click", () => {
-      if (pendingAsk()) return;
+      if (waitingToStart() || pendingAsk()) return;
       const result = game.commitProposal(pending);
       clearProposal();
       $("sandbox-output").textContent = describeProposal(result);
     });
     on("sandbox-undo", "click", () => {
-      if (pendingAsk()) return;
+      if (waitingToStart() || pendingAsk()) return;
       pauseAI();
       const result = game.undoLastCommit();
       clearProposal();
@@ -15219,16 +15279,16 @@ ${height2}\uFF0C${sight}`;
   playback.setSpeed(Number($("anim-speed").value));
   try {
     if (snapshot) {
-      const restored = snapshot.kind === "battle" ? game.restoreBattleSnapshot(snapshot) : game.createBattle({ kind: "custom_state", state: snapshot });
+      const restored = snapshot.kind === "battle" ? game.restoreBattleSnapshot(snapshot, { requireStart: true }) : game.createBattle({ kind: "custom_state", state: snapshot }, { requireStart: true });
       if (restored.migratedFrom) error2("\u5DF2\u7EED\u63A5\u65E7\u6218\u5C40\uFF0C\u65E7\u64A4\u9500\u8BB0\u5F55\u672A\u8FC1\u79FB\u3002");
-    } else game.createBattle({ scenarioId: "ruins", ruleset: "protocol" });
+    } else game.createBattle({ scenarioId: "ruins", ruleset: "protocol" }, { requireStart: true });
   } catch (cause) {
     if (customBattle) {
       if (snapshot === initialState) throw cause;
-      game.createBattle({ kind: "custom_state", state: initialState });
+      game.createBattle({ kind: "custom_state", state: initialState }, { requireStart: true });
       error2("\u5B58\u6863\u683C\u5F0F\u4E0D\u517C\u5BB9\uFF0C\u5DF2\u91CD\u65B0\u52A0\u8F7D\u6B63\u6587\u6218\u5C40\u3002");
     } else {
-      game.createBattle({ scenarioId: "ruins", ruleset: "protocol" });
+      game.createBattle({ scenarioId: "ruins", ruleset: "protocol" }, { requireStart: true });
       error2("\u5B58\u6863\u683C\u5F0F\u4E0D\u517C\u5BB9\uFF0C\u5DF2\u6253\u5F00\u9ED8\u8BA4\u6218\u5C40\u3002");
     }
   }
@@ -15257,8 +15317,13 @@ ${height2}\uFF0C${sight}`;
       portraits = next;
       draw();
     },
-    loadState(next) {
-      const result = next?.kind === "battle" ? game.restoreBattleSnapshot(next) : game.createBattle({ kind: "custom_state", state: next });
+    setOpeningPreparation(message) {
+      openingPreparation = message;
+      renderOpening();
+    },
+    loadState(next, { preserveStart = false } = {}) {
+      const start = { requireStart: true, preserveStart };
+      const result = next?.kind === "battle" ? game.restoreBattleSnapshot(next, start) : game.createBattle({ kind: "custom_state", state: next }, start);
       if (!customBattle) configure(result.scenarioId);
       error2("");
       return result;
@@ -16639,6 +16704,19 @@ body { margin: 0; background: var(--ink-2); }
 .ft-zoom button:active:not(:disabled) { background: rgb(var(--gold-rgb) / .18); }
 @media (hover: hover) and (pointer: fine) { .ft-zoom button:not(:disabled):hover { background: rgb(var(--gold-rgb) / .14); color: var(--gold-bright); } }
 
+.ft-opening {
+  position: absolute; z-index: 46; top: calc(var(--hud-top) + 54px);
+  inset-inline: max(10px, var(--safe-l)) calc(var(--hud-right) + max(10px, var(--safe-r)));
+  width: fit-content; max-width: min(440px, calc(100% - var(--hud-right) - var(--safe-l) - var(--safe-r) - 20px));
+  margin-inline: auto; display: flex; align-items: center; gap: 8px clamp(10px, 3vw, 24px);
+  padding: 9px 12px; border: var(--panel-border); border-top-color: var(--gold-dim); border-radius: 8px;
+  background: var(--panel-bg); box-shadow: 0 6px 20px rgb(var(--shade-rgb) / .65);
+}
+.ft-opening[hidden] { display: none; }
+.ft-opening strong { color: var(--gold); font: 700 16px/1.35 var(--font-display); letter-spacing: .08em; }
+.ft-opening p { margin: 2px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.ft-opening button { flex: none; white-space: nowrap; }
+
 /* ---------- \u7A84\u5C4F\uFF08\u7AD6\u5C4F\u624B\u673A\uFF09 ---------- */
 @media (max-width: 760px) {
   .ft-hud-top { flex-wrap: wrap; gap: 6px 8px; padding-bottom: 6px; }
@@ -16790,8 +16868,11 @@ function mount(container, options = {}) {
     destroy() {
       result.unmount();
     },
-    loadState(state) {
-      return ui.loadState(state);
+    loadState(state, options2) {
+      return ui.loadState(state, options2);
+    },
+    setOpeningPreparation(message) {
+      if (active3) ui.setOpeningPreparation(message);
     },
     setPortraits(portraits) {
       if (active3) ui.setPortraits(portraits);
@@ -23459,7 +23540,7 @@ function parseJSON2(value, fallback = null) {
     return fallback;
   }
 }
-var TAVERN_VERSION = "0.5.6";
+var TAVERN_VERSION = "0.5.7";
 var LARGE_CONFIG_KEYS = ["charSnapshots", "normalizationBatches", "narrativeExemptions", "unresolvedNotes"];
 var separateConfigKey = (key5, field2) => `${key5}/${field2}`;
 var DEFAULT_CONFIG = {
@@ -25742,7 +25823,20 @@ ${tag2.textContent || ""}
     }
     card.append(list4);
   }
+  let normalizationProgress = null;
+  function updateOpeningPreparation() {
+    if (!activeBattleKey || !gameMount?.setOpeningPreparation) return;
+    if (normalizationProgress) {
+      const { completed, total: total2 } = normalizationProgress;
+      gameMount.setOpeningPreparation(`\u6B63\u5728\u6807\u51C6\u5316 \xB7 \u5DF2\u5B8C\u6210 ${completed} / ${total2} \u6279`);
+      return;
+    }
+    const enemies = new Set(Object.values(liveState()?.units ?? {}).filter((unit) => unit.team === "red").map((unit) => groupId(unit.id)));
+    const remaining = warningGroups().pending.filter((warning) => enemies.has(warning.unitId) || isSceneZoneWarning(warning)).length;
+    gameMount.setOpeningPreparation(remaining ? `\u8FD8\u6709 ${remaining} \u9879\u5F85\u6807\u51C6\u5316\uFF0C\u8BF7\u5728\u300C\u5B9E\u4F8B\u300D\u9875\u5B8C\u6210\u5904\u7406\u3002` : "");
+  }
   function renderInstances() {
+    updateOpeningPreparation();
     diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
     diagnostics.presetWash = currentPresetWashDiagnostics();
     const page = pages.instances;
@@ -25979,7 +26073,9 @@ ${tag2.textContent || ""}
     });
     if (!queue.length) return;
     const controller2 = new AbortController();
+    const mount3 = gameMount;
     aiController = controller2;
+    normalizationProgress = { completed: 0, total: queue.length };
     let finish;
     aiFinished = new Promise((resolve) => {
       finish = resolve;
@@ -25989,7 +26085,12 @@ ${tag2.textContent || ""}
     let applied = 0, completed = 0, failure;
     const replies = [], unmatchedNotes = [], rejectedItems = [];
     const createdTemplates = /* @__PURE__ */ new Map();
-    const progress = (detail) => notify("\u6B63\u5728\u6807\u51C6\u5316\u4E2D\u2026", detail ?? `\u5DF2\u5B8C\u6210 ${completed} / ${queue.length} \u6279`, null, true);
+    const progress = (detail) => {
+      if (disposed || key5 !== activeBattleKey || mount3 !== gameMount) return;
+      normalizationProgress.completed = completed;
+      updateOpeningPreparation();
+      notify("\u6B63\u5728\u6807\u51C6\u5316\u4E2D\u2026", detail ?? `\u5DF2\u5B8C\u6210 ${completed} / ${queue.length} \u6279`, null, true);
+    };
     const request = async (batch, index, correction) => {
       const snapshot = clone4(liveState());
       const warnings = batch.warnings.filter((warning) => sources.warnings.includes(warning));
@@ -26028,7 +26129,7 @@ ${tag2.textContent || ""}
             result: result.value,
             commit: (repairBatch, payload, options2 = {}) => {
               controller2.signal.throwIfAborted();
-              if (key5 !== activeBattleKey) throw new Error("\u6218\u573A\u5DF2\u5207\u6362\uFF0C\u4E0D\u5E94\u7528\u65E7\u6218\u573A\u8865\u4E01");
+              if (key5 !== activeBattleKey || mount3 !== gameMount) throw new Error("\u6218\u573A\u5DF2\u5207\u6362\uFF0C\u4E0D\u5E94\u7528\u65E7\u6218\u573A\u8865\u4E01");
               return commitNormalization(key5, repairBatch, payload, createdTemplates, options2);
             },
             request,
@@ -26085,6 +26186,7 @@ ${tag2.textContent || ""}
         );
       }
       aiController = null;
+      normalizationProgress = null;
       if (!disposed) {
         aiPage?.setBusy(false);
         renderInstances();
@@ -26215,6 +26317,7 @@ ${tag2.textContent || ""}
       return next;
     };
     const restart = (opts) => {
+      if (normalizationProgress) throw new Error("\u8BF7\u7B49\u5F85\u5F53\u524D\u6807\u51C6\u5316\u5B8C\u6210\u540E\u518D\u91CD\u5F00");
       const bar2 = pages.sandbox.querySelector("[data-mvu-settlement]");
       if (bar2) bar2.hidden = true;
       if (!readBattleStorage(battleInstanceId, "mvu-pre-writeback")) return rebuild(opts);
@@ -26232,6 +26335,7 @@ ${tag2.textContent || ""}
       instanceId: battleInstanceId,
       storage,
       state,
+      openingPreparation: "\u6B63\u5728\u68C0\u67E5\u6807\u51C6\u5316\u72B6\u6001\u2026",
       customBattle: { seed: sources.seed, restart, restoreSaved },
       onQuotaExceeded: () => pruneBattleStorageExcept2(battleInstanceId).removedKeys > 0,
       battleAiRequest: async (messages, signal) => {
@@ -26357,7 +26461,7 @@ ${tag2.textContent || ""}
       showError(error2);
       return;
     }
-    gameMount?.loadState?.(next);
+    gameMount?.loadState?.(next, { preserveStart: true });
     currentState = next;
     const sceneResets = rawWarnings.filter((warning) => isSceneZoneWarning(warning) && matchedKeys.has(warningKey(warning))).map((warning) => ({
       unitId: null,
@@ -26508,7 +26612,7 @@ ${tag2.textContent || ""}
       currentState = nextState ? applyNormalization(nextState, kept.flatMap((batch) => batch.patch)) : null;
       if (currentState && (resetDeleted || rehydrate || !savedBattle)) currentState = restoreChatOpening(currentState, key5);
       if (currentState && hydrated?.sourceMap) currentState = calibrateOpeningPools(currentState, hydrated.sourceMap);
-      const restoreSaved = !resetDeleted && battleHasProgress(snapshot) && (!rehydrate || unchangedOpening && !invalid && stableSourceJson(snapshot.origin?.skills) === stableSourceJson(currentState?.skills));
+      const restoreSaved = !resetDeleted && (snapshot?.started === true || battleHasProgress(snapshot)) && (!rehydrate || unchangedOpening && !invalid && stableSourceJson(snapshot.origin?.skills) === stableSourceJson(currentState?.skills));
       characters = fresh;
       mountState(currentState, restoreSaved);
       activeBattleKey = currentState ? key5 : null;
@@ -26782,7 +26886,7 @@ ${tag2.textContent || ""}
         refreshOutcome(next);
         validate(next);
         if (typeof gameMount?.loadState !== "function") throw new Error("\u6C99\u76D8\u672A\u5C31\u7EEA\uFF0C\u65E0\u6CD5\u6CE8\u5165\u8865\u4E01");
-        gameMount.loadState(next);
+        gameMount.loadState(next, { preserveStart: true });
         currentState = next;
         persistCustomElements(next);
         for (const unit of Object.values(next.units)) config.instances[unit.id] = { ...config.instances[unit.id], ...unit };
@@ -26868,7 +26972,7 @@ ${tag2.textContent || ""}
       const persisted = nextEntries === entries3 || writeWithEvictionRetry(storageKey, nextEntries);
       if (undo && !persisted) throw new Error("\u65E0\u6CD5\u66F4\u65B0\u6D4F\u89C8\u5668\u4E2D\u7684\u5F00\u573A\u8865\u4E01\uFF0C\u672A\u64A4\u9500");
       try {
-        gameMount.loadState(next);
+        gameMount.loadState(next, { preserveStart: true });
       } catch (error2) {
         if (nextEntries !== entries3 && persisted && !writeWithEvictionRetry(storageKey, entries3)) notifyStorageFailure();
         throw error2;

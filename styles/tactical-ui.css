@@ -481,6 +481,19 @@ body { margin: 0; background: var(--ink-2); }
 .ft-zoom button:active:not(:disabled) { background: rgb(var(--gold-rgb) / .18); }
 @media (hover: hover) and (pointer: fine) { .ft-zoom button:not(:disabled):hover { background: rgb(var(--gold-rgb) / .14); color: var(--gold-bright); } }
 
+.ft-opening {
+  position: absolute; z-index: 46; top: calc(var(--hud-top) + 54px);
+  inset-inline: max(10px, var(--safe-l)) calc(var(--hud-right) + max(10px, var(--safe-r)));
+  width: fit-content; max-width: min(440px, calc(100% - var(--hud-right) - var(--safe-l) - var(--safe-r) - 20px));
+  margin-inline: auto; display: flex; align-items: center; gap: 8px clamp(10px, 3vw, 24px);
+  padding: 9px 12px; border: var(--panel-border); border-top-color: var(--gold-dim); border-radius: 8px;
+  background: var(--panel-bg); box-shadow: 0 6px 20px rgb(var(--shade-rgb) / .65);
+}
+.ft-opening[hidden] { display: none; }
+.ft-opening strong { color: var(--gold); font: 700 16px/1.35 var(--font-display); letter-spacing: .08em; }
+.ft-opening p { margin: 2px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.ft-opening button { flex: none; white-space: nowrap; }
+
 /* ---------- 窄屏（竖屏手机） ---------- */
 @media (max-width: 760px) {
   .ft-hud-top { flex-wrap: wrap; gap: 6px 8px; padding-bottom: 6px; }

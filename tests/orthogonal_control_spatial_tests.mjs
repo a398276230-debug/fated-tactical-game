@@ -90,7 +90,7 @@ test('charm takes the source team for AI, guards every active source, and restor
 
 test('manual end-turn and AI step switch immediately when an allied unit gains or loses mind control', () => {
   const { state, actor, source } = field();
-  const nodes = new Map(['turn-controls', 'turn-order', 'end-turn', 'ai-step'].map(id => [`[id="${id}"]`, {}]));
+  const nodes = new Map(['turn-controls', 'turn-order', 'end-turn', 'ai-step', 'undo-button'].map(id => [`[id="${id}"]`, {}]));
   const renderer = createRenderer({ querySelector: selector => nodes.get(selector), querySelectorAll: () => [] });
   const disabled = () => ['end-turn', 'ai-step'].map(id => nodes.get(`[id="${id}"]`).disabled);
   renderer.renderControls(state);

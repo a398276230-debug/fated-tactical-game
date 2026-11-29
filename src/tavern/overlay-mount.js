@@ -751,7 +751,21 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     }
     card.append(list);
   }
+  let normalizationProgress = null;
+  function updateOpeningPreparation() {
+    if (!activeBattleKey || !gameMount?.setOpeningPreparation) return;
+    if (normalizationProgress) {
+      const { completed, total } = normalizationProgress;
+      gameMount.setOpeningPreparation(`正在标准化 · 已完成 ${completed} / ${total} 批`);
+      return;
+    }
+    const enemies = new Set(Object.values(liveState()?.units ?? {})
+      .filter(unit => unit.team === 'red').map(unit => groupId(unit.id)));
+    const remaining = warningGroups().pending.filter(warning => enemies.has(warning.unitId) || isSceneZoneWarning(warning)).length;
+    gameMount.setOpeningPreparation(remaining ? `还有 ${remaining} 项待标准化，请在「实例」页完成处理。` : '');
+  }
   function renderInstances() {
+    updateOpeningPreparation();
     diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
     diagnostics.presetWash = currentPresetWashDiagnostics();
     const page = pages.instances; page.replaceChildren(el(doc, 'h3', {}, '战场入口'));
@@ -901,7 +915,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     });
     if (!queue.length) return;
     const controller = new AbortController();
+    const mount = gameMount;
     aiController = controller;
+    normalizationProgress = { completed: 0, total: queue.length };
     let finish;
     aiFinished = new Promise(resolve => { finish = resolve; });
     aiPage?.setBusy(true);
@@ -909,7 +925,12 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     let applied = 0, completed = 0, failure;
     const replies = [], unmatchedNotes = [], rejectedItems = [];
     const createdTemplates = new Map();
-    const progress = detail => notify('正在标准化中…', detail ?? `已完成 ${completed} / ${queue.length} 批`, null, true);
+    const progress = detail => {
+      if (disposed || key !== activeBattleKey || mount !== gameMount) return;
+      normalizationProgress.completed = completed;
+      updateOpeningPreparation();
+      notify('正在标准化中…', detail ?? `已完成 ${completed} / ${queue.length} 批`, null, true);
+    };
     const request = async (batch, index, correction) => {
       const snapshot = clone(liveState());
       const warnings = batch.warnings.filter(warning => sources.warnings.includes(warning));
@@ -943,7 +964,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
             batch, index, result: result.value,
             commit: (repairBatch, payload, options = {}) => {
               controller.signal.throwIfAborted();
-              if (key !== activeBattleKey) throw new Error('战场已切换，不应用旧战场补丁');
+              if (key !== activeBattleKey || mount !== gameMount) throw new Error('战场已切换，不应用旧战场补丁');
               return commitNormalization(key, repairBatch, payload, createdTemplates, options);
             },
             request,
@@ -998,6 +1019,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
           false, { tone: aborted ? 'neutral' : partial || groups.pending.length && !failure ? 'warning' : failure ? 'error' : 'success', applied, unresolved, warningGroups: groups, raw });
       }
       aiController = null;
+      normalizationProgress = null;
       if (!disposed) { aiPage?.setBusy(false); renderInstances(); }
       finish();
     }
@@ -1117,6 +1139,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       return next;
     };
     const restart = opts => {
+      if (normalizationProgress) throw new Error('请等待当前标准化完成后再重开');
       const bar = pages.sandbox.querySelector('[data-mvu-settlement]');
       if (bar) bar.hidden = true;
       if (!readBattleStorage(battleInstanceId, 'mvu-pre-writeback')) return rebuild(opts);
@@ -1126,7 +1149,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const bar = pages.sandbox.querySelector('[data-mvu-settlement]');
     if (bar) bar.hidden = true;
     gameMount = (options.mount || defaultMount)(target, {
-      instanceId: battleInstanceId, storage, state, customBattle: { seed: sources.seed, restart, restoreSaved },
+      instanceId: battleInstanceId, storage, state, openingPreparation: '正在检查标准化状态…', customBattle: { seed: sources.seed, restart, restoreSaved },
       onQuotaExceeded: () => pruneBattleStorageExcept(battleInstanceId).removedKeys > 0,
       battleAiRequest: async (messages, signal) => {
         syncSettings();
@@ -1227,7 +1250,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       else next[table][targetId] = clone(baseline[table][targetId]);
     }
     try { (options.validateState || defaultValidateState)(next); } catch (error) { showError(error); return; }
-    gameMount?.loadState?.(next);
+    gameMount?.loadState?.(next, { preserveStart: true });
     currentState = next;
     const sceneResets = rawWarnings.filter(warning => isSceneZoneWarning(warning) && matchedKeys.has(warningKey(warning)))
       .map(warning => ({ unitId: null, originPath: warning.originPath, key: warningKey(warning), semanticKey: semanticExemptionKey(warning),
@@ -1379,7 +1402,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       if (currentState && hydrated?.sourceMap) currentState = calibrateOpeningPools(currentState, hydrated.sourceMap);
       // Identical raw text can produce different skill mechanics after a converter fix.
       // Compare effective opening templates, not the board after turns have been played.
-      const restoreSaved = !resetDeleted && battleHasProgress(snapshot) && (!rehydrate || (unchangedOpening && !invalid &&
+      const restoreSaved = !resetDeleted && (snapshot?.started === true || battleHasProgress(snapshot)) && (!rehydrate || (unchangedOpening && !invalid &&
         stableSourceJson(snapshot.origin?.skills) === stableSourceJson(currentState?.skills)));
       characters = fresh;
       mountState(currentState, restoreSaved);
@@ -1583,7 +1606,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
         refreshOutcome(next);
         validate(next);
         if (typeof gameMount?.loadState !== 'function') throw new Error('沙盘未就绪，无法注入补丁');
-        gameMount.loadState(next);
+        gameMount.loadState(next, { preserveStart: true });
         currentState = next;
         persistCustomElements(next);
         for (const unit of Object.values(next.units)) config.instances[unit.id] = { ...config.instances[unit.id], ...unit };
@@ -1671,7 +1694,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const storageKey = battleStorageKey(key, 'chat-opening-patches');
       const persisted = nextEntries === entries || writeWithEvictionRetry(storageKey, nextEntries);
       if (undo && !persisted) throw new Error('无法更新浏览器中的开场补丁，未撤销');
-      try { gameMount.loadState(next); }
+      try { gameMount.loadState(next, { preserveStart: true }); }
       catch (error) {
         if (nextEntries !== entries && persisted && !writeWithEvictionRetry(storageKey, entries)) notifyStorageFailure();
         throw error;

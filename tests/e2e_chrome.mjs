@@ -177,7 +177,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
       const effects = message_id >= 4 ? window.extraBowEffects : undefined;
       return {stat_data:{主角:{原始资料校验:'玩家私有原文',属性:{敏捷:50},生命值:{当前:window.narrativeHp ?? 321,上限:321},背包:window.battleBag,装备:{...window.reserveWeapons,旧弩:{类型:'武器',位置:'主手',标签:['弩','攻击: 14'],效果:{恒定拉距:'弩箭攻击恒定为10',...effects}}}}}};
     }};
-    window.generateRaw = async config => new Promise((resolve,reject) => {
+    window.generateRaw = window.generateNormalization = async config => new Promise((resolve,reject) => {
       window.hostRequests ||= [];
       // Independent enemy lane. Keep the manually stepped transcript below specific to the player.
       const live=window.__fatedTacticalTavern.getState();
@@ -245,6 +245,16 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   })`), '主角酒馆头像与对手本地立绘显示在兵牌上').catch(async error => {
     throw new Error(`${error.message} ${await run(`JSON.stringify([...document.querySelectorAll('#board [data-unit-id]')].map(n => [n.dataset.unitId, n.querySelector('img')?.outerHTML]))`)}`);
   });
+  await t.test('酒馆标准化进行中锁定开战按钮与战斗行动', async () => {
+    assert.deepEqual(await run(`({ hidden: ${get('#battle-opening')}.hidden, disabled: ${get('#start-battle')}.disabled,
+      end: ${get('#end-turn')}.disabled, enemy: ${get('#ai-step')}.disabled, auto: ${get('#auto-ai')}.checked })`),
+      { hidden: false, disabled: true, end: true, enemy: true, auto: true });
+    assert.match(await run(`${get('#battle-opening-status')}.textContent`), /正在标准化/);
+    const before = await run('window.__fatedTacticalTavern.getState()');
+    await run(`${get('#start-battle')}.click(); ${get('#end-turn')}.click(); ${get('#ai-step')}.click()`);
+    await pause(400);
+    assert.deepEqual(await run('window.__fatedTacticalTavern.getState()'), before);
+  });
   assert.equal(await run(`document.querySelectorAll('article.fated-instance').length`), 2);
   assert.match(await run(`${get('.fated-instance[data-unit-id="e1"]')}.textContent`), /×2/);
   assert.equal(await run(`window.__fatedTacticalTavern.getDiagnostics().warnings.filter(w => w.message.includes('恒定发射')).length`), 1);
@@ -280,6 +290,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   assert.equal(await run(`!!document.querySelector('.fated-toast-raw')`), false);
   await run('window.__fatedTacticalTavern.scan()');
   assert.equal(await run('hostRequests.length'), 2);
+  assert.match(await run(`${get('#battle-opening-status')}.textContent`), /待标准化/);
   await click('.fated-toast button');
   await until(() => run('hostRequests.length === 3'), '重试请求');
   await run('window.completeHostAI()');
@@ -306,6 +317,9 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   };
   assert.equal(await run('enemyRequests.length'),3,'敌方独立泳道经历首次失败、一次返修和手动重试');
   const opening = await tavernState();
+  assert.equal(await run(`${get('#start-battle')}.disabled || ${get('#battle-opening')}.hidden`), false);
+  await pause(400);
+  assert.deepEqual(await tavernState(), opening);
   assert.deepEqual(await run(`JSON.parse(document.querySelector('[data-diagnostics]').textContent).scale`), opening.scale);
   const openingBow = state => state.equipment[state.items[state.units.p1.mainHand].templateId];
   const notesKey = await run(`Object.keys(localStorage).find(k => k.startsWith('fated-tactical/tavern/') && k.split('/').length === 3) + '/unresolvedNotes'`);
@@ -327,8 +341,10 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await until(async () => (await tavernState())?.scenarioId === opening.scenarioId, '返回原战场');
   assert.deepEqual(await notes(), { [reuseKey]: notesB }, '返回原战局清除已核销的说明，但保留另一场说明');
   await run(`document.querySelector('[data-tab="sandbox"]').click();
-    const auto = document.querySelector('#auto-ai'); if (auto.checked) auto.click();
-    document.querySelector('#end-turn').click();`);
+    const auto = document.querySelector('#auto-ai'); if (auto.checked) auto.click();`);
+  await click('#start-battle');
+  assert.equal(await run(`${get('#battle-opening')}.hidden`), true);
+  await click('#end-turn');
   const halfBattle = await tavernState();
   assert.ok(halfBattle.logs.length > opening.logs.length);
   await run(`const draft = document.createElement('textarea'); draft.id = 'send_textarea'; document.body.append(draft);
@@ -750,9 +766,13 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
     ]);
     document.querySelector('#sandbox-preview').click();
     document.querySelector('#sandbox-commit').click();
-    return { outcome: window.__fatedTacticalTavern.getState().outcome, deliveries: deliveredReports.length };
+    const outcome = window.__fatedTacticalTavern.getState().outcome;
+    if (!outcome) throw new Error(JSON.stringify({ waiting: !document.querySelector('#battle-opening').hidden,
+      preparation: document.querySelector('#battle-opening-status').textContent, output: document.querySelector('#sandbox-output').textContent }));
+    return { outcome, deliveries: deliveredReports.length };
   })()`);
   await select('#anim-speed', '1');
+  await click('#start-battle');
   assert.deepEqual(await winBattle(), { outcome: 'blue', deliveries: 0 });
   await until(panelHidden, '胜利演出后自动交付并关闭');
   const reports = () => run('window.deliveredReports');
@@ -764,6 +784,8 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   assert.equal((await reports()).length, 1);
   await click(reportToggle);
   await select('#anim-speed', '0');
+  // Reopening from the launcher may select the latest battle instead of the floor entry.
+  if (await run(`!${get('#battle-opening')}.hidden`)) await click('#start-battle');
   await run(`${get('#sandbox-undo')}.click()`);
   assert.deepEqual(await winBattle(), { outcome: 'blue', deliveries: 1 });
   assert.equal(await panelHidden(), false);
@@ -852,7 +874,21 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   })()`);
   assert.deepEqual(configWriteProbe, { ordinaryFailurePreservedOldBattle: true, quotaEvictedOldBattle: true, failures: 2 });
   assert.equal(await run('hostRequests.length'), requestsBeforeHydrate);
+  // Deleting the instances also deletes their normalization receipts. Compile the enemy before testing item use.
+  await select('[name="normalizationAiMode"]', 'same');
+  await click('[data-tab="instances"]');
+  await run(`window.generateRaw = window.generateNormalization;
+  for (const control of document.querySelectorAll('.fated-instance input[type="checkbox"]')) {
+    if (control.closest('.fated-instance').dataset.unitId === 'p1' && control.checked) control.click();
+  }
+  document.querySelector('[data-normalize]').click();`);
+  await until(() => run(`!${get('#start-battle')}.disabled`), '重新水合后完成敌方标准化').catch(async error => {
+    throw new Error(`${error.message}: ${await run(`JSON.stringify({ status: ${get('#battle-opening-status')}.textContent,
+      toast: ${get('.fated-toast')}.textContent, roster: window.__fatedTacticalTavern.getConfig().rosterSelection,
+      host: hostRequests.length, enemies: enemyRequests.length })`)}`);
+  });
   await click('[data-tab="sandbox"]');
+  await click('#start-battle');
   await click(`#board [data-x="${raw.units.p1.x}"][data-y="${raw.units.p1.y}"]`);
   const bagId = Object.keys(raw.units.p1.inventory)[0];
   assert.equal(await run(`document.querySelector('#target-actions [data-skill-id="${bagId}"]')`), null);
@@ -913,6 +949,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
   await until(() => run('!!window.FatedTacticalGame && document.querySelectorAll("#board .tactical-cell").length === 100'), '100 格棋盘加载');
   await click('#auto-ai');
+  await click('#start-battle');
   // 逐格断言 DOM 的步骤关闭演出；演出本身在自动敌方回合处单独验证
   await select('#anim-speed', '0');
   const multi = await run(`(() => {
@@ -1028,6 +1065,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
     assert.equal(s.units.swordsman.y, 2);
   });
   await click('#reset-button');
+  await click('#start-battle');
   await t.test('角色卡反应策略按钮写入 journal 并循环三态', async () => {
     const activeUnit = await actor();
     await click(`${cell(activeUnit.x, activeUnit.y)} [data-unit-id="${activeUnit.id}"]`);
@@ -1060,6 +1098,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   assert.equal((await state()).interactives.I2.spent, true);
   assert.equal((await state()).units.scout.hp, 0);
   await click('#reset-button');
+  await click('#start-battle');
   assert.equal((await actor()).id, 'swordsman');
   assert.ok(await run(`${get(cell(2, 2))}.classList.contains('is-reachable')`));
   await click(cell(1, 2));
@@ -1197,6 +1236,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   assert.equal(afterPotion.inventory.bag_item_0, 1, '施放消耗道具扣减库存');
   assert.equal(afterPotion.hp, hpBeforePotion + 6);
   await click('#reset-button');
+  await click('#start-battle');
   await click(cell(2, 2)); assert.equal((await state()).units.swordsman.x, 1);
   await click(actions('move')); assert.equal((await state()).units.swordsman.x, 2);
   await click(cell(3, 2)); await click(actions('attack'));
@@ -1314,6 +1354,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   const input = await send('DOM.querySelector', { nodeId:doc.root.nodeId, selector:'#import-snapshot' });
   await send('DOM.setFileInputFiles', { nodeId:input.nodeId, files:[carry] });
   await until(async () => (await state()).scenarioId === 'boss', '导入跨战文件').catch(async e => { throw new Error(e.message + ' | ' + await run(`document.querySelector('#action-error').textContent + ' | ' + window.FatedTacticalGame.getBattleState().scenarioId`)); });
+  await click('#start-battle');
   await t.test('跨战存档保留武器灵魂池', async () => {
     assert.equal(await souls(), soulsBeforeCarry);
   });
@@ -1505,6 +1546,7 @@ test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等�
     const poolId=state.pools[state.items[state.units.p1.mainHand].pools.souls].id;
     const editor=document.querySelector('#sandbox-editor');
     const enemyHp=state.pools[state.units.e1.pools.hp].id;
+    document.querySelector('#start-battle').click();
     editor.value=JSON.stringify([{type:'adjust_pool',poolId,operation:'set',value:3},{type:'adjust_pool',poolId:enemyHp,operation:'set',value:0}]);
     editor.dispatchEvent(new Event('input',{bubbles:true}));
   })()`);
@@ -1548,6 +1590,7 @@ test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等�
     const poolId=state.pools[state.items[state.units.p1.mainHand].pools.souls].id;
     const editor=document.querySelector('#sandbox-editor');
     const enemyHp=state.pools[state.units.e1.pools.hp].id;
+    document.querySelector('#start-battle').click();
     editor.value=JSON.stringify([{type:'adjust_pool',poolId,operation:'set',value:5},{type:'adjust_pool',poolId:enemyHp,operation:'set',value:0}]);
     editor.dispatchEvent(new Event('input',{bubbles:true}));
   })()`);
