@@ -26137,7 +26137,7 @@ function detectLegacyCombatScripts(preset) {
 // src/tavern/version-check.js
 var TAG_PATTERN = /^[vV]?(\d+)\.(\d+)\.(\d+)$/;
 var VERSION_CACHE_KEY = "fated-tactical/version-check";
-var VERSION_CACHE_COOLDOWN_MS = 5 * 60 * 1e3;
+var BUILTIN_WORLDBOOK_VERSION = "v0.5.0";
 function parseVersion(value) {
   if (value && typeof value === "object" && Number.isInteger(value.major) && Number.isInteger(value.minor) && Number.isInteger(value.patch)) return value;
   const match = String(value ?? "").trim().match(TAG_PATTERN);
@@ -26156,19 +26156,15 @@ function formalVersions(values5) {
     return version2 ? [version2.text, version2] : null;
   }).filter(Boolean))].map(([, version2]) => version2).sort(compareVersions);
 }
-function worldbookVersionFor(scriptVersion) {
-  const version2 = typeof scriptVersion === "object" ? scriptVersion : parseVersion(scriptVersion);
-  return version2 ? parseVersion(`${version2.major}.${version2.minor}.0`) : null;
-}
-function deriveReleaseInfo(tags, scriptVersion, worldbookVersion) {
-  const script = typeof scriptVersion === "object" ? scriptVersion : parseVersion(scriptVersion);
-  const worldbook = typeof worldbookVersion === "object" ? worldbookVersion : parseVersion(worldbookVersion);
+function deriveReleaseInfo(tags, scriptVersion, worldbookVersion = BUILTIN_WORLDBOOK_VERSION, minScriptVersion) {
   const versions = formalVersions(tags);
-  const latestFrontend = versions.at(-1) ?? null;
-  const latestWorldbook = worldbookVersionFor(latestFrontend);
-  const compatibleFrontend = worldbook ? versions.filter((version2) => version2.major === worldbook.major && version2.minor === worldbook.minor).at(-1) ?? null : null;
-  const scriptBranch = script ? versions.filter((version2) => version2.major === script.major && version2.minor === script.minor).at(-1) ?? script : null;
-  return { script, worldbook, versions, latestFrontend, latestWorldbook, compatibleFrontend, scriptBranch };
+  return {
+    script: parseVersion(scriptVersion),
+    versions,
+    latestFrontend: versions.at(-1) ?? null,
+    latestWorldbook: parseVersion(worldbookVersion),
+    minScriptVersion: parseVersion(minScriptVersion)
+  };
 }
 function versionFromEntry(entry2) {
   for (const field2 of [entry2.comment, entry2.name, entry2.title, entry2.content]) {
@@ -26220,9 +26216,8 @@ function inspectActiveBooks(scan) {
     hasUnversionedCore: relevant.length > 0 && relevant.every((b) => b.hasUnversionedCore)
   };
 }
-function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
-  const script = parseVersion(scriptVersion ?? info?.script);
-  const expected = parseVersion(worldbookVersion ?? info?.worldbook ?? worldbookVersionFor(script));
+function assessVersionState(info, worldbookState) {
+  const { script, latestFrontend, latestWorldbook: expected, minScriptVersion } = info;
   const current = worldbookState?.current;
   const reasons = [];
   let status = "matched";
@@ -26238,16 +26233,18 @@ function assessVersionState(info, worldbookState, { scriptVersion, worldbookVers
     if (!worldbookState.hasCore) reasons.push("\u5DF2\u626B\u63CF\u7684\u4E16\u754C\u4E66\u4E2D\u6CA1\u6709\u6C99\u76D8\u6838\u5FC3\u6761\u76EE\uFF0C\u8BF7\u786E\u8BA4\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u5DF2\u6FC0\u6D3B");
     if (worldbookState.hasDisabled) reasons.push("\u6C99\u76D8\u4E16\u754C\u4E66\u5185\u6709\u672A\u542F\u7528\u7684\u6838\u5FC3\u6761\u76EE");
     if (worldbookState.hasConflict) reasons.push("\u5DF2\u542F\u7528\u7684\u6C99\u76D8\u7248\u672C\u6807\u8BB0\u5B58\u5728\u591A\u4E2A\u4E0D\u540C\u7248\u672C");
-  } else if (current && script && compareVersions(current, script) > 0) {
-    status = "script-low";
-    reasons.push(`\u811A\u672C\u7248\u672C\u504F\u4F4E\uFF0C\u8BF7\u66F4\u65B0/\u5207\u6362\u811A\u672C\u81F3 v${current.major}.${current.minor}.x`);
-  } else if (current && expected && compareVersions(current, expected) < 0) {
-    status = "worldbook-old";
-    reasons.push(`\u4E16\u754C\u4E66\u8FC7\u65E7\uFF0C\u5EFA\u8BAE\u66F4\u65B0\u4E16\u754C\u4E66\u81F3 ${expected.text}`);
+  } else {
+    if (current && expected && compareVersions(current, expected) < 0) {
+      status = "worldbook-old";
+      reasons.push(`\u4E16\u754C\u4E66\u8FC7\u65E7\uFF0C\u5EFA\u8BAE\u66F4\u65B0\u4E16\u754C\u4E66\u81F3 ${expected.text}`);
+    }
+    if (minScriptVersion && script && compareVersions(script, minScriptVersion) < 0) {
+      status = "script-low";
+      reasons.push(`\u811A\u672C\u7248\u672C\u504F\u4F4E\uFF0C\u4E16\u754C\u4E66\u8981\u6C42\u811A\u672C\u81F3\u5C11\u4E3A ${minScriptVersion.text}`);
+    }
   }
-  const latestCompatible = info?.compatibleFrontend ?? null;
-  const update = Boolean(latestCompatible && script && compareVersions(latestCompatible, script) > 0 || info?.latestWorldbook && expected && compareVersions(info.latestWorldbook, expected) > 0);
-  return { status, update, attention: status !== "matched" || update, reasons, current, expected, latestCompatible, latestFrontend: info?.latestFrontend ?? null, latestWorldbook: info?.latestWorldbook ?? null };
+  const update = Boolean(latestFrontend && script && compareVersions(latestFrontend, script) > 0);
+  return { status, update, attention: status !== "matched" || update, reasons, current, expected, latestFrontend, latestWorldbook: expected };
 }
 function worldbookNames(value) {
   if (Array.isArray(value)) return value.flatMap(worldbookNames);
@@ -26329,44 +26326,52 @@ function extractVersionTags(payload) {
   return [];
 }
 async function fetchJSON(fetchImpl, url) {
-  const response = await fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(1e4) });
+  const response = await fetchImpl(url, { cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(1e4) });
   if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 0}`);
   return response.json();
 }
-async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
-  const store = storage ?? null;
-  let cached = null;
-  try {
-    cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? "null");
-  } catch (_) {
-  }
-  const useCache = !force && cached?.repo === (repo || DEFAULT_CHECK_REPO) && Array.isArray(cached.result?.rawTags) && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS;
-  let remote = cached?.result;
-  if (!useCache) {
-    const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
-    const failures = [];
-    for (const [source2, url] of [["github", githubTagsUrl], ["jsdelivr", jsdelivrUrl]]) {
-      try {
-        const rawTags = extractVersionTags(await fetchJSON(fetchImpl, url));
-        if (!formalVersions(rawTags).length) throw new Error("\u672A\u8FD4\u56DE\u6709\u6548\u8BED\u4E49\u5316\u7248\u672C");
-        remote = { rawTags, source: source2, error: null };
-        break;
-      } catch (cause) {
-        failures.push(source2 + ": " + (cause?.message ?? cause));
-        remote = { rawTags: [], source: source2, error: failures.join("; ") };
-      }
-    }
+async function fetchScriptTags(fetchImpl, repo) {
+  const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
+  const failures = [];
+  for (const [source, url] of [["github", githubTagsUrl], ["jsdelivr", jsdelivrUrl]]) {
     try {
-      store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result: remote }));
+      const rawTags = extractVersionTags(await fetchJSON(fetchImpl, url));
+      if (!formalVersions(rawTags).length) throw new Error("\u672A\u8FD4\u56DE\u6709\u6548\u8BED\u4E49\u5316\u7248\u672C");
+      return { rawTags, source, error: null };
+    } catch (cause) {
+      failures.push(`${source}: ${cause?.message ?? cause}`);
+    }
+  }
+  return { rawTags: [], source: "jsdelivr", error: failures.join("; ") };
+}
+async function fetchWorldbookManifest(fetchImpl, repo, fallback) {
+  for (const base of [`https://raw.githubusercontent.com/${repo}/master`, `https://cdn.jsdelivr.net/gh/${repo}@master`, `https://testingcf.jsdelivr.net/gh/${repo}@master`]) {
+    try {
+      const data = await fetchJSON(fetchImpl, `${base}/worldbook-version.json`);
+      const version2 = parseVersion(data?.worldbookVersion ?? data?.version);
+      const minimum = parseVersion(data?.minScriptVersion);
+      if (version2 && (data.minScriptVersion == null || minimum)) return { version: version2, minimum, source: new URL(base).hostname };
     } catch (_) {
     }
   }
-  const { rawTags: tags, source, error: error2 } = remote;
-  const worldbook = await readWorldbook(host);
+  return { version: parseVersion(fallback) ?? parseVersion(BUILTIN_WORLDBOOK_VERSION), minimum: null, source: "builtin" };
+}
+async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
+  const repository = String(repo ?? "").trim().replace(/^\/+|\/+$/g, "") || DEFAULT_CHECK_REPO;
+  const [remote, manifest, worldbook] = await Promise.all([
+    fetchScriptTags(fetchImpl, repository),
+    fetchWorldbookManifest(fetchImpl, repository, worldbookVersion),
+    readWorldbook(host)
+  ]);
+  if (remote.rawTags.length) {
+    try {
+      storage?.setItem(VERSION_CACHE_KEY, JSON.stringify({ rawTags: remote.rawTags }));
+    } catch (_) {
+    }
+  }
   const worldbookState = inspectActiveBooks(worldbook);
-  const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
-  const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
-  return { ...state, info, cached: Boolean(useCache), rawTags: tags, source, error: error2, worldbookState, checkedAt: now };
+  const info = deriveReleaseInfo(remote.rawTags, scriptVersion, manifest.version, manifest.minimum);
+  return { ...assessVersionState(info, worldbookState), ...remote, info, cached: false, manifestSource: manifest.source, worldbookState, checkedAt: now };
 }
 
 // src/tavern/version-switch.js
@@ -26426,9 +26431,7 @@ function rawTagStrings(remoteTags) {
 function cachedRemoteTags(storage) {
   try {
     const parsed = JSON.parse(storage?.getItem(VERSION_CACHE_KEY) ?? "null");
-    const result = parsed?.result ?? parsed;
-    if (Array.isArray(result?.rawTags) && result.rawTags.length) return result.rawTags;
-    if (Array.isArray(result?.info?.versions)) return result.info.versions.map((v) => v?.text ?? v).filter(Boolean);
+    if (Array.isArray(parsed?.rawTags)) return parsed.rawTags;
   } catch (_) {
   }
   return [];
@@ -27631,7 +27634,7 @@ function mountTavernOverlay(options = {}) {
     if (disposed) return;
     panel.hidden = false;
     launcher.hidden = true;
-    void checkVersionState(false).then((result) => {
+    void checkVersionState().then((result) => {
       versionState = result;
       if (disposed) return;
       syncVersionIndicators();
@@ -28092,22 +28095,21 @@ ${tag2.textContent || ""}
     const lines = el(doc, "div", { class: "fated-version-lines" });
     const worldbook = versionState.current?.text ?? "\u672A\u8BC6\u522B";
     const latestWorldbook = versionState.latestWorldbook?.text ?? "\u672A\u8BC6\u522B";
-    const compatible = versionState.latestCompatible?.text ?? "\u672A\u8BC6\u522B";
     const latest = versionState.latestFrontend?.text ?? "\u672A\u68C0\u67E5";
     const { matchedBooks = [], scannedBooks = [] } = versionState.worldbookState ?? {};
     const bookNames = matchedBooks.length ? `\uFF08${matchedBooks.join("\u3001")}\uFF09` : "";
-    lines.append(el(doc, "p", {}, `\u5F53\u524D\u4E16\u754C\u4E66 ${worldbook}${bookNames} \xB7 \u8FDC\u7AEF\u6700\u65B0 ${latestWorldbook}`));
+    const bookVersionLabel = versionState.manifestSource === "builtin" ? "\u5185\u7F6E\u53C2\u8003\uFF08\u6E05\u5355\u4E0D\u53EF\u7528\uFF09" : "\u8FDC\u7AEF\u6700\u65B0";
+    lines.append(el(doc, "p", {}, `\u5F53\u524D\u4E16\u754C\u4E66 ${worldbook}${bookNames} \xB7 ${bookVersionLabel} ${latestWorldbook}`));
     if (versionState.status !== "matched" && scannedBooks.length) {
       lines.append(el(doc, "p", { class: "fated-version-meta" }, `\u5DF2\u626B\u63CF\uFF1A${scannedBooks.join("\u3001")}`));
     }
-    lines.append(el(doc, "p", {}, `\u9002\u914D\u5F53\u524D\u4E16\u754C\u4E66\u7684\u6700\u65B0\u524D\u7AEF ${compatible}`));
     lines.append(el(doc, "p", {}, `\u5F53\u524D\u811A\u672C v${TAVERN_VERSION} \xB7 \u8FDC\u7AEF\u6700\u65B0\u524D\u7AEF ${latest}`));
     if (versionState.reasons?.length) lines.append(el(doc, "p", { class: "fated-version-reason" }, versionState.reasons.join("\uFF1B")));
     if (versionState.error) lines.append(el(doc, "p", { class: "fated-version-reason" }, `\u68C0\u67E5\u5931\u8D25\uFF1A${versionState.error}`));
     on(check, "click", async (event) => {
       event.stopPropagation();
       check.disabled = true;
-      versionState = await checkVersionState(true);
+      versionState = await checkVersionState();
       syncVersionIndicators();
       refreshVersionPanel();
       renderInstances();
@@ -28154,7 +28156,7 @@ ${tag2.textContent || ""}
     const inspectHead = el(doc, "div", { class: "fated-version-sec-head" });
     inspectHead.append(el(doc, "span", { class: "fated-version-sec-title" }, "\u72B6\u6001\u68C0\u6D4B"), check);
     inspectSec.append(inspectHead, lines);
-    const suggestedVer = (versionState.latestCompatible?.text || versionState.latestFrontend?.text || `v${TAVERN_VERSION}`).replace(/^[vV]/, "");
+    const suggestedVer = (versionState.latestFrontend?.text || `v${TAVERN_VERSION}`).replace(/^[vV]/, "");
     const effectiveRepo = versionDraftRepo || cdnCfg.repo || DEFAULT_CDN_REPO;
     const scriptSec = el(doc, "div", { class: "fated-version-section" });
     const scriptHead = el(doc, "div", { class: "fated-version-sec-head" });
@@ -28287,15 +28289,13 @@ ${tag2.textContent || ""}
     card.append(head, body);
     return card;
   }
-  async function checkVersionState(force = false) {
+  async function checkVersionState() {
     try {
       const cdnCfg = loadCdnOverride(storage, { builtinVersion: TAVERN_VERSION });
       const result = await checkVersions({
         fetch: options.fetch || host.fetch?.bind(host),
         storage,
-        force,
         scriptVersion: `v${TAVERN_VERSION}`,
-        worldbookVersion: "v0.5.0",
         repo: cdnCfg.repo,
         host
       });
