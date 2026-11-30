@@ -29,7 +29,22 @@ import { style } from './overlay-diagnostics-view.js';
 import { computeStorageDiagnostics, loadCustomElements, mergeCustomElements, pruneBattleScopedMap, pruneBattleStorageExcept as pruneStoredBattles,
   toPersistedOpeningSource, toStoredCharSnapshot } from './overlay-storage.js';
 import { detectLegacyCombatScripts, washChatMessages, washPromptText } from './preset-stripper.js';
-import { assessVersionState, checkVersions } from './version-check.js';
+import {
+  CDN_HANDOVER_PROP,
+  CDN_RUNTIME_STATE_PROP,
+  DEFAULT_CDN_REPO,
+  DEFAULT_WORLDBOOK_NAME,
+  VERSION_CARD_OPEN_KEY,
+  assessVersionState,
+  checkVersions,
+  fetchAndReplaceWorldbook,
+  loadCdnOverride,
+  loadWorldbookBackup,
+  resetCdnToBuiltin,
+  restoreWorldbookFromBackup,
+  saveCdnOverride,
+  switchCdnVersion,
+} from './version-switch.js';
 import { setTheme, THEMES } from '../ui/theme-preference.js';
 
 /*
@@ -158,6 +173,14 @@ export function mountTavernOverlay(options = {}) {
   const operations = key => batches(key).flatMap(batch=>batch.patch);
   let battleObserver = null, diagnostics = { phase: 'created' };
   let versionState = { status: 'checking', attention: false, update: false };
+  let versionCardOpen = (() => { try { return storage?.getItem(VERSION_CARD_OPEN_KEY) === 'true'; } catch (_) { return false; } })();
+  const setVersionCardOpen = value => {
+    versionCardOpen = Boolean(value);
+    try { storage?.setItem(VERSION_CARD_OPEN_KEY, String(versionCardOpen)); } catch (_) {}
+  };
+  let versionSwitchBusy = false, versionSwitchNotice = null;
+  let worldbookBusy = false, worldbookNotice = null;
+  let versionDraftTarget = '', versionDraftRepo = '', worldbookDraftTarget = '', worldbookDraftBookName = '';
   const washedPayloads = new WeakSet();
   const disabledPayloads = new WeakSet();
   let presetWashState = {
@@ -574,7 +597,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   panel.append(versionPanel);
   const refreshVersionPanel = () => {
     versionPanelStatus.textContent = versionStatusLabel(versionState);
-    if (versionState.attention) versionPanelStatus.dataset.attention = 'true';
+    if (versionState.attention || currentSourceSummary().attention) versionPanelStatus.dataset.attention = 'true';
     else delete versionPanelStatus.dataset.attention;
     versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody, { embedded: true }));
   };
@@ -582,7 +605,12 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   on(versionBadge, 'click', () => { refreshVersionPanel(); versionPanel.hidden = false; });
   on(versionPanelBody, 'click', event => {
     if (!event.target.closest('.fated-version-link')) return;
-    event.preventDefault(); versionPanel.hidden = true; switchTab('instances');
+    event.preventDefault();
+    versionPanel.hidden = true;
+    setVersionCardOpen(true);
+    switchTab('instances');
+    renderInstances();
+    queueMicrotask(() => pages.instances?.querySelector('[data-version-target]')?.focus?.());
   });
   const instances = (() => { try { return parseJSON(storage?.getItem(stateKey)); } catch { return null; } })();
   config.instances = isObject(instances) ? instances : {};
@@ -654,7 +682,13 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     if (disposed) return;
     panel.hidden = false;
     launcher.hidden = true;
-    void checkVersionState(false).then(result => { versionState = result; if (!disposed) renderInstances(); });
+    void checkVersionState(false).then(result => {
+      versionState = result;
+      if (disposed) return;
+      syncVersionIndicators();
+      if (!versionPanel.hidden) refreshVersionPanel();
+      renderInstances();
+    });
     if (config.autoScan !== false) { selectedMessageId = null; selectedBattleText = ''; await scan(); }
   }
   async function openBattleEntry(messageId, battleText = '') {
@@ -954,9 +988,92 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   function versionStatusLabel(state) {
     return state.status === 'worldbook-unmarked' ? '旧版未标注' : state.status === 'worldbook-old' ? '世界书过旧' : state.status === 'script-low' ? '脚本偏低' : state.status === 'abnormal' ? '启用异常' : state.status === 'unavailable' ? '未接入酒馆' : state.update ? '有可用更新' : '匹配';
   }
+  function currentCdnRuntime() {
+    const rt = host?.[CDN_RUNTIME_STATE_PROP];
+    return rt && typeof rt === 'object' ? rt : null;
+  }
+  function currentSourceSummary() {
+    const cdnCfg = loadCdnOverride(storage, { builtinVersion: TAVERN_VERSION });
+    const rt = currentCdnRuntime();
+    if (rt?.pendingReloadToBuiltin) {
+      return {
+        mode: 'pending-builtin',
+        shortLabel: '待刷新回内置',
+        detailText: `已切回内置脚本模式；刷新页面后卸载远端 @${rt.resolvedRef || rt.targetVersion || ''} 并恢复内置版本`,
+        attention: false,
+        hasOverride: false,
+        cdnCfg,
+        rt,
+      };
+    }
+    if (rt?.active) {
+      const refLabel = rt.resolvedRef || rt.targetVersion || TAVERN_VERSION;
+      const repoNote = rt.repo && rt.repo !== DEFAULT_CDN_REPO ? ` · ${rt.repo}` : '';
+      return {
+        mode: 'remote',
+        shortLabel: `云端 @${refLabel}`,
+        detailText: `运行来源：云端热更 v${TAVERN_VERSION} ← @${refLabel}（${rt.mirror || 'jsDelivr'}${repoNote}）`,
+        attention: false,
+        hasOverride: true,
+        cdnCfg,
+        rt,
+      };
+    }
+    if (rt?.mode === 'fallback' || rt?.mode === 'exec_failed') {
+      const refLabel = rt.targetVersion || cdnCfg.targetVersion || '未知';
+      return {
+        mode: 'fallback',
+        shortLabel: '回退内置',
+        detailText: `运行来源：远端 @${refLabel} 加载失败，已自动回退内置 v${TAVERN_VERSION}${rt.error ? `（${rt.error}）` : ''}`,
+        attention: true,
+        hasOverride: Boolean(cdnCfg.enabled || rt),
+        cdnCfg,
+        rt,
+      };
+    }
+    if (cdnCfg.enabled && cdnCfg.targetVersion) {
+      return {
+        mode: 'configured',
+        shortLabel: `覆盖 @${cdnCfg.targetVersion}`,
+        detailText: `运行来源：内置脚本 v${TAVERN_VERSION}（已设远端覆盖 @${cdnCfg.targetVersion} · ${cdnCfg.repo}）`,
+        attention: false,
+        hasOverride: true,
+        cdnCfg,
+        rt,
+      };
+    }
+    return {
+      mode: 'builtin',
+      shortLabel: '内置',
+      detailText: `运行来源：内置脚本 v${TAVERN_VERSION}（默认源 ${cdnCfg.repo || DEFAULT_CDN_REPO}）`,
+      attention: false,
+      hasOverride: false,
+      cdnCfg,
+      rt,
+    };
+  }
+  function syncVersionIndicators() {
+    const src = currentSourceSummary();
+    const attention = Boolean(versionState.attention || src.attention);
+    versionBadge.dataset.attention = String(attention);
+    if (src.mode === 'remote') versionBadge.dataset.cdnMode = 'remote';
+    else delete versionBadge.dataset.cdnMode;
+    versionBadge.title = `${versionStatusLabel(versionState)} · ${src.shortLabel} · 点击查看版本与世界书维护`;
+    drawerMenu.dataset.attention = String(Boolean(attention || warningGroups().pending.length));
+  }
   function renderVersionCard(page, { embedded = false } = {}) {
-    const card = el(doc, 'article', { class: embedded ? 'fated-version-card is-embedded' : 'fated-version-card', 'data-version-card': '' });
-    const check = el(doc, 'button', { type: 'button', class: 'pill-btn' }, '立即检查');
+    const sourceInfo = currentSourceSummary();
+    const { cdnCfg } = sourceInfo;
+    const cardAttention = Boolean(versionState.attention || sourceInfo.attention);
+    const card = el(doc, 'article', {
+      class: embedded ? 'fated-version-card is-embedded' : 'fated-version-card is-collapsible',
+      'data-version-card': '',
+    });
+    if (!embedded) {
+      card.dataset.collapsed = String(!versionCardOpen);
+      if (cardAttention) card.dataset.attention = 'true';
+    }
+    const check = el(doc, 'button', { type: 'button', class: 'pill-btn', 'data-version-check': '' }, '立即检查');
     const lines = el(doc, 'div', { class: 'fated-version-lines' });
     const worldbook = versionState.current?.text ?? '未识别';
     const latestWorldbook = versionState.latestWorldbook?.text ?? '未识别';
@@ -967,40 +1084,336 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     lines.append(el(doc, 'p', {}, `当前脚本 v${TAVERN_VERSION} · 远端最新前端 ${latest}`));
     if (versionState.reasons?.length) lines.append(el(doc, 'p', { class: 'fated-version-reason' }, versionState.reasons.join('；')));
     if (versionState.error) lines.append(el(doc, 'p', { class: 'fated-version-reason' }, `检查失败：${versionState.error}`));
-    on(check, 'click', async () => {
+    on(check, 'click', async event => {
+      event.stopPropagation();
       check.disabled = true;
       versionState = await checkVersionState(true);
+      syncVersionIndicators();
       refreshVersionPanel();
       renderInstances();
     });
     if (embedded) {
+      const srcLine = el(doc, 'p', { class: 'fated-version-source-line', 'data-version-source-status': '' }, sourceInfo.detailText);
+      if (sourceInfo.attention) srcLine.dataset.tone = 'warning';
+      lines.append(srcLine);
       const foot = el(doc, 'div', { class: 'fated-version-popover-foot' });
-      foot.append(check, el(doc, 'a', { href: '#', class: 'fated-version-link' }, '去实例页查看详情 →'));
+      foot.append(check, el(doc, 'a', { href: '#', class: 'fated-version-link' }, '去实例页切换版本 / 更新世界书 →'));
       card.append(lines, foot);
-    } else {
-      const head = el(doc, 'div', { class: 'fated-version-card-head' });
-      const title = el(doc, 'strong', {}, '版本与世界书维护');
-      const badge = el(doc, 'span', { class: 'fated-version-status' }, versionStatusLabel(versionState));
-      if (versionState.attention) badge.dataset.attention = 'true';
-      head.append(title, badge, check);
-      card.append(head, lines);
+      return card;
     }
+
+    const head = el(doc, 'div', {
+      class: 'fated-version-card-head',
+      'data-version-toggle': '',
+      role: 'button',
+      tabindex: '0',
+      'aria-expanded': String(versionCardOpen),
+    });
+    const titleEl = el(doc, 'strong', { class: 'fated-version-title' }, '版本与世界书维护');
+    const badge = el(doc, 'span', { class: 'fated-version-status' }, versionStatusLabel(versionState));
+    if (cardAttention) badge.dataset.attention = 'true';
+    const brief = el(doc, 'span', { class: 'fated-version-brief' }, `v${TAVERN_VERSION}（${sourceInfo.shortLabel}）· 世界书 ${worldbook}`);
+    const chevron = el(doc, 'span', { class: 'fated-version-chevron', 'aria-hidden': 'true' }, '▾');
+    head.append(titleEl, badge, brief, chevron);
+
+    const body = el(doc, 'div', { class: 'fated-version-card-body' });
+    body.hidden = !versionCardOpen;
+    on(body, 'click', event => event.stopPropagation());
+
+    const toggleCard = event => {
+      if (event.target.closest('button, input, a, select, textarea, summary')) return;
+      setVersionCardOpen(!versionCardOpen);
+      card.dataset.collapsed = String(!versionCardOpen);
+      head.setAttribute('aria-expanded', String(versionCardOpen));
+      body.hidden = !versionCardOpen;
+    };
+    on(head, 'click', toggleCard);
+    on(head, 'keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      toggleCard(event);
+    });
+
+    const inspectSec = el(doc, 'div', { class: 'fated-version-section' });
+    const inspectHead = el(doc, 'div', { class: 'fated-version-sec-head' });
+    inspectHead.append(el(doc, 'span', { class: 'fated-version-sec-title' }, '状态检测'), check);
+    inspectSec.append(inspectHead, lines);
+
+    const suggestedVer = (versionState.latestCompatible?.text || versionState.latestFrontend?.text || `v${TAVERN_VERSION}`).replace(/^[vV]/, '');
+    const effectiveRepo = versionDraftRepo || cdnCfg.repo || DEFAULT_CDN_REPO;
+
+    const scriptSec = el(doc, 'div', { class: 'fated-version-section' });
+    const scriptHead = el(doc, 'div', { class: 'fated-version-sec-head' });
+    const scriptChip = el(doc, 'span', {
+      class: 'fated-version-chip',
+      'data-cdn-active': String(sourceInfo.mode === 'remote'),
+    }, sourceInfo.shortLabel);
+    scriptHead.append(el(doc, 'span', { class: 'fated-version-sec-title' }, '脚本版本切换'), scriptChip);
+
+    const scriptControls = el(doc, 'div', { class: 'fated-version-controls' });
+    const verInput = el(doc, 'input', {
+      type: 'text',
+      class: 'fated-version-input',
+      'data-version-target': '',
+      placeholder: `输入版本号，如 ${suggestedVer} / master`,
+      'aria-label': '目标脚本版本号',
+    });
+    verInput.value = versionDraftTarget || (cdnCfg.enabled ? cdnCfg.targetVersion : '');
+    verInput.disabled = versionSwitchBusy;
+    on(verInput, 'input', () => { versionDraftTarget = verInput.value; });
+
+    const applyBtn = el(doc, 'button', {
+      type: 'button',
+      'data-version-apply': '',
+      'data-tone': 'primary',
+    }, versionSwitchBusy ? '拉取中…' : '切换版本');
+    applyBtn.disabled = versionSwitchBusy;
+
+    const resetBtn = el(doc, 'button', {
+      type: 'button',
+      'data-version-reset-builtin': '',
+      title: sourceInfo.hasOverride ? '清除远端覆盖配置并切回内置脚本' : '当前已处于内置脚本模式',
+    }, '切回内置');
+    resetBtn.disabled = versionSwitchBusy || !sourceInfo.hasOverride;
+
+    scriptControls.append(verInput, applyBtn, resetBtn);
+    const sourceStatusEl = el(doc, 'p', { class: 'fated-version-meta', 'data-version-source-status': '' }, sourceInfo.detailText);
+    if (sourceInfo.attention) sourceStatusEl.dataset.tone = 'warning';
+    scriptSec.append(scriptHead, scriptControls, sourceStatusEl);
+    if (versionSwitchNotice?.text) {
+      const msgEl = el(doc, 'p', {
+        class: 'fated-version-feedback',
+        'data-version-switch-status': '',
+        'data-tone': versionSwitchNotice.tone || 'neutral',
+      }, versionSwitchNotice.text);
+      scriptSec.append(msgEl);
+    }
+
+    const wbBackup = loadWorldbookBackup(storage);
+    const wbSec = el(doc, 'div', { class: 'fated-version-section' });
+    const wbHead = el(doc, 'div', { class: 'fated-version-sec-head' });
+    wbHead.append(
+      el(doc, 'span', { class: 'fated-version-sec-title' }, '世界书整本更新'),
+      el(doc, 'span', { class: 'fated-version-chip' }, `当前 ${worldbook}`),
+    );
+    const wbControls = el(doc, 'div', { class: 'fated-version-controls' });
+    const wbInput = el(doc, 'input', {
+      type: 'text',
+      class: 'fated-version-input',
+      'data-worldbook-target': '',
+      placeholder: '留空拉取最新，或填 tag / master',
+      'aria-label': '目标世界书版本',
+    });
+    wbInput.value = worldbookDraftTarget;
+    wbInput.disabled = worldbookBusy;
+    on(wbInput, 'input', () => { worldbookDraftTarget = wbInput.value; });
+
+    const wbApplyBtn = el(doc, 'button', {
+      type: 'button',
+      'data-worldbook-apply': '',
+      'data-tone': 'primary',
+    }, worldbookBusy ? '替换中…' : '拉取整本替换');
+    wbApplyBtn.disabled = worldbookBusy;
+    wbControls.append(wbInput, wbApplyBtn);
+
+    if (wbBackup) {
+      const wbRestoreBtn = el(doc, 'button', {
+        type: 'button',
+        'data-worldbook-restore': '',
+        title: `恢复上次替换前备份的「${wbBackup.bookName}」（${wbBackup.entryCount ?? 0} 条）`,
+      }, '恢复备份');
+      wbRestoreBtn.disabled = worldbookBusy;
+      on(wbRestoreBtn, 'click', async event => {
+        event.stopPropagation();
+        worldbookBusy = true;
+        worldbookNotice = { text: `正在从本地备份恢复「${wbBackup.bookName}」…`, tone: 'neutral' };
+        renderInstances();
+        const res = await restoreWorldbookFromBackup({ host, storage });
+        worldbookBusy = false;
+        worldbookNotice = { text: res.message, tone: res.ok ? 'success' : 'error' };
+        if (res.ok) versionState = await checkVersionState(true);
+        if (!disposed) {
+          syncVersionIndicators();
+          refreshVersionPanel();
+          renderInstances();
+        }
+      });
+      wbControls.append(wbRestoreBtn);
+    }
+
+    const defaultWbHint = wbBackup
+      ? `从 jsDelivr 拉取沙盘战斗世界书整本替换写入酒馆 · 本地已存备份「${wbBackup.bookName}」(${wbBackup.entryCount ?? 0} 条)`
+      : '从 jsDelivr 拉取沙盘战斗世界书整本替换写入酒馆（更新前自动备份原书）';
+    const wbStatusEl = el(doc, 'p', {
+      class: 'fated-version-meta',
+      'data-worldbook-status': '',
+    }, worldbookNotice?.text || defaultWbHint);
+    if (worldbookNotice?.tone) wbStatusEl.dataset.tone = worldbookNotice.tone;
+    wbSec.append(wbHead, wbControls, wbStatusEl);
+
+    const repoBox = el(doc, 'details', { class: 'fated-version-repo-box', 'data-version-repo-details': '' });
+    if (cdnCfg.customRepo || worldbookDraftBookName) repoBox.open = true;
+    const repoSummary = el(doc, 'summary', {}, `高级源设置 · 仓库 ${effectiveRepo}`);
+    const repoGrid = el(doc, 'div', { class: 'fated-version-repo-grid' });
+    const repoRow = el(doc, 'div', { class: 'fated-version-controls' });
+    const repoInput = el(doc, 'input', {
+      type: 'text',
+      class: 'fated-version-input',
+      'data-version-repo': '',
+      placeholder: DEFAULT_CDN_REPO,
+      'aria-label': '自定义 GitHub 仓库 owner/repo',
+    });
+    repoInput.value = effectiveRepo;
+    on(repoInput, 'input', () => {
+      versionDraftRepo = repoInput.value;
+      repoSummary.textContent = `高级源设置 · 仓库 ${repoInput.value.trim() || DEFAULT_CDN_REPO}`;
+    });
+    const repoResetBtn = el(doc, 'button', { type: 'button', 'data-version-repo-reset': '' }, '恢复默认源');
+    on(repoResetBtn, 'click', event => {
+      event.stopPropagation();
+      versionDraftRepo = '';
+      saveCdnOverride(storage, { repo: DEFAULT_CDN_REPO }, { builtinVersion: TAVERN_VERSION });
+      versionSwitchNotice = { text: `已恢复默认仓库源：${DEFAULT_CDN_REPO}`, tone: 'neutral' };
+      renderInstances();
+    });
+    repoRow.append(repoInput, repoResetBtn);
+
+    const bookNameRow = el(doc, 'div', { class: 'fated-version-controls' });
+    const bookNameInput = el(doc, 'input', {
+      type: 'text',
+      class: 'fated-version-input',
+      'data-worldbook-name': '',
+      placeholder: `目标世界书名（留空自动识别，默认：${DEFAULT_WORLDBOOK_NAME}）`,
+      'aria-label': '目标世界书名称',
+    });
+    bookNameInput.value = worldbookDraftBookName;
+    on(bookNameInput, 'input', () => { worldbookDraftBookName = bookNameInput.value; });
+    bookNameRow.append(bookNameInput);
+
+    repoGrid.append(repoRow, bookNameRow);
+    repoBox.append(repoSummary, repoGrid);
+
+    const runScriptSwitch = async () => {
+      if (versionSwitchBusy) return;
+      const targetVal = verInput.value.trim();
+      const repoVal = repoInput.value.trim() || DEFAULT_CDN_REPO;
+      versionDraftTarget = targetVal;
+      versionDraftRepo = repoVal === DEFAULT_CDN_REPO ? '' : repoVal;
+      if (!targetVal) {
+        versionSwitchNotice = { text: '请先输入目标脚本版本号或分支名（如 0.5.7、0.5.5beta 或 master）', tone: 'error' };
+        renderInstances();
+        pages.instances?.querySelector('[data-version-target]')?.focus?.();
+        return;
+      }
+      versionSwitchBusy = true;
+      versionSwitchNotice = { text: `正在从 jsDelivr 多镜像拉取脚本 @${targetVal}…`, tone: 'neutral' };
+      renderInstances();
+      const res = await switchCdnVersion({
+        host,
+        storage,
+        targetVersion: targetVal,
+        repo: repoVal,
+        builtinVersion: TAVERN_VERSION,
+        fetch: options.fetch || host.fetch?.bind(host),
+        executor: options.scriptExecutor || null,
+        remoteTags: versionState.rawTags || [],
+        handover: {
+          wasOpen: !panel.hidden,
+          activeTab: drawerOpen ? activeDrawerTab : null,
+          expandVersionCard: true,
+        },
+      });
+      if (disposed) return;
+      versionSwitchBusy = false;
+      versionSwitchNotice = { text: res.message, tone: res.ok ? 'success' : 'error' };
+      syncVersionIndicators();
+      refreshVersionPanel();
+      renderInstances();
+    };
+
+    on(applyBtn, 'click', event => { event.stopPropagation(); void runScriptSwitch(); });
+    on(verInput, 'keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      void runScriptSwitch();
+    });
+    on(resetBtn, 'click', event => {
+      event.stopPropagation();
+      const res = resetCdnToBuiltin({ host, storage, builtinVersion: TAVERN_VERSION });
+      versionDraftTarget = '';
+      versionSwitchNotice = { text: res.message, tone: 'success' };
+      syncVersionIndicators();
+      refreshVersionPanel();
+      renderInstances();
+    });
+
+    const runWorldbookUpdate = async () => {
+      if (worldbookBusy) return;
+      const wbRef = wbInput.value.trim();
+      const repoVal = repoInput.value.trim() || DEFAULT_CDN_REPO;
+      const bookVal = bookNameInput.value.trim();
+      worldbookDraftTarget = wbRef;
+      worldbookDraftBookName = bookVal;
+      worldbookBusy = true;
+      worldbookNotice = { text: `正在从 jsDelivr 拉取世界书（${wbRef || '最新'}）并备份原书…`, tone: 'neutral' };
+      renderInstances();
+      const res = await fetchAndReplaceWorldbook({
+        host,
+        storage,
+        targetVersion: wbRef,
+        repo: repoVal,
+        bookName: bookVal,
+        fetch: options.fetch || host.fetch?.bind(host),
+        remoteTags: versionState.rawTags || [],
+        onQuotaEvict: () => pruneStoredBattles(storage, activeBattleKey),
+      });
+      worldbookBusy = false;
+      worldbookNotice = { text: res.message, tone: res.ok ? 'success' : 'error' };
+      if (res.ok) versionState = await checkVersionState(true);
+      if (!disposed) {
+        syncVersionIndicators();
+        refreshVersionPanel();
+        renderInstances();
+      }
+    };
+
+    on(wbApplyBtn, 'click', event => { event.stopPropagation(); void runWorldbookUpdate(); });
+    on(wbInput, 'keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      void runWorldbookUpdate();
+    });
+
+    body.append(inspectSec, scriptSec, wbSec, repoBox);
+    card.append(head, body);
     return card;
   }
   async function checkVersionState(force = false) {
     try {
-      const result = await checkVersions({ fetch: options.fetch || host.fetch?.bind(host), storage, force, scriptVersion: `v${TAVERN_VERSION}`, worldbookVersion: 'v0.5.0', host });
-      versionBadge.dataset.attention = String(Boolean(result.attention));
-      versionBadge.title = `${versionStatusLabel(result)} · 点击查看版本与世界书维护`;
+      const cdnCfg = loadCdnOverride(storage, { builtinVersion: TAVERN_VERSION });
+      const result = await checkVersions({
+        fetch: options.fetch || host.fetch?.bind(host),
+        storage,
+        force,
+        scriptVersion: `v${TAVERN_VERSION}`,
+        worldbookVersion: 'v0.5.0',
+        repo: cdnCfg.repo,
+        host,
+      });
+      versionState = result;
+      syncVersionIndicators();
       return result;
     } catch (error) {
       const result = { status: 'unavailable', attention: false, update: false, error: error.message };
-      versionBadge.dataset.attention = 'false';
+      versionState = result;
+      syncVersionIndicators();
       return result;
     }
   }
   function renderInstances() {
-    drawerMenu.dataset.attention = String(Boolean(versionState.attention || warningGroups().pending.length));
+    syncVersionIndicators();
     updateOpeningPreparation();
     diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
     diagnostics.presetWash = currentPresetWashDiagnostics();
@@ -2122,7 +2535,22 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   function dispose() {
     if (disposed) return; disposed = true; stopTerrainNotices?.(); aiController?.abort(); battleObserver?.disconnect(); try { controller?.abort(); } catch (_) {} for (const remove of listeners.splice(0)) { try { remove(); } catch (_) {} } try { gameMount?.unmount?.(); } catch (_) {} root.remove(); try { if (host.__fatedTacticalTavern === api) delete host.__fatedTacticalTavern; } catch (_) {} }
   try { host.__fatedTacticalTavern = api; } catch (_) {}
-  if (options.open) open();
+  syncVersionIndicators();
+  const handover = host?.[CDN_HANDOVER_PROP];
+  if (handover && typeof handover === 'object') {
+    try { delete host[CDN_HANDOVER_PROP]; } catch (_) {}
+    if (handover.expandVersionCard) setVersionCardOpen(true);
+    if (handover.wasOpen) {
+      void open().then(() => {
+        if (!disposed && handover.activeTab) {
+          setDrawerState(true, handover.activeTab);
+          renderInstances();
+        }
+      });
+    }
+  } else if (options.open) {
+    open();
+  }
   return api;
 }
 export const mount = mountTavernOverlay;

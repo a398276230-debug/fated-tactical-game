@@ -77,6 +77,7 @@ import './element_surface_ai_tests.mjs';
 import './element_emergence_converter_tests.mjs';
 import './preset_stripper_tests.mjs';
 import './start_battle_tests.mjs';
+import './version_check_tests.mjs';
 
 
 const boot = (request = 'ruins') => { const a = createGameAPI(); a.createBattle(typeof request === 'string' ? {scenarioId:request, ruleset:'sandbox'} : {...request, ruleset:'sandbox'}); return a; };

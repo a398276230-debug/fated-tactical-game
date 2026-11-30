@@ -434,13 +434,80 @@ export const tavernTheme = `
   border:1px solid var(--line-mid); border-radius:12px; background:var(--card-bg);
   box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .08), 0 6px 18px rgb(0 0 0 / .2);
 }
-.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--topline); opacity:.7; }
-.fated-version-card-head { display:flex; align-items:center; gap:8px; }
-.fated-version-card-head strong { flex:1; color:var(--gold-bright); font-family:var(--font-display); }
-.fated-version-status { padding:2px 9px; border:1px solid var(--line-mid); border-radius:999px; background:rgb(0 0 0 / .22); color:var(--text-soft); font-size:.74em; font-weight:600; }
+.fated-version-card.is-collapsible { padding:0; }
+.fated-version-card[data-attention="true"] { border-color:rgb(var(--gold-rgb) / .42); }
+.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--topline); opacity:.7; pointer-events:none; }
+.fated-version-card-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.fated-version-card.is-collapsible > .fated-version-card-head {
+  padding:11px 14px; cursor:pointer; user-select:none;
+  transition:background-color 150ms ease;
+}
+.fated-version-card.is-collapsible > .fated-version-card-head:focus-visible {
+  outline:2px solid var(--focus); outline-offset:-2px; border-radius:11px;
+}
+@media (hover:hover) and (pointer:fine) {
+  .fated-version-card.is-collapsible > .fated-version-card-head:hover { background:rgb(255 255 255 / .03); }
+}
+.fated-version-title { flex:none; color:var(--gold-bright); font-family:var(--font-display); font-size:.92em; letter-spacing:.03em; white-space:nowrap; }
+.fated-version-status { flex:none; padding:2px 9px; border:1px solid var(--line-mid); border-radius:999px; background:rgb(0 0 0 / .24); color:var(--text-soft); font-size:.73em; font-weight:600; white-space:nowrap; }
 .fated-version-status[data-attention="true"] { border-color:var(--red-line); color:var(--red-text); background:rgba(216, 120, 134, .14); }
-.fated-version-lines p { margin:6px 0 0; color:var(--text-soft); font-size:.82em; }
+.fated-version-brief { flex:1 1 auto; min-width:0; color:var(--text-muted); font-size:.75em; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fated-version-chevron {
+  flex:none; display:inline-flex; align-items:center; justify-content:center;
+  width:18px; height:18px; color:var(--gold-soft); font-size:.82em;
+  transition:transform 180ms cubic-bezier(.22,1,.36,1), color 150ms ease;
+}
+.fated-version-card[data-collapsed="true"] .fated-version-chevron { transform:rotate(-90deg); color:var(--text-muted); }
+.fated-version-card-body { display:flex; flex-direction:column; gap:10px; padding:0 14px 13px; border-top:1px solid var(--line); }
+.fated-version-card-body[hidden] { display:none !important; }
+.fated-version-section { display:flex; flex-direction:column; gap:6px; padding-top:9px; border-top:1px dashed var(--line); min-width:0; }
+.fated-version-section:first-child { border-top:0; padding-top:10px; }
+.fated-version-sec-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+.fated-version-sec-title { color:var(--accent-label); font-size:.79em; font-weight:600; letter-spacing:.02em; }
+.fated-version-chip {
+  padding:1px 8px; border:1px solid var(--line); border-radius:999px;
+  background:rgb(255 255 255 / .04); color:var(--text-muted);
+  font:500 .71em/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;
+  max-width:56%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.fated-version-chip[data-cdn-active="true"] {
+  border-color:rgb(var(--accent-rgb) / .5); background:rgb(var(--accent-rgb) / .14); color:var(--accent-text);
+}
+.fated-version-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+[data-fated-tavern-overlay] .fated-version-controls > input.fated-version-input {
+  flex:1 1 136px; min-width:0; width:auto; min-height:30px; padding:4px 9px; font-size:.8em;
+}
+[data-fated-tavern-overlay] .fated-version-controls > button {
+  flex:0 0 auto; min-height:30px; padding:4px 10px; font-size:.78em; white-space:nowrap;
+}
+.fated-version-lines p { margin:5px 0 0; color:var(--text-soft); font-size:.81em; line-height:1.45; }
+.fated-version-lines p:first-child { margin-top:2px; }
+.fated-version-source-line { color:var(--text-muted) !important; font-size:.77em !important; }
+.fated-version-meta, .fated-version-feedback {
+  margin:0; color:var(--text-muted); font-size:.76em; line-height:1.45; overflow-wrap:anywhere;
+}
+:is(.fated-version-meta, .fated-version-feedback, .fated-version-source-line)[data-tone="success"] { color:var(--ci-success) !important; }
+:is(.fated-version-meta, .fated-version-feedback, .fated-version-source-line)[data-tone="warning"] { color:var(--ci-warning) !important; }
+:is(.fated-version-meta, .fated-version-feedback, .fated-version-source-line)[data-tone="error"] { color:var(--red-text) !important; }
 .fated-version-reason { color:var(--red-text) !important; }
+.fated-version-repo-box {
+  margin-top:2px; padding:7px 10px; border:1px solid var(--line); border-radius:9px;
+  background:rgb(0 0 0 / .2); min-width:0;
+}
+.fated-version-repo-box > summary {
+  cursor:pointer; user-select:none; color:var(--text-muted); font-size:.75em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.fated-version-repo-box[open] > summary { color:var(--accent-label); margin-bottom:7px; }
+.fated-version-repo-grid { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.fated-tavern-version[data-cdn-mode="remote"] { border-color:rgb(var(--accent-rgb) / .52); }
+@media (max-width:440px) {
+  .fated-version-brief { display:none; }
+  .fated-version-card-head .fated-version-title { flex:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .fated-version-chevron { transition:none; }
+}
 .fated-tavern-diagnostics { display:grid; gap:8px; }
 .fated-tavern-diagnostics__group { padding:8px 10px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(255 255 255 / .025); }
 .fated-tavern-diagnostics__title { color:var(--gold); font-weight:700; }

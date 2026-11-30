@@ -131,8 +131,20 @@ export function scopes(host, local = globalThis) {
   return [...result].filter(Boolean);
 }
 
-const JSDELIVR_URL = 'https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game';
-const GITHUB_TAGS_URL = 'https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100';
+const DEFAULT_CHECK_REPO = 'a398276230-debug/fated-tactical-game';
+const JSDELIVR_URL = `https://data.jsdelivr.com/v1/package/gh/${DEFAULT_CHECK_REPO}`;
+const GITHUB_TAGS_URL = `https://api.github.com/repos/${DEFAULT_CHECK_REPO}/tags?per_page=100`;
+
+function packageUrlsForRepo(repo) {
+  const cleaned = String(repo ?? '').trim().replace(/^\/+|\/+$/g, '');
+  if (!cleaned || cleaned === DEFAULT_CHECK_REPO) {
+    return { jsdelivrUrl: JSDELIVR_URL, githubTagsUrl: GITHUB_TAGS_URL };
+  }
+  return {
+    jsdelivrUrl: `https://data.jsdelivr.com/v1/package/gh/${cleaned}`,
+    githubTagsUrl: `https://api.github.com/repos/${cleaned}/tags?per_page=100`,
+  };
+}
 
 export function extractVersionTags(payload) {
   const pick = item => (typeof item === 'string' ? item : (item?.name ?? item?.tag_name ?? item?.version ?? ''));
@@ -155,22 +167,23 @@ async function fetchJSON(fetchImpl, url) {
   return response.json();
 }
 
-export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, host, readWorldbook = hostWorldbookEntries } = {}) {
+export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
   const store = storage ?? null;
   let cached = null;
   try { cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? 'null'); } catch (_) {}
-  if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS) return { ...cached.result, cached: true };
+  if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS && (!repo || cached?.repo === repo)) return { ...cached.result, cached: true };
+  const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
   let tags = [], source = 'jsdelivr', error = null;
   let primaryError = null;
   try {
-    const data = await fetchJSON(fetchImpl, JSDELIVR_URL);
+    const data = await fetchJSON(fetchImpl, jsdelivrUrl);
     tags = extractVersionTags(data);
     if (!formalVersions(tags).length) throw new Error('jsDelivr 未返回有效语义化版本');
   } catch (cause) {
     primaryError = String(cause?.message ?? cause);
     source = 'github';
     try {
-      const data = await fetchJSON(fetchImpl, GITHUB_TAGS_URL);
+      const data = await fetchJSON(fetchImpl, githubTagsUrl);
       tags = extractVersionTags(data);
       error = null;
     } catch (fallback) {
@@ -181,7 +194,7 @@ export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, stora
   const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
   const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
   const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
-  const result = { ...state, info, source, error, worldbookState, checkedAt: now };
-  try { store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, result })); } catch (_) {}
+  const result = { ...state, info, rawTags: tags, source, error, worldbookState, checkedAt: now };
+  try { store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result })); } catch (_) {}
   return result;
 }
