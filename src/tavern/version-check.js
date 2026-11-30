@@ -41,27 +41,42 @@ export function deriveReleaseInfo(tags, scriptVersion, worldbookVersion) {
 }
 
 function versionFromEntry(entry) {
-  const text = [entry?.comment, entry?.name, entry?.title, entry?.content].filter(Boolean).join('\n');
-  const match = text.match(/(?:@version\s+|(?:沙盘战斗|世界书)[^\n]*?)(v?\d+\.\d+\.\d+)/i) || text.match(/v?\d+\.\d+\.\d+/i);
-  return parseVersion(match?.[1] ?? match?.[0]);
+  for (const field of [entry.comment, entry.name, entry.title, entry.content]) {
+    const match = String(field ?? '').match(/(?:@version\s+|\[版本信息\]\s*[:：]?\s*)(v?\d+\.\d+\.\d+)(?![\w.+-])/i);
+    if (match) return parseVersion(match[1]);
+  }
+  return null;
 }
 function entriesFrom(value) {
   if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.entries)) return value.entries;
+  if (value?.entries && typeof value.entries === 'object') return Object.values(value.entries);
   if (Array.isArray(value?.items)) return value.items;
   return value && typeof value === 'object' ? Object.values(value) : [];
 }
 
 export function inspectWorldbook(entries, expectedPrefix = '[沙盘战斗]') {
-  const all = entriesFrom(entries).filter(Boolean);
-  const core = all.filter(entry => String(entry.comment ?? entry.name ?? entry.title ?? '').includes(expectedPrefix));
+  const label = entry => String(entry.comment ?? entry.name ?? entry.title ?? '').trimStart();
+  const core = entriesFrom(entries).filter(entry => entry && (label(entry).startsWith(expectedPrefix) || label(entry).startsWith('[扩展]' + expectedPrefix)));
   const enabled = core.filter(entry => entry.disable !== true && entry.enabled !== false);
-  const versions = core.map(versionFromEntry).filter(Boolean);
-  const uniqueVersions = [...new Map(versions.map(version => [version.text, version])).values()];
-  const current = uniqueVersions.sort(compareVersions).at(-1) ?? null;
-  const hasDisabled = core.some(entry => entry.disable === true || entry.enabled === false);
-  const hasConflict = new Set(enabled.map(versionFromEntry).filter(Boolean).map(version => version.text)).size > 1;
-  return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0, hasCore: core.length > 0, hasUnversionedCore: core.length > 0 && versions.length === 0 };
+  const versions = formalVersions(enabled.map(entry => versionFromEntry(entry)?.text));
+  return { entries: core, enabled, versions, current: versions.at(-1) ?? null, hasDisabled: enabled.length !== core.length,
+    independent: enabled.some(entry => label(entry).startsWith(expectedPrefix) && versionFromEntry(entry)),
+    hasConflict: versions.length > 1, usable: enabled.length > 0, hasCore: core.length > 0,
+    hasUnversionedCore: core.length > 0 && !core.some(versionFromEntry) };
+}
+
+function inspectActiveBooks(scan) {
+  const books = (scan.books ?? [{ name: '', entries: scan.entries }]).map(book => ({ name: book.name, ...inspectWorldbook(book.entries) }));
+  const relevant = books.filter(book => book.hasCore);
+  // Only an enabled independent marker identifies an active, versioned installation.
+  const independent = relevant.filter(book => book.independent);
+  const selected = independent.length ? independent : relevant;
+  const versions = formalVersions(relevant.flatMap(book => book.versions.map(v => v.text)));
+  return { interfaceAvailable: scan.interfaceAvailable, scannedBooks: scan.names ?? books.map(b => b.name).filter(Boolean),
+    matchedBooks: selected.map(b => b.name).filter(Boolean), readErrors: scan.readErrors ?? [], current: versions.at(-1) ?? null,
+    usable: selected.some(b => b.usable), hasCore: relevant.length > 0,
+    hasDisabled: selected.some(b => b.hasDisabled), hasConflict: versions.length > 1,
+    hasUnversionedCore: relevant.length > 0 && relevant.every(b => b.hasUnversionedCore) };
 }
 
 export function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
@@ -71,8 +86,14 @@ export function assessVersionState(info, worldbookState, { scriptVersion, worldb
   const reasons = [];
   let status = 'matched';
   if (!worldbookState?.interfaceAvailable) status = 'unavailable';
-  else if (worldbookState.hasUnversionedCore) { status = 'worldbook-unmarked'; reasons.push('已找到沙盘战斗核心条目，但世界书没有版本标记，建议更新至 v0.5.0'); }
-  else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) { status = 'abnormal'; reasons.push('世界书核心条目未完整启用或存在多套版本冲突'); }
+  else if (worldbookState.readErrors?.length) { status = 'abnormal'; reasons.push('未能完整读取：' + worldbookState.readErrors.map(e => e.name + '（' + e.error + '）').join('、')); }
+  else if (worldbookState.hasUnversionedCore) { status = 'worldbook-unmarked'; reasons.push('仅找到无版本标记的沙盘条目；请确认独立的沙盘战斗世界书已激活且包含版本标记'); }
+  else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) {
+    status = 'abnormal';
+    if (!worldbookState.hasCore) reasons.push('已扫描的世界书中没有沙盘核心条目，请确认沙盘战斗世界书已激活');
+    if (worldbookState.hasDisabled) reasons.push('沙盘世界书内有未启用的核心条目');
+    if (worldbookState.hasConflict) reasons.push('已启用的沙盘版本标记存在多个不同版本');
+  }
   else if (current && script && compareVersions(current, script) > 0) { status = 'script-low'; reasons.push(`脚本版本偏低，请更新/切换脚本至 v${current.major}.${current.minor}.x`); }
   else if (current && expected && compareVersions(current, expected) < 0) { status = 'worldbook-old'; reasons.push(`世界书过旧，建议更新世界书至 ${expected.text}`); }
   const latestCompatible = info?.compatibleFrontend ?? null;
@@ -88,45 +109,39 @@ function worldbookNames(value) {
 }
 
 export async function hostWorldbookEntries(host, { hostScopes = scopes } = {}) {
-  const names = [];
-  const entries = [];
+  const names = new Set(), books = [], readErrors = [];
   const scopesForHost = hostScopes(host);
   for (const scope of scopesForHost) {
-    for (const name of ['getChatWorldbookName', 'getChatWorldbookNames', 'getCharWorldbookNames', 'getGlobalWorldbookNames']) {
-      try { names.push(...worldbookNames(await scope?.[name]?.(name === 'getChatWorldbookName' || name === 'getCharWorldbookNames' ? 'current' : undefined))); } catch (_) {}
-    }
-  }
-  const uniqueNames = [...new Set(names.map(String).filter(Boolean))];
-  for (const bookName of uniqueNames) {
-    let loaded = false;
-    for (const scope of scopesForHost) {
-      for (const name of ['getWorldbook', 'getLorebookEntries']) {
-        try {
-          const result = await scope?.[name]?.(bookName);
-          if (result != null) {
-            entries.push(...entriesFrom(result));
-            loaded = true;
-          }
-          if (loaded) break;
-        } catch (_) {}
-      }
-      if (loaded) break;
+    for (const method of ['getChatWorldbookName', 'getChatWorldbookNames', 'getCharWorldbookNames', 'getGlobalWorldbookNames']) {
       try {
-        const context = await scope?.SillyTavern?.getContext?.();
-        const result = await context?.loadWorldInfo?.(bookName);
-        if (result != null) {
-          entries.push(...entriesFrom(result));
-          loaded = true;
-        }
+        const result = method === 'getGlobalWorldbookNames' ? await scope?.[method]?.() : await scope?.[method]?.('current');
+        for (const name of worldbookNames(result)) if (name) names.add(name);
       } catch (_) {}
-      if (loaded) break;
     }
   }
-  return { interfaceAvailable: uniqueNames.length > 0 || entries.length > 0, names: uniqueNames, entries };
+  for (const name of names) {
+    let entries;
+    const errors = new Set();
+    for (const scope of scopesForHost) {
+      for (const read of [() => scope?.getWorldbook?.(name), () => scope?.getLorebookEntries?.(name), async () => (await scope?.SillyTavern?.getContext?.())?.loadWorldInfo?.(name)]) {
+        try {
+          const value = await read();
+          if (value != null) { entries = entriesFrom(value); break; }
+        } catch (error) { errors.add(String(error?.message ?? error)); }
+      }
+      if (entries) break;
+    }
+    if (entries) books.push({ name, entries });
+    else readErrors.push({ name, error: [...errors].join('; ') || '无可用读取接口或未返回内容' });
+  }
+  return { interfaceAvailable: names.size > 0, names: [...names], entries: books.flatMap(b => b.entries), books, readErrors };
 }
 
 export function scopes(host, local = globalThis) {
   const result = new Set([local, host]);
+  for (const scope of [...result]) for (const key of ['parent', 'top']) {
+    try { if (scope?.[key]) result.add(scope[key]); } catch (_) {}
+  }
   for (const scope of [...result]) { try { if (scope?.TavernHelper) result.add(scope.TavernHelper); } catch (_) {} }
   return [...result].filter(Boolean);
 }
@@ -171,27 +186,29 @@ export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, stora
   const store = storage ?? null;
   let cached = null;
   try { cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? 'null'); } catch (_) {}
-  if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS && (!repo || cached?.repo === repo)) return { ...cached.result, cached: true };
-  const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
-  let tags = [], source;
-  const failures = [];
-  for (const [provider, url] of [['github', githubTagsUrl], ['jsdelivr', jsdelivrUrl]]) {
-    source = provider;
-    try {
-      const candidates = extractVersionTags(await fetchJSON(fetchImpl, url));
-      if (!formalVersions(candidates).length) throw new Error('未返回有效语义化版本');
-      tags = candidates;
-      break;
-    } catch (cause) {
-      failures.push(`${provider}: ${cause?.message ?? cause}`);
+  const useCache = !force && cached?.repo === (repo || DEFAULT_CHECK_REPO) && Array.isArray(cached.result?.rawTags) && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS;
+  let remote = cached?.result;
+  if (!useCache) {
+    const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
+    const failures = [];
+    for (const [source, url] of [['github', githubTagsUrl], ['jsdelivr', jsdelivrUrl]]) {
+      try {
+        const rawTags = extractVersionTags(await fetchJSON(fetchImpl, url));
+        if (!formalVersions(rawTags).length) throw new Error('未返回有效语义化版本');
+        remote = { rawTags, source, error: null };
+        break;
+      } catch (cause) {
+        failures.push(source + ': ' + (cause?.message ?? cause));
+        remote = { rawTags: [], source, error: failures.join('; ') };
+      }
     }
+    try { store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result: remote })); } catch (_) {}
   }
-  const error = tags.length ? null : failures.join('; ');
+  const { rawTags: tags, source, error } = remote;
+
   const worldbook = await readWorldbook(host);
-  const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
+  const worldbookState = inspectActiveBooks(worldbook);
   const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
   const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
-  const result = { ...state, info, rawTags: tags, source, error, worldbookState, checkedAt: now };
-  try { store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result })); } catch (_) {}
-  return result;
+  return { ...state, info, cached: Boolean(useCache), rawTags: tags, source, error, worldbookState, checkedAt: now };
 }

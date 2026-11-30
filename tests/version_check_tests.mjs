@@ -13,6 +13,7 @@ import {
   checkVersions,
   compareVersions,
   deriveReleaseInfo,
+  hostWorldbookEntries,
   inspectWorldbook,
   latestVersion,
   loadCdnOverride,
@@ -22,6 +23,7 @@ import {
   resetCdnToBuiltin,
   sameCdnVersion,
   saveCdnOverride,
+  scopes,
   switchCdnVersion,
 } from '../src/tavern/version-switch.js';
 import { mountTavernOverlay } from '../src/tavern/overlay.js';
@@ -332,25 +334,75 @@ test('release derivation selects latest frontend, worldbook and compatible branc
   assert.equal(info.compatibleFrontend.text, 'v0.5.7');
 });
 
-test('GitHub tags are preferred, success skips jsDelivr, and cache cooldown skips fetch', async () => {
+test('GitHub tags are preferred, success skips jsDelivr, and cache cooldown caches only remote tags while reassessing local worldbooks', async () => {
   const storage = makeMemoryStorage();
   const calls = [];
+  let readCalls = 0;
   const fetch = async url => {
     calls.push(url);
     assert.equal(new URL(url).hostname, 'api.github.com');
     return { ok: true, json: async () => [{ name: '0.5.9' }, { name: '0.5.7beta' }] };
   };
-  const first = await checkVersions({ fetch, storage, now: 1000, scriptVersion: packageVersion, worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }) });
+  const first = await checkVersions({
+    fetch,
+    storage,
+    now: 1000,
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    readWorldbook: () => {
+      readCalls++;
+      return {
+        interfaceAvailable: true,
+        names: ['沙盘战斗世界书'],
+        entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }],
+      };
+    },
+  });
   assert.equal(first.source, 'github');
   assert.equal(first.error, null);
   assert.equal(first.latestFrontend.text, 'v0.5.9');
+  assert.equal(first.status, 'matched');
+  assert.equal(first.current?.text, 'v0.5.0');
   assert.equal(calls.length, 1);
+  assert.equal(readCalls, 1);
   assert.equal(calls.some(u => u.includes('data.jsdelivr.com')), false);
-  const second = await checkVersions({ fetch, storage, now: 1001, scriptVersion: packageVersion, worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: [] }) });
+
+  const second = await checkVersions({
+    fetch,
+    storage,
+    now: 1001,
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    readWorldbook: () => {
+      readCalls++;
+      return {
+        interfaceAvailable: true,
+        names: ['空世界书'],
+        entries: [],
+      };
+    },
+  });
   assert.equal(second.cached, true);
   assert.equal(calls.length, 1);
-  await checkVersions({ fetch, storage, force: true, now: 1002, scriptVersion: packageVersion, worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: [] }) });
+  assert.equal(readCalls, 2);
+  assert.equal(second.latestFrontend?.text, 'v0.5.9');
+  assert.equal(second.status, 'abnormal');
+  assert.equal(second.current, null);
+
+  await checkVersions({
+    fetch,
+    storage,
+    force: true,
+    now: 1002,
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    readWorldbook: () => {
+      readCalls++;
+      return { interfaceAvailable: true, names: [], entries: [] };
+    },
+  });
   assert.equal(calls.length, 2);
+  assert.equal(readCalls, 3);
 });
 
 test('GitHub rate limits, timeouts and invalid tags fall back to jsDelivr without a stale error', async () => {
@@ -429,6 +481,298 @@ test('external worldbook has 15 entries and an inert version marker', () => {
   assert.deepEqual(metadata.key, []);
   assert.equal(metadata.content, '<%# @version v0.5.0 | 命定战术沙盘配套世界书基准版本（本条目默认不触发不注入；EJS 注释确保即使误开常驻也输出零字符） %>');
 
+});
+
+test('disabled legacy entries in main book plus actual external 15-entry independent book are matched', async () => {
+  const externalBook = JSON.parse(fs.readFileSync(externalWorldbookPath, 'utf8'));
+  const mainBookEntries = [
+    { comment: '[沙盘战斗][核心]', disable: true, enabled: false, content: '旧版已禁用核心条目' },
+    { comment: '[沙盘战斗][战斗协议]', disable: true, enabled: false, content: '旧版已禁用协议' },
+    { comment: '[沙盘战斗][版本信息] v0.4.0', disable: true, enabled: false, content: '<%# @version v0.4.0 %>' },
+    { comment: '主世界书设定', disable: false, enabled: true, content: '世界观背景设定 1.2.3' },
+  ];
+  const host = {
+    TavernHelper: {
+      getCharWorldbookNames: async () => ({ primary: '命定主世界书', additional: [] }),
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书'],
+      getWorldbook: async name => {
+        if (name === '命定主世界书') return mainBookEntries;
+        if (name === '沙盘战斗世界书') return externalBook;
+        return null;
+      },
+    },
+  };
+  const result = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host,
+  });
+  assert.equal(result.status, 'matched');
+  assert.equal(result.current?.text, 'v0.5.0');
+  assert.equal(result.worldbookState.usable, true);
+  assert.equal(result.worldbookState.hasDisabled, false);
+  assert.equal(result.worldbookState.hasConflict, false);
+  assert.equal(result.worldbookState.hasUnversionedCore, false);
+  assert.deepEqual(result.worldbookState.readErrors, []);
+  assert.equal(Array.isArray(result.worldbookState.scannedBooks), true);
+  assert.equal(result.worldbookState.scannedBooks.every(name => typeof name === 'string'), true);
+  assert.deepEqual(result.worldbookState.scannedBooks, ['命定主世界书', '沙盘战斗世界书']);
+  assert.equal(Array.isArray(result.worldbookState.matchedBooks), true);
+  assert.equal(result.worldbookState.matchedBooks.every(name => typeof name === 'string'), true);
+  assert.deepEqual(result.worldbookState.matchedBooks, ['沙盘战斗世界书']);
+});
+
+test('disabled entry inside independent worldbook is reported as abnormal', async () => {
+  const externalBook = JSON.parse(fs.readFileSync(externalWorldbookPath, 'utf8'));
+  const partialDisabled = structuredClone(externalBook);
+  const firstEntryKey = Object.keys(partialDisabled.entries).find(k => k !== '999999');
+  partialDisabled.entries[firstEntryKey].disable = true;
+
+  const hostPartial = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书'],
+      getWorldbook: async () => partialDisabled,
+    },
+  };
+  const partialRes = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host: hostPartial,
+  });
+  assert.equal(partialRes.status, 'abnormal');
+  assert.equal(partialRes.worldbookState.hasDisabled, true);
+  assert.deepEqual(partialRes.worldbookState.scannedBooks, ['沙盘战斗世界书']);
+  assert.deepEqual(partialRes.worldbookState.matchedBooks, ['沙盘战斗世界书']);
+
+  const allDisabled = structuredClone(externalBook);
+  for (const entry of Object.values(allDisabled.entries)) entry.disable = true;
+  const hostAllDisabled = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书'],
+      getWorldbook: async () => allDisabled,
+    },
+  };
+  const allDisabledRes = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host: hostAllDisabled,
+  });
+  assert.equal(allDisabledRes.status, 'abnormal');
+  assert.equal(allDisabledRes.worldbookState.usable, false);
+  assert.deepEqual(allDisabledRes.worldbookState.scannedBooks, ['沙盘战斗世界书']);
+  assert.deepEqual(allDisabledRes.worldbookState.matchedBooks, ['沙盘战斗世界书']);
+});
+
+test('disabled version marker does not cause conflict or override enabled version', async () => {
+  const inspected = inspectWorldbook([
+    { comment: '[沙盘战斗][版本信息] v0.4.0', disable: true, content: '<%# @version v0.4.0 %>' },
+    { comment: '[沙盘战斗][版本信息] v0.6.0', disable: true, content: '<%# @version v0.6.0 %>' },
+    { comment: '[沙盘战斗][版本信息] v0.5.0', disable: false, content: '<%# @version v0.5.0 %>' },
+  ]);
+  assert.equal(inspected.hasConflict, false);
+  assert.equal(inspected.current?.text, 'v0.5.0');
+
+  const host = {
+    TavernHelper: {
+      getCharWorldbookNames: async () => ({ primary: '旧版残留书', additional: [] }),
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书'],
+      getWorldbook: async name => (
+        name === '旧版残留书'
+          ? [{ comment: '[沙盘战斗][版本信息] v0.6.0', disable: true, content: '<%# @version v0.6.0 %>' }]
+          : [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false, content: '<%# @version v0.5.0 %>' }]
+      ),
+    },
+  };
+  const res = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host,
+  });
+  assert.equal(res.status, 'matched');
+  assert.equal(res.current?.text, 'v0.5.0');
+  assert.equal(res.worldbookState.hasConflict, false);
+});
+
+test('unrelated prose numbers and prerelease tags are not parsed as worldbook versions', () => {
+  const proseOnly = inspectWorldbook([
+    { comment: '[沙盘战斗][战斗协议]', disable: false, content: '本规则遵循协议 1.2.3 与示例 v9.8.7，不代表版本标记。' },
+    { comment: '[沙盘战斗][版本信息] v0.5.5beta', disable: false, content: '<%# @version v0.6.0-rc.1 %>' },
+    { comment: '[沙盘战斗][测试条目]', disable: false, content: '@version v0.7.0-beta.2 测试预览' },
+  ]);
+  assert.equal(proseOnly.current, null);
+  assert.equal(proseOnly.hasUnversionedCore, true);
+  assert.equal(proseOnly.hasConflict, false);
+
+  const mixed = inspectWorldbook([
+    { comment: '[沙盘战斗][战斗协议]', disable: false, content: '条款 9.9.9 与示例 v8.8.8 说明' },
+    { comment: '[沙盘战斗][版本信息] v0.6.0beta', disable: false, content: '<%# @version v0.6.0-beta.1 %>' },
+    { comment: '[沙盘战斗][版本信息] v0.5.0', disable: false, content: '<%# @version v0.5.0 %>' },
+  ]);
+  assert.equal(mixed.current?.text, 'v0.5.0');
+  assert.equal(mixed.hasConflict, false);
+  assert.equal(mixed.hasUnversionedCore, false);
+});
+
+test('unversioned tactical extension book alongside versioned core book stays matched, and extension-only is worldbook-unmarked', async () => {
+  const externalBook = JSON.parse(fs.readFileSync(externalWorldbookPath, 'utf8'));
+  const extensionEntries = [{ comment: '[扩展][沙盘战斗][自定义法术扩展]', disable: false, content: '扩展法术说明' }];
+  const host = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书', '沙盘自定义扩展'],
+      getWorldbook: async name => {
+        if (name === '沙盘战斗世界书') return externalBook;
+        if (name === '沙盘自定义扩展') return extensionEntries;
+        return null;
+      },
+    },
+  };
+  const res = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host,
+  });
+  assert.equal(res.status, 'matched');
+  assert.equal(res.current?.text, 'v0.5.0');
+  assert.equal(res.worldbookState.hasUnversionedCore, false);
+  assert.equal(res.worldbookState.hasConflict, false);
+  assert.deepEqual(res.worldbookState.scannedBooks, ['沙盘战斗世界书', '沙盘自定义扩展']);
+  assert.equal(res.worldbookState.matchedBooks.includes('沙盘战斗世界书'), true);
+
+  const extOnlyHost = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['沙盘自定义扩展'],
+      getWorldbook: async () => extensionEntries,
+    },
+  };
+  const extOnlyRes = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host: extOnlyHost,
+  });
+  assert.equal(extOnlyRes.status, 'worldbook-unmarked');
+  assert.equal(extOnlyRes.worldbookState.hasUnversionedCore, true);
+  assert.deepEqual(extOnlyRes.worldbookState.scannedBooks, ['沙盘自定义扩展']);
+  assert.deepEqual(extOnlyRes.worldbookState.matchedBooks, ['沙盘自定义扩展']);
+});
+
+test('native SillyTavern worldbook object maps are unpacked by inspectWorldbook and hostWorldbookEntries', async () => {
+  const nativeWorldbook = JSON.parse(fs.readFileSync(externalWorldbookPath, 'utf8'));
+  const inspected = inspectWorldbook(nativeWorldbook);
+  assert.equal(inspected.entries.length, 15);
+  assert.equal(inspected.current?.text, 'v0.5.0');
+  assert.equal(inspected.usable, true);
+
+  const host = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书'],
+    },
+    SillyTavern: {
+      getContext: () => ({
+        loadWorldInfo: async name => (name === '沙盘战斗世界书' ? nativeWorldbook : null),
+      }),
+    },
+  };
+  const loaded = await hostWorldbookEntries(host);
+  assert.equal(loaded.interfaceAvailable, true);
+  assert.equal(loaded.entries.length, 15);
+  assert.equal(inspectWorldbook(loaded.entries).current?.text, 'v0.5.0');
+});
+
+test('hostWorldbookEntries and scopes traverse parent/top scopes and tolerate cross-origin SecurityError', async () => {
+  const crossOrigin = new Proxy({}, {
+    get() {
+      throw new DOMException('Blocked a frame with origin from accessing a cross-origin frame.', 'SecurityError');
+    },
+  });
+  const topScope = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['顶层沙盘世界书'],
+      getWorldbook: async () => [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }],
+    },
+  };
+  const hostViaTop = { parent: crossOrigin, top: topScope };
+  assert.equal(scopes(hostViaTop, {}).includes(topScope.TavernHelper), true);
+  const fromTop = await hostWorldbookEntries(hostViaTop);
+  assert.equal(fromTop.interfaceAvailable, true);
+  assert.deepEqual(fromTop.names, ['顶层沙盘世界书']);
+  assert.equal(inspectWorldbook(fromTop.entries).current?.text, 'v0.5.0');
+
+  const parentScope = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['父级沙盘世界书'],
+      getWorldbook: async () => [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }],
+    },
+  };
+  const hostViaParent = { parent: parentScope };
+  Object.defineProperty(hostViaParent, 'top', {
+    get() {
+      throw new DOMException('Blocked a frame with origin from accessing a cross-origin frame.', 'SecurityError');
+    },
+  });
+  assert.equal(scopes(hostViaParent, {}).includes(parentScope.TavernHelper), true);
+  const fromParent = await hostWorldbookEntries(hostViaParent);
+  assert.equal(fromParent.interfaceAvailable, true);
+  assert.deepEqual(fromParent.names, ['父级沙盘世界书']);
+  assert.equal(inspectWorldbook(fromParent.entries).current?.text, 'v0.5.0');
+});
+
+test('hostWorldbookEntries passes current to plural chat/char getters and zero arguments to global getter', async () => {
+  const argLog = {};
+  const host = {
+    TavernHelper: {
+      getChatWorldbookName: async (...args) => { argLog.getChatWorldbookName = args; return 'chat-single'; },
+      getChatWorldbookNames: async (...args) => { argLog.getChatWorldbookNames = args; return ['chat-plural']; },
+      getCharWorldbookNames: async (...args) => { argLog.getCharWorldbookNames = args; return { primary: 'char-book', additional: [] }; },
+      getGlobalWorldbookNames: async (...args) => { argLog.getGlobalWorldbookNames = args; return ['global-book']; },
+      getWorldbook: async () => [],
+    },
+  };
+  const res = await hostWorldbookEntries(host);
+  assert.deepEqual(argLog.getChatWorldbookName, ['current']);
+  assert.deepEqual(argLog.getChatWorldbookNames, ['current']);
+  assert.deepEqual(argLog.getCharWorldbookNames, ['current']);
+  assert.deepEqual(argLog.getGlobalWorldbookNames, []);
+  assert.deepEqual(res.names, ['chat-single', 'chat-plural', 'char-book', 'global-book']);
+});
+
+test('hostWorldbookEntries and checkVersions record readErrors without aborting other books', async () => {
+  const host = {
+    TavernHelper: {
+      getGlobalWorldbookNames: async () => ['broken-book', '沙盘战斗世界书'],
+      getWorldbook: async name => {
+        if (name === 'broken-book') throw new Error('disk read failed');
+        if (name === '沙盘战斗世界书') {
+          return [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }];
+        }
+        return null;
+      },
+    },
+  };
+  const loaded = await hostWorldbookEntries(host);
+  assert.equal(Array.isArray(loaded.readErrors), true);
+  assert.ok(loaded.readErrors.length >= 1, 'expected at least one readError');
+  assert.ok(
+    loaded.readErrors.some(item => String(typeof item === 'string' ? item : JSON.stringify(item)).includes('broken-book')),
+    'readErrors should reference the failing book name',
+  );
+
+  const res = await checkVersions({
+    fetch: async () => ({ ok: true, json: async () => [{ name: packageVersion }] }),
+    scriptVersion: packageVersion,
+    worldbookVersion: 'v0.5.0',
+    host,
+  });
+  assert.equal(Array.isArray(res.worldbookState.readErrors), true);
+  assert.ok(res.worldbookState.readErrors.length >= 1);
+  assert.equal(res.current?.text, 'v0.5.0');
+  assert.deepEqual(res.worldbookState.scannedBooks, ['broken-book', '沙盘战斗世界书']);
+  assert.deepEqual(res.worldbookState.matchedBooks, ['沙盘战斗世界书']);
 });
 
 test('ref/repo normalization handles v-prefixed, bare semver, beta tags, branches, and script bundle paths', () => {
@@ -659,6 +1003,9 @@ test('DOM: collapsible version card toggles cleanly, inner buttons do not collap
   assert.equal(getCard().dataset.collapsed, 'false');
 
   assert.equal(getCard().querySelector('.fated-version-status').textContent, '世界书过旧');
+  const cardBody = getCard().querySelector('.fated-version-card-body');
+  assert.equal(cardBody.hidden, false);
+  assert.match(cardBody.textContent, /沙盘战斗世界书/);
   assert.equal(getCard().querySelectorAll('.fated-version-section').length, 2);
 
   // Execute script version switch via UI input + apply button (with non-disposing mock executor)
