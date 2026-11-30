@@ -297,9 +297,12 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   const title = el(doc, 'strong', {}, '命定战术沙盘');
   const versionBadge = el(doc, 'button', { type: 'button', class: 'fated-tavern-version', title: '版本与世界书维护', 'aria-label': '版本与世界书维护' }, `v${TAVERN_VERSION}`);
   headerBrand.append(brandMark, title, versionBadge);
-  const themeButton = el(doc, 'button', { type: 'button', class: 'fated-tavern-theme', title: '切换主题', 'aria-label': '切换主题' }, `◐ ${THEMES[initialTheme]}`);
-  const settingsQuickBtn = el(doc, 'button', { type: 'button', class: 'fated-header-settings', 'data-open-api-drawer': '', title: '打开战斗选项与 API 设置', 'aria-label': '战斗选项' }, '⚙ 战斗选项');
-  const drawerMenu = el(doc, 'button', { type: 'button', class: 'fated-drawer-menu', 'data-drawer-menu': '', 'aria-expanded': 'false', title: '打开控制台抽屉', 'aria-label': '打开控制台抽屉' }, '☰ 控制台');
+  const themeButton = el(doc, 'button', { type: 'button', class: 'fated-tavern-theme', title: `切换主题（${THEMES[initialTheme]}）`, 'aria-label': '切换主题' });
+  themeButton.append(el(doc, 'span', { class: 'fated-tool-icon', 'aria-hidden': 'true' }, '◐'), el(doc, 'span', { class: 'fated-tool-label' }, ` ${THEMES[initialTheme]}`));
+  const settingsQuickBtn = el(doc, 'button', { type: 'button', class: 'fated-header-settings', 'data-open-api-drawer': '', title: '打开战斗选项与 API 设置', 'aria-label': '战斗选项' });
+  settingsQuickBtn.append(el(doc, 'span', { class: 'fated-tool-icon', 'aria-hidden': 'true' }, '⚙'), el(doc, 'span', { class: 'fated-tool-label' }, ' 战斗选项'));
+  const drawerMenu = el(doc, 'button', { type: 'button', class: 'fated-drawer-menu', 'data-drawer-menu': '', 'aria-expanded': 'false', title: '打开控制台抽屉', 'aria-label': '打开控制台抽屉' });
+  drawerMenu.append(el(doc, 'span', { class: 'fated-tool-icon', 'aria-hidden': 'true' }, '☰'), el(doc, 'span', { class: 'fated-tool-label' }, ' 控制台'));
   const headerDivider = el(doc, 'span', { class: 'fated-header-divider', 'aria-hidden': 'true' });
   const fullscreen = el(doc, 'button', { type: 'button', class: 'fated-tavern-fullscreen', title: '全屏', 'aria-label': '全屏' }, '□');
   const minimize = el(doc, 'button', { type: 'button', class: 'fated-header-win', title: '最小化', 'aria-label': '最小化' }, '−');
@@ -524,7 +527,8 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   const applyTheme = theme => {
     if (!['amethyst', 'night-gold', 'frost-silver'].includes(theme)) return;
     root.dataset.dlcTheme = theme;
-    themeButton.textContent = `◐ ${THEMES[theme]}`;
+    themeButton.title = `切换主题（${THEMES[theme]}）`;
+    themeButton.replaceChildren(el(doc, 'span', { class: 'fated-tool-icon', 'aria-hidden': 'true' }, '◐'), el(doc, 'span', { class: 'fated-tool-label' }, ` ${THEMES[theme]}`));
     for (const select of root.querySelectorAll('[data-fated-theme-select]')) select.value = theme;
     for (const swatch of root.querySelectorAll('.settings-theme-previews [data-theme]')) {
       const active = swatch.dataset.theme === theme;
@@ -2133,7 +2137,17 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const initialStatus = '打开此页会自动侦测当前聊天。';
     const status = el(doc, 'div', { class: 'fated-status', 'data-status': '', title: initialStatus }, initialStatus); page.append(status);
     const mountTarget = el(doc, 'div', { 'data-sandbox-mount': '' }); page.append(mountTarget);
-    const actions = el(doc, 'div', { class: 'fated-actions' }); const report = el(doc, 'button', { type: 'button', 'data-tone': 'primary' }, '战报交付'); const refresh = el(doc, 'button', { type: 'button' }, '重新扫描'); actions.append(report, refresh); page.append(actions);
+    const actions = el(doc, 'div', { class: 'fated-actions' }); const report = el(doc, 'button', { type: 'button', 'data-tone': 'primary' }, '战报交付'); const refresh = el(doc, 'button', { type: 'button' }, '重新扫描');
+    const barMore = el(doc, 'span', { role: 'button', tabindex: '0', class: 'fated-bar-more', 'data-fated-bar-more': '', 'aria-expanded': 'false', title: '展开或收起底部辅助开关' }, '选项 ▾');
+    const toggleBarMore = () => {
+      const next = page.dataset.barExpanded !== 'true';
+      page.dataset.barExpanded = String(next);
+      barMore.setAttribute('aria-expanded', String(next));
+      barMore.textContent = next ? '选项 ▴' : '选项 ▾';
+    };
+    on(barMore, 'click', toggleBarMore);
+    on(barMore, 'keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleBarMore(); } });
+    actions.append(report, refresh, barMore); page.append(actions);
     const autoDeliver = el(doc, 'input', { type: 'checkbox', 'data-auto-deliver-report': '' });
     autoDeliver.checked = config.autoDeliverBattleReport !== false;
     const deliveryLabel = el(doc, 'label', { class: 'fated-bar-toggle' });

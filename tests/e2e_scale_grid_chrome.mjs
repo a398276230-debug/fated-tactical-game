@@ -255,6 +255,85 @@ test('Chrome UI: dynamic rectangle, scale badge, stacked units, exact target pic
   })()`);
   await waitFor('Object.values(window.FatedTacticalGame.getBattleState().units).some(unit => unit.moveCarryPermille === 600)');
   assert.match(await run('window.FatedTacticalGame.exportBattleReportText()'), /疾跑推进.*约 60%/);
+
+  await t.test('现代胶囊开关与 390×844 竖屏大瘦身（棋盘占比 >= 60%、零中盘遮挡、折叠抽屉）', async () => {
+    await send('Emulation.clearDeviceMetricsOverride');
+    for (const theme of ['amethyst', 'night-gold', 'frost-silver']) {
+      const pillInfo = await run(`(() => {
+        const root = document.querySelector('.fated-tactical-root');
+        root.dataset.dlcTheme = ${JSON.stringify(theme)};
+        const auto = document.querySelector('#auto-ai');
+        const llm = document.querySelector('#llm-enemy-ai');
+        const speed = document.querySelector('#ai-speed');
+        const autoLabel = auto.closest('.ft-switch');
+        const pill = autoLabel.querySelector('.ft-switch-pill');
+        auto.checked = true; auto.dispatchEvent(new Event('change'));
+        const checkedRadius = getComputedStyle(autoLabel).borderRadius;
+        const checkedThumb = getComputedStyle(pill, '::after').transform;
+        auto.checked = false; auto.dispatchEvent(new Event('change'));
+        const uncheckedThumb = getComputedStyle(pill, '::after').transform;
+        const mirrorAuto = document.querySelector('[data-mirror-for="auto-ai"]');
+        return {
+          hasPill: Boolean(pill && llm.closest('.ft-switch')?.querySelector('.ft-switch-pill')),
+          checkedRadius,
+          thumbMoved: checkedThumb !== uncheckedThumb && checkedThumb !== 'none',
+          mirrorSynced: mirrorAuto?.checked === false,
+          speedRadius: getComputedStyle(speed.closest('.ft-mini-select')).borderRadius,
+        };
+      })()`);
+      assert.equal(pillInfo.hasPill, true, `${theme} 胶囊开关包含 .ft-switch-pill`);
+      assert.equal(pillInfo.checkedRadius, '999px', `${theme} 胶囊外框圆角`);
+      assert.equal(pillInfo.thumbMoved, true, `${theme} 胶囊圆点滑动位移`);
+      assert.equal(pillInfo.mirrorSynced, true, `${theme} 镜像开关同步`);
+      assert.equal(pillInfo.speedRadius, '999px', `${theme} 间隔选择器胶囊对齐`);
+    }
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    const portrait = await run(`new Promise(resolve => {
+      const game = window.FatedTacticalGame;
+      const state = game.getBattleState();
+      const actor = state.units[state.order[state.turn]];
+      actor.ap = 1;
+      game.createBattle({ kind: 'custom_state', state }, { requireStart: true });
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const hud = document.querySelector('.ft-hud-top').getBoundingClientRect();
+        const dock = document.querySelector('.ft-dock').getBoundingClientRect();
+        const title = document.querySelector('#battle-title').getBoundingClientRect();
+        const actorCard = document.querySelector('#actor-card').getBoundingClientRect();
+        const opening = document.querySelector('#battle-opening').getBoundingClientRect();
+        const centerCell = document.querySelector('#board .tactical-cell[data-x="5"][data-y="5"]')?.getBoundingClientRect()
+          ?? document.querySelector('#board .tactical-cell[data-x="4"][data-y="4"]').getBoundingClientRect();
+        const extra = document.querySelector('#turn-extra-controls');
+        const extraHiddenDefault = getComputedStyle(extra).display === 'none';
+        document.querySelector('#turn-more-toggle').click();
+        const extraOpenAfterClick = getComputedStyle(extra).display === 'flex';
+        document.querySelector('#turn-more-toggle').click();
+        const usedCrystalOpacity = Number(getComputedStyle(document.querySelector('.ap-crystal.is-used')).opacity);
+        const stageHeight = dock.top - hud.bottom;
+        const overlapsCenter = !(opening.right < centerCell.left || opening.left > centerCell.right || opening.bottom < centerCell.top || opening.top > centerCell.bottom);
+        resolve({
+          hudHeight: Math.round(hud.height),
+          dockHeight: Math.round(dock.height),
+          titleHeight: Math.round(title.height),
+          actorCardHeight: Math.round(actorCard.height),
+          stageRatio: Number((stageHeight / innerHeight).toFixed(3)),
+          extraHiddenDefault,
+          extraOpenAfterClick,
+          usedCrystalOpacity,
+          overlapsCenter,
+        });
+      }));
+    })`);
+    assert.ok(portrait.titleHeight <= 24, `竖屏标题单行不竖排：${JSON.stringify(portrait)}`);
+    assert.ok(portrait.actorCardHeight <= 84, `竖屏角色卡紧凑双列迷你条：${JSON.stringify(portrait)}`);
+    assert.ok(portrait.stageRatio >= 0.6, `竖屏棋盘可视舞台占比 >= 60%（实测 ${(portrait.stageRatio * 100).toFixed(1)}%）：${JSON.stringify(portrait)}`);
+    assert.equal(portrait.extraHiddenDefault, true, '竖屏默认折叠低频 AI 控件');
+    assert.equal(portrait.extraOpenAfterClick, true, '点击 AI/回合 一键展开低频控件');
+    assert.equal(portrait.overlapsCenter, false, '等待开战细横条不遮挡棋盘中心格');
+    assert.ok(portrait.usedCrystalOpacity < 0.6, `已用行动力水晶高对比区分：opacity=${portrait.usedCrystalOpacity}`);
+    await send('Emulation.clearDeviceMetricsOverride');
+  });
+
   assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors: [], consoleErrors: [] });
   t.diagnostic('0 pageerror / 0 console.error');
 });

@@ -65,9 +65,12 @@ export const TEMPLATE = `<div class="ft-app" data-busy="false">
           <button id="undo-button" type="button" class="game-button">撤销</button>
           <button id="ai-step" type="button" class="game-button">敌方单步</button>
           <button id="linked-collaborate" type="button" class="game-button" aria-pressed="false" hidden>协战</button>
-          <label class="ft-switch"><input id="auto-ai" type="checkbox" checked> 自动敌方</label>
-          <label class="ft-switch"><input id="llm-enemy-ai" type="checkbox"> LLM接手敌方回合</label>
-          <label class="ft-mini-select">间隔 <select id="ai-speed"><option value="800">慢</option><option value="350" selected>标准</option><option value="80">快</option></select></label>
+          <button id="turn-more-toggle" type="button" class="game-button ft-turn-more-toggle" aria-expanded="false" aria-controls="turn-extra-controls" title="展开或收起回合与 AI 辅助控件">AI/回合 ▾</button>
+          <div id="turn-extra-controls" class="ft-turn-extra">
+            <label class="ft-switch"><input id="auto-ai" type="checkbox" checked><span class="ft-switch-pill" aria-hidden="true"></span><span>自动敌方</span></label>
+            <label class="ft-switch"><input id="llm-enemy-ai" type="checkbox"><span class="ft-switch-pill" aria-hidden="true"></span><span>LLM接手敌方回合</span></label>
+            <label class="ft-mini-select"><span>间隔</span><select id="ai-speed"><option value="800">慢</option><option value="350" selected>标准</option><option value="80">快</option></select></label>
+          </div>
         </div>
       </div>
     </footer>
@@ -122,9 +125,9 @@ export const TEMPLATE = `<div class="ft-app" data-busy="false">
       </section>
       <section class="ft-settings-card">
         <h3 class="ft-section">战斗自动化与节拍</h3>
-        <label class="ft-switch"><input type="checkbox" data-mirror-for="auto-ai"> 自动敌方</label>
-        <label class="ft-switch"><input type="checkbox" data-mirror-for="llm-enemy-ai"> LLM 接手敌方回合</label>
-        <label class="ft-mini-select">敌方 AI 间隔 <select data-mirror-for="ai-speed"><option value="800">慢</option><option value="350">标准</option><option value="80">快</option></select></label>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="auto-ai"><span class="ft-switch-pill" aria-hidden="true"></span><span>自动敌方</span></label>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="llm-enemy-ai"><span class="ft-switch-pill" aria-hidden="true"></span><span>LLM 接手敌方回合</span></label>
+        <label class="ft-mini-select"><span>敌方 AI 间隔</span><select data-mirror-for="ai-speed"><option value="800">慢</option><option value="350">标准</option><option value="80">快</option></select></label>
         <p class="muted">这些选项与底部行动栏同步，调整后立即影响下一次敌方行动。</p>
       </section>
       <section class="ft-settings-card">

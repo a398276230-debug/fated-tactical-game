@@ -825,6 +825,15 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       window.clearTimeout(timer);
       void stepEnemy();
     });
+    on('turn-more-toggle', 'click', () => {
+      const box = $('turn-controls'), btn = $('turn-more-toggle');
+      if (!box || !btn) return;
+      const next = box.dataset.extraOpen !== 'true';
+      box.dataset.extraOpen = String(next);
+      btn.setAttribute('aria-expanded', String(next));
+      btn.textContent = next ? 'AI/回合 ▴' : 'AI/回合 ▾';
+      fitLayout();
+    });
     const mirrorControls = () => root.querySelectorAll('[data-mirror-for]').forEach(mirror => {
       const source = $(mirror.dataset.mirrorFor);
       if (!source) return;
