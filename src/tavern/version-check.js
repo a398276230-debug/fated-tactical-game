@@ -162,7 +162,7 @@ export function extractVersionTags(payload) {
 }
 
 async function fetchJSON(fetchImpl, url) {
-  const response = await fetchImpl(url, { headers: { accept: 'application/json' } });
+  const response = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
   if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 0}`);
   return response.json();
 }
@@ -173,23 +173,20 @@ export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, stora
   try { cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? 'null'); } catch (_) {}
   if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS && (!repo || cached?.repo === repo)) return { ...cached.result, cached: true };
   const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
-  let tags = [], source = 'jsdelivr', error = null;
-  let primaryError = null;
-  try {
-    const data = await fetchJSON(fetchImpl, jsdelivrUrl);
-    tags = extractVersionTags(data);
-    if (!formalVersions(tags).length) throw new Error('jsDelivr 未返回有效语义化版本');
-  } catch (cause) {
-    primaryError = String(cause?.message ?? cause);
-    source = 'github';
+  let tags = [], source;
+  const failures = [];
+  for (const [provider, url] of [['github', githubTagsUrl], ['jsdelivr', jsdelivrUrl]]) {
+    source = provider;
     try {
-      const data = await fetchJSON(fetchImpl, githubTagsUrl);
-      tags = extractVersionTags(data);
-      error = null;
-    } catch (fallback) {
-      error = `${primaryError}; ${String(fallback?.message ?? fallback)}`;
+      const candidates = extractVersionTags(await fetchJSON(fetchImpl, url));
+      if (!formalVersions(candidates).length) throw new Error('未返回有效语义化版本');
+      tags = candidates;
+      break;
+    } catch (cause) {
+      failures.push(`${provider}: ${cause?.message ?? cause}`);
     }
   }
+  const error = tags.length ? null : failures.join('; ');
   const worldbook = await readWorldbook(host);
   const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
   const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);

@@ -332,20 +332,20 @@ test('release derivation selects latest frontend, worldbook and compatible branc
   assert.equal(info.compatibleFrontend.text, 'v0.5.7');
 });
 
-test('jsDelivr is preferred by default, skips GitHub on success, and cache cooldown skips fetch', async () => {
+test('GitHub tags are preferred, success skips jsDelivr, and cache cooldown skips fetch', async () => {
   const storage = makeMemoryStorage();
   const calls = [];
   const fetch = async url => {
     calls.push(url);
-    assert.ok(url.includes('data.jsdelivr.com'), `expected jsDelivr first, got ${url}`);
-    return { ok: true, json: async () => ({ tags: { latest: '0.5.9' }, versions: ['0.5.9', '0.5.7', '0.5.7beta'] }) };
+    assert.equal(new URL(url).hostname, 'api.github.com');
+    return { ok: true, json: async () => [{ name: '0.5.9' }, { name: '0.5.7beta' }] };
   };
   const first = await checkVersions({ fetch, storage, now: 1000, scriptVersion: packageVersion, worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }) });
-  assert.equal(first.source, 'jsdelivr');
+  assert.equal(first.source, 'github');
   assert.equal(first.error, null);
   assert.equal(first.latestFrontend.text, 'v0.5.9');
   assert.equal(calls.length, 1);
-  assert.equal(calls.some(u => u.includes('api.github.com')), false);
+  assert.equal(calls.some(u => u.includes('data.jsdelivr.com')), false);
   const second = await checkVersions({ fetch, storage, now: 1001, scriptVersion: packageVersion, worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: [] }) });
   assert.equal(second.cached, true);
   assert.equal(calls.length, 1);
@@ -353,30 +353,39 @@ test('jsDelivr is preferred by default, skips GitHub on success, and cache coold
   assert.equal(calls.length, 2);
 });
 
-test('jsDelivr failure falls back to GitHub with error cleared, and dual failure records error', async () => {
-  const calls = [];
-  const fallbackFetch = async url => {
-    calls.push(url);
-    if (url.includes('data.jsdelivr.com')) return { ok: false, status: 503 };
-    return { ok: true, json: async () => [{ name: 'v0.5.4' }, { name: 'v0.5.7' }] };
-  };
-  const fallbackRes = await checkVersions({ fetch: fallbackFetch, now: 2000, scriptVersion: packageVersion, worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }) });
-  assert.equal(calls.length, 2);
-  assert.ok(calls[0].includes('data.jsdelivr.com'));
-  assert.ok(calls[1].includes('api.github.com'));
-  assert.equal(fallbackRes.source, 'github');
-  assert.equal(fallbackRes.error, null);
-  assert.equal(fallbackRes.latestFrontend.text, 'v0.5.7');
+test('GitHub rate limits, timeouts and invalid tags fall back to jsDelivr without a stale error', async () => {
+  for (const github of [
+    () => ({ ok: false, status: 403 }),
+    () => ({ ok: false, status: 429 }),
+    () => { throw new DOMException('timed out', 'TimeoutError'); },
+    () => ({ ok: true, json: async () => [{ name: '0.5.9beta' }] }),
+  ]) {
+    const calls = [];
+    const result = await checkVersions({
+      fetch: async url => {
+        calls.push(new URL(url).hostname);
+        return calls.length === 1 ? github() : { ok: true, json: async () => ({ versions: ['0.5.7'] }) };
+      },
+      readWorldbook: () => ({ interfaceAvailable: true, entries: [] }),
+    });
+    assert.deepEqual(calls, ['api.github.com', 'data.jsdelivr.com']);
+    assert.equal(result.source, 'jsdelivr');
+    assert.equal(result.error, null);
+    assert.equal(result.latestFrontend.text, 'v0.5.7');
+  }
+});
+
+test('both index failures are reported with their sources', async () => {
 
   const dualFailRes = await checkVersions({
-    fetch: async () => ({ ok: false, status: 500 }),
+    fetch: async url => url.includes('api.github.com') ? { ok: false, status: 403 } : { ok: true, json: async () => ({ versions: [] }) },
     now: 3000,
     scriptVersion: packageVersion,
     worldbookVersion: 'v0.5.0',
     readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
   });
-  assert.equal(typeof dualFailRes.error, 'string');
-  assert.ok(dualFailRes.error.includes('500'));
+  assert.equal(dualFailRes.source, 'jsdelivr');
+  assert.match(dualFailRes.error, /github: HTTP 403; jsdelivr: 未返回有效语义化版本/);
 });
 
 test('async TavernHelper worldbook lookup accepts named books and legacy entry fields', async () => {
@@ -598,8 +607,8 @@ test('DOM: collapsible version card toggles cleanly, inner buttons do not collap
   };
 
   const mockFetch = async url => {
-    if (url.includes('data.jsdelivr.com')) {
-      return { ok: true, json: async () => ({ versions: ['0.5.7', '0.5.8'] }) };
+    if (url.includes('api.github.com')) {
+      return { ok: true, json: async () => [{ name: '0.5.7' }, { name: '0.5.8' }] };
     }
     if (url.includes('dist/tavern.iife.js')) {
       return { ok: true, text: async () => 'window.__switchedTo058 = true; /* mock remote bundle payload */' };
