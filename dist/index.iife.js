@@ -26183,26 +26183,54 @@ ${variables2.warnings()}` : "");
     return { script, worldbook, versions, latestFrontend, latestWorldbook, compatibleFrontend, scriptBranch };
   }
   function versionFromEntry(entry2) {
-    const text8 = [entry2?.comment, entry2?.name, entry2?.title, entry2?.content].filter(Boolean).join("\n");
-    const match = text8.match(/(?:@version\s+|(?:沙盘战斗|世界书)[^\n]*?)(v?\d+\.\d+\.\d+)/i) || text8.match(/v?\d+\.\d+\.\d+/i);
-    return parseVersion(match?.[1] ?? match?.[0]);
+    for (const field2 of [entry2.comment, entry2.name, entry2.title, entry2.content]) {
+      const match = String(field2 ?? "").match(/(?:@version\s+|\[版本信息\]\s*[:：]?\s*)(v?\d+\.\d+\.\d+)(?![\w.+-])/i);
+      if (match) return parseVersion(match[1]);
+    }
+    return null;
   }
   function entriesFrom(value) {
     if (Array.isArray(value)) return value;
-    if (Array.isArray(value?.entries)) return value.entries;
+    if (value?.entries && typeof value.entries === "object") return Object.values(value.entries);
     if (Array.isArray(value?.items)) return value.items;
     return value && typeof value === "object" ? Object.values(value) : [];
   }
   function inspectWorldbook(entries3, expectedPrefix = "[\u6C99\u76D8\u6218\u6597]") {
-    const all = entriesFrom(entries3).filter(Boolean);
-    const core = all.filter((entry2) => String(entry2.comment ?? entry2.name ?? entry2.title ?? "").includes(expectedPrefix));
+    const label = (entry2) => String(entry2.comment ?? entry2.name ?? entry2.title ?? "").trimStart();
+    const core = entriesFrom(entries3).filter((entry2) => entry2 && (label(entry2).startsWith(expectedPrefix) || label(entry2).startsWith("[\u6269\u5C55]" + expectedPrefix)));
     const enabled = core.filter((entry2) => entry2.disable !== true && entry2.enabled !== false);
-    const versions = core.map(versionFromEntry).filter(Boolean);
-    const uniqueVersions = [...new Map(versions.map((version2) => [version2.text, version2])).values()];
-    const current = uniqueVersions.sort(compareVersions).at(-1) ?? null;
-    const hasDisabled = core.some((entry2) => entry2.disable === true || entry2.enabled === false);
-    const hasConflict = new Set(enabled.map(versionFromEntry).filter(Boolean).map((version2) => version2.text)).size > 1;
-    return { entries: core, enabled, current, hasDisabled, hasConflict, usable: enabled.length > 0, hasCore: core.length > 0, hasUnversionedCore: core.length > 0 && versions.length === 0 };
+    const versions = formalVersions(enabled.map((entry2) => versionFromEntry(entry2)?.text));
+    return {
+      entries: core,
+      enabled,
+      versions,
+      current: versions.at(-1) ?? null,
+      hasDisabled: enabled.length !== core.length,
+      independent: enabled.some((entry2) => label(entry2).startsWith(expectedPrefix) && versionFromEntry(entry2)),
+      hasConflict: versions.length > 1,
+      usable: enabled.length > 0,
+      hasCore: core.length > 0,
+      hasUnversionedCore: core.length > 0 && !core.some(versionFromEntry)
+    };
+  }
+  function inspectActiveBooks(scan) {
+    const books = (scan.books ?? [{ name: "", entries: scan.entries }]).map((book) => ({ name: book.name, ...inspectWorldbook(book.entries) }));
+    const relevant = books.filter((book) => book.hasCore);
+    const independent = relevant.filter((book) => book.independent);
+    const selected2 = independent.length ? independent : relevant;
+    const versions = formalVersions(relevant.flatMap((book) => book.versions.map((v) => v.text)));
+    return {
+      interfaceAvailable: scan.interfaceAvailable,
+      scannedBooks: scan.names ?? books.map((b) => b.name).filter(Boolean),
+      matchedBooks: selected2.map((b) => b.name).filter(Boolean),
+      readErrors: scan.readErrors ?? [],
+      current: versions.at(-1) ?? null,
+      usable: selected2.some((b) => b.usable),
+      hasCore: relevant.length > 0,
+      hasDisabled: selected2.some((b) => b.hasDisabled),
+      hasConflict: versions.length > 1,
+      hasUnversionedCore: relevant.length > 0 && relevant.every((b) => b.hasUnversionedCore)
+    };
   }
   function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
     const script = parseVersion(scriptVersion ?? info?.script);
@@ -26211,12 +26239,17 @@ ${variables2.warnings()}` : "");
     const reasons = [];
     let status = "matched";
     if (!worldbookState?.interfaceAvailable) status = "unavailable";
-    else if (worldbookState.hasUnversionedCore) {
+    else if (worldbookState.readErrors?.length) {
+      status = "abnormal";
+      reasons.push("\u672A\u80FD\u5B8C\u6574\u8BFB\u53D6\uFF1A" + worldbookState.readErrors.map((e) => e.name + "\uFF08" + e.error + "\uFF09").join("\u3001"));
+    } else if (worldbookState.hasUnversionedCore) {
       status = "worldbook-unmarked";
-      reasons.push("\u5DF2\u627E\u5230\u6C99\u76D8\u6218\u6597\u6838\u5FC3\u6761\u76EE\uFF0C\u4F46\u4E16\u754C\u4E66\u6CA1\u6709\u7248\u672C\u6807\u8BB0\uFF0C\u5EFA\u8BAE\u66F4\u65B0\u81F3 v0.5.0");
+      reasons.push("\u4EC5\u627E\u5230\u65E0\u7248\u672C\u6807\u8BB0\u7684\u6C99\u76D8\u6761\u76EE\uFF1B\u8BF7\u786E\u8BA4\u72EC\u7ACB\u7684\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u5DF2\u6FC0\u6D3B\u4E14\u5305\u542B\u7248\u672C\u6807\u8BB0");
     } else if (!worldbookState.usable || worldbookState.hasDisabled || worldbookState.hasConflict) {
       status = "abnormal";
-      reasons.push("\u4E16\u754C\u4E66\u6838\u5FC3\u6761\u76EE\u672A\u5B8C\u6574\u542F\u7528\u6216\u5B58\u5728\u591A\u5957\u7248\u672C\u51B2\u7A81");
+      if (!worldbookState.hasCore) reasons.push("\u5DF2\u626B\u63CF\u7684\u4E16\u754C\u4E66\u4E2D\u6CA1\u6709\u6C99\u76D8\u6838\u5FC3\u6761\u76EE\uFF0C\u8BF7\u786E\u8BA4\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u5DF2\u6FC0\u6D3B");
+      if (worldbookState.hasDisabled) reasons.push("\u6C99\u76D8\u4E16\u754C\u4E66\u5185\u6709\u672A\u542F\u7528\u7684\u6838\u5FC3\u6761\u76EE");
+      if (worldbookState.hasConflict) reasons.push("\u5DF2\u542F\u7528\u7684\u6C99\u76D8\u7248\u672C\u6807\u8BB0\u5B58\u5728\u591A\u4E2A\u4E0D\u540C\u7248\u672C");
     } else if (current && script && compareVersions(current, script) > 0) {
       status = "script-low";
       reasons.push(`\u811A\u672C\u7248\u672C\u504F\u4F4E\uFF0C\u8BF7\u66F4\u65B0/\u5207\u6362\u811A\u672C\u81F3 v${current.major}.${current.minor}.x`);
@@ -26235,49 +26268,47 @@ ${variables2.warnings()}` : "");
     return [value.primary, ...Array.isArray(value.additional) ? value.additional : []].flatMap(worldbookNames);
   }
   async function hostWorldbookEntries(host, { hostScopes: hostScopes2 = scopes2 } = {}) {
-    const names = [];
-    const entries3 = [];
+    const names = /* @__PURE__ */ new Set(), books = [], readErrors = [];
     const scopesForHost = hostScopes2(host);
     for (const scope of scopesForHost) {
-      for (const name of ["getChatWorldbookName", "getChatWorldbookNames", "getCharWorldbookNames", "getGlobalWorldbookNames"]) {
+      for (const method of ["getChatWorldbookName", "getChatWorldbookNames", "getCharWorldbookNames", "getGlobalWorldbookNames"]) {
         try {
-          names.push(...worldbookNames(await scope?.[name]?.(name === "getChatWorldbookName" || name === "getCharWorldbookNames" ? "current" : void 0)));
+          const result = method === "getGlobalWorldbookNames" ? await scope?.[method]?.() : await scope?.[method]?.("current");
+          for (const name of worldbookNames(result)) if (name) names.add(name);
         } catch (_) {
         }
       }
     }
-    const uniqueNames = [...new Set(names.map(String).filter(Boolean))];
-    for (const bookName of uniqueNames) {
-      let loaded = false;
+    for (const name of names) {
+      let entries3;
+      const errors = /* @__PURE__ */ new Set();
       for (const scope of scopesForHost) {
-        for (const name of ["getWorldbook", "getLorebookEntries"]) {
+        for (const read2 of [() => scope?.getWorldbook?.(name), () => scope?.getLorebookEntries?.(name), async () => (await scope?.SillyTavern?.getContext?.())?.loadWorldInfo?.(name)]) {
           try {
-            const result = await scope?.[name]?.(bookName);
-            if (result != null) {
-              entries3.push(...entriesFrom(result));
-              loaded = true;
+            const value = await read2();
+            if (value != null) {
+              entries3 = entriesFrom(value);
+              break;
             }
-            if (loaded) break;
-          } catch (_) {
+          } catch (error2) {
+            errors.add(String(error2?.message ?? error2));
           }
         }
-        if (loaded) break;
-        try {
-          const context = await scope?.SillyTavern?.getContext?.();
-          const result = await context?.loadWorldInfo?.(bookName);
-          if (result != null) {
-            entries3.push(...entriesFrom(result));
-            loaded = true;
-          }
-        } catch (_) {
-        }
-        if (loaded) break;
+        if (entries3) break;
       }
+      if (entries3) books.push({ name, entries: entries3 });
+      else readErrors.push({ name, error: [...errors].join("; ") || "\u65E0\u53EF\u7528\u8BFB\u53D6\u63A5\u53E3\u6216\u672A\u8FD4\u56DE\u5185\u5BB9" });
     }
-    return { interfaceAvailable: uniqueNames.length > 0 || entries3.length > 0, names: uniqueNames, entries: entries3 };
+    return { interfaceAvailable: names.size > 0, names: [...names], entries: books.flatMap((b) => b.entries), books, readErrors };
   }
   function scopes2(host, local = globalThis) {
     const result = /* @__PURE__ */ new Set([local, host]);
+    for (const scope of [...result]) for (const key5 of ["parent", "top"]) {
+      try {
+        if (scope?.[key5]) result.add(scope[key5]);
+      } catch (_) {
+      }
+    }
     for (const scope of [...result]) {
       try {
         if (scope?.TavernHelper) result.add(scope.TavernHelper);
@@ -26321,32 +26352,33 @@ ${variables2.warnings()}` : "");
       cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? "null");
     } catch (_) {
     }
-    if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS && (!repo || cached?.repo === repo)) return { ...cached.result, cached: true };
-    const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
-    let tags = [], source;
-    const failures = [];
-    for (const [provider, url] of [["github", githubTagsUrl], ["jsdelivr", jsdelivrUrl]]) {
-      source = provider;
+    const useCache = !force && cached?.repo === (repo || DEFAULT_CHECK_REPO) && Array.isArray(cached.result?.rawTags) && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS;
+    let remote = cached?.result;
+    if (!useCache) {
+      const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
+      const failures = [];
+      for (const [source2, url] of [["github", githubTagsUrl], ["jsdelivr", jsdelivrUrl]]) {
+        try {
+          const rawTags = extractVersionTags(await fetchJSON(fetchImpl, url));
+          if (!formalVersions(rawTags).length) throw new Error("\u672A\u8FD4\u56DE\u6709\u6548\u8BED\u4E49\u5316\u7248\u672C");
+          remote = { rawTags, source: source2, error: null };
+          break;
+        } catch (cause) {
+          failures.push(source2 + ": " + (cause?.message ?? cause));
+          remote = { rawTags: [], source: source2, error: failures.join("; ") };
+        }
+      }
       try {
-        const candidates = extractVersionTags(await fetchJSON(fetchImpl, url));
-        if (!formalVersions(candidates).length) throw new Error("\u672A\u8FD4\u56DE\u6709\u6548\u8BED\u4E49\u5316\u7248\u672C");
-        tags = candidates;
-        break;
-      } catch (cause) {
-        failures.push(`${provider}: ${cause?.message ?? cause}`);
+        store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result: remote }));
+      } catch (_) {
       }
     }
-    const error2 = tags.length ? null : failures.join("; ");
+    const { rawTags: tags, source, error: error2 } = remote;
     const worldbook = await readWorldbook(host);
-    const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
+    const worldbookState = inspectActiveBooks(worldbook);
     const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
     const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
-    const result = { ...state, info, rawTags: tags, source, error: error2, worldbookState, checkedAt: now };
-    try {
-      store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result }));
-    } catch (_) {
-    }
-    return result;
+    return { ...state, info, cached: Boolean(useCache), rawTags: tags, source, error: error2, worldbookState, checkedAt: now };
   }
 
   // src/tavern/version-switch.js
@@ -27990,7 +28022,12 @@ ${tag2.textContent || ""}
       const latestWorldbook = versionState.latestWorldbook?.text ?? "\u672A\u8BC6\u522B";
       const compatible = versionState.latestCompatible?.text ?? "\u672A\u8BC6\u522B";
       const latest = versionState.latestFrontend?.text ?? "\u672A\u68C0\u67E5";
-      lines.append(el(doc, "p", {}, `\u5F53\u524D\u4E16\u754C\u4E66 ${worldbook} \xB7 \u8FDC\u7AEF\u6700\u65B0 ${latestWorldbook}`));
+      const { matchedBooks = [], scannedBooks = [] } = versionState.worldbookState ?? {};
+      const bookNames = matchedBooks.length ? `\uFF08${matchedBooks.join("\u3001")}\uFF09` : "";
+      lines.append(el(doc, "p", {}, `\u5F53\u524D\u4E16\u754C\u4E66 ${worldbook}${bookNames} \xB7 \u8FDC\u7AEF\u6700\u65B0 ${latestWorldbook}`));
+      if (versionState.status !== "matched" && scannedBooks.length) {
+        lines.append(el(doc, "p", { class: "fated-version-meta" }, `\u5DF2\u626B\u63CF\uFF1A${scannedBooks.join("\u3001")}`));
+      }
       lines.append(el(doc, "p", {}, `\u9002\u914D\u5F53\u524D\u4E16\u754C\u4E66\u7684\u6700\u65B0\u524D\u7AEF ${compatible}`));
       lines.append(el(doc, "p", {}, `\u5F53\u524D\u811A\u672C v${TAVERN_VERSION} \xB7 \u8FDC\u7AEF\u6700\u65B0\u524D\u7AEF ${latest}`));
       if (versionState.reasons?.length) lines.append(el(doc, "p", { class: "fated-version-reason" }, versionState.reasons.join("\uFF1B")));
