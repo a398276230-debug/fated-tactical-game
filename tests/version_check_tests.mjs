@@ -6,27 +6,20 @@ import {
   CDN_OVERRIDE_KEY,
   CDN_RUNTIME_STATE_PROP,
   DEFAULT_CDN_REPO,
-  DEFAULT_WORLDBOOK_NAME,
   VERSION_CARD_OPEN_KEY,
-  WORLDBOOK_BACKUP_KEY,
   bootTavernWithCdnOverride,
   buildCdnCandidateUrls,
   candidateCdnRefs,
   checkVersions,
   compareVersions,
-  convertStWorldbookToTavernEntries,
   deriveReleaseInfo,
-  encodeCdnFilePath,
-  fetchAndReplaceWorldbook,
   inspectWorldbook,
   latestVersion,
   loadCdnOverride,
-  loadWorldbookBackup,
   normalizeCdnRef,
   normalizeCdnRepo,
   parseVersion,
   resetCdnToBuiltin,
-  restoreWorldbookFromBackup,
   sameCdnVersion,
   saveCdnOverride,
   switchCdnVersion,
@@ -34,9 +27,7 @@ import {
 import { mountTavernOverlay } from '../src/tavern/overlay.js';
 
 const packageVersion = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
-const repoWorldbookPath = 'worldbooks/沙盘战斗世界书.json';
 const externalWorldbookPath = '../combat/战斗沙盘/沙盘战斗世界书.json';
-const backupPath = 'roming/ui_and_version_20261130/沙盘战斗世界书.backup.json';
 
 function makeMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial).map(([k, v]) => [k, String(v)]));
@@ -418,28 +409,20 @@ test('worldbook status distinguishes old worldbooks, newer worldbooks and enable
   assert.equal(info.compatibleFrontend.text, 'v0.5.7');
 });
 
-test('distributed worldbook in repo keeps all original entries and inert metadata', () => {
-  const currentRaw = fs.readFileSync(repoWorldbookPath, 'utf8');
+test('external worldbook has 15 entries and an inert version marker', () => {
+  const currentRaw = fs.readFileSync(externalWorldbookPath, 'utf8');
   const current = JSON.parse(currentRaw);
   assert.equal(current.entries && Object.keys(current.entries).length, 15);
+  assert.equal(inspectWorldbook(Object.values(current.entries)).current?.text, 'v0.5.0');
   const metadata = current.entries['999999'];
   assert.equal(metadata.constant, false);
   assert.equal(metadata.disable, false);
   assert.deepEqual(metadata.key, []);
   assert.equal(metadata.content, '<%# @version v0.5.0 | 命定战术沙盘配套世界书基准版本（本条目默认不触发不注入；EJS 注释确保即使误开常驻也输出零字符） %>');
 
-  if (fs.existsSync(externalWorldbookPath)) {
-    assert.equal(currentRaw, fs.readFileSync(externalWorldbookPath, 'utf8'));
-  }
-  if (fs.existsSync(backupPath)) {
-    const original = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    const oldEntries = Object.entries(original.entries);
-    assert.equal(oldEntries.length, 14);
-    for (const [uid, entry] of oldEntries) assert.deepEqual(current.entries[uid], entry);
-  }
 });
 
-test('ref/repo normalization handles v-prefixed, bare semver, beta tags, branches, and Chinese paths', () => {
+test('ref/repo normalization handles v-prefixed, bare semver, beta tags, branches, and script bundle paths', () => {
   assert.equal(normalizeCdnRepo('https://github.com/foo/bar.git'), 'foo/bar');
   assert.equal(normalizeCdnRepo('https://cdn.jsdelivr.net/gh/foo/bar@0.5.7/dist/tavern.iife.js'), 'foo/bar');
   assert.equal(normalizeCdnRepo(''), DEFAULT_CDN_REPO);
@@ -458,14 +441,8 @@ test('ref/repo normalization handles v-prefixed, bare semver, beta tags, branche
   assert.deepEqual(candidateCdnRefs('0.5.5beta'), ['0.5.5beta', 'v0.5.5beta']);
   assert.deepEqual(candidateCdnRefs('master'), ['master']);
   assert.deepEqual(candidateCdnRefs('main'), ['main']);
-  assert.deepEqual(candidateCdnRefs('', { remoteTags: ['0.5.7'], mode: 'worldbook' }), ['0.5.7', 'v0.5.7', 'latest', 'master', 'main']);
-
-  const encoded = encodeCdnFilePath('worldbooks/沙盘战斗世界书.json');
-  assert.equal(encoded, 'worldbooks/%E6%B2%99%E7%9B%98%E6%88%98%E6%96%97%E4%B8%96%E7%95%8C%E4%B9%A6.json');
-  assert.equal(encodeCdnFilePath(encoded), encoded);
-
-  const candidates = buildCdnCandidateUrls({ targetVersion: '0.5.7', filePath: 'worldbooks/沙盘战斗世界书.json' });
-  assert.equal(candidates[0].url, 'https://cdn.jsdelivr.net/gh/a398276230-debug/fated-tactical-game@0.5.7/worldbooks/%E6%B2%99%E7%9B%98%E6%88%98%E6%96%97%E4%B8%96%E7%95%8C%E4%B9%A6.json');
+  assert.deepEqual(candidateCdnRefs(''), []);
+  assert.ok(buildCdnCandidateUrls({ targetVersion: 'main' })[0].url.endsWith('@main/dist/tavern.iife.js'));
 });
 
 test('switchCdnVersion supports multi-mirror fallback, HTML rejection, JSON .content, and safe rollback on failure', async () => {
@@ -602,179 +579,9 @@ test('bootTavernWithCdnOverride prevents recursive boot loops via guard and fall
   assert.equal(hostFallback[CDN_RUNTIME_STATE_PROP]?.mode, 'fallback');
 });
 
-test('convertStWorldbookToTavernEntries preserves all 15 sandtable entries and fields without loss', () => {
-  const rawJson = JSON.parse(fs.readFileSync(repoWorldbookPath, 'utf8'));
-  const entries = convertStWorldbookToTavernEntries(rawJson);
-  assert.equal(entries.length, 15);
-
-  const protocolEntry = entries.find(e => e.uid === 115371);
-  assert.ok(protocolEntry);
-  assert.equal(protocolEntry.name, '[沙盘战斗][战斗协议]');
-  assert.equal(protocolEntry.enabled, true);
-  assert.equal(protocolEntry.strategy.type, 'constant');
-  assert.deepEqual(protocolEntry.strategy.keys, []);
-  assert.deepEqual(protocolEntry.strategy.keys_secondary, { logic: 'and_any', keys: [] });
-  assert.equal(protocolEntry.strategy.scan_depth, 'same_as_global');
-  assert.deepEqual(protocolEntry.position, {
-    type: 'before_character_definition',
-    role: 'system',
-    depth: 4,
-    order: 1005,
-  });
-  assert.equal(protocolEntry.probability, 100);
-  assert.deepEqual(protocolEntry.recursion, {
-    prevent_incoming: false,
-    prevent_outgoing: true,
-    delay_until: null,
-  });
-  assert.deepEqual(protocolEntry.effect, { sticky: null, cooldown: null, delay: null });
-  assert.equal(protocolEntry.extra.stMeta.displayIndex, 13);
-  assert.deepEqual(protocolEntry.extra.stMeta.characterFilter, { isExclude: false, names: [], tags: [] });
-
-  const markerEntry = entries.find(e => e.uid === 999999);
-  assert.ok(markerEntry);
-  assert.equal(markerEntry.name, '[沙盘战斗][版本信息] v0.5.0');
-  assert.equal(markerEntry.enabled, true);
-  assert.equal(markerEntry.strategy.type, 'selective');
-  assert.deepEqual(markerEntry.strategy.keys, []);
-
-  const inspected = inspectWorldbook(entries);
-  assert.equal(inspected.hasCore, true);
-  assert.equal(inspected.usable, true);
-  assert.equal(inspected.hasDisabled, false);
-  assert.equal(inspected.hasConflict, false);
-  assert.equal(inspected.current?.text, 'v0.5.0');
-});
-
-test('fetchAndReplaceWorldbook backs up original book, replaces whole book via TavernHelper, refreshes check, and supports backup restore', async () => {
-  const rawWorldbookText = fs.readFileSync(repoWorldbookPath, 'utf8');
-  const storage = makeMemoryStorage();
-
-  const books = new Map([
-    ['命定沙盘旧书', [
-      { uid: 1, name: '[沙盘战斗][版本信息] v0.4.0', content: '@version v0.4.0', enabled: true },
-      { uid: 2, name: '[沙盘战斗][旧废弃规则]', content: 'legacy', enabled: true },
-    ]],
-  ]);
-  const replaceCalls = [];
-  const host = {
-    TavernHelper: {
-      getChatWorldbookName: async () => '命定沙盘旧书',
-      getGlobalWorldbookNames: async () => [],
-      getWorldbook: async name => structuredClone(books.get(name) ?? null),
-      replaceWorldbook: async (name, newEntries) => {
-        // Backup MUST already exist in localStorage BEFORE replaceWorldbook mutates SillyTavern!
-        const savedBeforeWrite = loadWorldbookBackup(storage);
-        assert.ok(savedBeforeWrite, 'backup must be written before replaceWorldbook executes');
-        assert.equal(savedBeforeWrite.bookName, '命定沙盘旧书');
-        assert.equal(savedBeforeWrite.entryCount, 2);
-        replaceCalls.push({ name, count: newEntries.length });
-        books.set(name, structuredClone(newEntries));
-      },
-    },
-  };
-
-  // Initial check detects worldbook-old (v0.4.0 < v0.5.0) and caches it
-  const beforeCheck = await checkVersions({
-    fetch: async () => ({ ok: true, json: async () => ({ versions: ['0.5.7'] }) }),
-    storage,
-    now: 5000,
-    scriptVersion: 'v0.5.7',
-    worldbookVersion: 'v0.5.0',
-    host,
-  });
-  assert.equal(beforeCheck.status, 'worldbook-old');
-
-  // One-click latest worldbook pull: @0.5.7 returns 404 (pre-worldbooks tag), falls back to @master on testingcf!
-  const wbFetchUrls = [];
-  const wbRes = await fetchAndReplaceWorldbook({
-    host,
-    storage,
-    targetVersion: '',
-    remoteTags: ['0.5.7'],
-    fetch: async url => {
-      wbFetchUrls.push(url);
-      assert.ok(url.includes('worldbooks/%E6%B2%99%E7%9B%98%E6%88%98%E6%96%97%E4%B8%96%E7%95%8C%E4%B9%A6.json'));
-      if (url.includes('@0.5.7/') || url.includes('@v0.5.7/') || url.includes('@latest/')) {
-        return { ok: false, status: 404 };
-      }
-      if (url.includes('cdn.jsdelivr.net') && url.includes('@master/')) {
-        return { ok: false, status: 503 };
-      }
-      if (url.includes('testingcf.jsdelivr.net') && url.includes('@master/')) {
-        return { ok: true, text: async () => rawWorldbookText };
-      }
-      return { ok: false, status: 404 };
-    },
-  });
-
-  assert.equal(wbRes.ok, true);
-  assert.equal(wbRes.bookName, '命定沙盘旧书');
-  assert.equal(wbRes.entryCount, 15);
-  assert.equal(wbRes.worldbookVersion, 'v0.5.0');
-  assert.equal(wbRes.resolvedRef, 'master');
-  assert.equal(wbRes.mirror, 'testingcf.jsdelivr.net');
-  assert.equal(wbRes.writeMethod, 'replaceWorldbook');
-  assert.deepEqual(replaceCalls, [{ name: '命定沙盘旧书', count: 15 }]);
-  assert.equal(books.get('命定沙盘旧书').some(e => e.name.includes('旧废弃规则')), false, 'whole-book replace removes obsolete entries');
-
-  // Version check cache was invalidated, so re-checking immediately sees v0.5.0 matched!
-  const afterCheck = await checkVersions({
-    fetch: async () => ({ ok: true, json: async () => ({ versions: ['0.5.7'] }) }),
-    storage,
-    now: 5001,
-    scriptVersion: 'v0.5.7',
-    worldbookVersion: 'v0.5.0',
-    host,
-  });
-  assert.equal(afterCheck.status, 'matched');
-
-  // Rejects non-sandtable JSON without touching the existing worldbook
-  const badRes = await fetchAndReplaceWorldbook({
-    host,
-    storage,
-    targetVersion: 'master',
-    fetch: async () => ({ ok: true, text: async () => JSON.stringify({ entries: { 1: { uid: 1, comment: '普通设定条目', content: 'abc' } } }) }),
-  });
-  assert.equal(badRes.ok, false);
-  assert.equal(books.get('命定沙盘旧书').length, 15);
-
-  // Restore backup brings back the original 2 entries
-  const restoreRes = await restoreWorldbookFromBackup({ host, storage });
-  assert.equal(restoreRes.ok, true);
-  assert.equal(books.get('命定沙盘旧书').length, 2);
-
-  // Creating & globally binding when no sandtable worldbook exists yet
-  const freshGlobal = ['其他世界书'];
-  const createdBooks = new Map();
-  const freshHost = {
-    TavernHelper: {
-      getGlobalWorldbookNames: async () => [...freshGlobal],
-      rebindGlobalWorldbooks: async next => { freshGlobal.splice(0, freshGlobal.length, ...next); },
-      getWorldbook: async name => createdBooks.get(name) ?? null,
-      createOrReplaceWorldbook: async (name, entries) => { createdBooks.set(name, entries); return true; },
-    },
-  };
-  const createRes = await fetchAndReplaceWorldbook({
-    host: freshHost,
-    storage: makeMemoryStorage(),
-    targetVersion: '0.5.8',
-    fetch: async () => ({ ok: true, text: async () => rawWorldbookText }),
-  });
-  assert.equal(createRes.ok, true);
-  assert.equal(createRes.bookName, DEFAULT_WORLDBOOK_NAME);
-  assert.equal(createRes.writeMethod, 'createOrReplaceWorldbook');
-  assert.equal(createRes.autoBoundGlobal, true);
-  assert.deepEqual(freshGlobal, ['其他世界书', DEFAULT_WORLDBOOK_NAME]);
-});
-
-test('DOM: collapsible version card toggles cleanly, inner buttons do not collapse card, and version/worldbook controls work', async () => {
-  const rawWorldbookText = fs.readFileSync(repoWorldbookPath, 'utf8');
+test('DOM: collapsible version card toggles cleanly, inner buttons do not collapse card, and read-only status and script controls work', async () => {
   const doc = makeBubblingDom();
   const storage = makeMemoryStorage();
-  const wbStore = new Map([
-    [DEFAULT_WORLDBOOK_NAME, [{ uid: 1, name: '[沙盘战斗][版本信息] v0.4.0', content: '@version v0.4.0', enabled: true }]],
-  ]);
   let executedBundle = null;
 
   const host = {
@@ -785,9 +592,8 @@ test('DOM: collapsible version card toggles cleanly, inner buttons do not collap
     innerHeight: 800,
     confirm: () => true,
     TavernHelper: {
-      getGlobalWorldbookNames: async () => [DEFAULT_WORLDBOOK_NAME],
-      getWorldbook: async name => structuredClone(wbStore.get(name) ?? []),
-      replaceWorldbook: async (name, entries) => { wbStore.set(name, structuredClone(entries)); },
+      getGlobalWorldbookNames: async () => ['沙盘战斗世界书'],
+      getWorldbook: async () => [{ name: '[沙盘战斗][版本信息] v0.4.0', enabled: true }],
     },
   };
 
@@ -797,9 +603,6 @@ test('DOM: collapsible version card toggles cleanly, inner buttons do not collap
     }
     if (url.includes('dist/tavern.iife.js')) {
       return { ok: true, text: async () => 'window.__switchedTo058 = true; /* mock remote bundle payload */' };
-    }
-    if (url.includes('worldbooks/%E6%B2%99%E7%9B%98%E6%88%98%E6%96%97%E4%B8%96%E7%95%8C%E4%B9%A6.json')) {
-      return { ok: true, text: async () => rawWorldbookText };
     }
     return { ok: false, status: 404 };
   };
@@ -842,15 +645,12 @@ test('DOM: collapsible version card toggles cleanly, inner buttons do not collap
   assert.equal(getCard().dataset.collapsed, 'true');
   assert.equal(storage.getItem(VERSION_CARD_OPEN_KEY), 'false');
 
-  // Re-expand and execute worldbook update via UI button
+  // Re-expand and verify the read-only status.
   getCard().querySelector('[data-version-toggle]').click();
   assert.equal(getCard().dataset.collapsed, 'false');
-  getCard().querySelector('[data-worldbook-apply]').click();
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(wbStore.get(DEFAULT_WORLDBOOK_NAME).length, 15);
-  assert.ok(storage.getItem(WORLDBOOK_BACKUP_KEY), 'worldbook backup written to localStorage');
-  assert.ok(getCard().querySelector('[data-worldbook-restore]'), 'restore backup button appears after update');
-  assert.equal(getCard().querySelector('.fated-version-status').textContent, '有可用更新'); // 0.5.8 > 0.5.7
+
+  assert.equal(getCard().querySelector('.fated-version-status').textContent, '世界书过旧');
+  assert.equal(getCard().querySelectorAll('.fated-version-section').length, 2);
 
   // Execute script version switch via UI input + apply button (with non-disposing mock executor)
   const verInput = getCard().querySelector('[data-version-target]');

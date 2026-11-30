@@ -33,15 +33,11 @@ import {
   CDN_HANDOVER_PROP,
   CDN_RUNTIME_STATE_PROP,
   DEFAULT_CDN_REPO,
-  DEFAULT_WORLDBOOK_NAME,
   VERSION_CARD_OPEN_KEY,
   assessVersionState,
   checkVersions,
-  fetchAndReplaceWorldbook,
   loadCdnOverride,
-  loadWorldbookBackup,
   resetCdnToBuiltin,
-  restoreWorldbookFromBackup,
   saveCdnOverride,
   switchCdnVersion,
 } from './version-switch.js';
@@ -179,8 +175,7 @@ export function mountTavernOverlay(options = {}) {
     try { storage?.setItem(VERSION_CARD_OPEN_KEY, String(versionCardOpen)); } catch (_) {}
   };
   let versionSwitchBusy = false, versionSwitchNotice = null;
-  let worldbookBusy = false, worldbookNotice = null;
-  let versionDraftTarget = '', versionDraftRepo = '', worldbookDraftTarget = '', worldbookDraftBookName = '';
+  let versionDraftTarget = '', versionDraftRepo = '';
   const washedPayloads = new WeakSet();
   const disabledPayloads = new WeakSet();
   let presetWashState = {
@@ -1097,7 +1092,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       if (sourceInfo.attention) srcLine.dataset.tone = 'warning';
       lines.append(srcLine);
       const foot = el(doc, 'div', { class: 'fated-version-popover-foot' });
-      foot.append(check, el(doc, 'a', { href: '#', class: 'fated-version-link' }, '去实例页切换版本 / 更新世界书 →'));
+      foot.append(check, el(doc, 'a', { href: '#', class: 'fated-version-link' }, '去实例页切换版本 →'));
       card.append(lines, foot);
       return card;
     }
@@ -1189,72 +1184,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       scriptSec.append(msgEl);
     }
 
-    const wbBackup = loadWorldbookBackup(storage);
-    const wbSec = el(doc, 'div', { class: 'fated-version-section' });
-    const wbHead = el(doc, 'div', { class: 'fated-version-sec-head' });
-    wbHead.append(
-      el(doc, 'span', { class: 'fated-version-sec-title' }, '世界书整本更新'),
-      el(doc, 'span', { class: 'fated-version-chip' }, `当前 ${worldbook}`),
-    );
-    const wbControls = el(doc, 'div', { class: 'fated-version-controls' });
-    const wbInput = el(doc, 'input', {
-      type: 'text',
-      class: 'fated-version-input',
-      'data-worldbook-target': '',
-      placeholder: '留空拉取最新，或填 tag / master',
-      'aria-label': '目标世界书版本',
-    });
-    wbInput.value = worldbookDraftTarget;
-    wbInput.disabled = worldbookBusy;
-    on(wbInput, 'input', () => { worldbookDraftTarget = wbInput.value; });
-
-    const wbApplyBtn = el(doc, 'button', {
-      type: 'button',
-      'data-worldbook-apply': '',
-      'data-tone': 'primary',
-    }, worldbookBusy ? '替换中…' : '拉取整本替换');
-    wbApplyBtn.disabled = worldbookBusy;
-    wbControls.append(wbInput, wbApplyBtn);
-
-    if (wbBackup) {
-      const wbRestoreBtn = el(doc, 'button', {
-        type: 'button',
-        'data-worldbook-restore': '',
-        title: `恢复上次替换前备份的「${wbBackup.bookName}」（${wbBackup.entryCount ?? 0} 条）`,
-      }, '恢复备份');
-      wbRestoreBtn.disabled = worldbookBusy;
-      on(wbRestoreBtn, 'click', async event => {
-        event.stopPropagation();
-        worldbookBusy = true;
-        worldbookNotice = { text: `正在从本地备份恢复「${wbBackup.bookName}」…`, tone: 'neutral' };
-        renderInstances();
-        const res = await restoreWorldbookFromBackup({ host, storage });
-        worldbookBusy = false;
-        worldbookNotice = { text: res.message, tone: res.ok ? 'success' : 'error' };
-        if (res.ok) versionState = await checkVersionState(true);
-        if (!disposed) {
-          syncVersionIndicators();
-          refreshVersionPanel();
-          renderInstances();
-        }
-      });
-      wbControls.append(wbRestoreBtn);
-    }
-
-    const defaultWbHint = wbBackup
-      ? `从 jsDelivr 拉取沙盘战斗世界书整本替换写入酒馆 · 本地已存备份「${wbBackup.bookName}」(${wbBackup.entryCount ?? 0} 条)`
-      : '从 jsDelivr 拉取沙盘战斗世界书整本替换写入酒馆（更新前自动备份原书）';
-    const wbStatusEl = el(doc, 'p', {
-      class: 'fated-version-meta',
-      'data-worldbook-status': '',
-    }, worldbookNotice?.text || defaultWbHint);
-    if (worldbookNotice?.tone) wbStatusEl.dataset.tone = worldbookNotice.tone;
-    wbSec.append(wbHead, wbControls, wbStatusEl);
-
     const repoBox = el(doc, 'details', { class: 'fated-version-repo-box', 'data-version-repo-details': '' });
-    if (cdnCfg.customRepo || worldbookDraftBookName) repoBox.open = true;
+    if (cdnCfg.customRepo) repoBox.open = true;
     const repoSummary = el(doc, 'summary', {}, `高级源设置 · 仓库 ${effectiveRepo}`);
-    const repoGrid = el(doc, 'div', { class: 'fated-version-repo-grid' });
     const repoRow = el(doc, 'div', { class: 'fated-version-controls' });
     const repoInput = el(doc, 'input', {
       type: 'text',
@@ -1277,21 +1209,8 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       renderInstances();
     });
     repoRow.append(repoInput, repoResetBtn);
+    repoBox.append(repoSummary, repoRow);
 
-    const bookNameRow = el(doc, 'div', { class: 'fated-version-controls' });
-    const bookNameInput = el(doc, 'input', {
-      type: 'text',
-      class: 'fated-version-input',
-      'data-worldbook-name': '',
-      placeholder: `目标世界书名（留空自动识别，默认：${DEFAULT_WORLDBOOK_NAME}）`,
-      'aria-label': '目标世界书名称',
-    });
-    bookNameInput.value = worldbookDraftBookName;
-    on(bookNameInput, 'input', () => { worldbookDraftBookName = bookNameInput.value; });
-    bookNameRow.append(bookNameInput);
-
-    repoGrid.append(repoRow, bookNameRow);
-    repoBox.append(repoSummary, repoGrid);
 
     const runScriptSwitch = async () => {
       if (versionSwitchBusy) return;
@@ -1348,45 +1267,8 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       renderInstances();
     });
 
-    const runWorldbookUpdate = async () => {
-      if (worldbookBusy) return;
-      const wbRef = wbInput.value.trim();
-      const repoVal = repoInput.value.trim() || DEFAULT_CDN_REPO;
-      const bookVal = bookNameInput.value.trim();
-      worldbookDraftTarget = wbRef;
-      worldbookDraftBookName = bookVal;
-      worldbookBusy = true;
-      worldbookNotice = { text: `正在从 jsDelivr 拉取世界书（${wbRef || '最新'}）并备份原书…`, tone: 'neutral' };
-      renderInstances();
-      const res = await fetchAndReplaceWorldbook({
-        host,
-        storage,
-        targetVersion: wbRef,
-        repo: repoVal,
-        bookName: bookVal,
-        fetch: options.fetch || host.fetch?.bind(host),
-        remoteTags: versionState.rawTags || [],
-        onQuotaEvict: () => pruneStoredBattles(storage, activeBattleKey),
-      });
-      worldbookBusy = false;
-      worldbookNotice = { text: res.message, tone: res.ok ? 'success' : 'error' };
-      if (res.ok) versionState = await checkVersionState(true);
-      if (!disposed) {
-        syncVersionIndicators();
-        refreshVersionPanel();
-        renderInstances();
-      }
-    };
-
-    on(wbApplyBtn, 'click', event => { event.stopPropagation(); void runWorldbookUpdate(); });
-    on(wbInput, 'keydown', event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      event.stopPropagation();
-      void runWorldbookUpdate();
-    });
-
-    body.append(inspectSec, scriptSec, wbSec, repoBox);
+    scriptSec.append(repoBox);
+    body.append(inspectSec, scriptSec);
     card.append(head, body);
     return card;
   }

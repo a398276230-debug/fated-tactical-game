@@ -499,7 +499,6 @@ export const tavernTheme = `
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 .fated-version-repo-box[open] > summary { color:var(--accent-label); margin-bottom:7px; }
-.fated-version-repo-grid { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .fated-tavern-version[data-cdn-mode="remote"] { border-color:rgb(var(--accent-rgb) / .52); }
 @media (max-width:440px) {
   .fated-version-brief { display:none; }
