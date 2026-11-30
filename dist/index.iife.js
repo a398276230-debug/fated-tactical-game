@@ -12505,9 +12505,12 @@ var FatedTactical = (() => {
           <button id="undo-button" type="button" class="game-button">\u64A4\u9500</button>
           <button id="ai-step" type="button" class="game-button">\u654C\u65B9\u5355\u6B65</button>
           <button id="linked-collaborate" type="button" class="game-button" aria-pressed="false" hidden>\u534F\u6218</button>
-          <label class="ft-switch"><input id="auto-ai" type="checkbox" checked> \u81EA\u52A8\u654C\u65B9</label>
-          <label class="ft-switch"><input id="llm-enemy-ai" type="checkbox"> LLM\u63A5\u624B\u654C\u65B9\u56DE\u5408</label>
-          <label class="ft-mini-select">\u95F4\u9694 <select id="ai-speed"><option value="800">\u6162</option><option value="350" selected>\u6807\u51C6</option><option value="80">\u5FEB</option></select></label>
+          <button id="turn-more-toggle" type="button" class="game-button ft-turn-more-toggle" aria-expanded="false" aria-controls="turn-extra-controls" title="\u5C55\u5F00\u6216\u6536\u8D77\u56DE\u5408\u4E0E AI \u8F85\u52A9\u63A7\u4EF6">AI/\u56DE\u5408 \u25BE</button>
+          <div id="turn-extra-controls" class="ft-turn-extra">
+            <label class="ft-switch"><input id="auto-ai" type="checkbox" checked><span class="ft-switch-pill" aria-hidden="true"></span><span>\u81EA\u52A8\u654C\u65B9</span></label>
+            <label class="ft-switch"><input id="llm-enemy-ai" type="checkbox"><span class="ft-switch-pill" aria-hidden="true"></span><span>LLM\u63A5\u624B\u654C\u65B9\u56DE\u5408</span></label>
+            <label class="ft-mini-select"><span>\u95F4\u9694</span><select id="ai-speed"><option value="800">\u6162</option><option value="350" selected>\u6807\u51C6</option><option value="80">\u5FEB</option></select></label>
+          </div>
         </div>
       </div>
     </footer>
@@ -12562,9 +12565,9 @@ var FatedTactical = (() => {
       </section>
       <section class="ft-settings-card">
         <h3 class="ft-section">\u6218\u6597\u81EA\u52A8\u5316\u4E0E\u8282\u62CD</h3>
-        <label class="ft-switch"><input type="checkbox" data-mirror-for="auto-ai"> \u81EA\u52A8\u654C\u65B9</label>
-        <label class="ft-switch"><input type="checkbox" data-mirror-for="llm-enemy-ai"> LLM \u63A5\u624B\u654C\u65B9\u56DE\u5408</label>
-        <label class="ft-mini-select">\u654C\u65B9 AI \u95F4\u9694 <select data-mirror-for="ai-speed"><option value="800">\u6162</option><option value="350">\u6807\u51C6</option><option value="80">\u5FEB</option></select></label>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="auto-ai"><span class="ft-switch-pill" aria-hidden="true"></span><span>\u81EA\u52A8\u654C\u65B9</span></label>
+        <label class="ft-switch"><input type="checkbox" data-mirror-for="llm-enemy-ai"><span class="ft-switch-pill" aria-hidden="true"></span><span>LLM \u63A5\u624B\u654C\u65B9\u56DE\u5408</span></label>
+        <label class="ft-mini-select"><span>\u654C\u65B9 AI \u95F4\u9694</span><select data-mirror-for="ai-speed"><option value="800">\u6162</option><option value="350">\u6807\u51C6</option><option value="80">\u5FEB</option></select></label>
         <p class="muted">\u8FD9\u4E9B\u9009\u9879\u4E0E\u5E95\u90E8\u884C\u52A8\u680F\u540C\u6B65\uFF0C\u8C03\u6574\u540E\u7ACB\u5373\u5F71\u54CD\u4E0B\u4E00\u6B21\u654C\u65B9\u884C\u52A8\u3002</p>
       </section>
       <section class="ft-settings-card">
@@ -15171,6 +15174,15 @@ ${height2}\uFF0C${sight}`;
         window2.clearTimeout(timer);
         void stepEnemy();
       });
+      on("turn-more-toggle", "click", () => {
+        const box = $("turn-controls"), btn = $("turn-more-toggle");
+        if (!box || !btn) return;
+        const next = box.dataset.extraOpen !== "true";
+        box.dataset.extraOpen = String(next);
+        btn.setAttribute("aria-expanded", String(next));
+        btn.textContent = next ? "AI/\u56DE\u5408 \u25B4" : "AI/\u56DE\u5408 \u25BE";
+        fitLayout();
+      });
       const mirrorControls = () => root2.querySelectorAll("[data-mirror-for]").forEach((mirror) => {
         const source = $(mirror.dataset.mirrorFor);
         if (!source) return;
@@ -16707,8 +16719,8 @@ body { margin: 0; background: var(--ink-2); }
 .ft-bar.move { --bar: linear-gradient(90deg, #168b90, #65e1d1); }
 .ft-actor-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--text-soft); }
 .ft-chip { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid rgba(170, 140, 230, .38); border-radius: 9px; background: rgba(150, 118, 214, .14); color: #e6dbfb; font-size: 11px; }
-.ap-crystal { font-size: 1.15em; color: var(--gold-bright); text-shadow: var(--icon-glow); }
-.ap-crystal.is-used { color: var(--gold-dim); text-shadow: none; }
+.ap-crystal { display: inline-block; margin-inline: 1.5px; font-family: system-ui, sans-serif; font-size: 1.12em; line-height: 1; vertical-align: -0.04em; color: var(--gold-bright); text-shadow: var(--icon-glow); transition: color .15s ease, opacity .15s ease, transform .15s ease; }
+.ap-crystal.is-used { color: rgb(var(--neutral-rgb) / .28); opacity: .42; text-shadow: none; transform: scale(.86); }
 
 .ft-linked-squad:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
 .ft-linked-squad .game-button.is-ended { opacity: .4; filter: grayscale(1); }
@@ -16744,10 +16756,29 @@ body { margin: 0; background: var(--ink-2); }
 @media (hover: hover) and (pointer: fine) {
   .ft-app .game-button:not(:disabled):hover { border-color: var(--gold); box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .14), 0 5px 14px rgb(0 0 0 / .3); }
 }
-.ft-switch, .ft-mini-select { display: inline-flex; align-items: center; gap: 4px; color: var(--text-soft); font-size: 12px; }
+.ft-turn-more-toggle { display: none; }
+.ft-turn-extra { display: contents; }
+.ft-switch, .ft-mini-select {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  min-height: 28px; padding: 2px 10px 2px 6px; border: 1px solid var(--line-mid); border-radius: 999px;
+  background: rgb(255 255 255 / .04); color: var(--text-soft); font-size: 12px; line-height: 1.3;
+  cursor: pointer; user-select: none;
+  box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .05), 0 2px 8px rgb(0 0 0 / .16);
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.ft-mini-select { padding: 2px 6px 2px 10px; cursor: default; }
 .ft-app select, .ft-app textarea, .ft-app input:not([type="checkbox"]):not([type="file"]) {
   min-width: 0; max-width: 100%; min-height: 32px; padding: 3px 7px; border: 1px solid var(--line-mid); border-radius: 6px; background: var(--field); color: var(--text); font: inherit; font-size: 13px;
 }
+.ft-app .ft-mini-select select {
+  min-height: 22px; padding: 1px 7px; border: 1px solid rgb(var(--accent-rgb) / .26); border-radius: 999px;
+  background: rgb(0 0 0 / .36); color: var(--accent-text); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.ft-app .ft-mini-select:focus-within {
+  border-color: var(--gold); color: var(--accent-text);
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+.ft-app .ft-mini-select select:focus { outline: none; }
 .ft-skip {
   position: absolute; z-index: 60; right: 14px; bottom: calc(var(--hud-bottom) + 6px); padding: 5px 12px; border: 1px solid var(--line-mid); border-radius: 16px;
   background: rgb(var(--shade-rgb) / .85); color: var(--text-soft); font: inherit; font-size: 12px; cursor: pointer;
@@ -16968,18 +16999,44 @@ body { margin: 0; background: var(--ink-2); }
 .ft-opening, #target-actions.ft-target-card { animation: ft-card-in 150ms var(--ease-out); }
 @keyframes ft-card-in { from { opacity: .65; transform: translateY(3px); } }
 .ft-app .ft-switch input[type="checkbox"] {
-  appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0;
-  border: 1px solid var(--line-mid); border-radius: 999px; background: var(--field, var(--ink-0)); cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0;
+  border: 0; background: transparent; opacity: 0; cursor: pointer;
 }
-.ft-app .ft-switch input[type="checkbox"]::before {
-  content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
-  border-radius: 50%; background: var(--text-soft); transition: transform 140ms var(--ease-out);
+.ft-app .ft-switch .ft-switch-pill {
+  position: relative; flex: none; width: 24px; height: 13px; border-radius: 999px;
+  border: 1px solid var(--line-mid); background: rgb(0 0 0 / .45);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / .52);
+  transition: background-color 160ms ease, border-color 160ms ease; pointer-events: none;
 }
-.ft-app .ft-switch input:checked { border-color: var(--gold); background: rgb(var(--gold-rgb) / .25); }
-.ft-app .ft-switch input:checked::before { transform: translateX(12px); background: var(--gold-bright); }
+.ft-app .ft-switch .ft-switch-pill::after {
+  content: ''; position: absolute; top: 1px; left: 1px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--text-muted); box-shadow: 0 1px 2px rgb(0 0 0 / .52);
+  transition: transform 160ms cubic-bezier(.23, 1, .32, 1), background-color 160ms ease, box-shadow 160ms ease;
+}
+.ft-app .ft-switch input:checked + .ft-switch-pill {
+  border-color: var(--gold); background: rgb(var(--accent-rgb) / .38);
+}
+.ft-app .ft-switch input:checked + .ft-switch-pill::after {
+  transform: translateX(11px); background: var(--gold-bright); box-shadow: 0 0 6px rgb(var(--gold-rgb) / .68);
+}
+.ft-app .ft-switch:has(input:checked) {
+  border-color: rgb(var(--accent-rgb) / .5);
+  background: rgb(var(--accent-rgb) / .14);
+  color: var(--accent-text);
+  box-shadow: inset 0 1px 0 rgb(var(--sheen-rgb) / .09), 0 2px 8px rgb(0 0 0 / .2);
+}
+.ft-app .ft-switch:has(input:focus-visible) {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ft-app .ft-switch:hover, .ft-app .ft-mini-select:hover {
+    border-color: var(--gold); background: rgb(255 255 255 / .07); color: var(--accent-text);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .ft-opening, #target-actions.ft-target-card { animation: none; }
-  .ft-app .ft-switch input::before { transition: none; }
+  .ft-app .ft-switch .ft-switch-pill, .ft-app .ft-switch .ft-switch-pill::after { transition: none; }
 }
 .ft-opening strong { color: var(--gold); font: 700 16px/1.35 var(--font-display); letter-spacing: .08em; }
 .ft-opening p { margin: 2px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -17047,13 +17104,94 @@ body { margin: 0; background: var(--ink-2); }
 @media (pointer: coarse) {
   .ft-icon-button { width: 44px; height: 44px; }
   .ft-app .game-button, .ft-app .turn-chip, .ft-skip, .ft-dev > summary { min-height: 44px; }
-  .ft-app select, .ft-app input:not([type="checkbox"]):not([type="file"]) { min-height: 44px; font-size: 16px; }
+  .ft-app select:not(.ft-mini-select select), .ft-app input:not([type="checkbox"]):not([type="file"]) { min-height: 44px; font-size: 16px; }
   .ft-switch, .ft-mini-select, .ft-target-options label { min-height: 44px; }
-  .ft-app input[type="checkbox"] { width: 22px; height: 22px; }
+  .ft-app input[type="checkbox"]:not(.ft-switch input) { width: 22px; height: 22px; }
   .ft-close { width: 44px; height: 44px; }
   .ft-zoom button { min-width: 44px; height: 40px; }
   .ft-log-entry > summary { min-height: 32px; }
   .ft-board button { touch-action: manipulation; }
+}
+
+/* ---------- \u624B\u673A\u7AD6\u5C4F\u4E13\u5C5E\u5927\u7626\u8EAB\uFF08\u68CB\u76D8\u5360\u6BD4 55%~65%+\uFF0C\u7EDD\u4E0D\u5F71\u54CD\u684C\u9762\u4E0E\u6A2A\u5C4F 844\xD7390\uFF09 ---------- */
+@media (max-width: 640px) and (orientation: portrait) {
+  .ft-hud-top {
+    min-height: 0; gap: 3px 6px;
+    padding: max(4px, var(--safe-t)) max(8px, var(--safe-r)) 4px max(8px, var(--safe-l));
+  }
+  .ft-hud-title { flex: 1; min-width: 0; line-height: 1.15; }
+  .ft-title { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ft-round { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ft-hud-menu { gap: 3px; }
+  .ft-hud-menu .ft-icon-button { width: 32px; height: 32px; font-size: 14px; border-radius: 8px; }
+  .ft-initiative { gap: 3px; padding-block: 1px; }
+  .ft-app .turn-chip { min-height: 26px; padding: 1px 7px 1px 2px; font-size: 11px; border-radius: 13px; }
+  .ft-app .turn-chip .chip-face { width: 18px; height: 18px; font-size: 10px; }
+
+  .ft-zoom {
+    top: calc(var(--hud-top) + 3px); right: max(6px, var(--safe-r));
+    padding: 1px; border-radius: 999px; background: rgb(var(--shade-rgb) / .74);
+  }
+  .ft-zoom button { min-width: 28px; height: 24px; padding: 0 4px; font-size: 14px; }
+  .ft-zoom #zoom-reset { min-width: 42px; font-size: 11px; }
+
+  .ft-opening {
+    top: auto; bottom: calc(var(--hud-bottom) + 4px);
+    inset-inline: max(8px, var(--safe-l)) max(8px, var(--safe-r));
+    width: auto; max-width: none; justify-content: space-between; gap: 8px;
+    padding: 6px 10px; border-radius: 10px;
+  }
+  .ft-opening strong { font-size: 13px; line-height: 1.2; }
+  .ft-opening p { margin-top: 1px; font-size: 11px; line-height: 1.25; }
+  .ft-opening button { min-height: 32px; padding: 3px 12px; font-size: 12px; }
+
+  .ft-dock {
+    gap: 4px;
+    padding: 5px max(8px, var(--safe-r)) max(6px, var(--safe-b)) max(8px, var(--safe-l));
+  }
+  .ft-actor {
+    grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px;
+    padding: 5px 8px; border-radius: 10px;
+  }
+  .ft-actor-face { grid-row: 1 / 3; width: 28px; height: 28px; border-radius: 7px; font-size: 13px; }
+  .ft-actor-name { gap: 6px; font-size: 12.5px; line-height: 1.2; }
+  .ft-actor-name small { font-size: 10px; white-space: nowrap; }
+  .ft-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 5px; }
+  .ft-bar { height: 11px; border-radius: 5px; font-size: 8.5px; line-height: 11px; }
+  .ft-actor-meta {
+    grid-column: 1 / -1; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    gap: 4px; font-size: 10px; white-space: nowrap;
+  }
+  .ft-actor-meta::-webkit-scrollbar { display: none; }
+  .ft-chip { flex: none; padding: 0 5px; font-size: 10px; }
+
+  .ft-dock-actions { gap: 3px; }
+  .ft-linked-squad:not([hidden]) {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; padding-bottom: 1px;
+  }
+  .ft-linked-squad::-webkit-scrollbar { display: none; }
+  .ft-linked-squad .game-button {
+    flex: none; display: inline-flex; align-items: center; gap: 4px;
+    min-height: 28px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; white-space: nowrap;
+  }
+  .ft-status { font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ft-status:empty { display: none; }
+  .ft-hint { font-size: 11px; line-height: 1.2; }
+
+  #turn-controls { gap: 4px; }
+  #turn-controls > .game-button { min-height: 32px; padding: 3px 10px; font-size: 12px; }
+  #turn-controls > #end-turn { flex: 1 1 auto; }
+  #turn-controls:not([data-extra-open="true"]) > #ai-step:disabled { display: none; }
+  .ft-turn-more-toggle { display: inline-flex; align-items: center; justify-content: center; }
+  .ft-turn-extra {
+    display: none; flex-basis: 100%; flex-wrap: wrap; align-items: center;
+    gap: 4px; padding-top: 4px; border-top: 1px solid var(--line);
+  }
+  #turn-controls[data-extra-open="true"] .ft-turn-extra { display: flex; }
+  .ft-turn-extra .game-button, .ft-turn-extra .ft-switch, .ft-turn-extra .ft-mini-select {
+    min-height: 28px; font-size: 11.5px;
+  }
+  .ft-turn-extra .ft-mini-select select { min-height: 22px; font-size: 11.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ft-drawer { animation: none; }
@@ -20935,6 +21073,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   font-size:.76rem; color:var(--text-soft);
 }
 [data-page="sandbox"] > .fated-actions > button { min-height:26px; padding:2px 10px; border-radius:999px; font-size:.77rem; }
+[data-page="sandbox"] > .fated-actions > .fated-bar-more { display:none; }
 [data-page="sandbox"] > .fated-actions > label.fated-bar-toggle {
   position:relative; display:inline-flex; align-items:center; gap:6px;
   min-height:24px; padding:2px 9px 2px 6px; border:1px solid var(--line); border-radius:999px;
@@ -21377,6 +21516,62 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
   .fated-tavern-panel { inset:6px !important; width:auto; height:auto; min-width:0; min-height:0 }
   .fated-tavern-header { cursor:default; touch-action:auto }
   [data-fated-tavern-overlay] button:not([data-sandbox-mount] *) { min-height:34px }
+}
+@media (max-width:640px) and (orientation:portrait) {
+  .fated-tavern-panel { inset:4px !important; }
+  .fated-tavern-header { height:36px; min-height:36px; padding:0 6px 0 10px; gap:4px; }
+  .fated-header-brand { gap:5px; }
+  .fated-tavern-header strong { font-size:.85rem; letter-spacing:.02em; }
+  .fated-tavern-version { min-height:20px !important; padding:1px 6px !important; font-size:.68em !important; }
+  .fated-tavern-header-tools { gap:3px; }
+  .fated-tavern-header-tools .fated-tool-label { display:none; }
+  .fated-tavern-header-tools > :is(.fated-tavern-theme, .fated-header-settings, .fated-drawer-menu) {
+    min-width:28px !important; width:28px; height:28px; min-height:28px !important;
+    padding:0 !important; border-radius:8px !important; font-size:.86em;
+  }
+  .fated-tavern-fullscreen, .fated-header-win {
+    min-width:26px !important; width:26px; height:26px; min-height:26px !important;
+  }
+  .fated-header-divider { margin:0 1px; height:14px; }
+  .fated-drawer-shell { width:min(100%, 420px); min-width:0; }
+  .fated-sandbox-home[data-page="sandbox"] {
+    grid-template-columns:auto minmax(0, 1fr);
+    grid-template-rows:minmax(0, 1fr) auto auto;
+  }
+  [data-page="sandbox"] > .fated-actions {
+    grid-column:1; grid-row:2; flex-wrap:nowrap; gap:4px;
+    min-height:30px; padding:2px 6px;
+  }
+  [data-page="sandbox"] > .fated-actions > button {
+    min-height:24px !important; padding:1px 8px; font-size:.72rem; white-space:nowrap;
+  }
+  [data-page="sandbox"] > .fated-actions > .fated-bar-more {
+    display:inline-flex; align-items:center; justify-content:center;
+    min-height:22px; padding:1px 7px; border:1px solid var(--line-mid); border-radius:999px;
+    background:rgb(255 255 255 / .04); color:var(--text-soft); font-size:.7rem;
+    cursor:pointer; user-select:none; white-space:nowrap;
+  }
+  [data-page="sandbox"]:not([data-bar-expanded="true"]) > .fated-actions > label.fated-bar-toggle {
+    display:none;
+  }
+  [data-page="sandbox"] > [data-status] {
+    grid-column:2; grid-row:2; border-top:1px solid var(--line-mid);
+    padding:2px 8px 2px 4px; font-size:.68rem; line-height:26px; text-align:right;
+  }
+  .fated-sandbox-home[data-page="sandbox"][data-bar-expanded="true"] {
+    grid-template-columns:minmax(0, 1fr);
+    grid-template-rows:minmax(0, 1fr) auto auto auto;
+  }
+  [data-page="sandbox"][data-bar-expanded="true"] > .fated-actions {
+    flex-wrap:wrap;
+  }
+  [data-page="sandbox"][data-bar-expanded="true"] > [data-status] {
+    grid-column:1; grid-row:3; border-top:1px solid var(--line);
+    padding:2px 8px 4px; line-height:1.35; text-align:left; white-space:normal;
+  }
+  [data-page="sandbox"] > [data-mvu-settlement] {
+    grid-column:1 / -1; grid-row:4; margin:4px 8px 6px; padding:6px 8px;
+  }
 }
 `;
 
@@ -27133,9 +27328,12 @@ ${variables2.warnings()}` : "");
     const title = el(doc, "strong", {}, "\u547D\u5B9A\u6218\u672F\u6C99\u76D8");
     const versionBadge = el(doc, "button", { type: "button", class: "fated-tavern-version", title: "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4", "aria-label": "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4" }, `v${TAVERN_VERSION}`);
     headerBrand.append(brandMark, title, versionBadge);
-    const themeButton = el(doc, "button", { type: "button", class: "fated-tavern-theme", title: "\u5207\u6362\u4E3B\u9898", "aria-label": "\u5207\u6362\u4E3B\u9898" }, `\u25D0 ${THEMES2[initialTheme]}`);
-    const settingsQuickBtn = el(doc, "button", { type: "button", class: "fated-header-settings", "data-open-api-drawer": "", title: "\u6253\u5F00\u6218\u6597\u9009\u9879\u4E0E API \u8BBE\u7F6E", "aria-label": "\u6218\u6597\u9009\u9879" }, "\u2699 \u6218\u6597\u9009\u9879");
-    const drawerMenu = el(doc, "button", { type: "button", class: "fated-drawer-menu", "data-drawer-menu": "", "aria-expanded": "false", title: "\u6253\u5F00\u63A7\u5236\u53F0\u62BD\u5C49", "aria-label": "\u6253\u5F00\u63A7\u5236\u53F0\u62BD\u5C49" }, "\u2630 \u63A7\u5236\u53F0");
+    const themeButton = el(doc, "button", { type: "button", class: "fated-tavern-theme", title: `\u5207\u6362\u4E3B\u9898\uFF08${THEMES2[initialTheme]}\uFF09`, "aria-label": "\u5207\u6362\u4E3B\u9898" });
+    themeButton.append(el(doc, "span", { class: "fated-tool-icon", "aria-hidden": "true" }, "\u25D0"), el(doc, "span", { class: "fated-tool-label" }, ` ${THEMES2[initialTheme]}`));
+    const settingsQuickBtn = el(doc, "button", { type: "button", class: "fated-header-settings", "data-open-api-drawer": "", title: "\u6253\u5F00\u6218\u6597\u9009\u9879\u4E0E API \u8BBE\u7F6E", "aria-label": "\u6218\u6597\u9009\u9879" });
+    settingsQuickBtn.append(el(doc, "span", { class: "fated-tool-icon", "aria-hidden": "true" }, "\u2699"), el(doc, "span", { class: "fated-tool-label" }, " \u6218\u6597\u9009\u9879"));
+    const drawerMenu = el(doc, "button", { type: "button", class: "fated-drawer-menu", "data-drawer-menu": "", "aria-expanded": "false", title: "\u6253\u5F00\u63A7\u5236\u53F0\u62BD\u5C49", "aria-label": "\u6253\u5F00\u63A7\u5236\u53F0\u62BD\u5C49" });
+    drawerMenu.append(el(doc, "span", { class: "fated-tool-icon", "aria-hidden": "true" }, "\u2630"), el(doc, "span", { class: "fated-tool-label" }, " \u63A7\u5236\u53F0"));
     const headerDivider = el(doc, "span", { class: "fated-header-divider", "aria-hidden": "true" });
     const fullscreen = el(doc, "button", { type: "button", class: "fated-tavern-fullscreen", title: "\u5168\u5C4F", "aria-label": "\u5168\u5C4F" }, "\u25A1");
     const minimize = el(doc, "button", { type: "button", class: "fated-header-win", title: "\u6700\u5C0F\u5316", "aria-label": "\u6700\u5C0F\u5316" }, "\u2212");
@@ -27384,7 +27582,8 @@ ${variables2.warnings()}` : "");
     const applyTheme = (theme) => {
       if (!["amethyst", "night-gold", "frost-silver"].includes(theme)) return;
       root2.dataset.dlcTheme = theme;
-      themeButton.textContent = `\u25D0 ${THEMES2[theme]}`;
+      themeButton.title = `\u5207\u6362\u4E3B\u9898\uFF08${THEMES2[theme]}\uFF09`;
+      themeButton.replaceChildren(el(doc, "span", { class: "fated-tool-icon", "aria-hidden": "true" }, "\u25D0"), el(doc, "span", { class: "fated-tool-label" }, ` ${THEMES2[theme]}`));
       for (const select of root2.querySelectorAll("[data-fated-theme-select]")) select.value = theme;
       for (const swatch of root2.querySelectorAll(".settings-theme-previews [data-theme]")) {
         const active3 = swatch.dataset.theme === theme;
@@ -29276,7 +29475,21 @@ ${tag2.textContent || ""}
       const actions2 = el(doc, "div", { class: "fated-actions" });
       const report = el(doc, "button", { type: "button", "data-tone": "primary" }, "\u6218\u62A5\u4EA4\u4ED8");
       const refresh = el(doc, "button", { type: "button" }, "\u91CD\u65B0\u626B\u63CF");
-      actions2.append(report, refresh);
+      const barMore = el(doc, "span", { role: "button", tabindex: "0", class: "fated-bar-more", "data-fated-bar-more": "", "aria-expanded": "false", title: "\u5C55\u5F00\u6216\u6536\u8D77\u5E95\u90E8\u8F85\u52A9\u5F00\u5173" }, "\u9009\u9879 \u25BE");
+      const toggleBarMore = () => {
+        const next = page.dataset.barExpanded !== "true";
+        page.dataset.barExpanded = String(next);
+        barMore.setAttribute("aria-expanded", String(next));
+        barMore.textContent = next ? "\u9009\u9879 \u25B4" : "\u9009\u9879 \u25BE";
+      };
+      on(barMore, "click", toggleBarMore);
+      on(barMore, "keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          toggleBarMore();
+        }
+      });
+      actions2.append(report, refresh, barMore);
       page.append(actions2);
       const autoDeliver = el(doc, "input", { type: "checkbox", "data-auto-deliver-report": "" });
       autoDeliver.checked = config.autoDeliverBattleReport !== false;
