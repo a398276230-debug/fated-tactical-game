@@ -23,6 +23,7 @@ var FatedTacticalTavern = (() => {
     BATTLE_INIT_DISPLAY_REGEX: () => BATTLE_INIT_DISPLAY_REGEX,
     BATTLE_INIT_DISPLAY_REPLACEMENT: () => BATTLE_INIT_DISPLAY_REPLACEMENT,
     BATTLE_INIT_DISPLAY_RULE: () => BATTLE_INIT_DISPLAY_RULE,
+    bootTavernWithCdnOverride: () => bootTavernWithCdnOverride,
     detectLegacyCombatScripts: () => detectLegacyCombatScripts,
     mountTavernOverlay: () => mountTavernOverlay,
     renderBattleInitEntry: () => renderBattleInitEntry,
@@ -21072,13 +21073,80 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   border:1px solid var(--line-mid); border-radius:12px; background:var(--card-bg);
   box-shadow:inset 0 1px 0 rgb(var(--sheen-rgb) / .08), 0 6px 18px rgb(0 0 0 / .2);
 }
-.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--topline); opacity:.7; }
-.fated-version-card-head { display:flex; align-items:center; gap:8px; }
-.fated-version-card-head strong { flex:1; color:var(--gold-bright); font-family:var(--font-display); }
-.fated-version-status { padding:2px 9px; border:1px solid var(--line-mid); border-radius:999px; background:rgb(0 0 0 / .22); color:var(--text-soft); font-size:.74em; font-weight:600; }
+.fated-version-card.is-collapsible { padding:0; }
+.fated-version-card[data-attention="true"] { border-color:rgb(var(--gold-rgb) / .42); }
+.fated-version-card::before { content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--topline); opacity:.7; pointer-events:none; }
+.fated-version-card-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.fated-version-card.is-collapsible > .fated-version-card-head {
+  padding:11px 14px; cursor:pointer; user-select:none;
+  transition:background-color 150ms ease;
+}
+.fated-version-card.is-collapsible > .fated-version-card-head:focus-visible {
+  outline:2px solid var(--focus); outline-offset:-2px; border-radius:11px;
+}
+@media (hover:hover) and (pointer:fine) {
+  .fated-version-card.is-collapsible > .fated-version-card-head:hover { background:rgb(255 255 255 / .03); }
+}
+.fated-version-title { flex:none; color:var(--gold-bright); font-family:var(--font-display); font-size:.92em; letter-spacing:.03em; white-space:nowrap; }
+.fated-version-status { flex:none; padding:2px 9px; border:1px solid var(--line-mid); border-radius:999px; background:rgb(0 0 0 / .24); color:var(--text-soft); font-size:.73em; font-weight:600; white-space:nowrap; }
 .fated-version-status[data-attention="true"] { border-color:var(--red-line); color:var(--red-text); background:rgba(216, 120, 134, .14); }
-.fated-version-lines p { margin:6px 0 0; color:var(--text-soft); font-size:.82em; }
+.fated-version-brief { flex:1 1 auto; min-width:0; color:var(--text-muted); font-size:.75em; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fated-version-chevron {
+  flex:none; display:inline-flex; align-items:center; justify-content:center;
+  width:18px; height:18px; color:var(--gold-soft); font-size:.82em;
+  transition:transform 180ms cubic-bezier(.22,1,.36,1), color 150ms ease;
+}
+.fated-version-card[data-collapsed="true"] .fated-version-chevron { transform:rotate(-90deg); color:var(--text-muted); }
+.fated-version-card-body { display:flex; flex-direction:column; gap:10px; padding:0 14px 13px; border-top:1px solid var(--line); }
+.fated-version-card-body[hidden] { display:none !important; }
+.fated-version-section { display:flex; flex-direction:column; gap:6px; padding-top:9px; border-top:1px dashed var(--line); min-width:0; }
+.fated-version-section:first-child { border-top:0; padding-top:10px; }
+.fated-version-sec-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+.fated-version-sec-title { color:var(--accent-label); font-size:.79em; font-weight:600; letter-spacing:.02em; }
+.fated-version-chip {
+  padding:1px 8px; border:1px solid var(--line); border-radius:999px;
+  background:rgb(255 255 255 / .04); color:var(--text-muted);
+  font:500 .71em/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;
+  max-width:56%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.fated-version-chip[data-cdn-active="true"] {
+  border-color:rgb(var(--accent-rgb) / .5); background:rgb(var(--accent-rgb) / .14); color:var(--accent-text);
+}
+.fated-version-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+[data-fated-tavern-overlay] .fated-version-controls > input.fated-version-input {
+  flex:1 1 136px; min-width:0; width:auto; min-height:30px; padding:4px 9px; font-size:.8em;
+}
+[data-fated-tavern-overlay] .fated-version-controls > button {
+  flex:0 0 auto; min-height:30px; padding:4px 10px; font-size:.78em; white-space:nowrap;
+}
+.fated-version-lines p { margin:5px 0 0; color:var(--text-soft); font-size:.81em; line-height:1.45; }
+.fated-version-lines p:first-child { margin-top:2px; }
+.fated-version-source-line { color:var(--text-muted) !important; font-size:.77em !important; }
+.fated-version-meta, .fated-version-feedback {
+  margin:0; color:var(--text-muted); font-size:.76em; line-height:1.45; overflow-wrap:anywhere;
+}
+:is(.fated-version-meta, .fated-version-feedback, .fated-version-source-line)[data-tone="success"] { color:var(--ci-success) !important; }
+:is(.fated-version-meta, .fated-version-feedback, .fated-version-source-line)[data-tone="warning"] { color:var(--ci-warning) !important; }
+:is(.fated-version-meta, .fated-version-feedback, .fated-version-source-line)[data-tone="error"] { color:var(--red-text) !important; }
 .fated-version-reason { color:var(--red-text) !important; }
+.fated-version-repo-box {
+  margin-top:2px; padding:7px 10px; border:1px solid var(--line); border-radius:9px;
+  background:rgb(0 0 0 / .2); min-width:0;
+}
+.fated-version-repo-box > summary {
+  cursor:pointer; user-select:none; color:var(--text-muted); font-size:.75em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.fated-version-repo-box[open] > summary { color:var(--accent-label); margin-bottom:7px; }
+.fated-version-repo-grid { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.fated-tavern-version[data-cdn-mode="remote"] { border-color:rgb(var(--accent-rgb) / .52); }
+@media (max-width:440px) {
+  .fated-version-brief { display:none; }
+  .fated-version-card-head .fated-version-title { flex:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .fated-version-chevron { transition:none; }
+}
 .fated-tavern-diagnostics { display:grid; gap:8px; }
 .fated-tavern-diagnostics__group { padding:8px 10px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(255 255 255 / .025); }
 .fated-tavern-diagnostics__title { color:var(--gold); font-weight:700; }
@@ -26241,8 +26309,19 @@ ${variables2.warnings()}` : "");
     }
     return [...result].filter(Boolean);
   }
-  var JSDELIVR_URL = "https://data.jsdelivr.com/v1/package/gh/a398276230-debug/fated-tactical-game";
-  var GITHUB_TAGS_URL = "https://api.github.com/repos/a398276230-debug/fated-tactical-game/tags?per_page=100";
+  var DEFAULT_CHECK_REPO = "a398276230-debug/fated-tactical-game";
+  var JSDELIVR_URL = `https://data.jsdelivr.com/v1/package/gh/${DEFAULT_CHECK_REPO}`;
+  var GITHUB_TAGS_URL = `https://api.github.com/repos/${DEFAULT_CHECK_REPO}/tags?per_page=100`;
+  function packageUrlsForRepo(repo) {
+    const cleaned = String(repo ?? "").trim().replace(/^\/+|\/+$/g, "");
+    if (!cleaned || cleaned === DEFAULT_CHECK_REPO) {
+      return { jsdelivrUrl: JSDELIVR_URL, githubTagsUrl: GITHUB_TAGS_URL };
+    }
+    return {
+      jsdelivrUrl: `https://data.jsdelivr.com/v1/package/gh/${cleaned}`,
+      githubTagsUrl: `https://api.github.com/repos/${cleaned}/tags?per_page=100`
+    };
+  }
   function extractVersionTags(payload) {
     const pick = (item) => typeof item === "string" ? item : item?.name ?? item?.tag_name ?? item?.version ?? "";
     if (Array.isArray(payload)) return payload.map(pick).filter(Boolean);
@@ -26258,25 +26337,26 @@ ${variables2.warnings()}` : "");
     if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 0}`);
     return response.json();
   }
-  async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, host, readWorldbook = hostWorldbookEntries } = {}) {
+  async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
     const store = storage ?? null;
     let cached = null;
     try {
       cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? "null");
     } catch (_) {
     }
-    if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS) return { ...cached.result, cached: true };
+    if (!force && cached?.checkedAt && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS && (!repo || cached?.repo === repo)) return { ...cached.result, cached: true };
+    const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
     let tags = [], source = "jsdelivr", error2 = null;
     let primaryError = null;
     try {
-      const data = await fetchJSON(fetchImpl, JSDELIVR_URL);
+      const data = await fetchJSON(fetchImpl, jsdelivrUrl);
       tags = extractVersionTags(data);
       if (!formalVersions(tags).length) throw new Error("jsDelivr \u672A\u8FD4\u56DE\u6709\u6548\u8BED\u4E49\u5316\u7248\u672C");
     } catch (cause) {
       primaryError = String(cause?.message ?? cause);
       source = "github";
       try {
-        const data = await fetchJSON(fetchImpl, GITHUB_TAGS_URL);
+        const data = await fetchJSON(fetchImpl, githubTagsUrl);
         tags = extractVersionTags(data);
         error2 = null;
       } catch (fallback) {
@@ -26287,12 +26367,1127 @@ ${variables2.warnings()}` : "");
     const worldbookState = { ...inspectWorldbook(worldbook.entries), interfaceAvailable: worldbook.interfaceAvailable };
     const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
     const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
-    const result = { ...state, info, source, error: error2, worldbookState, checkedAt: now };
+    const result = { ...state, info, rawTags: tags, source, error: error2, worldbookState, checkedAt: now };
     try {
-      store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, result }));
+      store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result }));
     } catch (_) {
     }
     return result;
+  }
+
+  // src/tavern/version-switch.js
+  var CDN_OVERRIDE_KEY = "fated-tactical/cdn-override";
+  var VERSION_CARD_OPEN_KEY = "fated-tactical/version-card-open";
+  var WORLDBOOK_BACKUP_KEY = "fated-tactical/worldbook-backup";
+  var DEFAULT_CDN_REPO = "a398276230-debug/fated-tactical-game";
+  var DEFAULT_CDN_FILE_PATH = "dist/tavern.iife.js";
+  var DEFAULT_WORLDBOOK_FILE_PATH = "worldbooks/\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66.json";
+  var DEFAULT_WORLDBOOK_NAME = "\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66";
+  var CDN_BOOT_GUARD_PROP = "__FATED_CDN_BOOT_GUARD__";
+  var CDN_RUNTIME_STATE_PROP = "__FATED_CDN_RUNTIME__";
+  var CDN_HANDOVER_PROP = "__FATED_CDN_HANDOVER__";
+  var JSDELIVR_MIRRORS = [
+    "cdn.jsdelivr.net",
+    "testingcf.jsdelivr.net",
+    "fastly.jsdelivr.net",
+    "gcore.jsdelivr.net"
+  ];
+  var MIN_SCRIPT_LENGTH = 32;
+  var SELECTIVE_LOGIC_MAP = ["and_any", "not_all", "not_any", "and_all"];
+  var ST_POSITION_MAP = [
+    "before_character_definition",
+    "after_character_definition",
+    "before_author_note",
+    "after_author_note",
+    "at_depth",
+    "before_example_messages",
+    "after_example_messages",
+    "outlet"
+  ];
+  var ST_ROLE_MAP = ["system", "user", "assistant"];
+  var ST_EXTRA_KEYS = [
+    "displayIndex",
+    "addMemo",
+    "useProbability",
+    "group",
+    "groupOverride",
+    "groupWeight",
+    "caseSensitive",
+    "matchWholeWords",
+    "useGroupScoring",
+    "automationId",
+    "ignoreBudget",
+    "outletName",
+    "triggers",
+    "characterFilter",
+    "matchPersonaDescription",
+    "matchCharacterDescription",
+    "matchCharacterPersonality",
+    "matchCharacterDepthPrompt",
+    "matchScenario",
+    "matchCreatorNotes"
+  ];
+  function normalizeCdnRepo(raw) {
+    const cleaned = String(raw ?? "").trim().replace(/^https?:\/\/(?:github\.com|raw\.githubusercontent\.com|(?:cdn|testingcf|fastly|gcore)\.jsdelivr\.net\/gh)\//i, "").replace(/^\/+|\/+$/g, "").split("@")[0].split(/[?#]/)[0];
+    const parts = cleaned.split("/").map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0]}/${parts[1].replace(/\.git$/i, "")}`;
+    }
+    return cleaned || DEFAULT_CDN_REPO;
+  }
+  function encodeCdnFilePath(filePath, fallback = DEFAULT_CDN_FILE_PATH) {
+    const raw = String(filePath ?? "").trim().replace(/^\/+/, "") || fallback;
+    return raw.split("/").filter(Boolean).map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch (_) {
+        return encodeURIComponent(segment);
+      }
+    }).join("/");
+  }
+  function normalizeCdnRef(rawVer, { fallback = "" } = {}) {
+    const trimmed = String(rawVer ?? "").trim().replace(/^[@#]+/, "").trim();
+    if (!trimmed) return fallback;
+    if (/^V\d/.test(trimmed)) return `v${trimmed.slice(1)}`;
+    return trimmed;
+  }
+  function canonicalVersionKey(rawVer) {
+    const ref2 = normalizeCdnRef(rawVer);
+    if (!ref2) return "";
+    if (/^[vV]?\d/.test(ref2)) return ref2.replace(/^[vV]/, "").toLowerCase();
+    return ref2.toLowerCase();
+  }
+  function sameCdnVersion(left, right) {
+    const a = canonicalVersionKey(left);
+    const b = canonicalVersionKey(right);
+    return Boolean(a && b && a === b);
+  }
+  function rawTagStrings(remoteTags) {
+    if (!Array.isArray(remoteTags)) return [];
+    return remoteTags.map((item) => typeof item === "string" ? item : item?.name ?? item?.tag_name ?? item?.version ?? item?.text ?? "").map((s) => String(s ?? "").trim()).filter(Boolean);
+  }
+  function cachedRemoteTags(storage) {
+    try {
+      const parsed = JSON.parse(storage?.getItem(VERSION_CACHE_KEY) ?? "null");
+      const result = parsed?.result ?? parsed;
+      if (Array.isArray(result?.rawTags) && result.rawTags.length) return result.rawTags;
+      if (Array.isArray(result?.info?.versions)) return result.info.versions.map((v) => v?.text ?? v).filter(Boolean);
+    } catch (_) {
+    }
+    return [];
+  }
+  function candidateCdnRefs(rawVer, { remoteTags = [], mode = "script" } = {}) {
+    const clean2 = normalizeCdnRef(rawVer);
+    const knownTags = rawTagStrings(remoteTags);
+    const out = [];
+    const push = (value) => {
+      const v = String(value ?? "").trim();
+      if (v && !/[\s?#\\]/.test(v) && !out.includes(v)) out.push(v);
+    };
+    if (!clean2 || /^latest$/i.test(clean2)) {
+      if (!clean2 && mode !== "worldbook") return [];
+      const latestFormal = formalVersions(knownTags).at(-1);
+      if (latestFormal) {
+        const bare = `${latestFormal.major}.${latestFormal.minor}.${latestFormal.patch}`;
+        for (const tag2 of knownTags) {
+          if (canonicalVersionKey(tag2) === bare) push(tag2);
+        }
+        push(bare);
+        push(`v${bare}`);
+      }
+      push("latest");
+      push("master");
+      push("main");
+      return out;
+    }
+    if (/[\s?#\\/]/.test(clean2)) return [];
+    if (/^[vV]?\d/.test(clean2)) {
+      const bare = clean2.replace(/^[vV]/, "");
+      const withV = `v${bare}`;
+      const targetKey = bare.toLowerCase();
+      for (const tag2 of knownTags) {
+        if (canonicalVersionKey(tag2) === targetKey) push(tag2);
+      }
+      push(clean2);
+      push(clean2.startsWith("v") ? bare : withV);
+      return out;
+    }
+    push(clean2);
+    return out;
+  }
+  function buildJsdelivrUrl({
+    mirror = JSDELIVR_MIRRORS[0],
+    repo = DEFAULT_CDN_REPO,
+    ref: ref2,
+    filePath = DEFAULT_CDN_FILE_PATH
+  } = {}) {
+    const normalizedRepo = normalizeCdnRepo(repo);
+    const encodedPath = encodeCdnFilePath(filePath);
+    return `https://${mirror}/gh/${normalizedRepo}@${encodeURIComponent(ref2)}/${encodedPath}`;
+  }
+  function loadCdnOverride(storage, { builtinVersion = "" } = {}) {
+    let raw = null;
+    try {
+      raw = JSON.parse(storage?.getItem(CDN_OVERRIDE_KEY) ?? "null");
+    } catch (_) {
+    }
+    const repo = normalizeCdnRepo(raw?.repo || DEFAULT_CDN_REPO);
+    const customRepo = Boolean(raw?.customRepo && repo !== DEFAULT_CDN_REPO);
+    const effectiveRepo = customRepo ? repo : raw?.repo && repo !== DEFAULT_CDN_REPO ? repo : DEFAULT_CDN_REPO;
+    const targetVersion = normalizeCdnRef(raw?.targetVersion ?? "");
+    const filePath = String(raw?.filePath ?? "").trim().replace(/^\/+/, "") || DEFAULT_CDN_FILE_PATH;
+    return {
+      enabled: Boolean(raw?.enabled && targetVersion),
+      repo: effectiveRepo,
+      customRepo: effectiveRepo !== DEFAULT_CDN_REPO,
+      targetVersion,
+      filePath,
+      builtinVersion: String(builtinVersion || raw?.builtinVersion || ""),
+      updatedAt: raw?.updatedAt ?? null
+    };
+  }
+  function saveCdnOverride(storage, patch = {}, { builtinVersion = "" } = {}) {
+    const current = loadCdnOverride(storage, { builtinVersion });
+    const mergedRepo = patch.repo !== void 0 ? normalizeCdnRepo(patch.repo) : current.repo;
+    const targetVersion = patch.targetVersion !== void 0 ? normalizeCdnRef(patch.targetVersion) : current.targetVersion;
+    const filePath = patch.filePath !== void 0 ? String(patch.filePath || "").trim().replace(/^\/+/, "") || DEFAULT_CDN_FILE_PATH : current.filePath;
+    const enabled = patch.enabled !== void 0 ? Boolean(patch.enabled && targetVersion) : Boolean(current.enabled && targetVersion);
+    const next = {
+      enabled,
+      repo: mergedRepo || DEFAULT_CDN_REPO,
+      customRepo: (mergedRepo || DEFAULT_CDN_REPO) !== DEFAULT_CDN_REPO,
+      targetVersion,
+      filePath,
+      updatedAt: patch.updatedAt ?? Date.now()
+    };
+    try {
+      storage?.setItem(CDN_OVERRIDE_KEY, JSON.stringify(next));
+    } catch (_) {
+    }
+    return next;
+  }
+  function disableCdnOverride(storage, { builtinVersion = "" } = {}) {
+    return saveCdnOverride(storage, { enabled: false }, { builtinVersion });
+  }
+  function buildBootGuardToken(cfg) {
+    if (!cfg?.targetVersion) return "";
+    const repo = normalizeCdnRepo(cfg.repo || DEFAULT_CDN_REPO);
+    const refKey = canonicalVersionKey(cfg.targetVersion);
+    const filePath = encodeCdnFilePath(cfg.filePath || DEFAULT_CDN_FILE_PATH);
+    return `${repo}@${refKey}/${filePath}`;
+  }
+  function decideCdnBoot({ storage, host, builtinVersion = "" } = {}) {
+    const cfg = loadCdnOverride(storage, { builtinVersion });
+    const token = buildBootGuardToken(cfg);
+    const guard = String(host?.[CDN_BOOT_GUARD_PROP] ?? "");
+    if (!cfg.enabled || !cfg.targetVersion) return { decision: "disabled", cfg, token, guard };
+    if (!cfg.repo || !cfg.repo.includes("/")) return { decision: "missing_repo", cfg, token, guard };
+    if (!cfg.customRepo && cfg.filePath === DEFAULT_CDN_FILE_PATH && sameCdnVersion(cfg.targetVersion, builtinVersion)) {
+      return { decision: "same_version", cfg, token, guard };
+    }
+    if (guard && guard === token) return { decision: "already_loading_target", cfg, token, guard };
+    return { decision: "attempt_remote_takeover", cfg, token, guard };
+  }
+  function validateScriptPayload(rawText2, contentType = "") {
+    const ct = String(contentType || "").trim();
+    if (ct && /(?:text\/html|application\/xhtml\+xml)/i.test(ct)) {
+      return { ok: false, error: `MIME \u5F02\u5E38(${ct})` };
+    }
+    if (ct && !/(?:javascript|ecmascript|application\/json|text\/plain|octet-stream)/i.test(ct)) {
+      return { ok: false, error: `MIME \u5F02\u5E38(${ct})` };
+    }
+    let code = String(rawText2 ?? "");
+    const trimmed = code.trim();
+    if (!trimmed) return { ok: false, error: "\u8FD4\u56DE\u5185\u5BB9\u4E3A\u7A7A" };
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed.content === "string") {
+          code = parsed.content;
+        } else {
+          return { ok: false, error: "\u8FD4\u56DE JSON \u4E0D\u542B\u6709\u6548\u811A\u672C content \u5B57\u6BB5" };
+        }
+      } catch (_) {
+      }
+    }
+    const checkText = code.trim();
+    if (!checkText || checkText.length < MIN_SCRIPT_LENGTH) {
+      return { ok: false, error: "\u8FD4\u56DE\u811A\u672C\u5185\u5BB9\u8FC7\u77ED\u6216\u65E0\u6548" };
+    }
+    if (/^(?:<!doctype\s+html|<html|<head|<body|<meta|<title|<\?xml)/i.test(checkText) || /^\s*</.test(checkText)) {
+      return { ok: false, error: "\u8FD4\u56DE\u5185\u5BB9\u4E3A HTML \u9519\u8BEF\u9875\u800C\u975E\u811A\u672C" };
+    }
+    return { ok: true, code };
+  }
+  async function fetchFromJsdelivrCandidates({
+    refs,
+    repo = DEFAULT_CDN_REPO,
+    filePath = DEFAULT_CDN_FILE_PATH,
+    mirrors: mirrors2 = JSDELIVR_MIRRORS,
+    fetch: fetchImpl = globalThis.fetch,
+    timeoutMs = 1e4,
+    validate
+  }) {
+    if (typeof fetchImpl !== "function") {
+      return { ok: false, reason: "no_fetch", error: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301 fetch \u7F51\u7EDC\u8BF7\u6C42", attempts: [] };
+    }
+    const normalizedRepo = normalizeCdnRepo(repo);
+    const hostList = Array.isArray(mirrors2) && mirrors2.length ? [...mirrors2] : [...JSDELIVR_MIRRORS];
+    const degradedMirrors = /* @__PURE__ */ new Set();
+    const deferred = [];
+    const attempts = [];
+    let lastErr = "\u672A\u627E\u5230\u53EF\u7528\u5019\u9009\u5730\u5740";
+    const tryOne = async (mirror, ref2) => {
+      const url = buildJsdelivrUrl({ mirror, repo: normalizedRepo, ref: ref2, filePath });
+      const fetchOpts = { cache: "no-store" };
+      if (timeoutMs > 0 && typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+        fetchOpts.signal = AbortSignal.timeout(timeoutMs);
+      }
+      try {
+        const res = await fetchImpl(url, fetchOpts);
+        if (!res || !res.ok) {
+          const status = res?.status ?? 0;
+          lastErr = `HTTP ${status || "ERR"}`;
+          attempts.push({ url, mirror, ref: ref2, status, error: lastErr });
+          return { ok: false, status, isNotFound: status === 404 || status === 400 };
+        }
+        const ct = typeof res.headers?.get === "function" ? String(res.headers.get("content-type") || "") : "";
+        const rawText2 = typeof res.text === "function" ? await res.text() : typeof res.json === "function" ? JSON.stringify(await res.json()) : "";
+        const verdict = validate(rawText2, ct);
+        if (!verdict.ok) {
+          lastErr = verdict.error || "\u8FD4\u56DE\u5185\u5BB9\u6821\u9A8C\u672A\u901A\u8FC7";
+          attempts.push({ url, mirror, ref: ref2, status: res.status ?? 200, error: lastErr });
+          return { ok: false, status: res.status ?? 200, isNotFound: false };
+        }
+        attempts.push({ url, mirror, ref: ref2, status: res.status ?? 200, ok: true });
+        return { ok: true, url, mirror, ref: ref2, repo: normalizedRepo, ...verdict };
+      } catch (err) {
+        lastErr = err?.message || String(err);
+        attempts.push({ url, mirror, ref: ref2, status: 0, error: lastErr });
+        return { ok: false, status: 0, isNotFound: false };
+      }
+    };
+    for (let rIdx = 0; rIdx < refs.length; rIdx++) {
+      const ref2 = refs[rIdx];
+      const orderedMirrors = [
+        ...hostList.filter((m) => !degradedMirrors.has(m)),
+        ...hostList.filter((m) => degradedMirrors.has(m))
+      ];
+      for (let mIdx = 0; mIdx < orderedMirrors.length; mIdx++) {
+        const mirror = orderedMirrors[mIdx];
+        const outcome = await tryOne(mirror, ref2);
+        if (outcome.ok) return { ...outcome, attempts };
+        if (outcome.isNotFound && refs.length > 1) {
+          for (let rest = mIdx + 1; rest < orderedMirrors.length; rest++) {
+            deferred.push({ mirror: orderedMirrors[rest], ref: ref2 });
+          }
+          break;
+        }
+        if (!outcome.isNotFound) degradedMirrors.add(mirror);
+      }
+    }
+    if (deferred.length) {
+      const orderedDeferred = [
+        ...deferred.filter((item) => !degradedMirrors.has(item.mirror)),
+        ...deferred.filter((item) => degradedMirrors.has(item.mirror))
+      ];
+      for (const { mirror, ref: ref2 } of orderedDeferred) {
+        const outcome = await tryOne(mirror, ref2);
+        if (outcome.ok) return { ...outcome, attempts };
+        if (!outcome.isNotFound) degradedMirrors.add(mirror);
+      }
+    }
+    return { ok: false, reason: "fetch_failed", error: lastErr, attempts };
+  }
+  async function defaultExecuteScript(code, { host } = {}) {
+    const targetHost = host || globalThis;
+    if (typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      const blob = new Blob([code], { type: "application/javascript;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      try {
+        await import(blobUrl);
+        return "blob-import";
+      } catch (importErr) {
+        if (targetHost?.__fatedTacticalTavern) throw importErr;
+      } finally {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch (_) {
+        }
+      }
+    }
+    (0, eval)(code);
+    return "eval";
+  }
+  async function fetchAndRunCdnBundle({
+    host = globalThis,
+    storage = null,
+    cfg,
+    builtinVersion = "",
+    fetch: fetchImpl = globalThis.fetch,
+    executor = null,
+    dryRun = false,
+    mirrors: mirrors2 = JSDELIVR_MIRRORS,
+    remoteTags = [],
+    timeoutMs = 1e4,
+    handover = null
+  } = {}) {
+    const effectiveCfg = {
+      repo: normalizeCdnRepo(cfg?.repo || DEFAULT_CDN_REPO),
+      targetVersion: normalizeCdnRef(cfg?.targetVersion ?? ""),
+      filePath: String(cfg?.filePath ?? "").trim().replace(/^\/+/, "") || DEFAULT_CDN_FILE_PATH
+    };
+    const tags = remoteTags.length ? remoteTags : cachedRemoteTags(storage);
+    const refs = candidateCdnRefs(effectiveCfg.targetVersion, { remoteTags: tags, mode: "script" });
+    if (!refs.length) {
+      return {
+        ok: false,
+        reason: "invalid_ref",
+        message: "\u8BF7\u8F93\u5165\u5408\u6CD5\u7684\u76EE\u6807\u7248\u672C\u53F7\u6216\u5206\u652F\u540D\uFF08\u5982 0.5.7\u3001v0.2.2\u30010.5.5beta \u6216 master\uFF09",
+        attempts: []
+      };
+    }
+    const fetched = await fetchFromJsdelivrCandidates({
+      refs,
+      repo: effectiveCfg.repo,
+      filePath: effectiveCfg.filePath,
+      mirrors: mirrors2,
+      fetch: fetchImpl,
+      timeoutMs,
+      validate: validateScriptPayload
+    });
+    if (!fetched.ok) {
+      return {
+        ok: false,
+        reason: fetched.reason || "fetch_failed",
+        error: fetched.error,
+        attempts: fetched.attempts,
+        message: `\u62C9\u53D6\u8FDC\u7AEF\u811A\u672C @${effectiveCfg.targetVersion} \u5931\u8D25\uFF08${fetched.error}\uFF09`
+      };
+    }
+    if (dryRun) {
+      return {
+        ok: true,
+        dryRun: true,
+        url: fetched.url,
+        mirror: fetched.mirror,
+        resolvedRef: fetched.ref,
+        repo: fetched.repo,
+        codeLength: fetched.code.length,
+        attempts: fetched.attempts,
+        message: `\u5DF2\u9A8C\u8BC1\u8FDC\u7AEF\u811A\u672C @${fetched.ref}\uFF08${fetched.mirror}\uFF0C${fetched.code.length} \u5B57\u7B26\uFF09`
+      };
+    }
+    const token = buildBootGuardToken(effectiveCfg);
+    const prevRuntime = host?.[CDN_RUNTIME_STATE_PROP];
+    const originBuiltin = builtinVersion || prevRuntime?.builtinVersion || "";
+    try {
+      if (host && typeof host === "object") {
+        host[CDN_BOOT_GUARD_PROP] = token;
+        host[CDN_RUNTIME_STATE_PROP] = {
+          active: true,
+          mode: "remote",
+          targetVersion: effectiveCfg.targetVersion,
+          resolvedRef: fetched.ref,
+          repo: fetched.repo,
+          mirror: fetched.mirror,
+          url: fetched.url,
+          builtinVersion: originBuiltin,
+          updatedAt: Date.now(),
+          message: `\u5DF2\u4ECE ${fetched.mirror} \u70ED\u8F7D\u5165 @${fetched.ref}`
+        };
+        if (handover) host[CDN_HANDOVER_PROP] = handover;
+      }
+      try {
+        host?.__fatedTacticalTavern?.dispose?.();
+      } catch (_) {
+      }
+      const run = executor || defaultExecuteScript;
+      await run(fetched.code, {
+        url: fetched.url,
+        mirror: fetched.mirror,
+        ref: fetched.ref,
+        repo: fetched.repo,
+        host
+      });
+      if (handover?.wasOpen && host?.[CDN_HANDOVER_PROP] && host?.__fatedTacticalTavern?.open) {
+        delete host[CDN_HANDOVER_PROP];
+        try {
+          await host.__fatedTacticalTavern.open();
+        } catch (_) {
+        }
+      }
+      return {
+        ok: true,
+        url: fetched.url,
+        mirror: fetched.mirror,
+        resolvedRef: fetched.ref,
+        repo: fetched.repo,
+        attempts: fetched.attempts,
+        message: `\u5DF2\u4ECE ${fetched.mirror} \u70ED\u8F7D\u5165\u811A\u672C @${fetched.ref}`
+      };
+    } catch (err) {
+      const errMsg = err?.message || String(err);
+      if (host && typeof host === "object") {
+        delete host[CDN_HANDOVER_PROP];
+        host[CDN_RUNTIME_STATE_PROP] = {
+          active: false,
+          mode: "exec_failed",
+          targetVersion: effectiveCfg.targetVersion,
+          resolvedRef: fetched.ref,
+          repo: fetched.repo,
+          mirror: fetched.mirror,
+          url: fetched.url,
+          builtinVersion: originBuiltin,
+          error: errMsg,
+          updatedAt: Date.now()
+        };
+      }
+      return {
+        ok: false,
+        reason: "exec_failed",
+        url: fetched.url,
+        mirror: fetched.mirror,
+        resolvedRef: fetched.ref,
+        error: errMsg,
+        attempts: fetched.attempts,
+        message: `\u8FDC\u7AEF\u811A\u672C\u6267\u884C\u5931\u8D25\uFF1A${errMsg}`
+      };
+    } finally {
+      if (host && typeof host === "object" && host[CDN_BOOT_GUARD_PROP] === token) {
+        host[CDN_BOOT_GUARD_PROP] = "";
+      }
+    }
+  }
+  async function switchCdnVersion({
+    host = globalThis,
+    storage = null,
+    targetVersion,
+    repo = DEFAULT_CDN_REPO,
+    filePath = DEFAULT_CDN_FILE_PATH,
+    builtinVersion = "",
+    fetch: fetchImpl = globalThis.fetch,
+    executor = null,
+    dryRun = false,
+    mirrors: mirrors2 = JSDELIVR_MIRRORS,
+    remoteTags = [],
+    handover = null
+  } = {}) {
+    const normalizedTarget = normalizeCdnRef(targetVersion);
+    if (!normalizedTarget) {
+      return { ok: false, reason: "empty_version", message: "\u8BF7\u8F93\u5165\u76EE\u6807\u7248\u672C\u53F7\u6216\u5206\u652F\u540D\uFF08\u5982 0.5.7 \u6216 master\uFF09" };
+    }
+    const normalizedRepo = normalizeCdnRepo(repo || DEFAULT_CDN_REPO);
+    const nextCfg = dryRun ? { enabled: true, repo: normalizedRepo, customRepo: normalizedRepo !== DEFAULT_CDN_REPO, targetVersion: normalizedTarget, filePath } : saveCdnOverride(storage, { enabled: true, repo: normalizedRepo, targetVersion: normalizedTarget, filePath }, { builtinVersion });
+    return fetchAndRunCdnBundle({
+      host,
+      storage,
+      cfg: nextCfg,
+      builtinVersion,
+      fetch: fetchImpl,
+      executor,
+      dryRun,
+      mirrors: mirrors2,
+      remoteTags,
+      handover
+    });
+  }
+  function resetCdnToBuiltin({ host = globalThis, storage = null, builtinVersion = "" } = {}) {
+    const cfg = disableCdnOverride(storage, { builtinVersion });
+    const prevRuntime = host?.[CDN_RUNTIME_STATE_PROP];
+    if (host && typeof host === "object") {
+      host[CDN_BOOT_GUARD_PROP] = "";
+      if (prevRuntime?.active) {
+        host[CDN_RUNTIME_STATE_PROP] = {
+          ...prevRuntime,
+          pendingReloadToBuiltin: true,
+          updatedAt: Date.now()
+        };
+        return {
+          ok: true,
+          cfg,
+          needsReload: true,
+          message: "\u5DF2\u6E05\u9664\u8FDC\u7AEF\u8986\u76D6\u914D\u7F6E\uFF1B\u5237\u65B0\u9875\u9762\u540E\u6062\u590D\u5185\u7F6E\u811A\u672C\u7248\u672C"
+        };
+      }
+      delete host[CDN_RUNTIME_STATE_PROP];
+    }
+    return {
+      ok: true,
+      cfg,
+      needsReload: false,
+      message: `\u5DF2\u6062\u590D\u5185\u7F6E\u811A\u672C\u6A21\u5F0F${builtinVersion ? `\uFF08v${String(builtinVersion).replace(/^[vV]/, "")}\uFF09` : ""}`
+    };
+  }
+  function bootTavernWithCdnOverride({
+    host = globalThis,
+    storage = null,
+    builtinVersion = "",
+    initBuiltin,
+    fetch: fetchImpl = globalThis.fetch,
+    executor = null,
+    mirrors: mirrors2 = JSDELIVR_MIRRORS
+  } = {}) {
+    const effectiveStorage = storage ?? (() => {
+      try {
+        return host?.localStorage ?? globalThis.localStorage;
+      } catch (_) {
+        return null;
+      }
+    })();
+    const boot = decideCdnBoot({ storage: effectiveStorage, host, builtinVersion });
+    if (boot.decision !== "attempt_remote_takeover") {
+      if (boot.decision === "same_version" && host && typeof host === "object" && !host[CDN_RUNTIME_STATE_PROP]?.active) {
+        delete host[CDN_RUNTIME_STATE_PROP];
+      }
+      const instance = initBuiltin?.();
+      return { ...boot, instance };
+    }
+    const remotePromise = fetchAndRunCdnBundle({
+      host,
+      storage: effectiveStorage,
+      cfg: boot.cfg,
+      builtinVersion,
+      fetch: fetchImpl,
+      executor,
+      mirrors: mirrors2
+    }).then((res) => {
+      if (res?.ok) return { ...boot, status: "remote_loaded", result: res };
+      if (host && typeof host === "object") {
+        host[CDN_RUNTIME_STATE_PROP] = {
+          active: false,
+          mode: "fallback",
+          targetVersion: boot.cfg.targetVersion,
+          repo: boot.cfg.repo,
+          builtinVersion,
+          error: res?.error || res?.message || "\u8FDC\u7AEF\u62C9\u53D6\u5931\u8D25",
+          updatedAt: Date.now(),
+          message: `\u8FDC\u7AEF @${boot.cfg.targetVersion} \u62C9\u53D6\u5931\u8D25\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5185\u7F6E v${String(builtinVersion).replace(/^[vV]/, "")}`
+        };
+      }
+      const instance = initBuiltin?.();
+      return { ...boot, status: "fallback_to_builtin", result: res, instance };
+    }).catch((err) => {
+      const errMsg = err?.message || String(err);
+      if (host && typeof host === "object") {
+        host[CDN_RUNTIME_STATE_PROP] = {
+          active: false,
+          mode: "fallback",
+          targetVersion: boot.cfg.targetVersion,
+          repo: boot.cfg.repo,
+          builtinVersion,
+          error: errMsg,
+          updatedAt: Date.now(),
+          message: `\u8FDC\u7AEF @${boot.cfg.targetVersion} \u5F02\u5E38\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5185\u7F6E v${String(builtinVersion).replace(/^[vV]/, "")}`
+        };
+      }
+      const instance = initBuiltin?.();
+      return { ...boot, status: "fallback_to_builtin", error: errMsg, instance };
+    });
+    return { ...boot, promise: remotePromise };
+  }
+  function mapPositionType(rawPos) {
+    if (typeof rawPos === "string") {
+      if (ST_POSITION_MAP.includes(rawPos)) return rawPos;
+      if (rawPos === "before_char") return "before_character_definition";
+      if (rawPos === "after_char") return "after_character_definition";
+    }
+    const idx = Number(rawPos);
+    if (Number.isInteger(idx) && idx >= 0 && idx < ST_POSITION_MAP.length) return ST_POSITION_MAP[idx];
+    return "before_character_definition";
+  }
+  function mapPositionRole(rawRole) {
+    if (typeof rawRole === "string" && ST_ROLE_MAP.includes(rawRole)) return rawRole;
+    const idx = Number(rawRole);
+    if (rawRole !== null && rawRole !== void 0 && Number.isInteger(idx) && idx >= 0 && idx < ST_ROLE_MAP.length) {
+      return ST_ROLE_MAP[idx];
+    }
+    return "system";
+  }
+  function mapSelectiveLogic(rawLogic) {
+    if (typeof rawLogic === "string" && SELECTIVE_LOGIC_MAP.includes(rawLogic)) return rawLogic;
+    const idx = Number(rawLogic);
+    if (Number.isInteger(idx) && idx >= 0 && idx < SELECTIVE_LOGIC_MAP.length) return SELECTIVE_LOGIC_MAP[idx];
+    return "and_any";
+  }
+  function normalizeTimedEffect(val) {
+    if (val === null || val === void 0 || val === false) return null;
+    const num3 = Number(val);
+    return Number.isFinite(num3) && num3 > 0 ? num3 : null;
+  }
+  function convertStWorldbookToTavernEntries(rawWorldbook) {
+    let rawList = [];
+    if (Array.isArray(rawWorldbook)) {
+      rawList = rawWorldbook;
+    } else if (rawWorldbook && typeof rawWorldbook === "object") {
+      if (Array.isArray(rawWorldbook.entries)) {
+        rawList = rawWorldbook.entries;
+      } else if (rawWorldbook.entries && typeof rawWorldbook.entries === "object") {
+        rawList = Object.entries(rawWorldbook.entries).map(([key5, entry2]) => ({
+          uid: entry2?.uid !== void 0 ? entry2.uid : Number(key5),
+          ...entry2
+        }));
+      }
+    }
+    const ordered2 = rawList.filter((item) => item && typeof item === "object").map((entry2, idx) => ({ entry: entry2, idx })).sort((a, b) => {
+      const da = Number.isFinite(Number(a.entry.displayIndex)) ? Number(a.entry.displayIndex) : Number.MAX_SAFE_INTEGER;
+      const db = Number.isFinite(Number(b.entry.displayIndex)) ? Number(b.entry.displayIndex) : Number.MAX_SAFE_INTEGER;
+      if (da !== db) return da - db;
+      const ua = Number.isFinite(Number(a.entry.uid)) ? Number(a.entry.uid) : a.idx;
+      const ub = Number.isFinite(Number(b.entry.uid)) ? Number(b.entry.uid) : b.idx;
+      return ua - ub;
+    });
+    return ordered2.map(({ entry: entry2, idx }) => {
+      const alreadyTavernShape = entry2.strategy && typeof entry2.strategy === "object" && entry2.position && typeof entry2.position === "object";
+      if (alreadyTavernShape) {
+        return structuredClone(entry2);
+      }
+      const uid = Number.isFinite(Number(entry2.uid)) ? Number(entry2.uid) : idx;
+      const name = String(entry2.comment ?? entry2.name ?? entry2.title ?? "");
+      const enabled = entry2.enabled !== void 0 ? Boolean(entry2.enabled) : entry2.disable !== true;
+      const strategyType = entry2.constant === true ? "constant" : entry2.vectorized === true ? "vectorized" : "selective";
+      const keys = Array.isArray(entry2.key) ? [...entry2.key] : Array.isArray(entry2.keys) ? [...entry2.keys] : [];
+      const secondaryKeys = Array.isArray(entry2.keysecondary) ? [...entry2.keysecondary] : Array.isArray(entry2.secondary_keys) ? [...entry2.secondary_keys] : [];
+      const scanDepth = typeof entry2.scanDepth === "number" && Number.isFinite(entry2.scanDepth) ? entry2.scanDepth : "same_as_global";
+      const posType = mapPositionType(entry2.position);
+      const position = {
+        type: posType,
+        role: mapPositionRole(entry2.role),
+        depth: Number.isFinite(Number(entry2.depth)) ? Number(entry2.depth) : 4,
+        order: Number.isFinite(Number(entry2.order ?? entry2.insertion_order)) ? Number(entry2.order ?? entry2.insertion_order) : 100
+      };
+      if (posType === "outlet" && entry2.outletName) {
+        position.outlet_name = String(entry2.outletName);
+      }
+      const probability2 = entry2.useProbability === false ? 100 : Number.isFinite(Number(entry2.probability)) ? Number(entry2.probability) : 100;
+      const delayUntil = typeof entry2.delayUntilRecursion === "number" && entry2.delayUntilRecursion > 0 ? entry2.delayUntilRecursion : entry2.delayUntilRecursion === true ? 1 : null;
+      const stMeta = {};
+      for (const metaKey of ST_EXTRA_KEYS) {
+        if (entry2[metaKey] !== void 0) stMeta[metaKey] = structuredClone(entry2[metaKey]);
+      }
+      const converted = {
+        uid,
+        name,
+        enabled,
+        strategy: {
+          type: strategyType,
+          keys,
+          keys_secondary: {
+            logic: mapSelectiveLogic(entry2.selectiveLogic),
+            keys: secondaryKeys
+          },
+          scan_depth: scanDepth
+        },
+        position,
+        content: String(entry2.content ?? ""),
+        probability: probability2,
+        recursion: {
+          prevent_incoming: Boolean(entry2.excludeRecursion),
+          prevent_outgoing: Boolean(entry2.preventRecursion),
+          delay_until: delayUntil
+        },
+        effect: {
+          sticky: normalizeTimedEffect(entry2.sticky),
+          cooldown: normalizeTimedEffect(entry2.cooldown),
+          delay: normalizeTimedEffect(entry2.delay)
+        }
+      };
+      if (Object.keys(stMeta).length || entry2.extra && typeof entry2.extra === "object") {
+        converted.extra = {
+          ...entry2.extra && typeof entry2.extra === "object" ? structuredClone(entry2.extra) : {},
+          ...Object.keys(stMeta).length ? { stMeta } : {}
+        };
+      }
+      return converted;
+    });
+  }
+  function validateWorldbookPayload(rawText2, contentType = "") {
+    const ct = String(contentType || "").trim();
+    if (ct && /(?:text\/html|application\/xhtml\+xml)/i.test(ct)) {
+      return { ok: false, error: `MIME \u5F02\u5E38(${ct})` };
+    }
+    const trimmed = String(rawText2 ?? "").trim();
+    if (!trimmed) return { ok: false, error: "\u4E16\u754C\u4E66\u8FD4\u56DE\u5185\u5BB9\u4E3A\u7A7A" };
+    if (/^\s*</.test(trimmed)) return { ok: false, error: "\u8FD4\u56DE\u5185\u5BB9\u4E3A HTML \u9519\u8BEF\u9875\u800C\u975E\u4E16\u754C\u4E66 JSON" };
+    let parsed = null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
+      return { ok: false, error: `\u4E16\u754C\u4E66 JSON \u89E3\u6790\u5931\u8D25\uFF1A${err?.message || "\u683C\u5F0F\u9519\u8BEF"}` };
+    }
+    const convertedEntries = convertStWorldbookToTavernEntries(parsed);
+    if (!convertedEntries.length) {
+      return { ok: false, error: "\u4E16\u754C\u4E66 JSON \u4E0D\u542B\u4EFB\u4F55\u6709\u6548\u6761\u76EE" };
+    }
+    const inspected = inspectWorldbook(convertedEntries);
+    if (!inspected.hasCore) {
+      return { ok: false, error: "\u4E16\u754C\u4E66 JSON \u672A\u5305\u542B [\u6C99\u76D8\u6218\u6597] \u6838\u5FC3\u6761\u76EE\uFF0C\u62D2\u7EDD\u66FF\u6362" };
+    }
+    return { ok: true, rawWorldbook: parsed, convertedEntries, inspected };
+  }
+  function collectNames(value) {
+    if (Array.isArray(value)) return value.flatMap(collectNames);
+    if (typeof value === "string") return [value];
+    if (!value || typeof value !== "object") return [];
+    return [value.primary, ...Array.isArray(value.additional) ? value.additional : []].flatMap(collectNames);
+  }
+  function resolveWorldbookHostApi(host, { hostScopes: hostScopes2 = scopes2 } = {}) {
+    const scopeList = hostScopes2(host);
+    const pickFn = (name) => {
+      for (const scope of scopeList) {
+        try {
+          if (typeof scope?.[name] === "function") return scope[name].bind(scope);
+        } catch (_) {
+        }
+      }
+      return null;
+    };
+    const getStContext = async () => {
+      for (const scope of scopeList) {
+        try {
+          const ctx = await scope?.SillyTavern?.getContext?.();
+          if (ctx) return ctx;
+        } catch (_) {
+        }
+      }
+      return null;
+    };
+    return {
+      getWorldbook: pickFn("getWorldbook"),
+      getLorebookEntries: pickFn("getLorebookEntries"),
+      getWorldbookNames: pickFn("getWorldbookNames"),
+      getChatWorldbookName: pickFn("getChatWorldbookName"),
+      getChatWorldbookNames: pickFn("getChatWorldbookNames"),
+      getCharWorldbookNames: pickFn("getCharWorldbookNames"),
+      getGlobalWorldbookNames: pickFn("getGlobalWorldbookNames"),
+      rebindGlobalWorldbooks: pickFn("rebindGlobalWorldbooks"),
+      replaceWorldbook: pickFn("replaceWorldbook"),
+      createOrReplaceWorldbook: pickFn("createOrReplaceWorldbook"),
+      createWorldbook: pickFn("createWorldbook"),
+      getStContext
+    };
+  }
+  async function readSingleWorldbook(api, bookName) {
+    if (!bookName) return null;
+    if (api.getWorldbook) {
+      try {
+        const entries3 = await api.getWorldbook(bookName);
+        if (Array.isArray(entries3)) return { entries: entries3, rawData: null };
+      } catch (_) {
+      }
+    }
+    if (api.getLorebookEntries) {
+      try {
+        const entries3 = await api.getLorebookEntries(bookName);
+        if (Array.isArray(entries3)) return { entries: entries3, rawData: null };
+      } catch (_) {
+      }
+    }
+    const ctx = await api.getStContext();
+    if (ctx?.loadWorldInfo) {
+      try {
+        const rawData = await ctx.loadWorldInfo(bookName);
+        if (rawData && typeof rawData === "object") {
+          const entries3 = convertStWorldbookToTavernEntries(rawData);
+          return { entries: entries3, rawData };
+        }
+      } catch (_) {
+      }
+    }
+    return null;
+  }
+  async function detectTargetSandtableWorldbook(host, { preferredName = "", hostScopes: hostScopes2 = scopes2 } = {}) {
+    const api = resolveWorldbookHostApi(host, { hostScopes: hostScopes2 });
+    const boundNames = [];
+    for (const [fn, arg] of [
+      [api.getChatWorldbookName, "current"],
+      [api.getChatWorldbookNames, void 0],
+      [api.getCharWorldbookNames, "current"],
+      [api.getGlobalWorldbookNames, void 0]
+    ]) {
+      if (!fn) continue;
+      try {
+        boundNames.push(...collectNames(await fn(arg)));
+      } catch (_) {
+      }
+    }
+    const uniqueBound = [...new Set(boundNames.map((s) => String(s ?? "").trim()).filter(Boolean))];
+    let allWorldbookNames = [];
+    if (api.getWorldbookNames) {
+      try {
+        allWorldbookNames = collectNames(await api.getWorldbookNames()).map((s) => String(s ?? "").trim()).filter(Boolean);
+      } catch (_) {
+      }
+    }
+    const explicit = String(preferredName ?? "").trim();
+    if (explicit) {
+      const loaded = await readSingleWorldbook(api, explicit);
+      return {
+        api,
+        bookName: explicit,
+        existed: Boolean(loaded || allWorldbookNames.includes(explicit) || uniqueBound.includes(explicit)),
+        bound: uniqueBound.includes(explicit),
+        existingEntries: loaded?.entries ?? [],
+        rawExisting: loaded?.rawData ?? null
+      };
+    }
+    const matchingBound = [];
+    for (const name of uniqueBound) {
+      const loaded = await readSingleWorldbook(api, name);
+      if (!loaded) continue;
+      const inspected = inspectWorldbook(loaded.entries);
+      if (inspected.hasCore) {
+        matchingBound.push({ name, loaded, inspected });
+      }
+    }
+    if (matchingBound.length) {
+      const chosen = matchingBound.find((item) => item.name === DEFAULT_WORLDBOOK_NAME) ?? matchingBound[0];
+      return {
+        api,
+        bookName: chosen.name,
+        existed: true,
+        bound: true,
+        existingEntries: chosen.loaded.entries,
+        rawExisting: chosen.loaded.rawData
+      };
+    }
+    const defaultLoaded = await readSingleWorldbook(api, DEFAULT_WORLDBOOK_NAME);
+    const existed = Boolean(defaultLoaded || allWorldbookNames.includes(DEFAULT_WORLDBOOK_NAME));
+    return {
+      api,
+      bookName: DEFAULT_WORLDBOOK_NAME,
+      existed,
+      bound: uniqueBound.includes(DEFAULT_WORLDBOOK_NAME),
+      existingEntries: defaultLoaded?.entries ?? [],
+      rawExisting: defaultLoaded?.rawData ?? null
+    };
+  }
+  function loadWorldbookBackup(storage) {
+    try {
+      const parsed = JSON.parse(storage?.getItem(WORLDBOOK_BACKUP_KEY) ?? "null");
+      if (parsed && typeof parsed === "object" && typeof parsed.bookName === "string") return parsed;
+    } catch (_) {
+    }
+    return null;
+  }
+  function saveWorldbookBackup(storage, backup, { onQuotaEvict } = {}) {
+    if (!storage?.setItem) return false;
+    const serialized = JSON.stringify(backup);
+    try {
+      storage.setItem(WORLDBOOK_BACKUP_KEY, serialized);
+      return true;
+    } catch (_) {
+      try {
+        storage.removeItem?.(VERSION_CACHE_KEY);
+      } catch (_2) {
+      }
+      try {
+        onQuotaEvict?.();
+      } catch (_2) {
+      }
+      try {
+        storage.setItem(WORLDBOOK_BACKUP_KEY, serialized);
+        return true;
+      } catch (_2) {
+        return false;
+      }
+    }
+  }
+  async function writeFullWorldbookToHost(api, { bookName, convertedEntries, rawWorldbook, existed, bound: bound2, autoBindGlobal = true }) {
+    let writeMethod = null;
+    if (existed && api.replaceWorldbook) {
+      try {
+        await api.replaceWorldbook(bookName, convertedEntries);
+        writeMethod = "replaceWorldbook";
+      } catch (err) {
+        if (!api.createOrReplaceWorldbook) throw err;
+      }
+    }
+    if (!writeMethod && api.createOrReplaceWorldbook) {
+      await api.createOrReplaceWorldbook(bookName, convertedEntries);
+      writeMethod = "createOrReplaceWorldbook";
+    }
+    if (!writeMethod && api.replaceWorldbook) {
+      await api.replaceWorldbook(bookName, convertedEntries);
+      writeMethod = "replaceWorldbook";
+    }
+    if (!writeMethod && api.createWorldbook) {
+      await api.createWorldbook(bookName, convertedEntries);
+      writeMethod = "createWorldbook";
+    }
+    if (!writeMethod) {
+      const ctx = await api.getStContext();
+      if (ctx?.saveWorldInfo && rawWorldbook) {
+        await ctx.saveWorldInfo(bookName, rawWorldbook, true);
+        writeMethod = "saveWorldInfo";
+      }
+    }
+    if (!writeMethod) {
+      throw new Error("\u672A\u68C0\u6D4B\u5230\u9152\u9986\u4E16\u754C\u4E66\u5199\u5165\u63A5\u53E3\uFF08\u9700 TavernHelper.replaceWorldbook / createOrReplaceWorldbook\uFF09");
+    }
+    let autoBoundGlobal = false;
+    if (!bound2 && autoBindGlobal && api.getGlobalWorldbookNames && api.rebindGlobalWorldbooks) {
+      try {
+        const globals = collectNames(await api.getGlobalWorldbookNames());
+        if (!globals.includes(bookName)) {
+          await api.rebindGlobalWorldbooks([...globals, bookName]);
+          autoBoundGlobal = true;
+        }
+      } catch (_) {
+      }
+    }
+    return { writeMethod, autoBoundGlobal };
+  }
+  async function fetchAndReplaceWorldbook({
+    host = globalThis,
+    storage = null,
+    targetVersion = "",
+    repo = DEFAULT_CDN_REPO,
+    filePath = DEFAULT_WORLDBOOK_FILE_PATH,
+    bookName = "",
+    fetch: fetchImpl = globalThis.fetch,
+    mirrors: mirrors2 = JSDELIVR_MIRRORS,
+    remoteTags = [],
+    timeoutMs = 1e4,
+    now = Date.now(),
+    autoBindGlobal = true,
+    hostScopes: hostScopes2 = scopes2,
+    onQuotaEvict = null
+  } = {}) {
+    const api = resolveWorldbookHostApi(host, { hostScopes: hostScopes2 });
+    const ctx = !api.replaceWorldbook && !api.createOrReplaceWorldbook && !api.createWorldbook ? await api.getStContext() : null;
+    if (!api.replaceWorldbook && !api.createOrReplaceWorldbook && !api.createWorldbook && !ctx?.saveWorldInfo) {
+      return {
+        ok: false,
+        reason: "no_worldbook_api",
+        message: "\u672A\u68C0\u6D4B\u5230\u9152\u9986\u4E16\u754C\u4E66\u5199\u5165\u63A5\u53E3\uFF08\u8BF7\u5728\u9152\u9986\u52A9\u624B TavernHelper \u73AF\u5883\u4E0B\u6267\u884C\uFF09"
+      };
+    }
+    const tags = remoteTags.length ? remoteTags : cachedRemoteTags(storage);
+    const refs = candidateCdnRefs(targetVersion, { remoteTags: tags, mode: "worldbook" });
+    if (!refs.length) {
+      return {
+        ok: false,
+        reason: "invalid_ref",
+        message: "\u8BF7\u8F93\u5165\u5408\u6CD5\u7684\u4E16\u754C\u4E66\u76EE\u6807\u7248\u672C\u6216\u7559\u7A7A\u62C9\u53D6\u6700\u65B0"
+      };
+    }
+    const fetched = await fetchFromJsdelivrCandidates({
+      refs,
+      repo: normalizeCdnRepo(repo || DEFAULT_CDN_REPO),
+      filePath,
+      mirrors: mirrors2,
+      fetch: fetchImpl,
+      timeoutMs,
+      validate: validateWorldbookPayload
+    });
+    if (!fetched.ok) {
+      const label = normalizeCdnRef(targetVersion) || "\u6700\u65B0";
+      return {
+        ok: false,
+        reason: fetched.reason || "fetch_failed",
+        error: fetched.error,
+        attempts: fetched.attempts,
+        message: `\u62C9\u53D6\u8FDC\u7AEF\u4E16\u754C\u4E66\uFF08${label}\uFF09\u5931\u8D25\uFF1A${fetched.error}`
+      };
+    }
+    const target2 = await detectTargetSandtableWorldbook(host, { preferredName: bookName, hostScopes: hostScopes2 });
+    const prevInspected = inspectWorldbook(target2.existingEntries);
+    const backup = {
+      bookName: target2.bookName,
+      existed: target2.existed,
+      bound: target2.bound,
+      previousVersion: prevInspected.current?.text ?? null,
+      entryCount: target2.existingEntries.length,
+      backedUpAt: now,
+      entries: target2.existingEntries,
+      rawData: target2.rawExisting
+    };
+    const backedUp = saveWorldbookBackup(storage, backup, { onQuotaEvict });
+    try {
+      const { writeMethod, autoBoundGlobal } = await writeFullWorldbookToHost(target2.api, {
+        bookName: target2.bookName,
+        convertedEntries: fetched.convertedEntries,
+        rawWorldbook: fetched.rawWorldbook,
+        existed: target2.existed,
+        bound: target2.bound,
+        autoBindGlobal
+      });
+      try {
+        storage?.removeItem?.(VERSION_CACHE_KEY);
+      } catch (_) {
+      }
+      const verLabel = fetched.inspected.current?.text ?? `@${fetched.ref}`;
+      const backupNote = target2.existed ? backedUp ? `\u539F ${target2.existingEntries.length} \u6761\u5DF2\u5907\u4EFD` : "\u672C\u5730\u7F13\u5B58\u5DF2\u6EE1\u672A\u80FD\u5907\u4EFD" : autoBoundGlobal ? "\u5DF2\u65B0\u5EFA\u5E76\u5168\u5C40\u7ED1\u5B9A" : "\u5DF2\u65B0\u5EFA\u5199\u5165";
+      return {
+        ok: true,
+        bookName: target2.bookName,
+        entryCount: fetched.convertedEntries.length,
+        worldbookVersion: fetched.inspected.current?.text ?? null,
+        resolvedRef: fetched.ref,
+        mirror: fetched.mirror,
+        url: fetched.url,
+        writeMethod,
+        autoBoundGlobal,
+        backedUp,
+        backedUpCount: target2.existingEntries.length,
+        attempts: fetched.attempts,
+        message: `\u5DF2\u4ECE ${fetched.mirror} (@${fetched.ref}) \u6574\u672C\u66FF\u6362\u300C${target2.bookName}\u300D\u81F3 ${verLabel}\uFF08\u5171 ${fetched.convertedEntries.length} \u6761\uFF0C${backupNote}\uFF09`
+      };
+    } catch (err) {
+      const errMsg = err?.message || String(err);
+      return {
+        ok: false,
+        reason: "write_failed",
+        bookName: target2.bookName,
+        error: errMsg,
+        backedUp,
+        attempts: fetched.attempts,
+        message: `\u5199\u5165\u9152\u9986\u4E16\u754C\u4E66\u300C${target2.bookName}\u300D\u5931\u8D25\uFF1A${errMsg}`
+      };
+    }
+  }
+  async function restoreWorldbookFromBackup({
+    host = globalThis,
+    storage = null,
+    hostScopes: hostScopes2 = scopes2
+  } = {}) {
+    const backup = loadWorldbookBackup(storage);
+    if (!backup || !Array.isArray(backup.entries)) {
+      return { ok: false, reason: "no_backup", message: "\u672C\u5730\u7F13\u5B58\u4E2D\u6CA1\u6709\u53EF\u6062\u590D\u7684\u4E16\u754C\u4E66\u5907\u4EFD" };
+    }
+    const api = resolveWorldbookHostApi(host, { hostScopes: hostScopes2 });
+    try {
+      const convertedEntries = convertStWorldbookToTavernEntries(backup.entries);
+      const { writeMethod } = await writeFullWorldbookToHost(api, {
+        bookName: backup.bookName,
+        convertedEntries,
+        rawWorldbook: backup.rawData,
+        existed: true,
+        bound: true,
+        autoBindGlobal: false
+      });
+      try {
+        storage?.removeItem?.(VERSION_CACHE_KEY);
+      } catch (_) {
+      }
+      return {
+        ok: true,
+        bookName: backup.bookName,
+        entryCount: convertedEntries.length,
+        writeMethod,
+        message: `\u5DF2\u4ECE\u672C\u5730\u5907\u4EFD\u6062\u590D\u4E16\u754C\u4E66\u300C${backup.bookName}\u300D\uFF08\u5171 ${convertedEntries.length} \u6761\uFF09`
+      };
+    } catch (err) {
+      const errMsg = err?.message || String(err);
+      return {
+        ok: false,
+        reason: "restore_failed",
+        bookName: backup.bookName,
+        error: errMsg,
+        message: `\u6062\u590D\u4E16\u754C\u4E66\u5907\u4EFD\u5931\u8D25\uFF1A${errMsg}`
+      };
+    }
   }
 
   // src/tavern/overlay-mount.js
@@ -26411,6 +27606,23 @@ ${variables2.warnings()}` : "");
     const operations2 = (key5) => batches(key5).flatMap((batch) => batch.patch);
     let battleObserver = null, diagnostics = { phase: "created" };
     let versionState = { status: "checking", attention: false, update: false };
+    let versionCardOpen = (() => {
+      try {
+        return storage?.getItem(VERSION_CARD_OPEN_KEY) === "true";
+      } catch (_) {
+        return false;
+      }
+    })();
+    const setVersionCardOpen = (value) => {
+      versionCardOpen = Boolean(value);
+      try {
+        storage?.setItem(VERSION_CARD_OPEN_KEY, String(versionCardOpen));
+      } catch (_) {
+      }
+    };
+    let versionSwitchBusy = false, versionSwitchNotice = null;
+    let worldbookBusy = false, worldbookNotice = null;
+    let versionDraftTarget = "", versionDraftRepo = "", worldbookDraftTarget = "", worldbookDraftBookName = "";
     const washedPayloads = /* @__PURE__ */ new WeakSet();
     const disabledPayloads = /* @__PURE__ */ new WeakSet();
     let presetWashState = {
@@ -26858,7 +28070,7 @@ ${variables2.warnings()}` : "");
     panel.append(versionPanel);
     const refreshVersionPanel = () => {
       versionPanelStatus.textContent = versionStatusLabel(versionState);
-      if (versionState.attention) versionPanelStatus.dataset.attention = "true";
+      if (versionState.attention || currentSourceSummary().attention) versionPanelStatus.dataset.attention = "true";
       else delete versionPanelStatus.dataset.attention;
       versionPanelBody.replaceChildren(renderVersionCard(versionPanelBody, { embedded: true }));
     };
@@ -26873,7 +28085,10 @@ ${variables2.warnings()}` : "");
       if (!event.target.closest(".fated-version-link")) return;
       event.preventDefault();
       versionPanel.hidden = true;
+      setVersionCardOpen(true);
       switchTab("instances");
+      renderInstances();
+      queueMicrotask(() => pages.instances?.querySelector("[data-version-target]")?.focus?.());
     });
     const instances = (() => {
       try {
@@ -26965,7 +28180,10 @@ ${variables2.warnings()}` : "");
       launcher.hidden = true;
       void checkVersionState(false).then((result) => {
         versionState = result;
-        if (!disposed) renderInstances();
+        if (disposed) return;
+        syncVersionIndicators();
+        if (!versionPanel.hidden) refreshVersionPanel();
+        renderInstances();
       });
       if (config.autoScan !== false) {
         selectedMessageId = null;
@@ -27332,9 +28550,92 @@ ${tag2.textContent || ""}
     function versionStatusLabel(state) {
       return state.status === "worldbook-unmarked" ? "\u65E7\u7248\u672A\u6807\u6CE8" : state.status === "worldbook-old" ? "\u4E16\u754C\u4E66\u8FC7\u65E7" : state.status === "script-low" ? "\u811A\u672C\u504F\u4F4E" : state.status === "abnormal" ? "\u542F\u7528\u5F02\u5E38" : state.status === "unavailable" ? "\u672A\u63A5\u5165\u9152\u9986" : state.update ? "\u6709\u53EF\u7528\u66F4\u65B0" : "\u5339\u914D";
     }
+    function currentCdnRuntime() {
+      const rt = host?.[CDN_RUNTIME_STATE_PROP];
+      return rt && typeof rt === "object" ? rt : null;
+    }
+    function currentSourceSummary() {
+      const cdnCfg = loadCdnOverride(storage, { builtinVersion: TAVERN_VERSION });
+      const rt = currentCdnRuntime();
+      if (rt?.pendingReloadToBuiltin) {
+        return {
+          mode: "pending-builtin",
+          shortLabel: "\u5F85\u5237\u65B0\u56DE\u5185\u7F6E",
+          detailText: `\u5DF2\u5207\u56DE\u5185\u7F6E\u811A\u672C\u6A21\u5F0F\uFF1B\u5237\u65B0\u9875\u9762\u540E\u5378\u8F7D\u8FDC\u7AEF @${rt.resolvedRef || rt.targetVersion || ""} \u5E76\u6062\u590D\u5185\u7F6E\u7248\u672C`,
+          attention: false,
+          hasOverride: false,
+          cdnCfg,
+          rt
+        };
+      }
+      if (rt?.active) {
+        const refLabel = rt.resolvedRef || rt.targetVersion || TAVERN_VERSION;
+        const repoNote = rt.repo && rt.repo !== DEFAULT_CDN_REPO ? ` \xB7 ${rt.repo}` : "";
+        return {
+          mode: "remote",
+          shortLabel: `\u4E91\u7AEF @${refLabel}`,
+          detailText: `\u8FD0\u884C\u6765\u6E90\uFF1A\u4E91\u7AEF\u70ED\u66F4 v${TAVERN_VERSION} \u2190 @${refLabel}\uFF08${rt.mirror || "jsDelivr"}${repoNote}\uFF09`,
+          attention: false,
+          hasOverride: true,
+          cdnCfg,
+          rt
+        };
+      }
+      if (rt?.mode === "fallback" || rt?.mode === "exec_failed") {
+        const refLabel = rt.targetVersion || cdnCfg.targetVersion || "\u672A\u77E5";
+        return {
+          mode: "fallback",
+          shortLabel: "\u56DE\u9000\u5185\u7F6E",
+          detailText: `\u8FD0\u884C\u6765\u6E90\uFF1A\u8FDC\u7AEF @${refLabel} \u52A0\u8F7D\u5931\u8D25\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5185\u7F6E v${TAVERN_VERSION}${rt.error ? `\uFF08${rt.error}\uFF09` : ""}`,
+          attention: true,
+          hasOverride: Boolean(cdnCfg.enabled || rt),
+          cdnCfg,
+          rt
+        };
+      }
+      if (cdnCfg.enabled && cdnCfg.targetVersion) {
+        return {
+          mode: "configured",
+          shortLabel: `\u8986\u76D6 @${cdnCfg.targetVersion}`,
+          detailText: `\u8FD0\u884C\u6765\u6E90\uFF1A\u5185\u7F6E\u811A\u672C v${TAVERN_VERSION}\uFF08\u5DF2\u8BBE\u8FDC\u7AEF\u8986\u76D6 @${cdnCfg.targetVersion} \xB7 ${cdnCfg.repo}\uFF09`,
+          attention: false,
+          hasOverride: true,
+          cdnCfg,
+          rt
+        };
+      }
+      return {
+        mode: "builtin",
+        shortLabel: "\u5185\u7F6E",
+        detailText: `\u8FD0\u884C\u6765\u6E90\uFF1A\u5185\u7F6E\u811A\u672C v${TAVERN_VERSION}\uFF08\u9ED8\u8BA4\u6E90 ${cdnCfg.repo || DEFAULT_CDN_REPO}\uFF09`,
+        attention: false,
+        hasOverride: false,
+        cdnCfg,
+        rt
+      };
+    }
+    function syncVersionIndicators() {
+      const src = currentSourceSummary();
+      const attention = Boolean(versionState.attention || src.attention);
+      versionBadge.dataset.attention = String(attention);
+      if (src.mode === "remote") versionBadge.dataset.cdnMode = "remote";
+      else delete versionBadge.dataset.cdnMode;
+      versionBadge.title = `${versionStatusLabel(versionState)} \xB7 ${src.shortLabel} \xB7 \u70B9\u51FB\u67E5\u770B\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4`;
+      drawerMenu.dataset.attention = String(Boolean(attention || warningGroups().pending.length));
+    }
     function renderVersionCard(page, { embedded = false } = {}) {
-      const card = el(doc, "article", { class: embedded ? "fated-version-card is-embedded" : "fated-version-card", "data-version-card": "" });
-      const check = el(doc, "button", { type: "button", class: "pill-btn" }, "\u7ACB\u5373\u68C0\u67E5");
+      const sourceInfo = currentSourceSummary();
+      const { cdnCfg } = sourceInfo;
+      const cardAttention = Boolean(versionState.attention || sourceInfo.attention);
+      const card = el(doc, "article", {
+        class: embedded ? "fated-version-card is-embedded" : "fated-version-card is-collapsible",
+        "data-version-card": ""
+      });
+      if (!embedded) {
+        card.dataset.collapsed = String(!versionCardOpen);
+        if (cardAttention) card.dataset.attention = "true";
+      }
+      const check = el(doc, "button", { type: "button", class: "pill-btn", "data-version-check": "" }, "\u7ACB\u5373\u68C0\u67E5");
       const lines = el(doc, "div", { class: "fated-version-lines" });
       const worldbook = versionState.current?.text ?? "\u672A\u8BC6\u522B";
       const latestWorldbook = versionState.latestWorldbook?.text ?? "\u672A\u8BC6\u522B";
@@ -27345,40 +28646,324 @@ ${tag2.textContent || ""}
       lines.append(el(doc, "p", {}, `\u5F53\u524D\u811A\u672C v${TAVERN_VERSION} \xB7 \u8FDC\u7AEF\u6700\u65B0\u524D\u7AEF ${latest}`));
       if (versionState.reasons?.length) lines.append(el(doc, "p", { class: "fated-version-reason" }, versionState.reasons.join("\uFF1B")));
       if (versionState.error) lines.append(el(doc, "p", { class: "fated-version-reason" }, `\u68C0\u67E5\u5931\u8D25\uFF1A${versionState.error}`));
-      on(check, "click", async () => {
+      on(check, "click", async (event) => {
+        event.stopPropagation();
         check.disabled = true;
         versionState = await checkVersionState(true);
+        syncVersionIndicators();
         refreshVersionPanel();
         renderInstances();
       });
       if (embedded) {
+        const srcLine = el(doc, "p", { class: "fated-version-source-line", "data-version-source-status": "" }, sourceInfo.detailText);
+        if (sourceInfo.attention) srcLine.dataset.tone = "warning";
+        lines.append(srcLine);
         const foot = el(doc, "div", { class: "fated-version-popover-foot" });
-        foot.append(check, el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u67E5\u770B\u8BE6\u60C5 \u2192"));
+        foot.append(check, el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u5207\u6362\u7248\u672C / \u66F4\u65B0\u4E16\u754C\u4E66 \u2192"));
         card.append(lines, foot);
-      } else {
-        const head = el(doc, "div", { class: "fated-version-card-head" });
-        const title2 = el(doc, "strong", {}, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4");
-        const badge = el(doc, "span", { class: "fated-version-status" }, versionStatusLabel(versionState));
-        if (versionState.attention) badge.dataset.attention = "true";
-        head.append(title2, badge, check);
-        card.append(head, lines);
+        return card;
       }
+      const head = el(doc, "div", {
+        class: "fated-version-card-head",
+        "data-version-toggle": "",
+        role: "button",
+        tabindex: "0",
+        "aria-expanded": String(versionCardOpen)
+      });
+      const titleEl = el(doc, "strong", { class: "fated-version-title" }, "\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4");
+      const badge = el(doc, "span", { class: "fated-version-status" }, versionStatusLabel(versionState));
+      if (cardAttention) badge.dataset.attention = "true";
+      const brief = el(doc, "span", { class: "fated-version-brief" }, `v${TAVERN_VERSION}\uFF08${sourceInfo.shortLabel}\uFF09\xB7 \u4E16\u754C\u4E66 ${worldbook}`);
+      const chevron = el(doc, "span", { class: "fated-version-chevron", "aria-hidden": "true" }, "\u25BE");
+      head.append(titleEl, badge, brief, chevron);
+      const body = el(doc, "div", { class: "fated-version-card-body" });
+      body.hidden = !versionCardOpen;
+      on(body, "click", (event) => event.stopPropagation());
+      const toggleCard = (event) => {
+        if (event.target.closest("button, input, a, select, textarea, summary")) return;
+        setVersionCardOpen(!versionCardOpen);
+        card.dataset.collapsed = String(!versionCardOpen);
+        head.setAttribute("aria-expanded", String(versionCardOpen));
+        body.hidden = !versionCardOpen;
+      };
+      on(head, "click", toggleCard);
+      on(head, "keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggleCard(event);
+      });
+      const inspectSec = el(doc, "div", { class: "fated-version-section" });
+      const inspectHead = el(doc, "div", { class: "fated-version-sec-head" });
+      inspectHead.append(el(doc, "span", { class: "fated-version-sec-title" }, "\u72B6\u6001\u68C0\u6D4B"), check);
+      inspectSec.append(inspectHead, lines);
+      const suggestedVer = (versionState.latestCompatible?.text || versionState.latestFrontend?.text || `v${TAVERN_VERSION}`).replace(/^[vV]/, "");
+      const effectiveRepo = versionDraftRepo || cdnCfg.repo || DEFAULT_CDN_REPO;
+      const scriptSec = el(doc, "div", { class: "fated-version-section" });
+      const scriptHead = el(doc, "div", { class: "fated-version-sec-head" });
+      const scriptChip = el(doc, "span", {
+        class: "fated-version-chip",
+        "data-cdn-active": String(sourceInfo.mode === "remote")
+      }, sourceInfo.shortLabel);
+      scriptHead.append(el(doc, "span", { class: "fated-version-sec-title" }, "\u811A\u672C\u7248\u672C\u5207\u6362"), scriptChip);
+      const scriptControls = el(doc, "div", { class: "fated-version-controls" });
+      const verInput = el(doc, "input", {
+        type: "text",
+        class: "fated-version-input",
+        "data-version-target": "",
+        placeholder: `\u8F93\u5165\u7248\u672C\u53F7\uFF0C\u5982 ${suggestedVer} / master`,
+        "aria-label": "\u76EE\u6807\u811A\u672C\u7248\u672C\u53F7"
+      });
+      verInput.value = versionDraftTarget || (cdnCfg.enabled ? cdnCfg.targetVersion : "");
+      verInput.disabled = versionSwitchBusy;
+      on(verInput, "input", () => {
+        versionDraftTarget = verInput.value;
+      });
+      const applyBtn = el(doc, "button", {
+        type: "button",
+        "data-version-apply": "",
+        "data-tone": "primary"
+      }, versionSwitchBusy ? "\u62C9\u53D6\u4E2D\u2026" : "\u5207\u6362\u7248\u672C");
+      applyBtn.disabled = versionSwitchBusy;
+      const resetBtn = el(doc, "button", {
+        type: "button",
+        "data-version-reset-builtin": "",
+        title: sourceInfo.hasOverride ? "\u6E05\u9664\u8FDC\u7AEF\u8986\u76D6\u914D\u7F6E\u5E76\u5207\u56DE\u5185\u7F6E\u811A\u672C" : "\u5F53\u524D\u5DF2\u5904\u4E8E\u5185\u7F6E\u811A\u672C\u6A21\u5F0F"
+      }, "\u5207\u56DE\u5185\u7F6E");
+      resetBtn.disabled = versionSwitchBusy || !sourceInfo.hasOverride;
+      scriptControls.append(verInput, applyBtn, resetBtn);
+      const sourceStatusEl = el(doc, "p", { class: "fated-version-meta", "data-version-source-status": "" }, sourceInfo.detailText);
+      if (sourceInfo.attention) sourceStatusEl.dataset.tone = "warning";
+      scriptSec.append(scriptHead, scriptControls, sourceStatusEl);
+      if (versionSwitchNotice?.text) {
+        const msgEl = el(doc, "p", {
+          class: "fated-version-feedback",
+          "data-version-switch-status": "",
+          "data-tone": versionSwitchNotice.tone || "neutral"
+        }, versionSwitchNotice.text);
+        scriptSec.append(msgEl);
+      }
+      const wbBackup = loadWorldbookBackup(storage);
+      const wbSec = el(doc, "div", { class: "fated-version-section" });
+      const wbHead = el(doc, "div", { class: "fated-version-sec-head" });
+      wbHead.append(
+        el(doc, "span", { class: "fated-version-sec-title" }, "\u4E16\u754C\u4E66\u6574\u672C\u66F4\u65B0"),
+        el(doc, "span", { class: "fated-version-chip" }, `\u5F53\u524D ${worldbook}`)
+      );
+      const wbControls = el(doc, "div", { class: "fated-version-controls" });
+      const wbInput = el(doc, "input", {
+        type: "text",
+        class: "fated-version-input",
+        "data-worldbook-target": "",
+        placeholder: "\u7559\u7A7A\u62C9\u53D6\u6700\u65B0\uFF0C\u6216\u586B tag / master",
+        "aria-label": "\u76EE\u6807\u4E16\u754C\u4E66\u7248\u672C"
+      });
+      wbInput.value = worldbookDraftTarget;
+      wbInput.disabled = worldbookBusy;
+      on(wbInput, "input", () => {
+        worldbookDraftTarget = wbInput.value;
+      });
+      const wbApplyBtn = el(doc, "button", {
+        type: "button",
+        "data-worldbook-apply": "",
+        "data-tone": "primary"
+      }, worldbookBusy ? "\u66FF\u6362\u4E2D\u2026" : "\u62C9\u53D6\u6574\u672C\u66FF\u6362");
+      wbApplyBtn.disabled = worldbookBusy;
+      wbControls.append(wbInput, wbApplyBtn);
+      if (wbBackup) {
+        const wbRestoreBtn = el(doc, "button", {
+          type: "button",
+          "data-worldbook-restore": "",
+          title: `\u6062\u590D\u4E0A\u6B21\u66FF\u6362\u524D\u5907\u4EFD\u7684\u300C${wbBackup.bookName}\u300D\uFF08${wbBackup.entryCount ?? 0} \u6761\uFF09`
+        }, "\u6062\u590D\u5907\u4EFD");
+        wbRestoreBtn.disabled = worldbookBusy;
+        on(wbRestoreBtn, "click", async (event) => {
+          event.stopPropagation();
+          worldbookBusy = true;
+          worldbookNotice = { text: `\u6B63\u5728\u4ECE\u672C\u5730\u5907\u4EFD\u6062\u590D\u300C${wbBackup.bookName}\u300D\u2026`, tone: "neutral" };
+          renderInstances();
+          const res = await restoreWorldbookFromBackup({ host, storage });
+          worldbookBusy = false;
+          worldbookNotice = { text: res.message, tone: res.ok ? "success" : "error" };
+          if (res.ok) versionState = await checkVersionState(true);
+          if (!disposed) {
+            syncVersionIndicators();
+            refreshVersionPanel();
+            renderInstances();
+          }
+        });
+        wbControls.append(wbRestoreBtn);
+      }
+      const defaultWbHint = wbBackup ? `\u4ECE jsDelivr \u62C9\u53D6\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u6574\u672C\u66FF\u6362\u5199\u5165\u9152\u9986 \xB7 \u672C\u5730\u5DF2\u5B58\u5907\u4EFD\u300C${wbBackup.bookName}\u300D(${wbBackup.entryCount ?? 0} \u6761)` : "\u4ECE jsDelivr \u62C9\u53D6\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u6574\u672C\u66FF\u6362\u5199\u5165\u9152\u9986\uFF08\u66F4\u65B0\u524D\u81EA\u52A8\u5907\u4EFD\u539F\u4E66\uFF09";
+      const wbStatusEl = el(doc, "p", {
+        class: "fated-version-meta",
+        "data-worldbook-status": ""
+      }, worldbookNotice?.text || defaultWbHint);
+      if (worldbookNotice?.tone) wbStatusEl.dataset.tone = worldbookNotice.tone;
+      wbSec.append(wbHead, wbControls, wbStatusEl);
+      const repoBox = el(doc, "details", { class: "fated-version-repo-box", "data-version-repo-details": "" });
+      if (cdnCfg.customRepo || worldbookDraftBookName) repoBox.open = true;
+      const repoSummary = el(doc, "summary", {}, `\u9AD8\u7EA7\u6E90\u8BBE\u7F6E \xB7 \u4ED3\u5E93 ${effectiveRepo}`);
+      const repoGrid = el(doc, "div", { class: "fated-version-repo-grid" });
+      const repoRow = el(doc, "div", { class: "fated-version-controls" });
+      const repoInput = el(doc, "input", {
+        type: "text",
+        class: "fated-version-input",
+        "data-version-repo": "",
+        placeholder: DEFAULT_CDN_REPO,
+        "aria-label": "\u81EA\u5B9A\u4E49 GitHub \u4ED3\u5E93 owner/repo"
+      });
+      repoInput.value = effectiveRepo;
+      on(repoInput, "input", () => {
+        versionDraftRepo = repoInput.value;
+        repoSummary.textContent = `\u9AD8\u7EA7\u6E90\u8BBE\u7F6E \xB7 \u4ED3\u5E93 ${repoInput.value.trim() || DEFAULT_CDN_REPO}`;
+      });
+      const repoResetBtn = el(doc, "button", { type: "button", "data-version-repo-reset": "" }, "\u6062\u590D\u9ED8\u8BA4\u6E90");
+      on(repoResetBtn, "click", (event) => {
+        event.stopPropagation();
+        versionDraftRepo = "";
+        saveCdnOverride(storage, { repo: DEFAULT_CDN_REPO }, { builtinVersion: TAVERN_VERSION });
+        versionSwitchNotice = { text: `\u5DF2\u6062\u590D\u9ED8\u8BA4\u4ED3\u5E93\u6E90\uFF1A${DEFAULT_CDN_REPO}`, tone: "neutral" };
+        renderInstances();
+      });
+      repoRow.append(repoInput, repoResetBtn);
+      const bookNameRow = el(doc, "div", { class: "fated-version-controls" });
+      const bookNameInput = el(doc, "input", {
+        type: "text",
+        class: "fated-version-input",
+        "data-worldbook-name": "",
+        placeholder: `\u76EE\u6807\u4E16\u754C\u4E66\u540D\uFF08\u7559\u7A7A\u81EA\u52A8\u8BC6\u522B\uFF0C\u9ED8\u8BA4\uFF1A${DEFAULT_WORLDBOOK_NAME}\uFF09`,
+        "aria-label": "\u76EE\u6807\u4E16\u754C\u4E66\u540D\u79F0"
+      });
+      bookNameInput.value = worldbookDraftBookName;
+      on(bookNameInput, "input", () => {
+        worldbookDraftBookName = bookNameInput.value;
+      });
+      bookNameRow.append(bookNameInput);
+      repoGrid.append(repoRow, bookNameRow);
+      repoBox.append(repoSummary, repoGrid);
+      const runScriptSwitch = async () => {
+        if (versionSwitchBusy) return;
+        const targetVal = verInput.value.trim();
+        const repoVal = repoInput.value.trim() || DEFAULT_CDN_REPO;
+        versionDraftTarget = targetVal;
+        versionDraftRepo = repoVal === DEFAULT_CDN_REPO ? "" : repoVal;
+        if (!targetVal) {
+          versionSwitchNotice = { text: "\u8BF7\u5148\u8F93\u5165\u76EE\u6807\u811A\u672C\u7248\u672C\u53F7\u6216\u5206\u652F\u540D\uFF08\u5982 0.5.7\u30010.5.5beta \u6216 master\uFF09", tone: "error" };
+          renderInstances();
+          pages.instances?.querySelector("[data-version-target]")?.focus?.();
+          return;
+        }
+        versionSwitchBusy = true;
+        versionSwitchNotice = { text: `\u6B63\u5728\u4ECE jsDelivr \u591A\u955C\u50CF\u62C9\u53D6\u811A\u672C @${targetVal}\u2026`, tone: "neutral" };
+        renderInstances();
+        const res = await switchCdnVersion({
+          host,
+          storage,
+          targetVersion: targetVal,
+          repo: repoVal,
+          builtinVersion: TAVERN_VERSION,
+          fetch: options.fetch || host.fetch?.bind(host),
+          executor: options.scriptExecutor || null,
+          remoteTags: versionState.rawTags || [],
+          handover: {
+            wasOpen: !panel.hidden,
+            activeTab: drawerOpen ? activeDrawerTab : null,
+            expandVersionCard: true
+          }
+        });
+        if (disposed) return;
+        versionSwitchBusy = false;
+        versionSwitchNotice = { text: res.message, tone: res.ok ? "success" : "error" };
+        syncVersionIndicators();
+        refreshVersionPanel();
+        renderInstances();
+      };
+      on(applyBtn, "click", (event) => {
+        event.stopPropagation();
+        void runScriptSwitch();
+      });
+      on(verInput, "keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        void runScriptSwitch();
+      });
+      on(resetBtn, "click", (event) => {
+        event.stopPropagation();
+        const res = resetCdnToBuiltin({ host, storage, builtinVersion: TAVERN_VERSION });
+        versionDraftTarget = "";
+        versionSwitchNotice = { text: res.message, tone: "success" };
+        syncVersionIndicators();
+        refreshVersionPanel();
+        renderInstances();
+      });
+      const runWorldbookUpdate = async () => {
+        if (worldbookBusy) return;
+        const wbRef = wbInput.value.trim();
+        const repoVal = repoInput.value.trim() || DEFAULT_CDN_REPO;
+        const bookVal = bookNameInput.value.trim();
+        worldbookDraftTarget = wbRef;
+        worldbookDraftBookName = bookVal;
+        worldbookBusy = true;
+        worldbookNotice = { text: `\u6B63\u5728\u4ECE jsDelivr \u62C9\u53D6\u4E16\u754C\u4E66\uFF08${wbRef || "\u6700\u65B0"}\uFF09\u5E76\u5907\u4EFD\u539F\u4E66\u2026`, tone: "neutral" };
+        renderInstances();
+        const res = await fetchAndReplaceWorldbook({
+          host,
+          storage,
+          targetVersion: wbRef,
+          repo: repoVal,
+          bookName: bookVal,
+          fetch: options.fetch || host.fetch?.bind(host),
+          remoteTags: versionState.rawTags || [],
+          onQuotaEvict: () => pruneBattleStorageExcept(storage, activeBattleKey)
+        });
+        worldbookBusy = false;
+        worldbookNotice = { text: res.message, tone: res.ok ? "success" : "error" };
+        if (res.ok) versionState = await checkVersionState(true);
+        if (!disposed) {
+          syncVersionIndicators();
+          refreshVersionPanel();
+          renderInstances();
+        }
+      };
+      on(wbApplyBtn, "click", (event) => {
+        event.stopPropagation();
+        void runWorldbookUpdate();
+      });
+      on(wbInput, "keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        void runWorldbookUpdate();
+      });
+      body.append(inspectSec, scriptSec, wbSec, repoBox);
+      card.append(head, body);
       return card;
     }
     async function checkVersionState(force = false) {
       try {
-        const result = await checkVersions({ fetch: options.fetch || host.fetch?.bind(host), storage, force, scriptVersion: `v${TAVERN_VERSION}`, worldbookVersion: "v0.5.0", host });
-        versionBadge.dataset.attention = String(Boolean(result.attention));
-        versionBadge.title = `${versionStatusLabel(result)} \xB7 \u70B9\u51FB\u67E5\u770B\u7248\u672C\u4E0E\u4E16\u754C\u4E66\u7EF4\u62A4`;
+        const cdnCfg = loadCdnOverride(storage, { builtinVersion: TAVERN_VERSION });
+        const result = await checkVersions({
+          fetch: options.fetch || host.fetch?.bind(host),
+          storage,
+          force,
+          scriptVersion: `v${TAVERN_VERSION}`,
+          worldbookVersion: "v0.5.0",
+          repo: cdnCfg.repo,
+          host
+        });
+        versionState = result;
+        syncVersionIndicators();
         return result;
       } catch (error2) {
         const result = { status: "unavailable", attention: false, update: false, error: error2.message };
-        versionBadge.dataset.attention = "false";
+        versionState = result;
+        syncVersionIndicators();
         return result;
       }
     }
     function renderInstances() {
-      drawerMenu.dataset.attention = String(Boolean(versionState.attention || warningGroups().pending.length));
+      syncVersionIndicators();
       updateOpeningPreparation();
       diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
       diagnostics.presetWash = currentPresetWashDiagnostics();
@@ -28777,7 +30362,25 @@ ${tag2.textContent || ""}
       host.__fatedTacticalTavern = api;
     } catch (_) {
     }
-    if (options.open) open();
+    syncVersionIndicators();
+    const handover = host?.[CDN_HANDOVER_PROP];
+    if (handover && typeof handover === "object") {
+      try {
+        delete host[CDN_HANDOVER_PROP];
+      } catch (_) {
+      }
+      if (handover.expandVersionCard) setVersionCardOpen(true);
+      if (handover.wasOpen) {
+        void open().then(() => {
+          if (!disposed && handover.activeTab) {
+            setDrawerState(true, handover.activeTab);
+            renderInstances();
+          }
+        });
+      }
+    } else if (options.open) {
+      open();
+    }
     return api;
   }
 
@@ -28806,7 +30409,11 @@ ${tag2.textContent || ""}
         return window;
       }
     })();
-    mountTavernOverlay({ host, mount, hydrateFromSources, validateState, buildMvuJsonPatch });
+    bootTavernWithCdnOverride({
+      host,
+      builtinVersion: TAVERN_VERSION,
+      initBuiltin: () => mountTavernOverlay({ host, mount, hydrateFromSources, validateState, buildMvuJsonPatch })
+    });
   }
   return __toCommonJS(main_exports);
 })();
