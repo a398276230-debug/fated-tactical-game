@@ -21114,7 +21114,6 @@ var tavernTheme = `
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 .fated-version-repo-box[open] > summary { color:var(--accent-label); margin-bottom:7px; }
-.fated-version-repo-grid { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .fated-tavern-version[data-cdn-mode="remote"] { border-color:rgb(var(--accent-rgb) / .52); }
 @media (max-width:440px) {
   .fated-version-brief { display:none; }
@@ -26302,11 +26301,8 @@ async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, for
 // src/tavern/version-switch.js
 var CDN_OVERRIDE_KEY = "fated-tactical/cdn-override";
 var VERSION_CARD_OPEN_KEY = "fated-tactical/version-card-open";
-var WORLDBOOK_BACKUP_KEY = "fated-tactical/worldbook-backup";
 var DEFAULT_CDN_REPO = "a398276230-debug/fated-tactical-game";
 var DEFAULT_CDN_FILE_PATH = "dist/tavern.iife.js";
-var DEFAULT_WORLDBOOK_FILE_PATH = "worldbooks/\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66.json";
-var DEFAULT_WORLDBOOK_NAME = "\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66";
 var CDN_BOOT_GUARD_PROP = "__FATED_CDN_BOOT_GUARD__";
 var CDN_RUNTIME_STATE_PROP = "__FATED_CDN_RUNTIME__";
 var CDN_HANDOVER_PROP = "__FATED_CDN_HANDOVER__";
@@ -26317,40 +26313,6 @@ var JSDELIVR_MIRRORS = [
   "gcore.jsdelivr.net"
 ];
 var MIN_SCRIPT_LENGTH = 32;
-var SELECTIVE_LOGIC_MAP = ["and_any", "not_all", "not_any", "and_all"];
-var ST_POSITION_MAP = [
-  "before_character_definition",
-  "after_character_definition",
-  "before_author_note",
-  "after_author_note",
-  "at_depth",
-  "before_example_messages",
-  "after_example_messages",
-  "outlet"
-];
-var ST_ROLE_MAP = ["system", "user", "assistant"];
-var ST_EXTRA_KEYS = [
-  "displayIndex",
-  "addMemo",
-  "useProbability",
-  "group",
-  "groupOverride",
-  "groupWeight",
-  "caseSensitive",
-  "matchWholeWords",
-  "useGroupScoring",
-  "automationId",
-  "ignoreBudget",
-  "outletName",
-  "triggers",
-  "characterFilter",
-  "matchPersonaDescription",
-  "matchCharacterDescription",
-  "matchCharacterPersonality",
-  "matchCharacterDepthPrompt",
-  "matchScenario",
-  "matchCreatorNotes"
-];
 function normalizeCdnRepo(raw) {
   const cleaned = String(raw ?? "").trim().replace(/^https?:\/\/(?:github\.com|raw\.githubusercontent\.com|(?:cdn|testingcf|fastly|gcore)\.jsdelivr\.net\/gh)\//i, "").replace(/^\/+|\/+$/g, "").split("@")[0].split(/[?#]/)[0];
   const parts = cleaned.split("/").map((s) => s.trim()).filter(Boolean);
@@ -26395,7 +26357,7 @@ function cachedRemoteTags(storage) {
   }
   return [];
 }
-function candidateCdnRefs(rawVer, { remoteTags = [], mode = "script" } = {}) {
+function candidateCdnRefs(rawVer, { remoteTags = [] } = {}) {
   const clean2 = normalizeCdnRef(rawVer);
   const knownTags = rawTagStrings(remoteTags);
   const out = [];
@@ -26403,8 +26365,8 @@ function candidateCdnRefs(rawVer, { remoteTags = [], mode = "script" } = {}) {
     const v = String(value ?? "").trim();
     if (v && !/[\s?#\\]/.test(v) && !out.includes(v)) out.push(v);
   };
-  if (!clean2 || /^latest$/i.test(clean2)) {
-    if (!clean2 && mode !== "worldbook") return [];
+  if (!clean2) return [];
+  if (/^latest$/i.test(clean2)) {
     const latestFormal = formalVersions(knownTags).at(-1);
     if (latestFormal) {
       const bare = `${latestFormal.major}.${latestFormal.minor}.${latestFormal.patch}`;
@@ -26645,7 +26607,7 @@ async function fetchAndRunCdnBundle({
     filePath: String(cfg?.filePath ?? "").trim().replace(/^\/+/, "") || DEFAULT_CDN_FILE_PATH
   };
   const tags = remoteTags.length ? remoteTags : cachedRemoteTags(storage);
-  const refs = candidateCdnRefs(effectiveCfg.targetVersion, { remoteTags: tags, mode: "script" });
+  const refs = candidateCdnRefs(effectiveCfg.targetVersion, { remoteTags: tags });
   if (!refs.length) {
     return {
       ok: false,
@@ -26826,509 +26788,6 @@ function resetCdnToBuiltin({ host = globalThis, storage = null, builtinVersion =
     message: `\u5DF2\u6062\u590D\u5185\u7F6E\u811A\u672C\u6A21\u5F0F${builtinVersion ? `\uFF08v${String(builtinVersion).replace(/^[vV]/, "")}\uFF09` : ""}`
   };
 }
-function mapPositionType(rawPos) {
-  if (typeof rawPos === "string") {
-    if (ST_POSITION_MAP.includes(rawPos)) return rawPos;
-    if (rawPos === "before_char") return "before_character_definition";
-    if (rawPos === "after_char") return "after_character_definition";
-  }
-  const idx = Number(rawPos);
-  if (Number.isInteger(idx) && idx >= 0 && idx < ST_POSITION_MAP.length) return ST_POSITION_MAP[idx];
-  return "before_character_definition";
-}
-function mapPositionRole(rawRole) {
-  if (typeof rawRole === "string" && ST_ROLE_MAP.includes(rawRole)) return rawRole;
-  const idx = Number(rawRole);
-  if (rawRole !== null && rawRole !== void 0 && Number.isInteger(idx) && idx >= 0 && idx < ST_ROLE_MAP.length) {
-    return ST_ROLE_MAP[idx];
-  }
-  return "system";
-}
-function mapSelectiveLogic(rawLogic) {
-  if (typeof rawLogic === "string" && SELECTIVE_LOGIC_MAP.includes(rawLogic)) return rawLogic;
-  const idx = Number(rawLogic);
-  if (Number.isInteger(idx) && idx >= 0 && idx < SELECTIVE_LOGIC_MAP.length) return SELECTIVE_LOGIC_MAP[idx];
-  return "and_any";
-}
-function normalizeTimedEffect(val) {
-  if (val === null || val === void 0 || val === false) return null;
-  const num3 = Number(val);
-  return Number.isFinite(num3) && num3 > 0 ? num3 : null;
-}
-function convertStWorldbookToTavernEntries(rawWorldbook) {
-  let rawList = [];
-  if (Array.isArray(rawWorldbook)) {
-    rawList = rawWorldbook;
-  } else if (rawWorldbook && typeof rawWorldbook === "object") {
-    if (Array.isArray(rawWorldbook.entries)) {
-      rawList = rawWorldbook.entries;
-    } else if (rawWorldbook.entries && typeof rawWorldbook.entries === "object") {
-      rawList = Object.entries(rawWorldbook.entries).map(([key5, entry2]) => ({
-        uid: entry2?.uid !== void 0 ? entry2.uid : Number(key5),
-        ...entry2
-      }));
-    }
-  }
-  const ordered2 = rawList.filter((item) => item && typeof item === "object").map((entry2, idx) => ({ entry: entry2, idx })).sort((a, b) => {
-    const da = Number.isFinite(Number(a.entry.displayIndex)) ? Number(a.entry.displayIndex) : Number.MAX_SAFE_INTEGER;
-    const db = Number.isFinite(Number(b.entry.displayIndex)) ? Number(b.entry.displayIndex) : Number.MAX_SAFE_INTEGER;
-    if (da !== db) return da - db;
-    const ua = Number.isFinite(Number(a.entry.uid)) ? Number(a.entry.uid) : a.idx;
-    const ub = Number.isFinite(Number(b.entry.uid)) ? Number(b.entry.uid) : b.idx;
-    return ua - ub;
-  });
-  return ordered2.map(({ entry: entry2, idx }) => {
-    const alreadyTavernShape = entry2.strategy && typeof entry2.strategy === "object" && entry2.position && typeof entry2.position === "object";
-    if (alreadyTavernShape) {
-      return structuredClone(entry2);
-    }
-    const uid = Number.isFinite(Number(entry2.uid)) ? Number(entry2.uid) : idx;
-    const name = String(entry2.comment ?? entry2.name ?? entry2.title ?? "");
-    const enabled = entry2.enabled !== void 0 ? Boolean(entry2.enabled) : entry2.disable !== true;
-    const strategyType = entry2.constant === true ? "constant" : entry2.vectorized === true ? "vectorized" : "selective";
-    const keys = Array.isArray(entry2.key) ? [...entry2.key] : Array.isArray(entry2.keys) ? [...entry2.keys] : [];
-    const secondaryKeys = Array.isArray(entry2.keysecondary) ? [...entry2.keysecondary] : Array.isArray(entry2.secondary_keys) ? [...entry2.secondary_keys] : [];
-    const scanDepth = typeof entry2.scanDepth === "number" && Number.isFinite(entry2.scanDepth) ? entry2.scanDepth : "same_as_global";
-    const posType = mapPositionType(entry2.position);
-    const position = {
-      type: posType,
-      role: mapPositionRole(entry2.role),
-      depth: Number.isFinite(Number(entry2.depth)) ? Number(entry2.depth) : 4,
-      order: Number.isFinite(Number(entry2.order ?? entry2.insertion_order)) ? Number(entry2.order ?? entry2.insertion_order) : 100
-    };
-    if (posType === "outlet" && entry2.outletName) {
-      position.outlet_name = String(entry2.outletName);
-    }
-    const probability2 = entry2.useProbability === false ? 100 : Number.isFinite(Number(entry2.probability)) ? Number(entry2.probability) : 100;
-    const delayUntil = typeof entry2.delayUntilRecursion === "number" && entry2.delayUntilRecursion > 0 ? entry2.delayUntilRecursion : entry2.delayUntilRecursion === true ? 1 : null;
-    const stMeta = {};
-    for (const metaKey of ST_EXTRA_KEYS) {
-      if (entry2[metaKey] !== void 0) stMeta[metaKey] = structuredClone(entry2[metaKey]);
-    }
-    const converted = {
-      uid,
-      name,
-      enabled,
-      strategy: {
-        type: strategyType,
-        keys,
-        keys_secondary: {
-          logic: mapSelectiveLogic(entry2.selectiveLogic),
-          keys: secondaryKeys
-        },
-        scan_depth: scanDepth
-      },
-      position,
-      content: String(entry2.content ?? ""),
-      probability: probability2,
-      recursion: {
-        prevent_incoming: Boolean(entry2.excludeRecursion),
-        prevent_outgoing: Boolean(entry2.preventRecursion),
-        delay_until: delayUntil
-      },
-      effect: {
-        sticky: normalizeTimedEffect(entry2.sticky),
-        cooldown: normalizeTimedEffect(entry2.cooldown),
-        delay: normalizeTimedEffect(entry2.delay)
-      }
-    };
-    if (Object.keys(stMeta).length || entry2.extra && typeof entry2.extra === "object") {
-      converted.extra = {
-        ...entry2.extra && typeof entry2.extra === "object" ? structuredClone(entry2.extra) : {},
-        ...Object.keys(stMeta).length ? { stMeta } : {}
-      };
-    }
-    return converted;
-  });
-}
-function validateWorldbookPayload(rawText2, contentType = "") {
-  const ct = String(contentType || "").trim();
-  if (ct && /(?:text\/html|application\/xhtml\+xml)/i.test(ct)) {
-    return { ok: false, error: `MIME \u5F02\u5E38(${ct})` };
-  }
-  const trimmed = String(rawText2 ?? "").trim();
-  if (!trimmed) return { ok: false, error: "\u4E16\u754C\u4E66\u8FD4\u56DE\u5185\u5BB9\u4E3A\u7A7A" };
-  if (/^\s*</.test(trimmed)) return { ok: false, error: "\u8FD4\u56DE\u5185\u5BB9\u4E3A HTML \u9519\u8BEF\u9875\u800C\u975E\u4E16\u754C\u4E66 JSON" };
-  let parsed = null;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch (err) {
-    return { ok: false, error: `\u4E16\u754C\u4E66 JSON \u89E3\u6790\u5931\u8D25\uFF1A${err?.message || "\u683C\u5F0F\u9519\u8BEF"}` };
-  }
-  const convertedEntries = convertStWorldbookToTavernEntries(parsed);
-  if (!convertedEntries.length) {
-    return { ok: false, error: "\u4E16\u754C\u4E66 JSON \u4E0D\u542B\u4EFB\u4F55\u6709\u6548\u6761\u76EE" };
-  }
-  const inspected = inspectWorldbook(convertedEntries);
-  if (!inspected.hasCore) {
-    return { ok: false, error: "\u4E16\u754C\u4E66 JSON \u672A\u5305\u542B [\u6C99\u76D8\u6218\u6597] \u6838\u5FC3\u6761\u76EE\uFF0C\u62D2\u7EDD\u66FF\u6362" };
-  }
-  return { ok: true, rawWorldbook: parsed, convertedEntries, inspected };
-}
-function collectNames(value) {
-  if (Array.isArray(value)) return value.flatMap(collectNames);
-  if (typeof value === "string") return [value];
-  if (!value || typeof value !== "object") return [];
-  return [value.primary, ...Array.isArray(value.additional) ? value.additional : []].flatMap(collectNames);
-}
-function resolveWorldbookHostApi(host, { hostScopes: hostScopes2 = scopes2 } = {}) {
-  const scopeList = hostScopes2(host);
-  const pickFn = (name) => {
-    for (const scope of scopeList) {
-      try {
-        if (typeof scope?.[name] === "function") return scope[name].bind(scope);
-      } catch (_) {
-      }
-    }
-    return null;
-  };
-  const getStContext = async () => {
-    for (const scope of scopeList) {
-      try {
-        const ctx = await scope?.SillyTavern?.getContext?.();
-        if (ctx) return ctx;
-      } catch (_) {
-      }
-    }
-    return null;
-  };
-  return {
-    getWorldbook: pickFn("getWorldbook"),
-    getLorebookEntries: pickFn("getLorebookEntries"),
-    getWorldbookNames: pickFn("getWorldbookNames"),
-    getChatWorldbookName: pickFn("getChatWorldbookName"),
-    getChatWorldbookNames: pickFn("getChatWorldbookNames"),
-    getCharWorldbookNames: pickFn("getCharWorldbookNames"),
-    getGlobalWorldbookNames: pickFn("getGlobalWorldbookNames"),
-    rebindGlobalWorldbooks: pickFn("rebindGlobalWorldbooks"),
-    replaceWorldbook: pickFn("replaceWorldbook"),
-    createOrReplaceWorldbook: pickFn("createOrReplaceWorldbook"),
-    createWorldbook: pickFn("createWorldbook"),
-    getStContext
-  };
-}
-async function readSingleWorldbook(api, bookName) {
-  if (!bookName) return null;
-  if (api.getWorldbook) {
-    try {
-      const entries3 = await api.getWorldbook(bookName);
-      if (Array.isArray(entries3)) return { entries: entries3, rawData: null };
-    } catch (_) {
-    }
-  }
-  if (api.getLorebookEntries) {
-    try {
-      const entries3 = await api.getLorebookEntries(bookName);
-      if (Array.isArray(entries3)) return { entries: entries3, rawData: null };
-    } catch (_) {
-    }
-  }
-  const ctx = await api.getStContext();
-  if (ctx?.loadWorldInfo) {
-    try {
-      const rawData = await ctx.loadWorldInfo(bookName);
-      if (rawData && typeof rawData === "object") {
-        const entries3 = convertStWorldbookToTavernEntries(rawData);
-        return { entries: entries3, rawData };
-      }
-    } catch (_) {
-    }
-  }
-  return null;
-}
-async function detectTargetSandtableWorldbook(host, { preferredName = "", hostScopes: hostScopes2 = scopes2 } = {}) {
-  const api = resolveWorldbookHostApi(host, { hostScopes: hostScopes2 });
-  const boundNames = [];
-  for (const [fn, arg] of [
-    [api.getChatWorldbookName, "current"],
-    [api.getChatWorldbookNames, void 0],
-    [api.getCharWorldbookNames, "current"],
-    [api.getGlobalWorldbookNames, void 0]
-  ]) {
-    if (!fn) continue;
-    try {
-      boundNames.push(...collectNames(await fn(arg)));
-    } catch (_) {
-    }
-  }
-  const uniqueBound = [...new Set(boundNames.map((s) => String(s ?? "").trim()).filter(Boolean))];
-  let allWorldbookNames = [];
-  if (api.getWorldbookNames) {
-    try {
-      allWorldbookNames = collectNames(await api.getWorldbookNames()).map((s) => String(s ?? "").trim()).filter(Boolean);
-    } catch (_) {
-    }
-  }
-  const explicit = String(preferredName ?? "").trim();
-  if (explicit) {
-    const loaded = await readSingleWorldbook(api, explicit);
-    return {
-      api,
-      bookName: explicit,
-      existed: Boolean(loaded || allWorldbookNames.includes(explicit) || uniqueBound.includes(explicit)),
-      bound: uniqueBound.includes(explicit),
-      existingEntries: loaded?.entries ?? [],
-      rawExisting: loaded?.rawData ?? null
-    };
-  }
-  const matchingBound = [];
-  for (const name of uniqueBound) {
-    const loaded = await readSingleWorldbook(api, name);
-    if (!loaded) continue;
-    const inspected = inspectWorldbook(loaded.entries);
-    if (inspected.hasCore) {
-      matchingBound.push({ name, loaded, inspected });
-    }
-  }
-  if (matchingBound.length) {
-    const chosen = matchingBound.find((item) => item.name === DEFAULT_WORLDBOOK_NAME) ?? matchingBound[0];
-    return {
-      api,
-      bookName: chosen.name,
-      existed: true,
-      bound: true,
-      existingEntries: chosen.loaded.entries,
-      rawExisting: chosen.loaded.rawData
-    };
-  }
-  const defaultLoaded = await readSingleWorldbook(api, DEFAULT_WORLDBOOK_NAME);
-  const existed = Boolean(defaultLoaded || allWorldbookNames.includes(DEFAULT_WORLDBOOK_NAME));
-  return {
-    api,
-    bookName: DEFAULT_WORLDBOOK_NAME,
-    existed,
-    bound: uniqueBound.includes(DEFAULT_WORLDBOOK_NAME),
-    existingEntries: defaultLoaded?.entries ?? [],
-    rawExisting: defaultLoaded?.rawData ?? null
-  };
-}
-function loadWorldbookBackup(storage) {
-  try {
-    const parsed = JSON.parse(storage?.getItem(WORLDBOOK_BACKUP_KEY) ?? "null");
-    if (parsed && typeof parsed === "object" && typeof parsed.bookName === "string") return parsed;
-  } catch (_) {
-  }
-  return null;
-}
-function saveWorldbookBackup(storage, backup, { onQuotaEvict } = {}) {
-  if (!storage?.setItem) return false;
-  const serialized = JSON.stringify(backup);
-  try {
-    storage.setItem(WORLDBOOK_BACKUP_KEY, serialized);
-    return true;
-  } catch (_) {
-    try {
-      storage.removeItem?.(VERSION_CACHE_KEY);
-    } catch (_2) {
-    }
-    try {
-      onQuotaEvict?.();
-    } catch (_2) {
-    }
-    try {
-      storage.setItem(WORLDBOOK_BACKUP_KEY, serialized);
-      return true;
-    } catch (_2) {
-      return false;
-    }
-  }
-}
-async function writeFullWorldbookToHost(api, { bookName, convertedEntries, rawWorldbook, existed, bound: bound2, autoBindGlobal = true }) {
-  let writeMethod = null;
-  if (existed && api.replaceWorldbook) {
-    try {
-      await api.replaceWorldbook(bookName, convertedEntries);
-      writeMethod = "replaceWorldbook";
-    } catch (err) {
-      if (!api.createOrReplaceWorldbook) throw err;
-    }
-  }
-  if (!writeMethod && api.createOrReplaceWorldbook) {
-    await api.createOrReplaceWorldbook(bookName, convertedEntries);
-    writeMethod = "createOrReplaceWorldbook";
-  }
-  if (!writeMethod && api.replaceWorldbook) {
-    await api.replaceWorldbook(bookName, convertedEntries);
-    writeMethod = "replaceWorldbook";
-  }
-  if (!writeMethod && api.createWorldbook) {
-    await api.createWorldbook(bookName, convertedEntries);
-    writeMethod = "createWorldbook";
-  }
-  if (!writeMethod) {
-    const ctx = await api.getStContext();
-    if (ctx?.saveWorldInfo && rawWorldbook) {
-      await ctx.saveWorldInfo(bookName, rawWorldbook, true);
-      writeMethod = "saveWorldInfo";
-    }
-  }
-  if (!writeMethod) {
-    throw new Error("\u672A\u68C0\u6D4B\u5230\u9152\u9986\u4E16\u754C\u4E66\u5199\u5165\u63A5\u53E3\uFF08\u9700 TavernHelper.replaceWorldbook / createOrReplaceWorldbook\uFF09");
-  }
-  let autoBoundGlobal = false;
-  if (!bound2 && autoBindGlobal && api.getGlobalWorldbookNames && api.rebindGlobalWorldbooks) {
-    try {
-      const globals = collectNames(await api.getGlobalWorldbookNames());
-      if (!globals.includes(bookName)) {
-        await api.rebindGlobalWorldbooks([...globals, bookName]);
-        autoBoundGlobal = true;
-      }
-    } catch (_) {
-    }
-  }
-  return { writeMethod, autoBoundGlobal };
-}
-async function fetchAndReplaceWorldbook({
-  host = globalThis,
-  storage = null,
-  targetVersion = "",
-  repo = DEFAULT_CDN_REPO,
-  filePath = DEFAULT_WORLDBOOK_FILE_PATH,
-  bookName = "",
-  fetch: fetchImpl = globalThis.fetch,
-  mirrors: mirrors2 = JSDELIVR_MIRRORS,
-  remoteTags = [],
-  timeoutMs = 1e4,
-  now = Date.now(),
-  autoBindGlobal = true,
-  hostScopes: hostScopes2 = scopes2,
-  onQuotaEvict = null
-} = {}) {
-  const api = resolveWorldbookHostApi(host, { hostScopes: hostScopes2 });
-  const ctx = !api.replaceWorldbook && !api.createOrReplaceWorldbook && !api.createWorldbook ? await api.getStContext() : null;
-  if (!api.replaceWorldbook && !api.createOrReplaceWorldbook && !api.createWorldbook && !ctx?.saveWorldInfo) {
-    return {
-      ok: false,
-      reason: "no_worldbook_api",
-      message: "\u672A\u68C0\u6D4B\u5230\u9152\u9986\u4E16\u754C\u4E66\u5199\u5165\u63A5\u53E3\uFF08\u8BF7\u5728\u9152\u9986\u52A9\u624B TavernHelper \u73AF\u5883\u4E0B\u6267\u884C\uFF09"
-    };
-  }
-  const tags = remoteTags.length ? remoteTags : cachedRemoteTags(storage);
-  const refs = candidateCdnRefs(targetVersion, { remoteTags: tags, mode: "worldbook" });
-  if (!refs.length) {
-    return {
-      ok: false,
-      reason: "invalid_ref",
-      message: "\u8BF7\u8F93\u5165\u5408\u6CD5\u7684\u4E16\u754C\u4E66\u76EE\u6807\u7248\u672C\u6216\u7559\u7A7A\u62C9\u53D6\u6700\u65B0"
-    };
-  }
-  const fetched = await fetchFromJsdelivrCandidates({
-    refs,
-    repo: normalizeCdnRepo(repo || DEFAULT_CDN_REPO),
-    filePath,
-    mirrors: mirrors2,
-    fetch: fetchImpl,
-    timeoutMs,
-    validate: validateWorldbookPayload
-  });
-  if (!fetched.ok) {
-    const label = normalizeCdnRef(targetVersion) || "\u6700\u65B0";
-    return {
-      ok: false,
-      reason: fetched.reason || "fetch_failed",
-      error: fetched.error,
-      attempts: fetched.attempts,
-      message: `\u62C9\u53D6\u8FDC\u7AEF\u4E16\u754C\u4E66\uFF08${label}\uFF09\u5931\u8D25\uFF1A${fetched.error}`
-    };
-  }
-  const target2 = await detectTargetSandtableWorldbook(host, { preferredName: bookName, hostScopes: hostScopes2 });
-  const prevInspected = inspectWorldbook(target2.existingEntries);
-  const backup = {
-    bookName: target2.bookName,
-    existed: target2.existed,
-    bound: target2.bound,
-    previousVersion: prevInspected.current?.text ?? null,
-    entryCount: target2.existingEntries.length,
-    backedUpAt: now,
-    entries: target2.existingEntries,
-    rawData: target2.rawExisting
-  };
-  const backedUp = saveWorldbookBackup(storage, backup, { onQuotaEvict });
-  try {
-    const { writeMethod, autoBoundGlobal } = await writeFullWorldbookToHost(target2.api, {
-      bookName: target2.bookName,
-      convertedEntries: fetched.convertedEntries,
-      rawWorldbook: fetched.rawWorldbook,
-      existed: target2.existed,
-      bound: target2.bound,
-      autoBindGlobal
-    });
-    try {
-      storage?.removeItem?.(VERSION_CACHE_KEY);
-    } catch (_) {
-    }
-    const verLabel = fetched.inspected.current?.text ?? `@${fetched.ref}`;
-    const backupNote = target2.existed ? backedUp ? `\u539F ${target2.existingEntries.length} \u6761\u5DF2\u5907\u4EFD` : "\u672C\u5730\u7F13\u5B58\u5DF2\u6EE1\u672A\u80FD\u5907\u4EFD" : autoBoundGlobal ? "\u5DF2\u65B0\u5EFA\u5E76\u5168\u5C40\u7ED1\u5B9A" : "\u5DF2\u65B0\u5EFA\u5199\u5165";
-    return {
-      ok: true,
-      bookName: target2.bookName,
-      entryCount: fetched.convertedEntries.length,
-      worldbookVersion: fetched.inspected.current?.text ?? null,
-      resolvedRef: fetched.ref,
-      mirror: fetched.mirror,
-      url: fetched.url,
-      writeMethod,
-      autoBoundGlobal,
-      backedUp,
-      backedUpCount: target2.existingEntries.length,
-      attempts: fetched.attempts,
-      message: `\u5DF2\u4ECE ${fetched.mirror} (@${fetched.ref}) \u6574\u672C\u66FF\u6362\u300C${target2.bookName}\u300D\u81F3 ${verLabel}\uFF08\u5171 ${fetched.convertedEntries.length} \u6761\uFF0C${backupNote}\uFF09`
-    };
-  } catch (err) {
-    const errMsg = err?.message || String(err);
-    return {
-      ok: false,
-      reason: "write_failed",
-      bookName: target2.bookName,
-      error: errMsg,
-      backedUp,
-      attempts: fetched.attempts,
-      message: `\u5199\u5165\u9152\u9986\u4E16\u754C\u4E66\u300C${target2.bookName}\u300D\u5931\u8D25\uFF1A${errMsg}`
-    };
-  }
-}
-async function restoreWorldbookFromBackup({
-  host = globalThis,
-  storage = null,
-  hostScopes: hostScopes2 = scopes2
-} = {}) {
-  const backup = loadWorldbookBackup(storage);
-  if (!backup || !Array.isArray(backup.entries)) {
-    return { ok: false, reason: "no_backup", message: "\u672C\u5730\u7F13\u5B58\u4E2D\u6CA1\u6709\u53EF\u6062\u590D\u7684\u4E16\u754C\u4E66\u5907\u4EFD" };
-  }
-  const api = resolveWorldbookHostApi(host, { hostScopes: hostScopes2 });
-  try {
-    const convertedEntries = convertStWorldbookToTavernEntries(backup.entries);
-    const { writeMethod } = await writeFullWorldbookToHost(api, {
-      bookName: backup.bookName,
-      convertedEntries,
-      rawWorldbook: backup.rawData,
-      existed: true,
-      bound: true,
-      autoBindGlobal: false
-    });
-    try {
-      storage?.removeItem?.(VERSION_CACHE_KEY);
-    } catch (_) {
-    }
-    return {
-      ok: true,
-      bookName: backup.bookName,
-      entryCount: convertedEntries.length,
-      writeMethod,
-      message: `\u5DF2\u4ECE\u672C\u5730\u5907\u4EFD\u6062\u590D\u4E16\u754C\u4E66\u300C${backup.bookName}\u300D\uFF08\u5171 ${convertedEntries.length} \u6761\uFF09`
-    };
-  } catch (err) {
-    const errMsg = err?.message || String(err);
-    return {
-      ok: false,
-      reason: "restore_failed",
-      bookName: backup.bookName,
-      error: errMsg,
-      message: `\u6062\u590D\u4E16\u754C\u4E66\u5907\u4EFD\u5931\u8D25\uFF1A${errMsg}`
-    };
-  }
-}
 
 // src/tavern/overlay-mount.js
 var own22 = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
@@ -27461,8 +26920,7 @@ function mountTavernOverlay(options = {}) {
     }
   };
   let versionSwitchBusy = false, versionSwitchNotice = null;
-  let worldbookBusy = false, worldbookNotice = null;
-  let versionDraftTarget = "", versionDraftRepo = "", worldbookDraftTarget = "", worldbookDraftBookName = "";
+  let versionDraftTarget = "", versionDraftRepo = "";
   const washedPayloads = /* @__PURE__ */ new WeakSet();
   const disabledPayloads = /* @__PURE__ */ new WeakSet();
   let presetWashState = {
@@ -28499,7 +27957,7 @@ ${tag2.textContent || ""}
       if (sourceInfo.attention) srcLine.dataset.tone = "warning";
       lines.append(srcLine);
       const foot = el(doc, "div", { class: "fated-version-popover-foot" });
-      foot.append(check, el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u5207\u6362\u7248\u672C / \u66F4\u65B0\u4E16\u754C\u4E66 \u2192"));
+      foot.append(check, el(doc, "a", { href: "#", class: "fated-version-link" }, "\u53BB\u5B9E\u4F8B\u9875\u5207\u6362\u7248\u672C \u2192"));
       card.append(lines, foot);
       return card;
     }
@@ -28582,68 +28040,9 @@ ${tag2.textContent || ""}
       }, versionSwitchNotice.text);
       scriptSec.append(msgEl);
     }
-    const wbBackup = loadWorldbookBackup(storage);
-    const wbSec = el(doc, "div", { class: "fated-version-section" });
-    const wbHead = el(doc, "div", { class: "fated-version-sec-head" });
-    wbHead.append(
-      el(doc, "span", { class: "fated-version-sec-title" }, "\u4E16\u754C\u4E66\u6574\u672C\u66F4\u65B0"),
-      el(doc, "span", { class: "fated-version-chip" }, `\u5F53\u524D ${worldbook}`)
-    );
-    const wbControls = el(doc, "div", { class: "fated-version-controls" });
-    const wbInput = el(doc, "input", {
-      type: "text",
-      class: "fated-version-input",
-      "data-worldbook-target": "",
-      placeholder: "\u7559\u7A7A\u62C9\u53D6\u6700\u65B0\uFF0C\u6216\u586B tag / master",
-      "aria-label": "\u76EE\u6807\u4E16\u754C\u4E66\u7248\u672C"
-    });
-    wbInput.value = worldbookDraftTarget;
-    wbInput.disabled = worldbookBusy;
-    on(wbInput, "input", () => {
-      worldbookDraftTarget = wbInput.value;
-    });
-    const wbApplyBtn = el(doc, "button", {
-      type: "button",
-      "data-worldbook-apply": "",
-      "data-tone": "primary"
-    }, worldbookBusy ? "\u66FF\u6362\u4E2D\u2026" : "\u62C9\u53D6\u6574\u672C\u66FF\u6362");
-    wbApplyBtn.disabled = worldbookBusy;
-    wbControls.append(wbInput, wbApplyBtn);
-    if (wbBackup) {
-      const wbRestoreBtn = el(doc, "button", {
-        type: "button",
-        "data-worldbook-restore": "",
-        title: `\u6062\u590D\u4E0A\u6B21\u66FF\u6362\u524D\u5907\u4EFD\u7684\u300C${wbBackup.bookName}\u300D\uFF08${wbBackup.entryCount ?? 0} \u6761\uFF09`
-      }, "\u6062\u590D\u5907\u4EFD");
-      wbRestoreBtn.disabled = worldbookBusy;
-      on(wbRestoreBtn, "click", async (event) => {
-        event.stopPropagation();
-        worldbookBusy = true;
-        worldbookNotice = { text: `\u6B63\u5728\u4ECE\u672C\u5730\u5907\u4EFD\u6062\u590D\u300C${wbBackup.bookName}\u300D\u2026`, tone: "neutral" };
-        renderInstances();
-        const res = await restoreWorldbookFromBackup({ host, storage });
-        worldbookBusy = false;
-        worldbookNotice = { text: res.message, tone: res.ok ? "success" : "error" };
-        if (res.ok) versionState = await checkVersionState(true);
-        if (!disposed) {
-          syncVersionIndicators();
-          refreshVersionPanel();
-          renderInstances();
-        }
-      });
-      wbControls.append(wbRestoreBtn);
-    }
-    const defaultWbHint = wbBackup ? `\u4ECE jsDelivr \u62C9\u53D6\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u6574\u672C\u66FF\u6362\u5199\u5165\u9152\u9986 \xB7 \u672C\u5730\u5DF2\u5B58\u5907\u4EFD\u300C${wbBackup.bookName}\u300D(${wbBackup.entryCount ?? 0} \u6761)` : "\u4ECE jsDelivr \u62C9\u53D6\u6C99\u76D8\u6218\u6597\u4E16\u754C\u4E66\u6574\u672C\u66FF\u6362\u5199\u5165\u9152\u9986\uFF08\u66F4\u65B0\u524D\u81EA\u52A8\u5907\u4EFD\u539F\u4E66\uFF09";
-    const wbStatusEl = el(doc, "p", {
-      class: "fated-version-meta",
-      "data-worldbook-status": ""
-    }, worldbookNotice?.text || defaultWbHint);
-    if (worldbookNotice?.tone) wbStatusEl.dataset.tone = worldbookNotice.tone;
-    wbSec.append(wbHead, wbControls, wbStatusEl);
     const repoBox = el(doc, "details", { class: "fated-version-repo-box", "data-version-repo-details": "" });
-    if (cdnCfg.customRepo || worldbookDraftBookName) repoBox.open = true;
+    if (cdnCfg.customRepo) repoBox.open = true;
     const repoSummary = el(doc, "summary", {}, `\u9AD8\u7EA7\u6E90\u8BBE\u7F6E \xB7 \u4ED3\u5E93 ${effectiveRepo}`);
-    const repoGrid = el(doc, "div", { class: "fated-version-repo-grid" });
     const repoRow = el(doc, "div", { class: "fated-version-controls" });
     const repoInput = el(doc, "input", {
       type: "text",
@@ -28666,21 +28065,7 @@ ${tag2.textContent || ""}
       renderInstances();
     });
     repoRow.append(repoInput, repoResetBtn);
-    const bookNameRow = el(doc, "div", { class: "fated-version-controls" });
-    const bookNameInput = el(doc, "input", {
-      type: "text",
-      class: "fated-version-input",
-      "data-worldbook-name": "",
-      placeholder: `\u76EE\u6807\u4E16\u754C\u4E66\u540D\uFF08\u7559\u7A7A\u81EA\u52A8\u8BC6\u522B\uFF0C\u9ED8\u8BA4\uFF1A${DEFAULT_WORLDBOOK_NAME}\uFF09`,
-      "aria-label": "\u76EE\u6807\u4E16\u754C\u4E66\u540D\u79F0"
-    });
-    bookNameInput.value = worldbookDraftBookName;
-    on(bookNameInput, "input", () => {
-      worldbookDraftBookName = bookNameInput.value;
-    });
-    bookNameRow.append(bookNameInput);
-    repoGrid.append(repoRow, bookNameRow);
-    repoBox.append(repoSummary, repoGrid);
+    repoBox.append(repoSummary, repoRow);
     const runScriptSwitch = async () => {
       if (versionSwitchBusy) return;
       const targetVal = verInput.value.trim();
@@ -28737,46 +28122,8 @@ ${tag2.textContent || ""}
       refreshVersionPanel();
       renderInstances();
     });
-    const runWorldbookUpdate = async () => {
-      if (worldbookBusy) return;
-      const wbRef = wbInput.value.trim();
-      const repoVal = repoInput.value.trim() || DEFAULT_CDN_REPO;
-      const bookVal = bookNameInput.value.trim();
-      worldbookDraftTarget = wbRef;
-      worldbookDraftBookName = bookVal;
-      worldbookBusy = true;
-      worldbookNotice = { text: `\u6B63\u5728\u4ECE jsDelivr \u62C9\u53D6\u4E16\u754C\u4E66\uFF08${wbRef || "\u6700\u65B0"}\uFF09\u5E76\u5907\u4EFD\u539F\u4E66\u2026`, tone: "neutral" };
-      renderInstances();
-      const res = await fetchAndReplaceWorldbook({
-        host,
-        storage,
-        targetVersion: wbRef,
-        repo: repoVal,
-        bookName: bookVal,
-        fetch: options.fetch || host.fetch?.bind(host),
-        remoteTags: versionState.rawTags || [],
-        onQuotaEvict: () => pruneBattleStorageExcept(storage, activeBattleKey)
-      });
-      worldbookBusy = false;
-      worldbookNotice = { text: res.message, tone: res.ok ? "success" : "error" };
-      if (res.ok) versionState = await checkVersionState(true);
-      if (!disposed) {
-        syncVersionIndicators();
-        refreshVersionPanel();
-        renderInstances();
-      }
-    };
-    on(wbApplyBtn, "click", (event) => {
-      event.stopPropagation();
-      void runWorldbookUpdate();
-    });
-    on(wbInput, "keydown", (event) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      event.stopPropagation();
-      void runWorldbookUpdate();
-    });
-    body.append(inspectSec, scriptSec, wbSec, repoBox);
+    scriptSec.append(repoBox);
+    body.append(inspectSec, scriptSec);
     card.append(head, body);
     return card;
   }
