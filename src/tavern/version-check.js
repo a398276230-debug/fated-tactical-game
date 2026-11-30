@@ -1,6 +1,6 @@
 const TAG_PATTERN = /^[vV]?(\d+)\.(\d+)\.(\d+)$/;
 export const VERSION_CACHE_KEY = 'fated-tactical/version-check';
-export const VERSION_CACHE_COOLDOWN_MS = 5 * 60 * 1000;
+const BUILTIN_WORLDBOOK_VERSION = 'v0.5.0';
 
 export function parseVersion(value) {
   if (value && typeof value === 'object' && Number.isInteger(value.major) && Number.isInteger(value.minor) && Number.isInteger(value.patch)) return value;
@@ -24,20 +24,10 @@ export function formalVersions(values) {
 }
 
 export function latestVersion(values) { return formalVersions(values).at(-1) ?? null; }
-export function worldbookVersionFor(scriptVersion) {
-  const version = typeof scriptVersion === 'object' ? scriptVersion : parseVersion(scriptVersion);
-  return version ? parseVersion(`${version.major}.${version.minor}.0`) : null;
-}
-
-export function deriveReleaseInfo(tags, scriptVersion, worldbookVersion) {
-  const script = typeof scriptVersion === 'object' ? scriptVersion : parseVersion(scriptVersion);
-  const worldbook = typeof worldbookVersion === 'object' ? worldbookVersion : parseVersion(worldbookVersion);
+export function deriveReleaseInfo(tags, scriptVersion, worldbookVersion = BUILTIN_WORLDBOOK_VERSION, minScriptVersion) {
   const versions = formalVersions(tags);
-  const latestFrontend = versions.at(-1) ?? null;
-  const latestWorldbook = worldbookVersionFor(latestFrontend);
-  const compatibleFrontend = worldbook ? versions.filter(version => version.major === worldbook.major && version.minor === worldbook.minor).at(-1) ?? null : null;
-  const scriptBranch = script ? versions.filter(version => version.major === script.major && version.minor === script.minor).at(-1) ?? script : null;
-  return { script, worldbook, versions, latestFrontend, latestWorldbook, compatibleFrontend, scriptBranch };
+  return { script: parseVersion(scriptVersion), versions, latestFrontend: versions.at(-1) ?? null,
+    latestWorldbook: parseVersion(worldbookVersion), minScriptVersion: parseVersion(minScriptVersion) };
 }
 
 function versionFromEntry(entry) {
@@ -79,9 +69,8 @@ function inspectActiveBooks(scan) {
     hasUnversionedCore: relevant.length > 0 && relevant.every(b => b.hasUnversionedCore) };
 }
 
-export function assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion } = {}) {
-  const script = parseVersion(scriptVersion ?? info?.script);
-  const expected = parseVersion(worldbookVersion ?? info?.worldbook ?? worldbookVersionFor(script));
+export function assessVersionState(info, worldbookState) {
+  const { script, latestFrontend, latestWorldbook: expected, minScriptVersion } = info;
   const current = worldbookState?.current;
   const reasons = [];
   let status = 'matched';
@@ -94,11 +83,12 @@ export function assessVersionState(info, worldbookState, { scriptVersion, worldb
     if (worldbookState.hasDisabled) reasons.push('沙盘世界书内有未启用的核心条目');
     if (worldbookState.hasConflict) reasons.push('已启用的沙盘版本标记存在多个不同版本');
   }
-  else if (current && script && compareVersions(current, script) > 0) { status = 'script-low'; reasons.push(`脚本版本偏低，请更新/切换脚本至 v${current.major}.${current.minor}.x`); }
-  else if (current && expected && compareVersions(current, expected) < 0) { status = 'worldbook-old'; reasons.push(`世界书过旧，建议更新世界书至 ${expected.text}`); }
-  const latestCompatible = info?.compatibleFrontend ?? null;
-  const update = Boolean((latestCompatible && script && compareVersions(latestCompatible, script) > 0) || (info?.latestWorldbook && expected && compareVersions(info.latestWorldbook, expected) > 0));
-  return { status, update, attention: status !== 'matched' || update, reasons, current, expected, latestCompatible, latestFrontend: info?.latestFrontend ?? null, latestWorldbook: info?.latestWorldbook ?? null };
+  else {
+    if (current && expected && compareVersions(current, expected) < 0) { status = 'worldbook-old'; reasons.push(`世界书过旧，建议更新世界书至 ${expected.text}`); }
+    if (minScriptVersion && script && compareVersions(script, minScriptVersion) < 0) { status = 'script-low'; reasons.push(`脚本版本偏低，世界书要求脚本至少为 ${minScriptVersion.text}`); }
+  }
+  const update = Boolean(latestFrontend && script && compareVersions(latestFrontend, script) > 0);
+  return { status, update, attention: status !== 'matched' || update, reasons, current, expected, latestFrontend, latestWorldbook: expected };
 }
 
 function worldbookNames(value) {
@@ -177,38 +167,45 @@ export function extractVersionTags(payload) {
 }
 
 async function fetchJSON(fetchImpl, url) {
-  const response = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+  const response = await fetchImpl(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
   if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 0}`);
   return response.json();
 }
 
-export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, force = false, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
-  const store = storage ?? null;
-  let cached = null;
-  try { cached = JSON.parse(store?.getItem(VERSION_CACHE_KEY) ?? 'null'); } catch (_) {}
-  const useCache = !force && cached?.repo === (repo || DEFAULT_CHECK_REPO) && Array.isArray(cached.result?.rawTags) && now - cached.checkedAt < VERSION_CACHE_COOLDOWN_MS;
-  let remote = cached?.result;
-  if (!useCache) {
-    const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
-    const failures = [];
-    for (const [source, url] of [['github', githubTagsUrl], ['jsdelivr', jsdelivrUrl]]) {
-      try {
-        const rawTags = extractVersionTags(await fetchJSON(fetchImpl, url));
-        if (!formalVersions(rawTags).length) throw new Error('未返回有效语义化版本');
-        remote = { rawTags, source, error: null };
-        break;
-      } catch (cause) {
-        failures.push(source + ': ' + (cause?.message ?? cause));
-        remote = { rawTags: [], source, error: failures.join('; ') };
-      }
-    }
-    try { store?.setItem(VERSION_CACHE_KEY, JSON.stringify({ checkedAt: now, repo: repo || DEFAULT_CHECK_REPO, result: remote })); } catch (_) {}
+async function fetchScriptTags(fetchImpl, repo) {
+  const { jsdelivrUrl, githubTagsUrl } = packageUrlsForRepo(repo);
+  const failures = [];
+  for (const [source, url] of [['github', githubTagsUrl], ['jsdelivr', jsdelivrUrl]]) {
+    try {
+      const rawTags = extractVersionTags(await fetchJSON(fetchImpl, url));
+      if (!formalVersions(rawTags).length) throw new Error('未返回有效语义化版本');
+      return { rawTags, source, error: null };
+    } catch (cause) { failures.push(`${source}: ${cause?.message ?? cause}`); }
   }
-  const { rawTags: tags, source, error } = remote;
+  return { rawTags: [], source: 'jsdelivr', error: failures.join('; ') };
+}
 
-  const worldbook = await readWorldbook(host);
+async function fetchWorldbookManifest(fetchImpl, repo, fallback) {
+  for (const base of [`https://raw.githubusercontent.com/${repo}/master`, `https://cdn.jsdelivr.net/gh/${repo}@master`, `https://testingcf.jsdelivr.net/gh/${repo}@master`]) {
+    try {
+      const data = await fetchJSON(fetchImpl, `${base}/worldbook-version.json`);
+      const version = parseVersion(data?.worldbookVersion ?? data?.version);
+      const minimum = parseVersion(data?.minScriptVersion);
+      if (version && (data.minScriptVersion == null || minimum)) return { version, minimum, source: new URL(base).hostname };
+    } catch (_) { /* Try the next manifest mirror. */ }
+  }
+  return { version: parseVersion(fallback) ?? parseVersion(BUILTIN_WORLDBOOK_VERSION), minimum: null, source: 'builtin' };
+}
+
+export async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
+  const repository = String(repo ?? '').trim().replace(/^\/+|\/+$/g, '') || DEFAULT_CHECK_REPO;
+  const [remote, manifest, worldbook] = await Promise.all([
+    fetchScriptTags(fetchImpl, repository), fetchWorldbookManifest(fetchImpl, repository, worldbookVersion), readWorldbook(host),
+  ]);
+  if (remote.rawTags.length) {
+    try { storage?.setItem(VERSION_CACHE_KEY, JSON.stringify({ rawTags: remote.rawTags })); } catch (_) {}
+  }
   const worldbookState = inspectActiveBooks(worldbook);
-  const info = deriveReleaseInfo(tags, scriptVersion, worldbookState.current ?? worldbookVersion);
-  const state = assessVersionState(info, worldbookState, { scriptVersion, worldbookVersion });
-  return { ...state, info, cached: Boolean(useCache), rawTags: tags, source, error, worldbookState, checkedAt: now };
+  const info = deriveReleaseInfo(remote.rawTags, scriptVersion, manifest.version, manifest.minimum);
+  return { ...assessVersionState(info, worldbookState), ...remote, info, cached: false, manifestSource: manifest.source, worldbookState, checkedAt: now };
 }

@@ -79,9 +79,7 @@ function rawTagStrings(remoteTags) {
 export function cachedRemoteTags(storage) {
   try {
     const parsed = JSON.parse(storage?.getItem(VERSION_CACHE_KEY) ?? 'null');
-    const result = parsed?.result ?? parsed;
-    if (Array.isArray(result?.rawTags) && result.rawTags.length) return result.rawTags;
-    if (Array.isArray(result?.info?.versions)) return result.info.versions.map(v => v?.text ?? v).filter(Boolean);
+    if (Array.isArray(parsed?.rawTags)) return parsed.rawTags;
   } catch (_) {}
   return [];
 }

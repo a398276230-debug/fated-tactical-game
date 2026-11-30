@@ -15,6 +15,9 @@ const installVersionFixture = send => send('Page.addScriptToEvaluateOnNewDocumen
     const nativeFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = new URL(input?.url ?? input, document.baseURI);
+      if (url.origin === 'https://raw.githubusercontent.com' && url.pathname === '/a398276230-debug/fated-tactical-game/master/worldbook-version.json') {
+        return Promise.resolve(Response.json({ worldbookVersion: 'v0.5.0' }));
+      }
       if (url.origin === 'https://data.jsdelivr.com' && url.pathname === '/v1/package/gh/a398276230-debug/fated-tactical-game') {
         return Promise.resolve(Response.json({ tags: { latest: '0.5.7' }, versions: ['0.5.7', '0.5.4'] }));
       }

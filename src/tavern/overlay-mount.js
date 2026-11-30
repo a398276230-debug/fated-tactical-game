@@ -34,7 +34,6 @@ import {
   CDN_RUNTIME_STATE_PROP,
   DEFAULT_CDN_REPO,
   VERSION_CARD_OPEN_KEY,
-  assessVersionState,
   checkVersions,
   loadCdnOverride,
   resetCdnToBuiltin,
@@ -677,7 +676,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     if (disposed) return;
     panel.hidden = false;
     launcher.hidden = true;
-    void checkVersionState(false).then(result => {
+    void checkVersionState().then(result => {
       versionState = result;
       if (disposed) return;
       syncVersionIndicators();
@@ -1072,22 +1071,21 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const lines = el(doc, 'div', { class: 'fated-version-lines' });
     const worldbook = versionState.current?.text ?? '未识别';
     const latestWorldbook = versionState.latestWorldbook?.text ?? '未识别';
-    const compatible = versionState.latestCompatible?.text ?? '未识别';
     const latest = versionState.latestFrontend?.text ?? '未检查';
     const { matchedBooks = [], scannedBooks = [] } = versionState.worldbookState ?? {};
     const bookNames = matchedBooks.length ? `（${matchedBooks.join('、')}）` : '';
-    lines.append(el(doc, 'p', {}, `当前世界书 ${worldbook}${bookNames} · 远端最新 ${latestWorldbook}`));
+    const bookVersionLabel = versionState.manifestSource === 'builtin' ? '内置参考（清单不可用）' : '远端最新';
+    lines.append(el(doc, 'p', {}, `当前世界书 ${worldbook}${bookNames} · ${bookVersionLabel} ${latestWorldbook}`));
     if (versionState.status !== 'matched' && scannedBooks.length) {
       lines.append(el(doc, 'p', { class: 'fated-version-meta' }, `已扫描：${scannedBooks.join('、')}`));
     }
-    lines.append(el(doc, 'p', {}, `适配当前世界书的最新前端 ${compatible}`));
     lines.append(el(doc, 'p', {}, `当前脚本 v${TAVERN_VERSION} · 远端最新前端 ${latest}`));
     if (versionState.reasons?.length) lines.append(el(doc, 'p', { class: 'fated-version-reason' }, versionState.reasons.join('；')));
     if (versionState.error) lines.append(el(doc, 'p', { class: 'fated-version-reason' }, `检查失败：${versionState.error}`));
     on(check, 'click', async event => {
       event.stopPropagation();
       check.disabled = true;
-      versionState = await checkVersionState(true);
+      versionState = await checkVersionState();
       syncVersionIndicators();
       refreshVersionPanel();
       renderInstances();
@@ -1139,7 +1137,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     inspectHead.append(el(doc, 'span', { class: 'fated-version-sec-title' }, '状态检测'), check);
     inspectSec.append(inspectHead, lines);
 
-    const suggestedVer = (versionState.latestCompatible?.text || versionState.latestFrontend?.text || `v${TAVERN_VERSION}`).replace(/^[vV]/, '');
+    const suggestedVer = (versionState.latestFrontend?.text || `v${TAVERN_VERSION}`).replace(/^[vV]/, '');
     const effectiveRepo = versionDraftRepo || cdnCfg.repo || DEFAULT_CDN_REPO;
 
     const scriptSec = el(doc, 'div', { class: 'fated-version-section' });
@@ -1277,15 +1275,13 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     card.append(head, body);
     return card;
   }
-  async function checkVersionState(force = false) {
+  async function checkVersionState() {
     try {
       const cdnCfg = loadCdnOverride(storage, { builtinVersion: TAVERN_VERSION });
       const result = await checkVersions({
         fetch: options.fetch || host.fetch?.bind(host),
         storage,
-        force,
         scriptVersion: `v${TAVERN_VERSION}`,
-        worldbookVersion: 'v0.5.0',
         repo: cdnCfg.repo,
         host,
       });
