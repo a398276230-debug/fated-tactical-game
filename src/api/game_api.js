@@ -7,7 +7,7 @@ import { PHYSICAL_STATUSES, TACTICAL_STATUSES } from '../presets/status-defaults
 import { applyAction, currentUnit, loadoutStance, equippedActiveSkills, preview, refreshOutcome, settleTurn, skillAvailability, STATUSES, stealthCheck, syncEquipmentEffects, isAiControlled } from '../core/combat.js';
 import { chooseUnitStep } from '../core/battle-ai.js';
 import { isUntouchedOpening } from '../core/combat-actions.js';
-import { linkedUnitsOf } from '../core/turn-routing.js';
+import { linkedGroupKey, linkedUnitsOf } from '../core/turn-routing.js';
 import { applyCommand } from './commands.js';
 import { validateState } from './validation.js';
 import { formatBattleReportText, summarizeSummons } from './battle_report.js';
@@ -310,8 +310,21 @@ export function createGameAPI() {
       const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !isAiControlled(s, owner)) return { ok: false };
       const actors = [owner, ...linkedUnitsOf(s, owner.id).filter(unit => unit.team === owner.team && isAiControlled(s, unit))];
-      const step = actors.map(unit => unit.id).map(id => chooseUnitStep(s, id)).find(Boolean);
-      return api.playAction(step ?? { type: 'end' });
+      const candidates = actors.map(unit => ({ unit, action: chooseUnitStep(s, unit.id) })).filter(entry => entry.action);
+      // A linked_group owns one shared attack/action budget. Select the member
+      // with the useful action first, rather than consuming the slot by roster order.
+      const grouped = candidates.filter(entry => linkedGroupKey(entry.unit));
+      const rankCompare = (a, b) => {
+        const actionRank = action => ['attack', 'shield_bash', 'skill', 'push', 'trip', 'grapple', 'disarm'].includes(action.type) ? 3
+          : ['help', 'reload', 'switch_weapon'].includes(action.type) ? 2 : action.type === 'move' ? 1 : 0;
+        const ar = actionRank(a.action), br = actionRank(b.action);
+        if (ar !== br) return br - ar;
+        const distance = entry => Math.min(...Object.values(s.units).filter(target => target.team !== entry.unit.team && target.hp > 0 && !target.fled)
+          .map(target => Math.hypot(entry.unit.x - target.x, entry.unit.y - target.y)), Infinity);
+        return distance(a) - distance(b) || a.unit.id.localeCompare(b.unit.id);
+      };
+      const chosen = grouped.length ? grouped.slice().sort(rankCompare)[0] : candidates[0];
+      return api.playAction(chosen?.action ?? { type: 'end' });
     },
     stepLinked() {
       if (api.isWaitingToStart()) return waitingForStart();

@@ -34,6 +34,25 @@ for (const turnMode of ['independent', 'linked_group', 'linked_each', 'none']) {
       assert.equal(after.units[first.id].ap, first.ap);
       assert.equal(after.units[second.id].moveSpentPermille, undefined);
       assert.ok(before.length > 0);
+      if (turnMode === 'linked_group') {
+        // The group owns one attack/action budget, while movement remains per
+        // member.  A snapshot must retain the shared usage and turn cleanup
+        // must clear it for the next round.
+        assert.equal(after.vm.linkedGroupUsed?.[first.linkedGroup]?.move, undefined);
+        const jumpCell = api.previewAction({ type: 'jump', actorId: first.id }).cells.find(cell => cell.x !== first.x || cell.y !== first.y);
+        assert.ok(jumpCell);
+        const actionResult = api.playAction({ type: 'jump', actorId: first.id, x: jumpCell.x, y: jumpCell.y });
+        assert.equal(actionResult.ok, true, actionResult.error);
+        const usedState = api.getBattleState();
+        const shared = usedState.vm.linkedGroupUsed?.[`${first.turnAnchorId}:${first.summonGroup}`];
+        assert.ok(shared);
+        assert.equal(shared.attack ?? 0, 0);
+        assert.equal(shared.action, 1);
+        const saved = JSON.parse(JSON.stringify(api.exportBattleSnapshot()));
+        const restoredGroup = createGameAPI();
+        restoredGroup.createBattle(saved);
+        assert.deepEqual(restoredGroup.exportBattleSnapshot(), saved);
+      }
     }
     const snapshot = JSON.parse(JSON.stringify(api.exportBattleSnapshot()));
     const restored = createGameAPI();

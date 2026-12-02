@@ -1159,14 +1159,15 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const flatDamage = applyStatMod(0, outgoing.damageFlat);
   const flatReduction = cover || damageType === 'true' ? 0 : modStat(state, recipient, 'damageReductionFlat', 0,
     { ...strikeEvent, attacker: actor, target: recipient, intercepting: recipient !== target });
-  const shown = (raw, factor = 1) => {
+  const shownBeforeShield = (raw, factor = 1) => {
     const base = raw * multiplier * factor;
     const scaled = Math.floor(applyStatMod(base + (base > 0 ? flatDamage : 0), outgoing.damageMult));
     if (cover) return Math.max(0, scaled - (target.armor ?? 0)) * hits;
     const modified = Math.max(0, Math.floor(scaled * reduction.multiplier * reduction.armorMultiplier * (1 - reduction.attributeReduction)));
     const mitigated = Math.max(0, Math.floor(modified - flatReduction)) * (1 - reduction.dr);
-    return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult)) * hits - absorb);
+    return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult)) * hits);
   };
+  const shown = (raw, factor = 1) => Math.max(0, shownBeforeShield(raw, factor) - absorb);
   const flat = protocolInitial !== null;
   const bounds = (critical = false, factor = 1) => (flat ? [protocolInitial, protocolInitial] : diceBounds(dice, critical)).map(n => shown(n, factor));
   const average = (critical = false, factor = 1) => flat ? shown(protocolInitial, factor) : diceAverage(dice, n => shown(n, factor), critical);
@@ -1177,6 +1178,11 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const expectedDamage = !dice ? 0 : Math.max(0, hitChance - critChance - saveChance) * average()
     + (criticalDamage ? critChance * average(true) : 0)
     + (savedDamage ? saveChance * average(false, .5) : 0);
+  const expectedRawDamage = !dice ? 0 : Math.max(0, hitChance - critChance - saveChance) * (flat ? shownBeforeShield(protocolInitial) : diceAverage(dice, n => shownBeforeShield(n), false))
+    + (criticalDamage ? critChance * (flat ? shownBeforeShield(protocolInitial) : diceAverage(dice, n => shownBeforeShield(n), true)) : 0)
+    + (savedDamage ? saveChance * (flat ? shownBeforeShield(protocolInitial, .5) : diceAverage(dice, n => shownBeforeShield(n, .5), false)) : 0);
+  const preserveLife = Boolean(context.nonLethal || target?.nonLethal || vmFlag(state, target, 'preserveLife') || encounterNonlethal(state, actor));
+  const expectedShieldDamage = Math.min(absorb, Math.max(0, expectedRawDamage));
   const expectedD20 = saveStat ? 10.5 : automatic ? null : advantage > 0 ? 13.825 : advantage < 0 ? 7.175 : 10.5;
   return { id: target.id, targetId: target.id, name: target.name, x: at.x, y: at.y, ...geometry,
     ruleset: state.ruleset ?? 'protocol', kind: cover ? 'cover' : 'unit', attackAccuracy,
@@ -1191,7 +1197,8 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     dodgeBonus: dodge, rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, 'damage', multiplier, { ...strike, damageType }),
     offHand: Boolean(weapon?.offHand?.template), armor: reduction.armor, damagePipeline: reduction.armorMultiplier,
-    shield: absorb, damage, damageMin: damage[0], damageMax: damage[1], fixedDamage: false, criticalDamage,
+    shield: absorb, expectedShieldDamage, preserveLife, downed: Boolean(target?.statuses?.downed), lethalPrevented: false,
+    damage, damageMin: damage[0], damageMax: damage[1], fixedDamage: false, criticalDamage,
     savedDamage, expectedDamage, dice };
 }
 
@@ -1670,12 +1677,25 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     for (const [id, before] of Object.entries(state.units)) {
       const after = result.state.units[id];
       if (!after) continue;
-      const control = Object.entries(after.statuses ?? {}).filter(([key, status]) =>
-        !before.statuses?.[key] && (status.category === 'control' || getStatusTemplate(state, key)?.category === 'control')).length;
+      const categoryCount = category => Object.entries(after.statuses ?? {}).filter(([key, status]) => {
+        const template = getStatusTemplate(state, key);
+        return !before.statuses?.[key] && (status.category ?? template?.category) === category;
+      }).length;
+      const control = categoryCount('control');
+      const buff = categoryCount('buff');
+      const debuff = categoryCount('debuff');
+      const dot = categoryCount('dot');
+      const hot = categoryCount('hot');
       const cleared = Object.entries(before.statuses ?? {}).filter(([key, status]) =>
-        !after.statuses?.[key] && ['control', 'debuff', 'dot'].includes(status.category ?? getStatusTemplate(state, key)?.category)).length;
+        !after.statuses?.[key] && ['control', 'buff', 'debuff', 'dot', 'hot'].includes(status.category ?? getStatusTemplate(state, key)?.category)).length;
       const hp = after.hp - before.hp, shield = shieldTotal(after) - shieldTotal(before);
-      if (hp || shield || control || cleared) ruleImpact.units.push({ id, hp, strikeDamage: strikeDamage.get(id) ?? 0, shield, control, cleared });
+      const preserveLife = Boolean(after.nonLethal || vmFlag(state, after, 'preserveLife') || encounterNonlethal(state, unit));
+      const downed = !before.statuses?.downed && Boolean(after.statuses?.downed);
+      const lethalPrevented = before.hp > 0 && before.hp + (strikeDamage.get(id) ?? 0) <= 0 && after.hp > 0;
+      if (hp || shield || control || buff || debuff || dot || hot || cleared || downed) {
+        ruleImpact.units.push({ id, hp, strikeDamage: strikeDamage.get(id) ?? 0, shield, control, cleared, buff, debuff, dot, hot,
+          expectedStatusProb: 0, downed, preserveLife, lethalPrevented });
+      }
     }
     ruleImpact.summons = Object.values(result.state.units).filter(other => !Object.hasOwn(state.units, other.id) && other.team === unit.team && alive(other)).length;
     const heals = new Map();

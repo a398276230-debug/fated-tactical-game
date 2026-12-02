@@ -1,6 +1,7 @@
 import { weaponInfo, actionSkill, currentUnit, equippedActiveSkills, getStatusTemplate, isPassiveSkill, preview, reachable, shieldTotal, visibleUnit, resolveTauntState, switchableWeapons } from './combat.js';
 import { aggregateModifiers, unitSkipped } from './vm-carriers.js';
 import { zoneContains } from './vm-select.js';
+import { isMedium } from './element-media.js';
 import { atBattleEdge, coverBetween, distance3D, elevation, facingToward, hasLOS } from './spatial.js';
 
 const END = Object.freeze({ type: 'end' });
@@ -29,7 +30,10 @@ function surfaceTactics(state, plan, isEnemy, protocol = false) {
   for (const [id, damage] of damageByUnit) {
     const target = state.units[id];
     const value = Math.min(target.hp, damage) * (protocol ? 20 / target.maxHp : 1);
-    score += (isEnemy(target) ? 1 : -1.5) * (value + (damage >= target.hp ? 6 : 0));
+    const friendlyPenalty = damage >= target.hp ? 10 : 4;
+    score += isEnemy(target)
+      ? value + (damage >= target.hp ? 6 : 0)
+      : -friendlyPenalty * value;
   }
   return score;
 }
@@ -105,15 +109,17 @@ function protocolTactics(state, actor, plan, { isEnemy }) {
       if (cover) score += Math.min(2, 2 * (profile.expectedDamage ?? 0) / cover.hp);
       continue;
     }
-    if (!profile.dice && impact) continue;
     const target = state.units[profile.recipientId ?? profile.id];
     if (!target) continue;
     nativeRecipients.add(target.id);
     const enemy = isEnemy(target);
     const hit = profile.hitChance ?? 1;
-    const damage = Math.min(target.hp * hit, profile.expectedDamage ?? 0);
-    const defeat = (profile.damageMin ?? 0) >= target.hp ? hit : 0;
-    score += (enemy ? 1 : -1.5) * (20 * damage / target.maxHp + 6 * defeat);
+    const damage = Math.min(target.hp * hit, profile.expectedDamage ?? 0) * (profile.downed ? .35 : 1);
+    const defeat = (profile.damageMin ?? 0) >= target.hp
+      && !profile.preserveLife && !profile.downed && !profile.lethalPrevented ? hit : 0;
+    const shieldDamage = Math.min(target.maxHp, profile.expectedShieldDamage ?? 0);
+    const impactValue = 20 * damage / target.maxHp + 14 * shieldDamage / target.maxHp + 6 * defeat;
+    score += enemy ? impactValue : -5 * impactValue;
     if (!impact && profile.heal) {
       const healing = Math.min(healthGap(target), (profile.heal[0] + profile.heal[1]) / 2);
       score += (enemy ? -1 : 1) * 28 * healing / target.maxHp;
@@ -125,9 +131,12 @@ function protocolTactics(state, actor, plan, { isEnemy }) {
     const direction = isEnemy(target) ? -1 : 1;
     const hp = effect.hp + (target === actor ? plan.hp ?? 0 : 0)
       + (nativeRecipients.has(effect.id) ? effect.strikeDamage : 0);
+    const adjustedHp = effect.downed ? hp * .35 : hp;
     const survived = target.hp + effect.hp > 0;
-    score += confidence * direction * ((hp > 0 ? 28 : 20) * hp / target.maxHp + 8 * effect.shield / target.maxHp
-      + (survived ? 3 * (effect.cleared - effect.control) : 0) - (target.hp > 0 && hp <= -target.hp ? 6 : 0));
+    const statusValue = 3 * (effect.cleared - effect.control) + 3.2 * (effect.buff + effect.hot) - 3.2 * (effect.debuff + effect.dot);
+    const defeatValue = effect.preserveLife || effect.downed || effect.lethalPrevented ? 0 : (target.hp > 0 && hp <= -target.hp ? 6 : 0);
+    score += confidence * direction * ((adjustedHp > 0 ? 28 : 20) * adjustedHp / target.maxHp + 8 * effect.shield / target.maxHp
+      + (survived ? statusValue : 0) - defeatValue);
   }
   if (impact?.summons) {
     const defeated = new Set(impact.units.filter(effect => state.units[effect.id].hp + effect.hp <= 0).map(effect => effect.id));
@@ -135,7 +144,7 @@ function protocolTactics(state, actor, plan, { isEnemy }) {
     if (remainingEnemy) score += confidence * Math.min(12, 4 * impact.summons);
   }
   const fraction = (cost, pool) => (cost ?? 0) / Math.max(1, pool ?? 0);
-  const cost = 12 * fraction(plan.hp, actor.hp) + 5 * (fraction(plan.mp, actor.mp) + fraction(plan.sp, actor.sp));
+  const cost = 12 * fraction(plan.hp, actor.hp) + 5 * (fraction(plan.mp, actor.maxMp ?? 1) + fraction(plan.sp, actor.maxSp ?? 1));
   // A simulated action already includes the chain in its HP deltas.
   if (!impact) score += surfaceTactics(state, plan, isEnemy, true);
   return score / (plan.ap === 2 ? 1.35 : 1) - cost;
@@ -209,7 +218,13 @@ export function aimedOptions(state, actor, attacksOnly = false) {
     } else if (skill.shape === 'single') {
       candidates = skill.target === 'enemy' ? enemies : skill.target === 'self' ? [actor] : units.filter(u => skill.target === 'any' || isAlly(u));
     } else if (attacksOnly) {
-      candidates = enemies;
+      const seen = new Set();
+      candidates = (range === 0 ? [...query.cells, ...enemies] : enemies).filter(candidate => {
+        const key = `${candidate.x},${candidate.y},${candidate.id ?? ''}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     } else {
       candidates = query.cells;
     }
@@ -225,8 +240,21 @@ export function aimedOptions(state, actor, attacksOnly = false) {
         const action = actionAt(candidate);
         const plan = preview(state, action, { simulateRules: false, actingUnit: actor });
         const proximity = Math.min(Infinity, ...objectives.map(target => dist(candidate, target)));
-        return { candidate, rank: plan.ok ? score(action, plan) + (1 / (1 + proximity)) : -Infinity };
-      }).filter(entry => Number.isFinite(entry.rank)).sort((a, b) => b.rank - a.rank).slice(0, vmAimBudget).map(entry => entry.candidate);
+        // A dry-run without VM rules has no ruleImpact to score.  Preserve the
+        // useful geometry signal instead of collapsing every pure VM aim to the
+        // nearest cell: enemy coverage is good, friendly coverage is harmful.
+        const covered = plan.ok ? (plan.targets ?? []).reduce((value, target) => {
+          const unit = state.units[target.recipientId ?? target.id];
+          return value + (unit && isEnemy(unit) ? 2 : unit && isAlly(unit) ? -3 : 0);
+        }, 0) : -Infinity;
+        const native = plan.ok ? score(action, plan) : -Infinity;
+        const rank = Number.isFinite(covered)
+          ? (Math.abs(native) > 1e-8 ? native : covered) + (1 / (1 + proximity))
+          : -Infinity;
+        return { candidate, rank };
+      }).filter(entry => Number.isFinite(entry.rank)).sort((a, b) => b.rank - a.rank
+        || a.candidate.y - b.candidate.y || a.candidate.x - b.candidate.x)
+        .slice(0, vmAimBudget).map(entry => entry.candidate);
     }
     for (const candidate of candidates) consider(actionAt(candidate));
   }
@@ -278,36 +306,46 @@ function approach(state, actor, enemies, suppress = false) {
 }
 
 function zoneOperationScore(state, zone, unit) {
-  const zoneTeam = zone.team ?? state.units?.[zone.sourceId]?.team ?? null;
+  if (isMedium(zone) && zone.layer === 'surface' && (unit.altitude ?? 0) > 0) return 0;
+  const source = state.units?.[zone.sourceId];
+  const zoneTeam = zone.team ?? source?.team ?? null;
   const hostile = zoneTeam ? zoneTeam !== unit.team : false;
-
+  const scopeAllows = op => {
+    const text = typeof op.filter === 'string' ? op.filter : typeof op.when === 'string' ? op.when : '';
+    if (!text) return true;
+    if (/self\.team\s*!=\s*source\.team/.test(text)) return Boolean(source?.team) && unit.team !== source.team;
+    if (/self\.team\s*==\s*source\.team/.test(text)) return Boolean(source?.team) && unit.team === source.team;
+    const match = text.match(/self\.team\s*==\s*['\"]([^'\"]+)['\"]/);
+    return !match || unit.team === match[1];
+  };
   const walk = (program, seen = new Set()) => (program ?? []).reduce((score, op) => {
+    if (!scopeAllows(op)) return score;
     let value = 0;
     if (op.op === 'damage' || op.op === 'resource' && ['sub', 'sub_max'].includes(op.mode) && op.pool === 'hp') value = -26;
     else if (op.op === 'heal') value = 14;
     else if (op.op === 'apply_status') {
       const category = getStatusTemplate(state, op.statusId)?.category;
-      const key = op.statusId;
-      if (!seen.has(key)) {
-        seen.add(key);
+      if (!seen.has(op.statusId)) {
+        seen.add(op.statusId);
         value = ['control', 'dot', 'debuff'].includes(category) ? hostile ? (category === 'control' ? -24 : -16) : 0
           : ['buff', 'hot', 'shield'].includes(category) ? hostile ? 0 : 12 : 0;
       }
-    }
-    if (op.op === 'if') value += walk(op.then, seen) + walk(op.else, seen);
-    if (op.op === 'for_each') value += walk(op.body, seen);
-    if (op.op === 'check') value += walk(op.onPass, seen) + walk(op.onFail, seen);
+    } else if (op.op === 'if') {
+      const thenScore = walk(op.then, seen), elseScore = walk(op.else, seen);
+      value = op.condition === true || op.when === true ? thenScore : op.condition === false || op.when === false ? elseScore : (thenScore + elseScore) / 2;
+    } else if (op.op === 'check') value = (walk(op.onPass, seen) + walk(op.onFail, seen)) / 2;
+    else if (op.op === 'for_each') value = walk(op.body, seen);
     return score + value;
   }, 0);
-  return (zone.rules ?? []).reduce((score, rule) => score + walk(rule.program), 0) + (zone.mods ?? []).reduce((score, mod) => {
-    if (mod.locks?.length) return score + (hostile ? -24 : 12);
-    const flat = typeof mod.flat === 'number' ? mod.flat : 0;
-    const mult = typeof mod.mult === 'number' ? mod.mult : 1;
-    const negative = (mod.stat === 'incomingDamageMult' && mult > 1) || (['movement', 'dodge', 'checkBonus', 'damageReduction', 'dr'].includes(mod.stat) && flat < 0) || (mod.stat === 'incomingAccuracy' && flat > 0);
-    const positive = (mod.stat === 'damageReduction' || mod.stat === 'dr' || mod.stat === 'damageMult' || mod.stat === 'armor') && (flat > 0 || mult > 1)
-      || mod.flags?.some(flag => ['hidden', 'untargetableSingle', 'intercept'].includes(flag));
-    return score + (negative ? (hostile ? -14 : 0) : positive ? (hostile ? 0 : 12) : 0);
-  }, 0);
+  let score = (zone.rules ?? []).reduce((total, rule) => total + walk(rule.program), 0);
+  for (const mod of zone.mods ?? []) {
+    if (mod.locks?.length || mod.forbidAction === true) score += hostile ? -24 : 12;
+    const flat = Number(typeof mod.flat === 'number' ? mod.flat : 0), additivePercent = Number(typeof mod.additivePercent === 'number' ? mod.additivePercent : 0), mult = Number(typeof mod.mult === 'number' ? mod.mult : 1);
+    const negative = (mod.stat === 'incomingDamageMult' && (mult > 1 || additivePercent > 0)) || (['movement', 'dodge', 'checkBonus', 'damageReduction', 'dr'].includes(mod.stat) && (flat < 0 || additivePercent < 0)) || (mod.stat === 'incomingAccuracy' && flat > 0);
+    const positive = (['damageReduction', 'dr', 'damageMult', 'armor'].includes(mod.stat) && (flat > 0 || additivePercent > 0 || mult > 1)) || mod.flags?.some(flag => ['hidden', 'untargetableSingle', 'intercept'].includes(flag));
+    score += negative ? (hostile ? -14 : 0) : positive ? (hostile ? 0 : 12) : 0;
+  }
+  return score + (zone.medium === 'ice' ? (hostile ? -8 : -2) : 0) + (zone.medium === 'smoke' && zone.blocksLOS && hostile ? -7 : 0);
 }
 
 export function zoneCellScore(state, unit, cell = unit) {
@@ -375,10 +413,14 @@ export function chooseAction(state, actor = currentUnit(state)) {
     : taunt.liveVisibleTaunters.length ? taunt.liveVisibleTaunters : visible.length ? visible : enemies;
   let best = { action: END, score: .6 };
   const attackChoices = [];
+  const healingChoices = [];
   function consider(choice) {
-    if (choice.action.type === 'attack' || choice.action.type === 'skill' && actionSkill(state, actor, choice.action.skillId)?.slot === 'attack') {
+    const skill = choice.action.type === 'skill' ? actionSkill(state, actor, choice.action.skillId) : null;
+    if (choice.action.type === 'attack' || skill?.slot === 'attack') {
       attackChoices.push(choice);
     }
+    if (skill?.slot === 'action' && (choice.plan?.support?.some(entry => entry.heal > 0)
+      || choice.plan?.ruleImpact?.units?.some(effect => effect.hp > 0))) healingChoices.push(choice);
     if (taunt.mandatoryTaunterIds.size && ['attack', 'skill', 'push', 'trip', 'grapple', 'disarm', 'suppress'].includes(choice.action.type) && choice.plan?.ok) {
       const coversTaunter = (choice.plan.targets ?? []).some(target => taunt.mandatoryTaunterIds.has(target.recipientId ?? target.id));
       if (coversTaunter) choice.score += 35;
@@ -386,6 +428,20 @@ export function chooseAction(state, actor = currentUnit(state)) {
     if (choice.score > best.score + 1e-8) best = choice;
   }
   for (const choice of aimedOptions(state, actor)) consider(choice);
+  for (const ally of Object.values(state.units).filter(unit => unit.id !== actor.id && unit.team === actor.team
+    && unit.hp > 0 && unit.statuses?.downed && dist(actor, unit) <= 1).sort(byId)) {
+    const action = { type: 'help', targetId: ally.id, x: ally.x, y: ally.y };
+    const helpPlan = plan(action);
+    if (helpPlan.ok) consider({ action, plan: helpPlan, score: 18 });
+  }
+  // Core non-attack maneuver signatures are verified below when a caller has
+  // an explicit tactical follow-up.  Keep the existing battle planner's
+  // ordering stable until such a follow-up exists.
+  for (const enemy of enemies) {
+    const action = { type: 'shield_bash', targetId: enemy.id, x: enemy.x, y: enemy.y };
+    const bash = plan(action);
+    if (bash.ok) consider({ action, plan: bash, score: score(action, bash) + 1 });
+  }
   for (const weaponId of switchableWeapons(state, actor)) {
     const action = { type: 'switch_weapon', itemId: weaponId };
     const switched = plan(action);
@@ -405,16 +461,17 @@ export function chooseAction(state, actor = currentUnit(state)) {
   const ordinary = plan({ type: 'move' });
   const riskyDestinations = new Set((ordinary.cells ?? []).filter(c => c.opportunities?.length).map(c => `${c.x},${c.y}`));
   const movements = [];
-  const lastDeparture = state.logs.findLast(entry => entry.actor === actor.id && entry.round === state.round
-    && ['move', 'sprint', 'disengage'].includes(entry.type) && entry.detail?.from);
-  const recentDeparture = lastDeparture && `${lastDeparture.detail.from.x},${lastDeparture.detail.from.y}`;
+  const visitedThisTurn = new Set();
+  for (const entry of state.logs ?? []) if (entry.round === state.round && entry.actor === actor.id && ['move', 'sprint', 'disengage'].includes(entry.type)) {
+    for (const point of [entry.detail?.from, entry.detail?.to]) if (point && Number.isInteger(point.x) && Number.isInteger(point.y)) visitedThisTurn.add(`${point.x},${point.y}`);
+  }
   for (const type of ['move', 'sprint', 'disengage']) {
     if (type === 'disengage' && !riskyDestinations.size) continue;
     const options = type === 'move' ? ordinary : plan({ type });
     if (!options.ok) continue;
     for (const cell of options.cells) {
       if (type === 'disengage' && !riskyDestinations.has(`${cell.x},${cell.y}`)) continue;
-      if (recentDeparture === `${cell.x},${cell.y}` && !plannedPath.some(point => samePosition(point, cell))) continue;
+      if (visitedThisTurn.has(`${cell.x},${cell.y}`) && !plannedPath.some(point => samePosition(point, cell))) continue;
       const projectedDepth = plannedPath.findIndex(point => samePosition(point, cell)) + 1;
       const distance = Math.min(...objectives.map(u => dist(cell, u)));
       const progress = baseline - distance;
@@ -439,13 +496,25 @@ export function chooseAction(state, actor = currentUnit(state)) {
     ? movements.sort((a, b) => b.score - a.score || a.cell.y - b.cell.y || a.cell.x - b.cell.x || a.type.localeCompare(b.type)) : movements;
   for (const { type, cell, slot, available, score: movementScore } of evaluatedMoves) {
     let score = movementScore;
-    if (available > 0 && !actor.used.attack) {
+    if (available > 0 && (!actor.used.attack || !actor.used.action)) {
       const moved = { ...actor, x: cell.x, y: cell.y, ap: available,
         facing: cell.steps === 0 ? actor.facing : facingToward(cell.path.at(-2) ?? actor, cell),
         used: slot ? { ...actor.used, [slot]: (actor.used[slot] ?? 0) + 1 } : { ...actor.used } };
       const shadow = { ...state, units: { ...state.units, [actor.id]: moved } };
-      const followup = Math.max(0, ...aimedOptions(shadow, moved, true).map(choice => choice.score));
-      if (followup > 0) score += followup * .84 + (zoneCellScore(state, moved, moved) - zoneCellScore(state, actor, actor)) * .35;
+      // Evaluate both channels: after an attack, an action-slot skill or item
+      // is still legal and can be the reason to move.  aimedOptions itself
+      // re-validates the shared slots through preview.
+      const attackFollowup = !moved.used.attack
+        ? aimedOptions(shadow, moved, true).map(choice => choice.score) : [];
+      const actionFollowup = !moved.used.action && moved.used.attack
+        ? aimedOptions(shadow, moved).filter(choice => choice.action.type === 'skill'
+          && actionSkill(shadow, moved, choice.action.skillId)?.slot === 'action'
+          && choice.score >= 10).map(choice => choice.score) : [];
+      const attackValue = Math.max(0, ...attackFollowup);
+      const actionValue = Math.max(0, ...actionFollowup);
+      const followup = Math.max(attackValue, actionValue);
+      if (followup > 0) score += (actionValue > attackValue ? actionValue * .84 : attackValue * .84)
+        + (zoneCellScore(state, moved, moved) - zoneCellScore(state, actor, actor)) * .35;
       // Reload and wait instead of charging blindly with an empty weapon.
       if (followup === 0 && canReload.ok && canReload.ammo === 0) score -= 3;
     }
@@ -456,7 +525,13 @@ export function chooseAction(state, actor = currentUnit(state)) {
   // Ending while a legal attack slot is still available throws away a whole
   // resource. Keep higher-value movement, brace, reload, or skill choices,
   // but use the best legal attack whenever END would otherwise win.
-  if (best.action.type === 'end' && !actor.used.attack) {
+  if (!actor.used.attack && actor.used.action) {
+    const positiveAttacks = attackChoices.filter(choice => choice.score > 0);
+    if (positiveAttacks.length) best = positiveAttacks.reduce((choice, current) => choice.score > current.score ? choice : current);
+  } else if (healingChoices.length && ['move', 'sprint', 'disengage', 'end'].includes(best.action.type)) {
+    const healing = healingChoices.reduce((choice, current) => choice.score > current.score ? choice : current);
+    if (healing.score > 0) best = healing;
+  } else if (best.action.type === 'end' || best.action.type === 'disengage') {
     const positiveAttacks = attackChoices.filter(choice => choice.score > 0);
     if (positiveAttacks.length) best = positiveAttacks.reduce((choice, current) => choice.score > current.score ? choice : current);
   }
