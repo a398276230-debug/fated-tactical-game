@@ -47,7 +47,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     removeItem: key => { try { rawStorage?.removeItem(key); } catch { /* optional */ } },
   };
   // state：屏幕上正在展示的战局（演出时会落后于真实战局）；live：规则层的真实战局。
-  let bagAim = null, bagMenuOpen = false;
+  let bagAim = null, bagMenuOpen = false, pinnedAction = null;
   let state, live, selectedId, action, hover, target, sprint = false, timer, pending, carry, inspectedId, busy = false;
   let menuButtons = new Map(), openDrawer = null, seenLogs = 0, battleAiBusy = false;
   let visibleAsk = null, askCells = null, entityChoices = null;
@@ -77,7 +77,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     node.hidden = !node.textContent;
   };
   const safely = fn => { try { error(''); return fn(); } catch (e) { error(e.message); return undefined; } };
-  const draw = () => view.render(state, { selectedId, action, hover: target ?? hover, sprint, target, inspectedId, busy, actorId, autoCollaborate,
+  const draw = () => view.render(state, { selectedId, action, hover: hover ?? (action?.x != null && action?.y != null ? { x: action.x, y: action.y, targetId: action.targetId } : null) ?? target, sprint, target, inspectedId, busy, actorId, autoCollaborate,
     waitingToStart: waitingToStart(), askLocked: !!pendingAsk(), askCells, entityChoices });
 
   // ---------- 屏幕适配 ----------
@@ -211,7 +211,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     refreshMeasurement();
   }
   function resetSelection() {
-    bagAim = null; bagMenuOpen = false;
+    bagAim = null; bagMenuOpen = false; pinnedAction = null;
     selectedId = active(live ?? state)?.id;
     action = null; hover = target = null; sprint = false; inspectedId = null;
     const card = $('target-actions');
@@ -495,7 +495,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   function closeTarget(restoreFocus = false) {
     const at = target;
     if (!at && !bagAim && !bagMenuOpen && $('target-actions').hidden) return;
-    bagAim = null; bagMenuOpen = false;
+    bagAim = null; bagMenuOpen = false; pinnedAction = null;
     target = action = null;
     const card = $('target-actions');
     delete card.dataset.submenu;
@@ -548,6 +548,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       draw(); layoutTargetCard(); return;
     }
     if (!input.preserveBagMenu) bagMenuOpen = false;
+    if (self) pinnedAction = null;
     if (self && !input.preserveSprint) {
       const check = previewSelected({ type: 'sprint' });
       sprint = !sprint && check.ok;
@@ -579,11 +580,18 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       const plan = previewSelected(command);
       if (onActorCell && ['move', 'sprint'].includes(type) && !(plan.bankedProgress > (actor.moveCarryPermille ?? 0))) return;
       const limited = plan.usesLeft === 0 || plan.cooldownRemaining > 0;
-      const showDisabled = limited || (plan.forbidden && relevantForbidden(type, template)) || (type === 'flee' && plan.error?.includes('边界'));
+      const rangePlan = !plan.ok && plan.tauntBlocked && !TARGETLESS.includes(type)
+        ? previewSelected({ type, ...(skill ? { skillId: skill } : {}), ...(itemId ? { itemId } : {}) })
+        : null;
+      const unreachableTaunt = Boolean(plan.tauntBlocked && (
+        (rangePlan && (!rangePlan.ok || (Array.isArray(rangePlan.cells) && rangePlan.cells.length === 0)))
+        || /可用其他武器或技能触及/.test(plan.error ?? '')
+      ));
+      const showDisabled = limited || ((plan.tauntBlocked || plan.forbidden) && relevantForbidden(type, template)) || (type === 'flee' && plan.error?.includes('边界'));
       if ((plan.ok || showDisabled) && !(plan.interactiveId && options.some(o => o.plan.interactiveId === plan.interactiveId))) {
         const label = plan.bankedProgress != null ? (type === 'sprint' ? '疾跑推进' : '蓄步推进')
           : skillName ?? (skill || itemId || plan.interactiveId || type === 'end_encounter' ? plan.name : ACTION_LABELS[type]);
-        options.push({ command, plan, label });
+        options.push({ command, plan, label, unreachableTaunt });
       }
     };
     if (canAct) {
@@ -664,7 +672,14 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       button.type = 'button'; button.className = 'game-button'; button.dataset.action = command.type;
       if (command.skillId) button.dataset.skillId = command.skillId;
       const ap = plan.ap ?? choice.item?.ap, mp = plan.mp ?? choice.item?.mp, sp = plan.sp ?? choice.item?.sp;
-      const cost = [ap ? `${ap} AP` : '', plan.hp ? `${plan.hp} HP` : '', mp ? `${mp} MP` : '', sp ? `${sp} SP` : ''].filter(Boolean).join(' · ');
+      const extraMp = plan.aoeExtraMpCost ?? plan.aoeExtraMp ?? 0;
+      const extraSp = plan.aoeExtraSpCost ?? plan.aoeExtraSp ?? 0;
+      const cost = [
+        ap ? `${ap} AP` : '',
+        plan.hp ? `${plan.hp} HP` : '',
+        mp ? `${mp}${extraMp > 0 ? `+${extraMp}` : ''} MP` : (extraMp > 0 ? `+${extraMp} MP` : ''),
+        sp ? `${sp}${extraSp > 0 ? `+${extraSp}` : ''} SP` : (extraSp > 0 ? `+${extraSp} SP` : ''),
+      ].filter(Boolean).join(' · ');
       const odds = plan.targets?.[0]?.hitChance;
       const bagNote = choice.bag ? [cost, choice.item.target === 'self' || choice.item.range === 0 ? '自身' : `射程 ${plan.range ?? choice.item.range}`, choice.ruleHint || '选择目标格施放'].filter(Boolean).join(' · ') : '';
       const note = choice.bagMenuEntry ? choice.summary : choice.bag ? bagNote
@@ -673,7 +688,9 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       const small = document.createElement('small');
       small.textContent = note || ACTION_HINTS[command.type] || '';
       if (small.textContent) button.append(small);
-      button.disabled = !plan.ok;
+      const previewableTaunt = Boolean(!plan.ok && plan.tauntBlocked && !choice.unreachableTaunt && !choice.bag);
+      button.disabled = !plan.ok && !previewableTaunt;
+      if (plan.tauntBlocked) button.dataset.tauntBlocked = 'true';
       button.title = plan.error || choice.ruleHint || ACTION_HINTS[command.type] || label;
       if (!plan.ok) {
         const errText = plan.error === '有向技能需要选择方向' ? '有向技能需要选择方向（点相邻格确定朝向）' : plan.error;
@@ -692,7 +709,28 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     card.scrollTop = 0;
     toolbar.scrollTop = 0;
     $('confirm-action').hidden = true;
-    action = inBagSubmenu ? null : options.find(o => !o.bagMenuEntry && o.plan.ok)?.command ?? null;
+    const matchedPinned = !inBagSubmenu && pinnedAction
+      ? options.find(o => !o.bagMenuEntry && o.command.type === pinnedAction.type
+        && (o.command.skillId ?? null) === pinnedAction.skillId
+        && (o.command.maneuver ?? null) === pinnedAction.maneuver)
+      : null;
+    if (!matchedPinned && !inBagSubmenu) pinnedAction = null;
+    const hostileOnEnemy = Boolean(unit && actor && unit.team !== actor.team);
+    const hasOkHostile = options.some(o => !o.bagMenuEntry && o.plan.ok && ['attack', 'skill', 'suppress', 'grapple', 'disarm', 'trip', 'push', 'shield_bash'].includes(o.command.type));
+    const defaultChoice = matchedPinned
+      ?? (hostileOnEnemy && !hasOkHostile ? options.find(o => !o.bagMenuEntry && o.plan.tauntBlocked) : null)
+      ?? options.find(o => !o.bagMenuEntry && o.plan.ok)
+      ?? options.find(o => !o.bagMenuEntry && o.plan.tauntBlocked)
+      ?? null;
+    action = inBagSubmenu ? null : defaultChoice?.command ?? null;
+    if (matchedPinned) {
+      for (const [btn, ch] of menuButtons.entries()) btn.setAttribute('aria-pressed', String(ch === matchedPinned));
+      if (matchedPinned.plan.ok && (['skill', 'attack', 'end_encounter'].includes(matchedPinned.command.type) || matchedPinned.plan.opportunities?.length)) {
+        const confirm = $('confirm-action');
+        confirm.hidden = false;
+        confirm.textContent = `确认${matchedPinned.label}`;
+      }
+    }
     draw();
     layoutTargetCard();
     if (input.focusSubmenu) (toolbar.querySelector('button:not(:disabled)') || $('bag-submenu-back') || $('close-target'))?.focus({ preventScroll: true });
@@ -719,9 +757,19 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     }
     const { command, plan, label } = choice;
     error('');
+    if (!plan.ok) {
+      action = command;
+      pinnedAction = { type: command.type, skillId: command.skillId ?? null, maneuver: command.maneuver ?? null, label };
+      for (const btn of menuButtons.keys()) btn.setAttribute('aria-pressed', String(btn === button));
+      $('confirm-action').hidden = true;
+      draw();
+      layoutTargetCard();
+      return;
+    }
     // 攻击、技能和有借机风险的移动要二次确认，其余直接执行
     if (!(['skill', 'attack','end_encounter'].includes(command.type) || plan.opportunities?.length)) { execute(command); return; }
     action = command;
+    pinnedAction = { type: command.type, skillId: command.skillId ?? null, maneuver: command.maneuver ?? null, label };
     for (const btn of menuButtons.keys()) btn.setAttribute('aria-pressed', String(btn === button));
     const confirm = $('confirm-action');
     confirm.hidden = false;
@@ -1050,7 +1098,26 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       if (playback.busy) playback.skip(); // 演出中点棋盘 = 跳过演出
       handlePoint(at, e);
     }, { signal });
-    const hoverPoint = point => { if (!pendingAsk()) { hover = point; if (!target) draw(); } };
+    const hoverPoint = point => {
+      if (pendingAsk()) return;
+      hover = point;
+      if (point && target && action && pinnedAction && !TARGETLESS.includes(action.type)) {
+        const actor = state.units[actorId] ?? active();
+        const hoverUnits = Object.values(state.units).filter(u => u.hp > 0 && !u.fled && u.x === point.x && u.y === point.y);
+        const preferred = (actor ? hoverUnits.find(u => u.team !== actor.team) : null) ?? hoverUnits[0];
+        const nextCmd = { ...action, x: point.x, y: point.y };
+        if (preferred && TARGETED.has(action.type)) nextCmd.targetId = preferred.id;
+        else delete nextCmd.targetId;
+        action = nextCmd;
+        const plan = previewSelected(nextCmd);
+        const confirm = $('confirm-action');
+        if (confirm) {
+          confirm.hidden = !plan.ok;
+          if (plan.ok) confirm.textContent = `确认${pinnedAction.label ?? plan.name ?? ACTION_LABELS[action.type] ?? ''}`;
+        }
+      }
+      draw();
+    };
     board.addEventListener('pointerover', e => {
       const at = pointFrom(e.target), before = pointFrom(e.relatedTarget);
       if (at && (!before || at.x !== before.x || at.y !== before.y)) hoverPoint(at);

@@ -78,6 +78,19 @@ test('status immunity queries drive deterministic 1.3x modifiers on native and V
   assert.equal(vmImmuneBefore - vmImmune.enemy.hp, 13, 'immune target receives the 1.3x VM damage');
 });
 
+test('protocol true damage still respects percentage reduction and DR while skipping armor and flat reduction', () => {
+  const fixture = battle();
+  const { state, actor, enemy } = fixture;
+  state.ruleset = 'protocol';
+  enemy.armor = 999;
+  enemy.mods = [{ stat: 'damageReduction', flat: .2 }, { stat: 'damageReductionFlat', flat: 50 }, { stat: 'dr', flat: .1 }];
+  const action = learn(fixture, 'true-cut', [{ op: 'damage', target: 'target', amount: 100, damageType: 'true' }], { target: 'enemy' });
+  actor.ap = 2; actor.used = { attack: 0, action: 0 };
+  const before = enemy.hp;
+  applyAction(state, action);
+  assert.equal(before - enemy.hp, 72);
+});
+
 test('VM expressions use caster stats, arithmetic and runtime comparisons', () => {
   const fixture = battle();
   const { state, actor, enemy } = fixture;

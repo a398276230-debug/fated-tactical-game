@@ -9,6 +9,19 @@ const when = { active: '主动', after_hit: '命中时', before_action: '行动�
 const traitLabels = {
   heat: '高温', ignite: '引燃', cold: '寒霜', wet: '浸润', shock: '导电', corrode: '腐蚀', flammable: '可燃', gust: '气浪',
 };
+const ascensionTierLabels = {
+  faint_element: '微弱要素', full_element: '完整要素',
+  faint_authority: '微弱权能', full_authority: '完整权能',
+  faint_law: '微弱法则', full_law: '完整法则',
+  divine_seat: '神位', divine_kingdom: '神国',
+};
+const originClassLabels = {
+  physical: '物理', magic: '魔法', mental: '精神', environment: '环境', mechanism: '机制', other: '其他',
+};
+const carrierQualityChips = (t, info) => [
+  t?.quality ?? info?.quality ?? null,
+  t?.ascensionTier ? (ascensionTierLabels[t.ascensionTier] ?? t.ascensionTier) : (info?.ascensionTier ? (ascensionTierLabels[info.ascensionTier] ?? info.ascensionTier) : null),
+].filter(Boolean);
 function cardElementLabel(type, customElements) {
   const label = elementLabel(type, customElements);
   const traits = (customElements?.[type]?.traits ?? []).map(trait => traitLabels[trait]).filter(Boolean);
@@ -50,6 +63,8 @@ export function skillDisplay(template = {}, skillInfo = {}, customElements = {})
     .map(([key, label]) => [label, template.resourceCost?.[key] ?? template[key]])
     .filter(([, value]) => value !== undefined && value !== null && value !== 0 && value !== '0')
     .map(([label, value]) => `${displayNumber(value) ?? value} ${label}`);
+  if (template.resourceCost?.spMaxPercent) costs.push(`${Math.round(template.resourceCost.spMaxPercent * 100)}% 最大SP`);
+  if (template.resourceCost?.mpMaxPercent) costs.push(`${Math.round(template.resourceCost.mpMaxPercent * 100)}% 最大MP`);
   const area = [];
   if (template.shape && template.shape !== 'single') area.push(shapes[template.shape] ?? template.shape);
   if (template.radius != null) area.push(`半径 ${template.radius}`);
@@ -63,7 +78,18 @@ export function ruleSummary(rule, state) {
   const statusName = id => getStatusTemplate(state, id)?.name ?? id;
   const describe = op => {
     const prefix = op.enabled === false ? '已关闭：' : '';
-    if (op.op === 'apply_status') return `${prefix}施加 ${statusName(op.statusId)}${typeof op.turns === 'number' ? ` ${op.turns} 回合` : ''}`;
+    if (op.op === 'apply_status') {
+      const effOrigin = op.originClass ?? getStatusTemplate(state, op.statusId)?.originClass;
+      const originTag = effOrigin && effOrigin !== 'other' && originClassLabels[effOrigin] ? `[${originClassLabels[effOrigin]}]` : '';
+      return `${prefix}施加${originTag} ${statusName(op.statusId)}${typeof op.turns === 'number' ? ` ${op.turns} 回合` : ''}`;
+    }
+    if (op.op === 'remove_status') {
+      return `${prefix}${op.stacks != null ? `移除状态 ${displayNumber(op.stacks) ?? op.stacks} 层` : '移除状态'}`;
+    }
+    if (op.op === 'move') {
+      const modeVerb = op.mode === 'approach' ? '逼近' : op.mode === 'push' ? '推开' : op.mode === 'pull' ? '拉近' : op.mode === 'teleport' ? '瞬移' : '位移';
+      return [prefix + modeVerb, op.distance != null ? `${displayNumber(op.distance) ?? op.distance} 格` : null].filter(Boolean).join(' ');
+    }
     return [prefix + (verbs[op.op] ?? '效果'), op.damageType ? cardElementLabel(op.damageType, state?.customElements) : null, typeof op.amount === 'number' ? op.amount : null].filter(value => value != null).join(' ');
   };
   return `${rule.enabled === false ? '已关闭：' : ''}${when[rule.hook] ?? '触发'} → ${rule.program.map(describe).join('；')}`;
@@ -79,7 +105,7 @@ const modLabels = {
 const ratioStats = new Set(['armorPiercePercent','damageReduction','dr']);
 const percent = new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:10});
 const slots = {action:'动作',attack:'攻击',move:'移动',cast:'施法',reaction:'反应',fly:'升空',teleport:'瞬移'};
-const flags = {preserveLife:'保留生命',blockRevive:'禁止复活',blockResourceRestore:'禁止资源恢复',untargetableSingle:'不可被单体选中',harmless:'无害',guaranteed_hit:'必定命中',guaranteed_crit:'必定暴击',hidden:'隐身',intercept:'可拦截攻击',taunted:'被嘲讽',infiniteAmmo:'弹药不限',trueSight:'真视反隐'};
+const flags = {preserveLife:'保留生命',blockRevive:'禁止复活',blockResourceRestore:'禁止资源恢复',untargetableSingle:'不可被单体选中',harmless:'无害',guaranteed_hit:'必定命中',guaranteed_crit:'必定暴击',guaranteed_miss:'绝对闪避',hidden:'隐身',intercept:'可拦截攻击',taunted:'被嘲讽',infiniteAmmo:'弹药不限',trueSight:'真视反隐'};
 const mindControlLabels = {berserk:'狂乱无差别',charm:'魅惑倒戈'};
 const checks = {attack:'攻击',save:'豁免',contest:'对抗',d20:'普通',chance:'概率'};
 const signed = (n, asPercent) => typeof n === 'number' ? `${n>=0?'+':''}${asPercent?percent.format(n):n}` : `按公式 ${n}`;
@@ -88,7 +114,8 @@ function modSummary(mod, customElements = {}) {
   if(mod.stat){
     const values = [mod.flat!=null?signed(mod.flat,ratioStats.has(mod.stat)):null,
       mod.mult!=null?`×${typeof mod.mult==='number'?mod.mult:`（${mod.mult}）`}`:null,
-      mod.additivePercent!=null?signed(mod.additivePercent,true):null].filter(Boolean);
+      mod.additivePercent!=null?signed(mod.additivePercent,true):null,
+      mod.independent?'（独立）':null].filter(Boolean);
     parts.push([modLabels[mod.stat],...values].join(' '));
   }
   if(mod.locks?.length) parts.push(`禁止${mod.locks.map(slot=>slots[slot]).join('、')}`);
@@ -198,16 +225,17 @@ export function fillInstance(box,make,unit,state,raw,select,{collapsed=false,onT
     shownItems.add(id);
     const item=state?.items?.[id],t=state?.equipment?.[item?.templateId]??unit.equipment?.find(e=>e.id===id)?.template;const d=t?.damage;
     const dice=d?`${d.count}d${d.sides}${d.bonus?` ${d.bonus>0?'+':''}${d.bonus}`:''}${d.stat?` + ${attributes[d.stat]??d.stat}`:''} ${d.type ? cardElementLabel(d.type, state?.customElements) : ''}`.trim():null;
-    gear.push({label:`[${slot}] ${t?.name??id}`,path:item?.templateId ? `/equipment/${item.templateId}` : null,meta:[t?.attack!=null?`攻击 ${t.attack}`:null,t?.defense?`防御 ${t.defense}`:null,t?.accuracy?`命中 ${signed(t.accuracy)}`:null,t?.range!=null?`距离 ${t.range}`:null,dice].filter(Boolean),template:t,item});
+    gear.push({label:`[${slot}] ${t?.name??id}`,path:item?.templateId ? `/equipment/${item.templateId}` : null,meta:[...carrierQualityChips(t),t?.attack!=null?`攻击 ${t.attack}`:null,t?.defense?`防御 ${t.defense}`:null,t?.accuracy?`命中 ${signed(t.accuracy)}`:null,t?.range!=null?`距离 ${t.range}`:null,dice].filter(Boolean),template:t,item});
   }
   section('装备',gear);
   const innate = new Set(unit.skills??[]);
   const skillTemplates = new Map([...innate].map(id=>[id,state?.skills?.[id]]));
   if(state) for(const [id,template] of equippedActiveSkills(state,unit)) if(!skillTemplates.has(id)) skillTemplates.set(id,template);
   const skills=[...skillTemplates].map(([id,t])=>{
-    const display=skillDisplay(t,unit.skillInfo?.[id],state?.customElements);
+    const info=unit.skillInfo?.[id];
+    const display=skillDisplay(t,info,state?.customElements);
     const cost=display.costs.join(' / ');
-    return {label:t?.name??id,path:innate.has(id)||state?.skills?.[id]?`/skills/${id}`:null,meta:[!innate.has(id)?'装备附带':null,t?.passive&&!t.rules?.some(rule=>rule.hook==='active')?'被动':null,cost?`消耗 ${cost}`:'无资源消耗',t?.power!=null?`威力 ${t.power}`:null,t?.hits!=null?`打击段数 ${t.hits}`:null,display.damage||'无伤害类型',`射程 ${display.range}`,`范围 ${display.area}`].filter(Boolean),template:t};
+    return {label:t?.name??id,path:innate.has(id)||state?.skills?.[id]?`/skills/${id}`:null,meta:[...carrierQualityChips(t,info),!innate.has(id)?'装备附带':null,t?.passive&&!t.rules?.some(rule=>rule.hook==='active')?'被动':null,t?.usesPerBattle!=null?`限 ${t.usesPerBattle} 次/战`:null,cost?`消耗 ${cost}`:'无资源消耗',t?.power!=null?`威力 ${t.power}`:null,t?.hits!=null?`打击段数 ${t.hits}`:null,display.damage||'无伤害类型',`射程 ${display.range}`,`范围 ${display.area}`].filter(Boolean),template:t};
   });
   section('技能',skills);
   const details=make('details',{class:'fated-char-raw'});

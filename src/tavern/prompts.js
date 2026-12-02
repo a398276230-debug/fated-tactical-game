@@ -28,7 +28,7 @@ export const DEFAULT_SLOTS = [
 ].map(slot => ({ builtin: true, ...slot, content: slot.content ?? '' }));
 
 const TAG_MAPPING = `【世界书标签 → VM 映射】
-• 静态标签可能已写入 attack、defense、accuracy、initiativeBonus 与 mods。命中修正用 {stat:"checkBonus",checkKind:"attack",flat:N}，受击闪避用 {stat:"dodge",flat:N}，不带 checkKind。保留已填项（用 /mods/- 追加），只实现未落盘的机制；不要重复叠加同源数值。纯复述归 narrative，不用初始字段报 existing。
+• 静态标签可能已写入 attack、defense、accuracy、initiativeBonus 与 mods。命中修正用 {stat:"checkBonus",checkKind:"attack",flat:N}，dodge 受击闪避用 {stat:"dodge",flat:N}，省略 checkKind。保留已填项（用 /mods/- 追加），只实现未落盘的机制；不要重复叠加同源数值。纯复述归 narrative，不用初始字段报 existing。
 • 常规评级主击用模板 power 配合 damage 骰子对象。[威力: X 物理] 等价于 [威力: X][伤害: 物理]。转换器遇到 [威力: X] 且没有自定义 active 主伤规则时，会自动生成 damage:{count:1,sides:4,stat}，单一伤害标签存在时再写入 type。只有混合伤害或明确的独立公式才由 active 规则替代模板主击，不要重复添加主击。混合伤害、固定伤害包或独立公式才由 active 规则写 damage 指令，同一笔伤害只结算一次。
 • 混合伤害（如物理与能量按数值或百分比并列）在 hook:"active" 内拆为多条按序执行的 damage 指令，各分量按同一基准求值，不再额外叠加模板总威力主击。标准伤害标签如 [威力:75][伤害:能量45/真实30] 即使另有叙事效果，也已自动解析威力与主击；范围规则用 for_each 的 from:"action_targets" 逐个处理本次行动已圈定的单位。保留已生成的规则，只补尚未实现的附加效果，不要再按总威力或各分量重复添加伤害。
 • [关联属性: <属性>] 或标签中的五维名称指向施术者主属性（str / agi / con / int / spi），需属性缩放时写入 damage.stat 或在公式中读 self.<stat>；原文要求抵抗范围技能的附带效果时，在 after_hit 规则里用 check(kind:"save")，并在 onPass/onFail 中结算附带效果。用 event.skillId == skill.id 限定来源。
@@ -42,7 +42,22 @@ const diagnosisProtocol = `<disposition_ledger>
 3. 先前已实现（existing）：仅当该行为已由更早批次或首轮已落盘补丁新增在当前快照的 rules/N 或 mods/N 时，在顶层 existing 提交 {unitId, originPath, message(或唯一effectName), path, value}（path 必带具体数字下标如 /skills/<id>/rules/0，value 为该单条对象，严禁写整数组或拿转换器初始面板字段冒充 existing；返修轮若正在修改同宿主 rules，直接并入该补丁 resolves 即可，勿发 no-op 补丁）。
 4. 纯未实现（unresolved）或非战斗外围（narrative）：无补丁改动时二选一——战内缺参或引擎边界入 unresolved（{unitId, originPath, message, kind, reason}），纯风味外观或战外系统（含所有消耗 fp / FP 命运点的词条）入 narrative（{unitId, originPath, message, reason}）。reason 必填独立非空中文短句；严禁同一警告多处重复出现，严禁把主击伤害词条归入 narrative。
 </disposition_ledger>`;
-const protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join('\n\n');
+const QUALITY_AND_SAVE_RULES = `【品质数值闸门、豁免 DC 公式与登神阶位】
+• 原文优先铁律：若角色卡/世界书原文已明确写出具体数值、百分比、回合数或“必定命中/无视豁免”，严格按原文数字忠实编译（切勿擅自削弱篡改原文设定）！唯当原文仅描述模糊效果而未给出具体参数、需由你补全数值或豁免检定时，必须严格遵循载体 quality 对应档位区间（严禁超限编造）：
+  - 六档常规基准（普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）：
+    固定伤害 +[5-20] / [25-60] / [70-150] / [180-350] / [400-700] / [800-1200]；
+    固定减伤 +[3-10] / [15-30] / [40-80] / [100-200] / [200-400] / [400-800]；
+    常规百分比 [3-5]% / [6-8]% / [9-12]% / [13-16]% / [17-25]% / [25-30]%（最大池总量 HoT/DoT 每回合 ×0.5，吸血/反伤流量 ×1.5）；
+    基础资源 [45-75] / [150-250] / [420-700] / [1100-1800] / [2600-4400] / [5700-9600]（HoT/DoT 每回合 ×0.5，瞬时恢复/扣除 ×1.5；消耗品再 ×2）；
+    命中/闪避/特定状态加值：普优无，稀 +[1-2]，史 +[3-5]，传 +[6-8]，神 +[8-10]；通用状态加值：普优无，稀 +[1-2]，史 +[2-3]，传 +[4-5]，神 +[6-8]；
+    持续回合：常规增减益/DoT（优1-3 / 稀2-3 / 史2-4 / 传3-5 / 神4-6），弱控（史1-3 / 传2-3 / 神2-4），强控（传1-3 / 神2-3）；DR 与百分比穿甲仅史诗起解锁；概念免疫与每战1次绝对命中/闪避仅神话或唯一/法则可用；「唯一」与登神能力不受常规六档上限约束。
+  - 对敌附加效果豁免检定 DC 三档公式（原文未写必中时，对敌施加负面/控制状态须配 check(kind:"save", statusId:"<状态ID>")；豁免基础 DC 中位值取 普0 / 优2 / 稀5 / 史10 / 传17 / 神25）：
+    ① 普通档（无行为禁令）：dc 写 "<基础DC> + 10 + self.<施放属性>"；
+    ② 弱控档（禁移动/施法/普攻/单槽、forbidAction 或 taunted 嘲讽）：dc 写 "<基础DC> + 5 + floor(0.5 * self.<施放属性>)"；
+    ③ 超限/强控档（全锁眩晕/冻结强控，或带代价超限但不超过原上限 2 倍）：dc 写 "<基础DC> + floor(0.5 * self.<施放属性>)"。
+    原文模糊时，禁止给高威力爆发、[多段/连击] 或大范围伤害技能凭空脑补强控。
+• 多段与登神默认契约：[多段: N] / [连击: N] 映射为技能模板 hits:N（1…20）；登神长阶条目可选标 ascensionTier（faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom），转换器已为权能（25% 最大 MP/SP + 双槽）与法则（50% 最大 MP/SP + 双槽 + 每战 1 次 usesPerBattle:1）写入 resourceCost.mpMaxPercent / spMaxPercent，保留既有配置勿重复用 resource 指令双倍扣费。`;
+const protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, QUALITY_AND_SAVE_RULES, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join('\\n\\n');
 
 // Wire contract: normalization in overlay.js; value schemas in api/validation.js.
 export const PATCH_RULES = String.raw`<output_contract>
@@ -79,15 +94,15 @@ export const PATCH_RULES = String.raw`<output_contract>
 【宿主模板闭合字段与枚举全表】
 • 伤害类型：${damageTypeList} 或已登记 customElements ID。physical 计全额护甲，energy 与能量类元素计半额护甲及灵智减伤，mental / psychic 无视护甲并计精神减伤，true 无视护甲及减伤。已有自定义元素直接复用 customElementsLedger 的 ID。确需新增时，先 add /customElements/<id>，再在本批引用。定义含 id（与键相同，匹配 ^[a-z][a-z0-9_-]{0,31}$）、name（1…24 字符），可选 aliases（至多 8 项，每项 1…24 字符）、category（energy / physical / mental，缺省 energy）与 traits（不重复物理特质数组，1…4 项，枚举：heat / ignite / cold / wet / shock / corrode / flammable / gust；无对应物理相变性质时省略，常规元素联动由引擎自动结算）。
 • 骰子对象 dice（用于 damage / heal）：必填 count（整数 0…1000000）、sides（count>0 时整数 ≥1）；可选 bonus（整数）、stat（枚举：str / agi / con / int / spi）、multiplier（数值 0…8）、type（伤害类型，见上表）。协议规则下常规主击由模板 power、关联属性 stat 与伤害类型 type 驱动，但 damage 对象必须存在（如 {"count":1,"sides":4,"stat":"str","type":"physical"}）。
-• 额外消耗对象 resourceCost：{"hp"?:0…25000, "mp"?:0…25000, "sp"?:0…25000}（至少一项），或自定义池 {"resource":"<池ID>", "amount":1…1000000}（装备实例池或单位共享池）。
+• 额外消耗对象 resourceCost：{"hp"?:0…25000, "mp"?:0…25000, "sp"?:0…25000, "mpMaxPercent"?:0…1, "spMaxPercent"?:0…1}（至少一项），或自定义池 {"resource":"<池ID>", "amount":1…1000000}（装备实例池或单位共享池）。
 • 自定义池表 pools：{"<池ID>": {"cap": 非负数或数值Expr, "initial"?: 非负数或数值Expr（≤cap）, "reloadable"?: boolean}}，仅 equipment 声明本装备实例池（如 ammo）；装备规则用 item.resource.<池ID> 读取（缺省 0，其他载体禁用），local:true 写入。
 • 单位共享池表 unitPools：{"<池ID>": {"name"?: 文本, "cap": 非负数或数值Expr, "initial"?: 非负数或数值Expr（≤cap）}}，仅 equipment / skill / unit 可声明（statusTemplate 与 /zones/<id> 不支持），同名声明合并为单位池，current 默认 initial ?? 0；跨载体读写 self.resource.<池ID> 或 resource(self, '<池ID>')，跨批复用 sharedPoolLedger 的 poolId。
 • 通用载体字段（装备、技能、状态模板、战场区域 zones 均支持）：tags（小写标签数组 ^[a-z0-9][a-z0-9_-]{0,31}$）、tier（品级文本 唯一/普通…神话 或整数 1…8）、vars（ID → Expr）、flags（枚举数组：undispellable / concept_immune）、mods（statMod 数组）、rules（rule 数组）。
 • 技能模板 /skills/<id>：
   - 必填：name（非空文本）、ap（整数 0 / 1 / 2，0 不占槽）、slot（枚举：attack / action）、range（整数 0…64）、shape（枚举：single / circle / ring / fan / cone / line）、target（枚举：enemy / ally / self / any / corpse / cell）。
-  - 可选：quality（枚举：唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、power（整数 0…1000000000）、mp（整数 0…25000）、sp（整数 0…25000）、resourceCost、damage（dice 对象）、heal（dice 对象）、damageType（见伤害类型表）、accuracy（整数 -20…30）、initiativeBonus（整数 -100…100，按 slot 计入开场先手）、passive（boolean）、bindToSource / concentration（boolean；设为 true 时本技能 hook:"active" 产出的状态、区域与召唤物一键自动继承，指令可显式写 false 豁免）、backpackItem（仅背包消耗品为 true，须配 ap:1、slot:"action"，保留库存且不加入单位 skills）、school（文本）、save（枚举：str / agi / con / int / spi，须与 saveDC 成对出现）、saveDC（整数 1…50、缩放对象或 Expr 字符串）、radius / innerRadius / width（数值 0…30）、angle（整数 1…360）、rawRange / rawRadius / rawInnerRadius / rawWidth / rawMoveDistance（非负数）。
+  - 可选：quality（枚举：唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、power（整数 0…1000000000）、mp（整数 0…25000）、sp（整数 0…25000）、resourceCost、damage（dice 对象）、heal（dice 对象）、hits（1…20 整数或数值 Expr）、usesPerBattle（整数 1…100）、ascensionTier、damageType（见伤害类型表）、accuracy（整数 -20…30）、initiativeBonus（整数 -100…100，按 slot 计入开场先手）、passive（boolean）、bindToSource / concentration（boolean；设为 true 时本技能 hook:"active" 产出的状态、区域与召唤物一键自动继承，指令可显式写 false 豁免）、backpackItem（仅背包消耗品为 true，须配 ap:1、slot:"action"，保留库存且不加入单位 skills）、school（文本）、save（枚举：str / agi / con / int / spi，须与 saveDC 成对出现）、saveDC（整数 1…50、缩放对象或 Expr 字符串）、radius / innerRadius / width（数值 0…30）、angle（整数 1…360）、rawRange / rawRadius / rawInnerRadius / rawWidth / rawMoveDistance（非负数）。
 • 装备模板 /equipment/<id>：
-  - 必填：name。武器若声明 range（整数 0…64）则必须同时声明 damage（dice 对象），二者成对出现；武器斜杠分段距离第一项归模板普攻，后续项依次归挂载的装备主动技能。
+  - 可选 ascensionTier（faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom）。必填：name。武器若声明 range（整数 0…64）则必须同时声明 damage（dice 对象），二者成对出现；武器斜杠分段距离第一项归模板普攻，后续项依次归挂载的装备主动技能。
   - 可选枚举：quality（唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、kind（weapon / shield / armor / accessory / consumable）、weaponClass（light_blade / ranged / greatsword / staff / shield / auxiliary）、hand（one_handed / two_handed / off_hand）、rangeType（melee / ranged）、shape（single / circle / ring / fan / cone / line）、target（enemy / ally / self / any / cell）。
   - 可选数值与布尔：attack（整数 0…1000000000）、accuracy（整数 -20…30）、armor（整数 0…1000000）、defense（整数 0…1000000）、ranged / closeQuarters / heavy / twoHanded / shield（boolean）、boundTo（单位 ID）、weaponType（文本）、skills（技能 ID 数组，去重）、radius / innerRadius / width / angle / raw* 距离字段及通用载体字段。装备可用 unitPools 声明挂在持有者身上的共享池，pools 仅声明本装备实例池。流派联动：双手占槽设 twoHanded:true，重型设 heavy:true（近战主手任一激活重剑：攻势 1.5×、沉势 1.2× 且减免 15% 非真伤，无内置弹反结算，招架反击须写受击规则）；纯远程主手单持激活射击姿态（中远距衰减缓和 2，封顶 0；同格默认 -4 命中，贴身免罚设 closeQuarters:true）；双持普攻触发副手追击要求副手武器 hand:"off_hand" 且带 damage；有主手无盾且副手为 kind:"consumable" 时激活同调（0 AP 不占槽对 self 执行副手 hook:"active"，每战共 2 次）；持盾激活剑盾格挡与盾击。
 

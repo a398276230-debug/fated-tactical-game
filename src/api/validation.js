@@ -103,17 +103,20 @@ function validateLifecycle(value, instance = false) {
 }
 
 export function statusTemplate(value, key = value?.id, state) {
-  fields(value, ['id', 'name'], ['icon', 'category', 'description', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'expireOn', ...carrierFields, ...lifecycleFlags]);
+  fields(value, ['id', 'name'], ['icon', 'category', 'description', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'expireOn', 'originClass', 'sourceScoped', ...carrierFields, ...lifecycleFlags]);
   validateLifecycle(value);
   requireThat(!own(value, 'unitPools'), '状态模板不能声明单位池');
   requireThat(id(key) && key === value.id && text(value.name), 'VM 状态 ID/名称');
   checkOptional(value, 'icon', icon => text(icon, 24));
   checkOptional(value, 'description', description => text(description, 300));
   checkOptional(value, 'category', category => text(category, 32));
+  checkOptional(value, 'originClass', origin => ['physical','magic','mental','environment','mechanism','other'].includes(origin));
+  checkOptional(value, 'sourceScoped', sourceScoped => typeof sourceScoped === 'boolean');
   checkOptional(value, 'remainingTurns', turns => int(turns, 1, 100));
   checkOptional(value, 'durationType', duration => statusDurations.includes(duration));
   checkOptional(value, 'stackMode', mode => stackModes.includes(mode));
   checkOptional(value, 'maxStacks', validStackCap);
+  if (value.stackMode === 'stack' && value.category !== 'shield') requireThat(own(value, 'maxStacks') && validStackCap(value.maxStacks), '叠层状态必须声明 maxStacks');
   checkOptional(value, 'expireOn', validVmExpiry);
   carrierFieldsValue(value, state);
 }
@@ -135,8 +138,12 @@ export function defineStatus(state, key, template) {
   return structuredClone(definition);
 }
 
-const resourceCost = x => plain(x) && (Object.keys(x).length === 2 && id(x.resource) && int(x.amount, 1, 1000000)
-  || Object.keys(x).length > 0 && Object.entries(x).every(([key, amount]) => ['hp','mp','sp'].includes(key) && int(amount, 0, 25000)));
+const resourceCost = x => plain(x) && Object.keys(x).length > 0
+  && Object.entries(x).every(([key, amount]) => key === 'resource' ? id(amount)
+    : key === 'amount' ? int(amount, 1, 1000000)
+      : ['hp', 'mp', 'sp'].includes(key) ? int(amount, 0, 25000)
+        : ['mpMaxPercent', 'spMaxPercent'].includes(key) ? num(amount, 0, 1) : false)
+  && (!own(x, 'resource') || own(x, 'amount') && Object.keys(x).every(key => ['resource', 'amount'].includes(key)));
 export function validSaveDC(value) {
   if (int(value, 1, 50)) return true;
   return plain(value) && own(value, 'base') && own(value, 'scaleBy')
@@ -179,7 +186,7 @@ export function equipmentTemplate(v, state) {
   if (own(v, 'pools')) poolDefinitions(v.pools);
 }
 export function skillTemplate(v, state) {
-  fields(v, ['name', 'ap', 'slot', 'range', 'shape', 'target'], ['quality','power','hits','mp', 'sp', 'radius', 'innerRadius', 'width', 'angle', 'accuracy', 'save', 'saveDC', 'damage', 'heal', 'resourceCost', 'school', 'damageType','backpackItem', 'initiativeBonus', 'passive', ...rawDistanceFields, ...carrierFields, 'pools', ...lifecycleFlags]);
+  fields(v, ['name', 'ap', 'slot', 'range', 'shape', 'target'], ['quality','power','hits','mp', 'sp', 'radius', 'innerRadius', 'width', 'angle', 'accuracy', 'save', 'saveDC', 'damage', 'heal', 'resourceCost', 'school', 'damageType','backpackItem', 'initiativeBonus', 'passive', 'usesPerBattle', ...rawDistanceFields, ...carrierFields, 'pools', ...lifecycleFlags]);
   validateLifecycle(v);
   carrierFieldsValue(v, state);
   if (own(v, 'pools')) poolDefinitions(v.pools);
@@ -193,6 +200,7 @@ export function skillTemplate(v, state) {
     && skillShapes.includes(v.shape) && skillTargets.includes(v.target), '技能');
   checkOptional(v, 'power', numericExpr);
   checkOptional(v, 'hits', numericExpr);
+  checkOptional(v, 'usesPerBattle', x => int(x, 1, 100));
   for (const k of ['mp', 'sp']) checkOptional(v, k, x => int(x, 0, 25000));
   validateAreaDimensions(v);
   checkOptional(v, 'accuracy', x => int(x, -100, 100)); checkOptional(v, 'save', x => attrs.includes(x));
@@ -202,10 +210,12 @@ export function skillTemplate(v, state) {
 }
 export function statusValue(v, key, state, ownerId) {
   if (own(v ?? {}, 'templateId')) {
-    const { templateId, ownerId: owner, sourceId, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, ...rest } = v;
+    fields(v, ['id', 'name', 'templateId', 'ownerId', 'sourceId', 'stacks', 'remainingTurns', 'durationType', 'stackMode'], ['maxStacks', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'pools', 'appliedRound', 'appliedTurn', 'concentrationRef', 'originClass', 'vars', 'icon', 'category', 'description', 'expireOn', 'flags', 'tags', 'tier', 'mods', 'rules', 'bindToSource', 'concentration', 'sourceScoped']);
+    const { templateId, ownerId: owner, sourceId, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, originClass, ...rest } = v;
     validateLifecycle(v, true);
-    const template = getStatusTemplate(state, key);
-    const { vars, ...definition } = rest;
+    const template = getStatusTemplate(state, templateId);
+    const { vars, ...definitionFields } = rest;
+    const definition = { ...definitionFields, id: templateId };
     if (sourceCarrier != null) {
       fields(sourceCarrier, ['type', 'id'], ['ownerId']);
       requireThat(['unit', 'skill', 'status', 'item', 'zone'].includes(sourceCarrier.type)
@@ -214,10 +224,12 @@ export function statusValue(v, key, state, ownerId) {
     }
     if (appliedRound !== undefined || appliedTurn !== undefined) requireThat(int(appliedRound, 1, 1000000) && int(appliedTurn, 0, 199), '状态施加回合');
     checkOptional(v, 'effectiveTier', x => int(x, 1, 7));
-    if (own(v, 'authorityRank') || own(v, 'sourceTier')) requireThat(int(authorityRank, 1, 8) && int(sourceTier, 1, 7), '状态来源位格');
-    statusTemplate(definition, key, state);
+    if (own(v, 'authorityRank') || own(v, 'sourceTier')) requireThat(num(authorityRank, 1, 8) && int(sourceTier, 1, 7), '状态来源位格');
+    statusTemplate(definition, templateId, state);
     const maxStacks = v.maxStacks ?? template?.maxStacks ?? 1;
-    requireThat(templateId === key && template && id(owner) && (ownerId === undefined || owner === ownerId) && (sourceId === null || id(sourceId))
+    const validSlotKey = key === templateId || sourceId != null && key === `${templateId}__${sourceId}`;
+    if (originClass !== undefined) requireThat(['physical','magic','mental','environment','mechanism','other'].includes(originClass), '状态来源分类');
+    requireThat(v.id === key && validSlotKey && template && id(owner) && (ownerId === undefined || owner === ownerId) && (sourceId === null || id(sourceId))
       && int(maxStacks, 1, stackCapLimit(template)) && int(stacks, 1, maxStacks)
       && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes.includes(v.stackMode), 'VM 状态实例');
     if (own(v, 'vars')) table(vars, entry => requireThat(jsonTree(entry), 'VM 状态变量'));
@@ -230,6 +242,8 @@ export function statusValue(v, key, state, ownerId) {
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   checkOptional(v, 'expireOn', x => x === null || validVmExpiry(x));
+  checkOptional(v, 'authorityRank', x => num(x, 1, 8));
+  checkOptional(v, 'sourceTier', x => int(x, 1, 7));
   requireThat(v.id === key && v.templateId === key && v.name === t.name && int(v.maxStacks, 1, stackCapLimit(t))
     && int(v.stacks, 1, v.maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType)
     && stackModes.includes(v.stackMode) && id(v.ownerId) && (ownerId === undefined || v.ownerId === ownerId)
@@ -243,7 +257,7 @@ export function validateCell(v) {
 const unitKeys = ['id','name','team','x','y','facing','hp','maxHp','mp','maxMp','sp','maxSp','ap','used','stats','armor','size','move','weapon','gear','skills','statuses'];
 const protocolUnitKeys = ['followupUsed','level','mainHand','offHand','shield','bodyLengthM','tier','mc','nonLethal','intent','bonusDice','penaltyDice','stance','protagonist','moraleType','moraleState','greatswordMode','attunementCharges','initiativePercent','attackInit','actionInit','flatInitiative','lockedTargetId','moraleCheckedRound'];
 export function unitValue(v, key, state) {
-  fields(v, unitKeys, ['initialMaxHp','initialMaxMp','initialMaxSp','apMax','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields, 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ['initialMaxHp','initialMaxMp','initialMaxSp','apMax','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own(v, 'pools')) poolBindings(v.pools);

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createGameAPI } from '../src/api/game_api.js';
 import { buildScenario } from '../src/presets/scenarios.js';
 import { evaluateExpr } from '../src/core/formula.js';
+import { getStatusTemplate } from '../src/presets/status-defaults.js';
 const boot=()=>{const a=createGameAPI();a.createBattle({scenarioId:'ruins', ruleset:'sandbox'});return a;};
 const endTo=(a,id)=>{for(let i=0;i<20&&a.getStateSummary().currentUnitId!==id;i++)a.playAction({type:'end'});assert.equal(a.getStateSummary().currentUnitId,id);};
 const commit=(a,command)=>{const p=a.proposeCommands([command],{baseRevision:a.getStateSummary().revision,reason:'tactical'});assert.equal(p.ok,true,p.error);a.commitProposal(p.proposalId);};
@@ -12,6 +13,16 @@ test('蓄力与探察是可执行动作并影响后续意图',()=>{
  assert.equal(a.previewAction({type:'scan'}).ok,false);a.playAction({type:'end'});endTo(a,'swordsman');
  a.playAction({type:'scan'}); assert.equal(a.inspectUnit('swordsman').statuses.weakness.stacks,3);
 });
+test('protocol charge and lock-on templates use tier-scaled and independent formulas', () => {
+ const charge = getStatusTemplate({ ruleset: 'protocol' }, 'charge');
+ const lockOn = getStatusTemplate({ ruleset: 'protocol' }, 'lock_on');
+ assert.equal(charge.mods[0].additivePercent, '(0.1 + 0.05 * self.tier) * status.stacks');
+ assert.match(charge.description, /10 \+ 层级×5/);
+ assert.equal(lockOn.mods[0].flat, 'self.tier * status.stacks');
+ assert.equal(lockOn.mods[0].independent, true);
+ assert.match(lockOn.mods[0].when, /event.melee/);
+});
+
 test('定位、擒抱、缴械、绊摔、推撞都写入可重放日志',()=>{
  const a=boot(); endTo(a,'swordsman');
  // Move adjacent to scout, then perform each action in separate fresh snapshots where needed.

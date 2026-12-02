@@ -119,7 +119,8 @@ export function grantStatus(state, unit, statusId, options = {}) {
   unit.statuses ??= {};
   const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId]: template } }, unit, statusId, options, { strict: true });
   if (!result) return null;
-  unit.statuses[statusId] = result.nextStatus;
+  if (result.previousKey && result.previousKey !== result.slotKey) delete unit.statuses[result.previousKey];
+  unit.statuses[result.slotKey] = result.nextStatus;
   record(state, result.nextStatus.sourceId ?? unit.id, 'status', `${unit.name}获得${template.name} ×${result.nextStatus.stacks}`,
     statusLogDetail(unit, result.nextStatus));
   return result.nextStatus;
@@ -269,8 +270,8 @@ export function mitigation(state, unit, type, hit, pierce, ctx = {}) {
   const defensiveContext = { ...ctx, target: ctx.attacker, damageType: type };
   const stanceDR = unit?.greatswordMode === 'defensive' && effectiveStance(state, unit) === 'greatsword'
     ? stanceRules('greatsword').defensiveReduction : 0;
-  const reduction = type === 'true' ? 0 : clamp(modStat(state, unit, 'damageReduction', stanceDR, defensiveContext), -1, 1);
-  const dr = type === 'true' ? 0 : clamp(modStat(state, unit, 'dr', 0, defensiveContext), -1, 1);
+  const reduction = type === 'true' && state.ruleset !== 'protocol' ? 0 : clamp(modStat(state, unit, 'damageReduction', stanceDR, defensiveContext), -1, 1);
+  const dr = type === 'true' && state.ruleset !== 'protocol' ? 0 : clamp(modStat(state, unit, 'dr', 0, defensiveContext), -1, 1);
   const category = elementMitigationCategory(type, state.customElements);
   const defense = ctx.ignoreArmor || category === 'true' || category === 'mental' ? 0 : armorOf(state, unit, type, pierce, ctx);
   const armorMultiplier = 2000 / (defense + 2000);
@@ -884,12 +885,34 @@ export function visibleEnemy(state, actor, target) {
   return target.team !== actor.team && visibleUnit(state, actor, target);
 }
 
-function tauntFor(state, actor, template, ammo) {
-  for (const status of values(actor.statuses).filter(status => status.mods?.some(mod => mod.flags?.includes('taunted'))).sort(byId)) {
-    const source = tableEntry(state.units, status.sourceId);
-    if (alive(source) && !source.fled && visibleEnemy(state, actor, source) && validReach(state, actor, source, template, ammo)) return source;
+export function isHostilePair(state, source, target) {
+  return Boolean(source && target && source.id !== target.id && source.team != null && target.team != null && source.team !== target.team);
+}
+
+export function templateHasTauntFlag(template) {
+  return Boolean(template?.mods?.some(mod => mod.flags?.includes('taunted')));
+}
+
+export function resolveTauntState(state, actor, origin = actor) {
+  const modifiers = aggregateModifiers(state, actor.id, { actor, origin });
+  const forbidden = modifiers.forbiddenTargetIds;
+  const liveVisibleTaunters = [...new Set((modifiers.flagSources?.taunted ?? []).map(source => source.sourceId)
+    .filter(sourceId => sourceId && !forbidden.has(sourceId)).map(sourceId => tableEntry(state.units, sourceId)))]
+    .filter(source => alive(source) && !source.fled && isHostilePair(state, source, actor) && visibleEnemy(state, actor, source)).sort(byId);
+  const mandatoryTaunterIds = new Set();
+  for (const source of liveVisibleTaunters) {
+    const weapon = weaponInfo(state, actor);
+    const weaponCanReach = weapon.template && validReach(state, origin, source, weapon.template, weapon.ammo);
+    const skillCanReach = values(state.skills).some(skill => skill.ownerId === actor.id && skill.target !== 'self' && skill.damage != null
+      && skill.cooldown <= 0 && validReach(state, origin, source, scaledTemplate(state, actor, skill, 'skill'), null));
+    if (weaponCanReach || skillCanReach) mandatoryTaunterIds.add(source.id);
   }
-  return null;
+  return { liveVisibleTaunters, mandatoryTaunterIds };
+}
+
+function tauntFor(state, actor, template, ammo) {
+  const { liveVisibleTaunters } = resolveTauntState(state, actor);
+  return liveVisibleTaunters.find(source => validReach(state, actor, source, template, ammo)) ?? null;
 }
 
 // Threat is the limited melee reach around the reactor used for opportunity attacks.
@@ -1024,11 +1047,18 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     damageType: template.damage?.type ?? template.damageType, weaponTemplateId: weapon?.instance?.templateId,
     checkKind: 'attack', intent, stat: template.damage?.stat ?? template.stat ?? (geometry.melee ? 'str' : 'agi') };
   const flags = aggregateModifiers(state, actor.id, modifierEvent(actor, strike)).flags;
+  const targetFlags = target && !cover ? aggregateModifiers(state, target.id, { ...strike, attacker: actor }).flags : {};
   const guaranteeCrit = hasStrikeDamage(template) && Boolean(flags.guaranteed_crit);
   const guaranteeHit = hasStrikeDamage(template) && Boolean(guaranteeCrit || flags.guaranteed_hit);
+  const guaranteeMiss = Boolean(targetFlags.guaranteed_miss);
   const execution = !cover && target?.team !== actor.team && ['shaken','routed'].includes(target?.moraleState) && ['kill','concept'].includes(context.intent) && hasStrikeDamage(template);
-  const dodge = execution || cover || !target ? 0 : modStat(state, target, 'dodge', 0, { ...strike, attacker: actor })
+  const rawDodge = execution || cover || !target ? 0 : modStat(state, target, 'dodge', 0, { ...strike, attacker: actor })
     - (target?.surprised && state.round === 1 ? 2 : 0);
+  const targetLocks = target ? aggregateModifiers(state, target.id, { actorId: actor.id, targetId: target.id, checkKind: 'attack' }).locks : {};
+  const incapacitated = Boolean(targetLocks.attack && targetLocks.action && targetLocks.move);
+  const tierDiff = state.ruleset === 'protocol' && !cover && target ? (actor.tier ?? 1) - (target.tier ?? 1) : 0;
+  const ignorePositiveDodge = incapacitated || tierDiff >= 2;
+  const dodge = ignorePositiveDodge ? Math.min(0, rawDodge) : rawDodge;
   const highGroundBonus = equipmentFor(state, strike.weaponId ?? actor.mainHand ?? actor.weapon).template?.vars?.highGroundAccuracy ?? 0;
   const high = Math.sign(geometry.dz) * 2 + (geometry.dz > 0 ? highGroundBonus : 0);
   const flanked = target && !cover ? flank(state, origin, target) : false;
@@ -1071,8 +1101,9 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     ? 10 + Math.floor(effectiveStat(state, target, 'agi') / 2) + equipmentDefense
     : 4;
   const delta = modStat(state, actor, 'advantage', 0, strike);
-  const advantages = Math.max(0, delta) + Number(Boolean(teleport)) + (template.advantage ?? 0);
-  const disadvantages = Math.max(0, -delta) + (template.disadvantage ?? 0);
+  const tierDice = state.ruleset === 'protocol' && !cover && target ? Math.sign(tierDiff) : 0;
+  const advantages = Math.max(0, delta) + Number(Boolean(teleport)) + (template.advantage ?? 0) + Math.max(0, tierDice);
+  const disadvantages = Math.max(0, -delta) + (template.disadvantage ?? 0) + Math.max(0, -tierDice);
   const advantage = Math.sign(advantages - disadvantages);
   const saveStat = !cover && target ? template.save : null;
   const saveDC = saveStat ? (resolveDC(state, actor, template.saveDC ?? 12 + Math.floor(effectiveStat(state, actor, 'int') / 2))
@@ -1115,7 +1146,7 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const power = template.power != null || template.damage ? Math.max(0, resolve('power', template.damage ? 20 : 0)) : null;
   const hits = template.damage ? clamp(Math.floor(resolve('hits', 1)), 1, 20) : 1;
   const protocolInitial = state.ruleset === 'protocol' && template.damage
-    ? attributeBase() + power + weaponAttack : null;
+    ? (attributeBase() + power + weaponAttack) / hits : null;
   const armorPierce = resolveArmorPierce(state, actor, template, weapon, strike);
   const recipient = cover || !hasStrikeDamage(template) ? target : guardFor(state, target) ?? target;
   const reduction = cover ? { multiplier: 1, armor: target.armor ?? 0 }
@@ -1129,7 +1160,8 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const flatReduction = cover || damageType === 'true' ? 0 : modStat(state, recipient, 'damageReductionFlat', 0,
     { ...strikeEvent, attacker: actor, target: recipient, intercepting: recipient !== target });
   const shown = (raw, factor = 1) => {
-    const scaled = Math.floor(applyStatMod(raw * multiplier * factor + flatDamage, outgoing.damageMult));
+    const base = raw * multiplier * factor;
+    const scaled = Math.floor(applyStatMod(base + (base > 0 ? flatDamage : 0), outgoing.damageMult));
     if (cover) return Math.max(0, scaled - (target.armor ?? 0)) * hits;
     const modified = Math.max(0, Math.floor(scaled * reduction.multiplier * reduction.armorMultiplier * (1 - reduction.attributeReduction)));
     const mitigated = Math.max(0, Math.floor(modified - flatReduction)) * (1 - reduction.dr);
@@ -1155,8 +1187,8 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     ...(context.skillId && { skillId: context.skillId }), ...(weapon?.instance?.id && { weaponId: weapon.instance.id }),
     stat: template.damage?.stat ?? template.stat ?? (geometry.melee ? 'str' : 'agi'), intent, intentDifficulty: intentSpec.difficulty, intentMultiplier: intentSpec.multiplier,
     cover: penalty, coverId: protectedBy?.id ?? null, advantage, advantages, disadvantages, hitChance, critChance, expectedD20,
-    automatic: Boolean(automatic), ...(areaStrike && !saveStat && { skipHitCheck: true }), execution, guaranteeHit, guaranteeCrit, arrow, saveStat, saveDC, saveBonus, saveChance, multiplier, damageType, armorPierce, protocolInitial, power, hits,
-    dodgeBonus: dodge,
+    automatic: Boolean(automatic), ...(areaStrike && !saveStat && { skipHitCheck: true }), execution, incapacitated, tierDiff, tierDice, ignoreDodge: ignorePositiveDodge, guaranteeHit, guaranteeCrit, guaranteeMiss, arrow, saveStat, saveDC, saveBonus, saveChance, multiplier, damageType, armorPierce, protocolInitial, power, hits,
+    dodgeBonus: dodge, rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, 'damage', multiplier, { ...strike, damageType }),
     offHand: Boolean(weapon?.offHand?.template), armor: reduction.armor, damagePipeline: reduction.armorMultiplier,
     shield: absorb, damage, damageMin: damage[0], damageMax: damage[1], fixedDamage: false, criticalDamage,
@@ -1588,12 +1620,16 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     if (!deferGeometry && aimedUnit && (aimedUnit.team !== unit.team || hostile && aimedUnit.id !== unit.id)
       && !visibleUnit(state, origin, aimedUnit)) return fail('目标正在隐身', { ...geometry, originSensitive: true });
   }
-  const taunter = hostile && !deferGeometry ? tauntFor(state, origin, template, ammo) : null;
-  if (taunter && (!aimedUnit || aimedUnit.id !== taunter.id)) return fail(`受嘲讽，必须指定${taunter.name}`, { ...geometry, originSensitive: true });
+  const tauntState = hostile && !deferGeometry ? resolveTauntState(state, unit, origin) : { liveVisibleTaunters: [], mandatoryTaunterIds: new Set() };
   const templateForHit = template;
   const targetUnits = shapeTargets(state, unit, cells, template, aim, origin, ammo,
     ignoreRange || deferGeometry, ignoreLOS || deferGeometry, targeting, action.targetId ?? (!aoe ? aimedUnit?.id : undefined));
   if (hostile && targetUnits.some(forbidden)) return fail(forbiddenTargetError);
+  const taunterIds = [...tauntState.mandatoryTaunterIds].sort();
+  const tauntBlocked = taunterIds.length > 0 && !targetUnits.some(target => tauntState.mandatoryTaunterIds.has(target.id));
+  if (tauntBlocked) return fail(`受嘲讽，必须使敌对行动覆盖${taunterIds.map(id => tableEntry(state.units, id)?.name ?? id).join('或')}`, {
+    ...geometry, tauntBlocked: true, taunterIds, mandatoryTaunterIds: taunterIds, cells,
+  });
   const areaAttack = (template.shape ?? 'single') !== 'single';
   const declaredIntent = action.intent ?? unit.intent ?? 'normal';
   const intentLock = controlPolicy.intentLock;
@@ -1665,7 +1701,10 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   const first = targets.find(t => sameCell(t, center)) ?? targets[0];
   const plan = { ...first, ...common, ...geometry, ...tuning, ...(first ? { damageMultiplier: first.damageMultiplier } : {}),
     bonusDice: action.bonusDice ?? 0, intent: resolvedIntent, nonLethal: action.nonLethal ?? unit.nonLethal ?? false,
-    dXYZ: geometry.distance, cells, targets, center, ...(support?.length ? { support } : {}), ...(ruleImpact ? { ruleImpact } : {}), hostile };
+    dXYZ: geometry.distance, cells, targets, center, ...(support?.length ? { support } : {}), ...(ruleImpact ? { ruleImpact } : {}), hostile,
+    tauntBlocked: false, taunterIds: tauntState.liveVisibleTaunters.map(source => source.id), mandatoryTaunterIds: taunterIds,
+    aoeDeltaP: 0, aoeExtraMpCost: 0, aoeExtraSpCost: 0,
+    statuses: unit.statuses ?? {}, sprinting: unit.sprinting === true };
   return simulateRules ? withSurfaceImpact(state, unit, action, plan, origin) : plan;
 }
 
@@ -1717,6 +1756,12 @@ function spendAmmo(state, actor, weapon, ammo) {
   if (pool && pool.current > 0) changeCounter(state, actor, weapon, ammo, ammo.resource, pool.current - 1);
 }
 
+function higherRating(a, b) {
+  const left = RATING_TABLE.find(row => row.name === a);
+  const right = RATING_TABLE.find(row => row.name === b);
+  return !left || right?.multiplier > left.multiplier ? b : a;
+}
+
 function adjustedRating(base, event) {
   const delta = Number.isFinite(event.ratingDelta) ? Math.trunc(event.ratingDelta) : 0;
   const rating = RATING_TABLE[clamp(RATING_TABLE.indexOf(base) - delta, 0, RATING_TABLE.length - 1)];
@@ -1738,8 +1783,13 @@ function resolveCheck(state, actor, profile, event = {}) {
       { targetId: profile.id, ...cover, saveStat: profile.saveStat, saveRoll, saveBonus: profile.saveBonus, saveTotal, saveDC: profile.saveDC, saved });
     return { hit: true, critical: false, saved, roll: saveRoll, total: saveTotal };
   }
+  if (profile.guaranteeMiss && !profile.incapacitated && !profile.guaranteeHit && event.forceOutcome !== 'hit' && event.forceOutcome !== 'crit') {
+    return { hit: false, critical: false, rating: ratingFor(1), intent: { required: false, success: true, multiplier: 1 }, saved: false, guaranteedMiss: true };
+  }
   if (profile.automatic) {
-    const rating = adjustedRating(ratingFor(profile.guaranteeCrit || profile.execution ? 20 : 11), event);
+    if (event.forceOutcome === 'miss') return { hit: false, critical: false, rating: ratingFor(1), intent: { required: false, success: true, multiplier: 1 }, saved: false };
+    const automaticEvent = profile.incapacitated ? { ...event, minRating: higherRating(event.minRating, '勉强') } : event;
+    const rating = adjustedRating(ratingFor(profile.guaranteeCrit || profile.execution ? 20 : 11), automaticEvent);
     if (profile.dice) record(state, actor, 'hit_result', `${profile.name}：自动命中`, {
       targetId: profile.id, ...cover, automatic: true, hit: true, critical: Boolean(profile.guaranteeCrit), ...(profile.execution && {execution:true}), rating,
     });
@@ -1757,12 +1807,14 @@ function resolveCheck(state, actor, profile, event = {}) {
     state.rng = rolled.rng;
   }
   const total = selected + profile.accuracy;
+  const checkEvent = profile.incapacitated ? { ...event, minRating: higherRating(event.minRating, '勉强') } : event;
   let rating = ratingFor(total);
-  if (selected !== 1 || profile.guaranteeHit) rating = adjustedRating(rating, event);
+  if (selected !== 1 || profile.guaranteeHit || profile.incapacitated) rating = adjustedRating(rating, checkEvent);
   if (profile.guaranteeHit && (!rating.multiplier || selected === 1 && rating.multiplier < 1)) rating = ratingFor(11);
   if (profile.guaranteeCrit && rating.multiplier < 1.3) rating = ratingFor(20);
   const critical = profile.guaranteeCrit || selected === 20;
-  const hit = Boolean(profile.guaranteeHit || selected !== 1 && rating.multiplier > 0);
+  const hit = Boolean(event.forceOutcome === 'hit' || event.forceOutcome === 'crit' || profile.incapacitated && event.forceOutcome !== 'miss' || profile.guaranteeHit || selected !== 1 && rating.multiplier > 0);
+  if (event.forceOutcome === 'miss') rating = ratingFor(1);
   if (profile.execution && hit && rating.multiplier < 1.3) rating = ratingFor(20);
   let intent = { required: false, success: true, multiplier: 1 };
   let intentDetail;

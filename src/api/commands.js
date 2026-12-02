@@ -68,9 +68,10 @@ const commands = {
   },
   remove_status(s, c) {
     fields(c, ['type','unitId','statusId']);
-    check(getStatusTemplate(s, c.statusId), 'statusId');
+    const template = getStatusTemplate(s, c.statusId);
     const unit = get(s.units, c.unitId, 'unitId');
-    const status = unit.statuses[c.statusId];
+    const slotKey = own(unit.statuses, c.statusId) ? c.statusId : Object.keys(unit.statuses).find(key => unit.statuses[key].id === c.statusId && unit.statuses[key].templateId === template?.id);
+    const status = slotKey == null ? undefined : unit.statuses[slotKey];
     check(!status?.flags?.includes('undispellable'), '该状态不可驱散');
     if (status) removeVMStatus(s, unit, status, 'dispelled', unit);
   },

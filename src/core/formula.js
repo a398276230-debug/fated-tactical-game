@@ -36,7 +36,7 @@ const vmUnitFields = {
 const unitScopes = { self: '效果主体', attacker: '事件攻击者', target: '当前目标', source: '效果来源', candidate: '当前筛选实体' };
 const entityScopes = new Set([...Object.keys(unitScopes), 'status', 'zone']);
 const tagScopes = new Set([...entityScopes, 'skill', 'item', 'event']);
-const statusFields = { id: '状态 ID', category: '状态类别', tier: '状态层级', stacks: '状态层数', remainingTurns: '剩余回合',
+const statusFields = { id: '状态实例 ID', templateId: '状态模板 ID', category: '状态类别', originClass: '状态来源分类', tier: '状态层级', stacks: '状态层数', remainingTurns: '剩余回合',
   sourceId: '状态来源单位 ID', durationType: '状态持续类型' };
 const tapeFields = { round: '记录轮数', turn: '记录时的行动者索引', actorId: '行动者 ID', team: '行动者阵营', actionType: '行动类型', skillId: '技能 ID' };
 const refTypes = new Set(['unit', 'status', 'zone', 'item']);
@@ -55,6 +55,7 @@ function frameEntity(context, id, kind) {
 
 function unitField(context, unit, field) {
   const value = own(unit, field);
+  if (field === 'stacks' && unit != null) return value ?? 0;
   if (field === 'alive') {
     const hp = own(unit, 'hp');
     return value ?? (Number.isFinite(hp) ? hp > 0 && !own(unit, 'fled') : undefined);
@@ -100,7 +101,11 @@ function hpRatio(unit) {
 const entityFamilies = {
   resource: ['资源余额，使用资源 ID，缺省为 0', (context, entity, id) => callback(context, 'resource', entity, id)
     ?? path(own(context, 'state'), 'pools', path(entity, 'pools', id), 'current') ?? path(entity, 'resources', id) ?? own(entity, id) ?? 0],
-  stacks: ['状态层数，使用状态 ID', (context, entity, id) => callback(context, 'stacks', entity, id) ?? own(statusOf(entity, id), 'stacks') ?? 0],
+  stacks: ['状态层数，使用状态 ID；模板 ID 汇总所有实例', (_context, entity, id) => (() => {
+    const exact = own(path(entity, 'statuses'), id);
+    if (exact && own(exact, 'templateId') !== id) return own(exact, 'stacks') ?? 0;
+    return [...records(path(entity, 'statuses'))].filter(status => own(status, 'templateId') === id || own(status, 'id') === id).reduce((sum, status) => sum + (Number(own(status, 'stacks')) || 0), 0);
+  })()],
   vars: ['变量', (context, entity, id) => path(entity, 'vars', id)]
 };
 const allUnitFields = { ...unitFields, ...vmUnitFields };

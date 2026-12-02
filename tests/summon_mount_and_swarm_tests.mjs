@@ -100,7 +100,7 @@ test('swarm power and hits track six then four living members and resume after e
     actor.mods = [{ stat: 'power', mult: count }, { stat: 'hits', flat: `${count} - 1` }];
     state.skills[skillId] = {
       name: '集群齐射', ap: 1, slot: 'attack', range: 1, shape: 'single', target: 'enemy',
-      accuracy: 100, power: 'self.level', hits: '1 + 0', damage: { count: 0, sides: 1, stat: 'str', type: 'true' },
+      accuracy: 100, power: 'self.level', hits: 1, damage: { count: 0, sides: 1, stat: 'str', type: 'true' },
       rules: [
         { id: 'force-hit', hook: 'before_check', filter: 'event.skillId == skill.id', program: [{ op: 'mutate_event', patch: { forceOutcome: 'hit' } }] },
         { id: 'each-hit', hook: 'after_hit', filter: 'event.skillId == skill.id', program: [
@@ -115,7 +115,10 @@ test('swarm power and hits track six then four living members and resume after e
     assert.equal(preview.ok, true, preview.error);
     assert.equal(preview.targets[0].hits, size);
     assert.equal(preview.targets[0].power, (actor.level ?? actor.tier ?? 1) * size);
-    assert.equal(preview.targets[0].damageMin, preview.targets[0].protocolInitial * size);
+    const tierPower = ({1:2,2:2.8,3:4,4:8,5:15,6:35,7:80})[actor.tier ?? 1];
+    const totalInitial = actor.stats.str * 10 * tierPower + preview.targets[0].power;
+    assert.equal(preview.targets[0].protocolInitial, totalInitial / size);
+    assert.equal(preview.targets[0].damageMin, Math.floor(preview.targets[0].protocolInitial) * size);
     assert.equal(api.playAction(action).ok, true);
     for (let hit = 1; hit <= size; hit++) {
       const pending = api.getBattleState();

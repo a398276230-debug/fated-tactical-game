@@ -181,12 +181,12 @@ function aoeCells(state, origin, target2, options = {}) {
     angle,
     innerRadius = 0,
     facing = origin.facing,
-    range: range2 = distance3D(state, origin, target2),
+    range: range3 = distance3D(state, origin, target2),
     ignoreLOS = false,
     ignoreObscure = false,
     ignoreAimRange = false
   } = options;
-  const limitAt = typeof range2 === "function" ? range2 : () => range2;
+  const limitAt = typeof range3 === "function" ? range3 : () => range3;
   const inRange = (at3) => distance3D(state, origin, at3) <= limitAt(at3) + EPSILON;
   const canSee = (from, to) => ignoreLOS ? isGround(state, to) : hasLOS(state, from, to, { ignoreObscure });
   if (!canSee(origin, target2) || !ignoreAimRange && !inRange(target2)) return [];
@@ -196,7 +196,7 @@ function aoeCells(state, origin, target2, options = {}) {
   if (shape2 !== "circle" && shape2 !== "ring" && (!aimLength || !["line", "fan", "cone"].includes(shape2))) return [];
   const minCosine = Math.cos(Math.max(0, Math.min(360, angle ?? (shape2 === "fan" ? 100 : 60))) * Math.PI / 360);
   const result = [];
-  state.grid.forEach((row, y) => row.forEach((cell, x) => {
+  state.grid.forEach((row2, y) => row2.forEach((cell, x) => {
     const at3 = { x, y, z: cell.z };
     if (shape2 === "circle" || shape2 === "ring") {
       const distance2 = distance3D(state, target2, at3);
@@ -383,6 +383,8 @@ function boardMoveCellsFromMoveM(moveM, scale) {
 }
 var QUALITY_TIER = Object.freeze({ \u666E\u901A: 1, \u4F18\u826F: 2, \u7A00\u6709: 3, \u53F2\u8BD7: 4, \u4F20\u8BF4: 5, \u795E\u8BDD: 6 });
 var QUALITY_AUTHORITY = Object.freeze({ ...QUALITY_TIER, \u552F\u4E00: 8 });
+var ASCENSION_AUTHORITY = Object.freeze({ faint_element: 4.5, full_element: 5, faint_authority: 5.5, full_authority: 6, faint_law: 6.5, full_law: 7, divine_seat: 7.5, divine_kingdom: 7.8 });
+var SHAPE_COVERAGE = Object.freeze({ single: 1, circle: 1, fan: 0.8, ring: 0.8, cone: 0.6, line: 0.5 });
 var clampTier = (tier) => Math.max(1, Math.min(7, Math.trunc(Number(tier) || 1)));
 function tierFromCellM(cellM) {
   const value = Number(cellM);
@@ -406,7 +408,11 @@ function resolveEffectiveTier(carrierKind, quality, unitTier) {
 }
 function resolveAuthorityRank(carrier4 = {}, ownerUnit = {}) {
   const unitTier = clampTier(ownerUnit.tier ?? carrier4.sourceTier ?? 1);
-  const authorityRank = carrier4.quality === "\u552F\u4E00" ? 8 : QUALITY_AUTHORITY[carrier4.quality] ?? Math.max(1, Math.min(7, Math.trunc(Number(carrier4.authorityRank ?? carrier4.tier ?? unitTier) || unitTier)));
+  const savedRank = Number(carrier4.authorityRank);
+  const savedSourceTier = Number(carrier4.sourceTier);
+  const validSavedRank = Number.isFinite(savedRank) && (Number.isInteger(savedRank) && savedRank >= 1 && savedRank <= 8 || Object.values(ASCENSION_AUTHORITY).includes(savedRank));
+  if (validSavedRank && Number.isInteger(savedSourceTier) && savedSourceTier >= 1 && savedSourceTier <= 7) return { authorityRank: savedRank, unitTier: savedSourceTier };
+  const authorityRank = carrier4.quality === "\u552F\u4E00" ? 8 : ASCENSION_AUTHORITY[carrier4.ascensionTier] ?? QUALITY_AUTHORITY[carrier4.quality] ?? Math.max(1, Math.min(7, Math.trunc(Number(carrier4.authorityRank ?? carrier4.tier ?? unitTier) || unitTier)));
   return { authorityRank, unitTier };
 }
 function scaledCells(raw, effectiveTier, cellM, { max = Infinity, floor = false } = {}) {
@@ -522,6 +528,14 @@ function typedArmor(type, defense, customElements) {
 function damageAttributeReduction(type, { con = 0, str = 0, agi = 0, spi = 0, int: int2 = 0 } = {}, customElements) {
   return attributeReductionForElement(type, { con, str, agi, spi, int: int2 }, customElements);
 }
+function mergeCappedSources(values5 = [], positiveCap = 1) {
+  const finite4 = values5.map(Number).filter(Number.isFinite);
+  const positive = finite4.filter((value) => value > 0).sort((a, b) => b - a).slice(0, Math.max(0, positiveCap));
+  const negative = finite4.filter((value) => value < 0);
+  return positive.reduce((sum, value) => sum + value, 0) + (negative.length ? Math.min(...negative) : 0);
+}
+var topThreeSum = (values5) => mergeCappedSources(values5, 3);
+var maxOneWithMinNeg = (values5) => mergeCappedSources(values5, 1);
 var moraleTypes = Object.freeze({ \u6807\u51C6: "standard", \u5207\u78CB: "spar", \u7ADE\u6280: "arena", \u538B\u5236: "suppress", \u6B7B\u6597: "deathmatch", \u5B88\u536B: "guard" });
 var moraleTypeFor = (value) => Object.hasOwn(MORALE, value) ? value : Object.hasOwn(moraleTypes, value) ? moraleTypes[value] : null;
 var moraleLabels = Object.freeze({ steady: "\u575A\u5B88", shaken: "\u52A8\u6447", routed: "\u6E83\u9003" });
@@ -650,7 +664,7 @@ var isMedium = (zone) => !!zone?.layer && zoneMediumLayer(zone.medium) === zone.
 var mediumRank = (zone) => zone.flags?.includes("concept_immune") ? 8 : zone.flags?.includes("undispellable") ? Math.max(7, zone.tier ?? 1) : zone.tier ?? 1;
 var cellKey = ({ x, y }) => `${x},${y}`;
 function mediaCells(state, zone) {
-  return state.grid.flatMap((row, y) => row.flatMap((_, x) => {
+  return state.grid.flatMap((row2, y) => row2.flatMap((_, x) => {
     const at3 = { x, y };
     return isGround(state, at3) && zoneContains(state, zone, at3, { ignoreZ: true }) ? [at3] : [];
   }));
@@ -783,8 +797,10 @@ var unitScopes = { self: "\u6548\u679C\u4E3B\u4F53", attacker: "\u4E8B\u4EF6\u65
 var entityScopes = /* @__PURE__ */ new Set([...Object.keys(unitScopes), "status", "zone"]);
 var tagScopes = /* @__PURE__ */ new Set([...entityScopes, "skill", "item", "event"]);
 var statusFields = {
-  id: "\u72B6\u6001 ID",
+  id: "\u72B6\u6001\u5B9E\u4F8B ID",
+  templateId: "\u72B6\u6001\u6A21\u677F ID",
   category: "\u72B6\u6001\u7C7B\u522B",
+  originClass: "\u72B6\u6001\u6765\u6E90\u5206\u7C7B",
   tier: "\u72B6\u6001\u5C42\u7EA7",
   stacks: "\u72B6\u6001\u5C42\u6570",
   remainingTurns: "\u5269\u4F59\u56DE\u5408",
@@ -806,6 +822,7 @@ function frameEntity(context, id3, kind) {
 }
 function unitField(context, unit, field2) {
   const value = own2(unit, field2);
+  if (field2 === "stacks" && unit != null) return value ?? 0;
   if (field2 === "alive") {
     const hp = own2(unit, "hp");
     return value ?? (Number.isFinite(hp) ? hp > 0 && !own2(unit, "fled") : void 0);
@@ -845,7 +862,11 @@ function hpRatio(unit) {
 }
 var entityFamilies = {
   resource: ["\u8D44\u6E90\u4F59\u989D\uFF0C\u4F7F\u7528\u8D44\u6E90 ID\uFF0C\u7F3A\u7701\u4E3A 0", (context, entity, id3) => callback(context, "resource", entity, id3) ?? path(own2(context, "state"), "pools", path(entity, "pools", id3), "current") ?? path(entity, "resources", id3) ?? own2(entity, id3) ?? 0],
-  stacks: ["\u72B6\u6001\u5C42\u6570\uFF0C\u4F7F\u7528\u72B6\u6001 ID", (context, entity, id3) => callback(context, "stacks", entity, id3) ?? own2(statusOf(entity, id3), "stacks") ?? 0],
+  stacks: ["\u72B6\u6001\u5C42\u6570\uFF0C\u4F7F\u7528\u72B6\u6001 ID\uFF1B\u6A21\u677F ID \u6C47\u603B\u6240\u6709\u5B9E\u4F8B", (_context, entity, id3) => (() => {
+    const exact = own2(path(entity, "statuses"), id3);
+    if (exact && own2(exact, "templateId") !== id3) return own2(exact, "stacks") ?? 0;
+    return [...records(path(entity, "statuses"))].filter((status) => own2(status, "templateId") === id3 || own2(status, "id") === id3).reduce((sum, status) => sum + (Number(own2(status, "stacks")) || 0), 0);
+  })()],
   vars: ["\u53D8\u91CF", (context, entity, id3) => path(entity, "vars", id3)]
 };
 var allUnitFields = { ...unitFields, ...vmUnitFields };
@@ -1307,8 +1328,8 @@ function resolvePoint(value, context) {
   const x = evaluateExpr(point4.x, context), y = evaluateExpr(point4.y, context);
   const z = point4.z === void 0 ? void 0 : evaluateExpr(point4.z, context);
   if (![x, y].every(Number.isFinite) || z !== void 0 && !Number.isFinite(z)) return null;
-  const col = Math.round(x), row = Math.round(y);
-  return inside(col, row) ? { x: col, y: row, ...z === void 0 ? {} : { z } } : null;
+  const col = Math.round(x), row2 = Math.round(y);
+  return inside(col, row2) ? { x: col, y: row2, ...z === void 0 ? {} : { z } } : null;
 }
 function selectorOwner(selector2, context) {
   const of = selector2.of ?? "target";
@@ -1332,7 +1353,7 @@ function rows(state, selector2, context) {
     case "statuses":
       return sortedValues(selectorOwner(selector2, context)?.statuses);
     case "cells":
-      return state.grid.flatMap((row, y) => row.map(({ z, kind }, x) => ({ x, y, z, kind })));
+      return state.grid.flatMap((row2, y) => row2.map(({ z, kind }, x) => ({ x, y, z, kind })));
     case "self":
     case "source":
     case "target":
@@ -1379,7 +1400,7 @@ function selectVM(state, selector2, context, { pure = false } = {}) {
       ignoreLOS: selector2.from === "terrain"
     }).map(cellKey2));
     const withinArea = (candidate) => {
-      const points = selector2.from === "terrain" ? candidate.cells ?? [] : selector2.from === "zones" ? state.grid.flatMap((row, y) => row.map((_, x) => ({ x, y }))).filter((point4) => zoneContains(state, candidate, point4, { ignoreZ: true })) : [candidate];
+      const points = selector2.from === "terrain" ? candidate.cells ?? [] : selector2.from === "zones" ? state.grid.flatMap((row2, y) => row2.map((_, x) => ({ x, y }))).filter((point4) => zoneContains(state, candidate, point4, { ignoreZ: true })) : [candidate];
       return points.some((point4) => coordinate(point4) && cells2.has(cellKey2(point4)) && (!context.hostileAreaDistance || !["circle", "ring", "single"].includes(shape2) || (context.hostileAreaDistance(origin, point4) ?? 0) <= (shape2 === "single" ? 0 : resolvedRadius ?? 1.5) + 1e-9));
     };
     candidates = candidates.filter(withinArea);
@@ -1467,11 +1488,11 @@ var STATUSES = Object.freeze({
     tags: ["control"],
     mods: [{ locks: allSlots }]
   }),
-  charge: def("charge", "\u84C4\u529B", "\u26A1", "buff", 1, "\u672C\u56DE\u5408\u4E0B\u4E00\u6B21\u653B\u51FB\u589E\u4F24\u3002", {
-    mods: [{ stat: "damageMult", additivePercent: "0.15 * status.stacks", when: 'event.actionType == "attack"' }]
+  charge: def("charge", "\u84C4\u529B", "\u26A1", "buff", 1, "\u672C\u56DE\u5408\u8FD1\u6218\u6216\u84C4\u529B\u653B\u51FB\u4F24\u5BB3\u63D0\u9AD8 (10 + \u5C42\u7EA7\xD75)%\u3002", {
+    mods: [{ stat: "damageMult", additivePercent: "(0.1 + 0.05 * self.tier) * status.stacks", when: 'event.actionType == "attack" || (event.actionType == "skill" && has_tag(event, "charge"))' }]
   }),
-  lock_on: def("lock_on", "\u5B9A\u4F4D", "\u2316", "buff", 1, "\u672C\u56DE\u5408\u5BF9\u9501\u5B9A\u76EE\u6807\u547D\u4E2D\u63D0\u9AD8\u3002", {
-    mods: [{ stat: "checkBonus", checkKind: "attack", flat: "1 * status.stacks", when: "event.targetId == status.vars.targetId" }]
+  lock_on: def("lock_on", "\u5B9A\u4F4D", "\u2316", "buff", 1, "\u672C\u56DE\u5408\u6CD5\u672F\u6216\u8FDC\u7A0B\u5C04\u51FB\u83B7\u5F97\u72EC\u7ACB\u547D\u4E2D\u4FEE\u6B63 +\u5C42\u7EA7\u3002", {
+    mods: [{ stat: "checkBonus", checkKind: "attack", flat: "self.tier * status.stacks", independent: true, when: '!event.melee || event.isRanged || event.actionType == "skill"' }]
   }),
   weakness: def("weakness", "\u5F31\u70B9\u8BC6\u522B", "\u25C9", "buff", 3, "\u6BCF\u5C42\u4E3A\u63A2\u5BDF\u8005\u7684\u610F\u56FE\u68C0\u5B9A\u52A0 2\u3002", {
     stackMode: "stack",
@@ -1549,8 +1570,8 @@ function carrierEntity(state, carrier4) {
 }
 function ruleContext(state, entry2, event, carrierScope2) {
   const entity = carrierEntity(state, entry2.carrier);
-  const row = { entity: entity ?? {}, carrier: entry2.carrier ?? { type: "unit", id: entry2.ownerId }, nativeOwnerId: entry2.ownerId };
-  return carrierScope2(state, row, entry2.ownerId, event, {
+  const row2 = { entity: entity ?? {}, carrier: entry2.carrier ?? { type: "unit", id: entry2.ownerId }, nativeOwnerId: entry2.ownerId };
+  return carrierScope2(state, row2, entry2.ownerId, event, {
     // Immunity checks are deliberately non-recursive. A before_status rule may
     // ask about the candidate status, but cannot trigger another immunity walk.
     isImmune: () => null
@@ -1633,7 +1654,7 @@ function syncMirrors(state, pool) {
       unit[pool.kind] = pool.current;
       unit[maxField] = pool.max;
       if (initialField) {
-        const contributor = pool.contributors.find((row) => row.ownerKind === "unit" && row.ownerId === ownerId);
+        const contributor = pool.contributors.find((row2) => row2.ownerKind === "unit" && row2.ownerId === ownerId);
         unit[initialField] = contributor?.initialMaxBase ?? pool.initialMax ?? unit[initialField] ?? pool.max;
       }
     }
@@ -1957,8 +1978,8 @@ function carrierEffectiveTier(state, ref2, owner) {
 function eventUnit(state, ref2) {
   return own4(state.units, idOf(ref2));
 }
-function sourceIdOf(row, ownerId, event) {
-  return row.entity.sourceId ?? row.nativeOwnerId ?? event.sourceId ?? idOf(event.source) ?? ownerId;
+function sourceIdOf(row2, ownerId, event) {
+  return row2.entity.sourceId ?? row2.nativeOwnerId ?? event.sourceId ?? idOf(event.source) ?? ownerId;
 }
 function eventWeapon(state, event, item, unit) {
   const weapon2 = own4(state.equipment, event.weaponTemplateId) ?? own4(state.equipment, own4(state.items, event.weaponId)?.templateId);
@@ -1969,7 +1990,7 @@ function eventWeapon(state, event, item, unit) {
   const template = own4(state.equipment, main?.templateId);
   return !template?.boundTo || template.boundTo === unit?.id ? template : null;
 }
-function carrierScope(state, row, ownerId, event, queries2 = {}) {
+function carrierScope(state, row2, ownerId, event, queries2 = {}) {
   const self = own4(state.units, ownerId);
   const immunity = queries2.isImmune ?? ((currentState, unit, key5, context) => isStatusImmune(
     currentState,
@@ -1978,7 +1999,7 @@ function carrierScope(state, row, ownerId, event, queries2 = {}) {
     context?.source ?? own4(currentState.units, event.sourceId ?? event.actorId),
     { collectRules, carrierScope }
   ));
-  const source = eventUnit(state, sourceIdOf(row, ownerId, event));
+  const source = eventUnit(state, sourceIdOf(row2, ownerId, event));
   const target2 = eventUnit(state, event.targetId ?? event.target);
   const attacker = eventUnit(state, event.actorId ?? event.actor ?? event.attackerId ?? event.attacker ?? event.sourceId ?? event.source ?? event.killerId ?? event.killer) ?? source;
   return {
@@ -1987,18 +2008,18 @@ function carrierScope(state, row, ownerId, event, queries2 = {}) {
     target: target2,
     attacker,
     event: { ...event, actor: attacker, source, target: target2 },
-    vars: row.entity.vars,
-    status: row.carrier.type === "status" ? row.entity : void 0,
-    zone: row.carrier.type === "zone" ? row.entity : void 0,
-    skill: row.carrier.type === "skill" ? row.entity : void 0,
-    item: row.carrier.type === "item" ? row.entity : void 0,
+    vars: row2.entity.vars,
+    status: row2.carrier.type === "status" ? row2.entity : void 0,
+    zone: row2.carrier.type === "zone" ? row2.entity : void 0,
+    skill: row2.carrier.type === "skill" ? row2.entity : void 0,
+    item: row2.carrier.type === "item" ? row2.entity : void 0,
     center: event.center,
     round: state.round,
     turn: state.turn,
     timeOfDay: state.time?.timeOfDay,
     units: state.units,
     zones: state.zones,
-    effectiveTier: carrierEffectiveTier(state, row.carrier, own4(state.units, row.nativeOwnerId) ?? self),
+    effectiveTier: carrierEffectiveTier(state, row2.carrier, own4(state.units, row2.nativeOwnerId) ?? self),
     cellM: state.scale?.cellM ?? 2,
     boardW: state.grid?.[0]?.length,
     boardH: state.grid?.length,
@@ -2011,16 +2032,16 @@ function carrierScope(state, row, ownerId, event, queries2 = {}) {
     itemResource: (item, key5) => getPool(state, item?.id, key5, "item")?.current ?? 0,
     inZone: (unit, key5) => entries(state.zones).some(([, zone]) => active(zone) && (zone.id === key5 || zone.templateId === key5 || zone.tags?.includes(key5)) && zoneContains(state, zone, unit)),
     isImmune: (unit, key5, context) => immunity(state, unit, key5, context ?? { source }),
-    weapon: () => eventWeapon(state, event, row.carrier.type === "item" ? row.entity : void 0, attacker ?? self),
+    weapon: () => eventWeapon(state, event, row2.carrier.type === "item" ? row2.entity : void 0, attacker ?? self),
     select: (key5, context) => selectVM(state, own4(queries2.selectors, key5) ?? key5, context, { pure: true })
   };
 }
-function recipients(state, row, unitIds, event, queries2, hook2) {
-  const { entity, carrier: carrier4, nativeOwnerId } = row;
+function recipients(state, row2, unitIds, event, queries2, hook2) {
+  const { entity, carrier: carrier4, nativeOwnerId } = row2;
   const shared = entity.shareRulesTo ? new Set(selectVM(
     state,
     entity.shareRulesTo,
-    carrierScope(state, row, nativeOwnerId, event, queries2),
+    carrierScope(state, row2, nativeOwnerId, event, queries2),
     { pure: true }
   )) : null;
   return unitIds.filter((id3) => {
@@ -2063,18 +2084,18 @@ function collectRules(state, hook2, event = {}, queries2 = {}) {
     const removed = event.removedStatus;
     carrierRows.push({ entity: removed, carrier: { type: "status", id: removed.id, ownerId: event.targetId }, nativeOwnerId: event.targetId });
   }
-  for (const [carrierOrder, row] of carrierRows.entries()) {
-    if (hook2 === "after_move" && row.nativeOwnerId && !alive(own4(state.units, row.nativeOwnerId))) continue;
-    if (row.carrier.type === "skill" && !["on_lethal_p1", "on_lethal_p2", "on_death"].includes(hook2) && !alive(own4(state.units, row.nativeOwnerId))) continue;
-    const rules = row.entity.rules?.filter((rule2) => rule2.enabled !== false && rule2.hook === hook2);
+  for (const [carrierOrder, row2] of carrierRows.entries()) {
+    if (hook2 === "after_move" && row2.nativeOwnerId && !alive(own4(state.units, row2.nativeOwnerId))) continue;
+    if (row2.carrier.type === "skill" && !["on_lethal_p1", "on_lethal_p2", "on_death"].includes(hook2) && !alive(own4(state.units, row2.nativeOwnerId))) continue;
+    const rules = row2.entity.rules?.filter((rule2) => rule2.enabled !== false && rule2.hook === hook2);
     if (!rules?.length) continue;
     let participantRecipients, boardRecipients;
     for (const rule2 of rules) {
-      const owners = rule2.listenScope === "board" ? boardRecipients ??= recipients(state, row, boardOwners(), event, queries2, hook2) : participantRecipients ??= unitIds.length ? recipients(state, row, unitIds, event, queries2, hook2) : [];
+      const owners = rule2.listenScope === "board" ? boardRecipients ??= recipients(state, row2, boardOwners(), event, queries2, hook2) : participantRecipients ??= unitIds.length ? recipients(state, row2, unitIds, event, queries2, hook2) : [];
       for (const ownerId of owners) {
-        const dedupeKey = rule2.dedupeKey ?? `${carrierDedupePrefix(row, ownerId, pooled)}:${rule2.id}`;
+        const dedupeKey = rule2.dedupeKey ?? `${carrierDedupePrefix(row2, ownerId, pooled)}:${rule2.id}`;
         const useKey = JSON.stringify([ownerId, dedupeKey]);
-        candidates.push({ dedupeKey, entry: { rule: rule2, carrierOrder, ownerId, sourceId: sourceIdOf(row, ownerId, event), carrier: row.carrier, useKey } });
+        candidates.push({ dedupeKey, entry: { rule: rule2, carrierOrder, ownerId, sourceId: sourceIdOf(row2, ownerId, event), carrier: row2.carrier, useKey } });
       }
     }
   }
@@ -2092,8 +2113,10 @@ function matchesModifier(mod2, event) {
 }
 function aggregateModifiers(state, unitId, event = {}, queries2 = {}) {
   const stats = /* @__PURE__ */ new Map();
+  const statSources = {};
   const locks = Object.fromEntries(slots.map((slot2) => [slot2, false]));
   const flags2 = /* @__PURE__ */ new Set();
+  const flagSources = {};
   const policy = /* @__PURE__ */ new Map();
   const costRedirects = [];
   let forbid = false;
@@ -2103,12 +2126,12 @@ function aggregateModifiers(state, unitId, event = {}, queries2 = {}) {
   let charmTeam = null, foundCharm = false;
   const seen = /* @__PURE__ */ new Set();
   if (own4(state.units, unitId)) {
-    for (const row of carriers(state)) {
-      if (row.carrier.type === "skill" && !alive(own4(state.units, row.nativeOwnerId))) continue;
-      if (!row.entity.mods?.length || !recipients(state, row, [unitId], event, queries2).length) continue;
-      const context = carrierScope(state, row, unitId, event, queries2);
-      for (const [index, mod2] of row.entity.mods.entries()) {
-        const key5 = JSON.stringify([carrierDedupePrefix(row, unitId), index]);
+    for (const row2 of carriers(state)) {
+      if (row2.carrier.type === "skill" && !alive(own4(state.units, row2.nativeOwnerId))) continue;
+      if (!row2.entity.mods?.length || !recipients(state, row2, [unitId], event, queries2).length) continue;
+      const context = carrierScope(state, row2, unitId, event, queries2);
+      for (const [index, mod2] of row2.entity.mods.entries()) {
+        const key5 = JSON.stringify([carrierDedupePrefix(row2, unitId), index]);
         if (seen.has(key5) || !matchesModifier(mod2, event) || mod2.when !== void 0 && evaluateExpr(mod2.when, context) !== true) continue;
         const values5 = {};
         for (const field2 of ["flat", "mult", "additivePercent"]) {
@@ -2120,11 +2143,12 @@ function aggregateModifiers(state, unitId, event = {}, queries2 = {}) {
         seen.add(key5);
         if (mod2.forbidAction === true && !forbid) {
           forbid = true;
-          forbidReason = mod2.forbidReason || (row.entity.name ? `\u53D7\u3010${row.entity.name}\u3011\u9650\u5236\uFF0C\u65E0\u6CD5\u6267\u884C\u8BE5\u884C\u52A8` : "\u5F53\u524D\u89C4\u5219\u7981\u6B62\u6267\u884C\u8BE5\u884C\u52A8");
+          forbidReason = mod2.forbidReason || (row2.entity.name ? `\u53D7\u3010${row2.entity.name}\u3011\u9650\u5236\uFF0C\u65E0\u6CD5\u6267\u884C\u8BE5\u884C\u52A8` : "\u5F53\u524D\u89C4\u5219\u7981\u6B62\u6267\u884C\u8BE5\u884C\u52A8");
         }
         if (mod2.costRedirect) costRedirects.push(mod2.costRedirect);
         if (mod2.stat === "costFlat" && mod2.pool !== void 0) pooledCostFlat += values5.flat ?? 0;
         if (mod2.stat && Object.keys(values5).length) {
+          (statSources[mod2.stat] ??= []).push({ ...values5, independent: mod2.independent === true, statusId: mod2.statusId ?? null, carrier: { ...row2.carrier } });
           const total2 = stats.get(mod2.stat) ?? { flat: 0, mult: 1, additivePercent: 0 };
           total2.flat += values5.flat ?? 0;
           total2.mult *= values5.mult ?? 1;
@@ -2132,13 +2156,16 @@ function aggregateModifiers(state, unitId, event = {}, queries2 = {}) {
           stats.set(mod2.stat, total2);
         }
         for (const lock of mod2.locks ?? []) if (Object.hasOwn(locks, lock)) locks[lock] = true;
-        for (const flag of mod2.flags ?? []) flags2.add(flag);
+        for (const flag of mod2.flags ?? []) {
+          flags2.add(flag);
+          (flagSources[flag] ??= []).push({ carrier: { ...row2.carrier }, sourceId: sourceIdOf(row2, unitId, event), ownerId: row2.nativeOwnerId ?? unitId, statusId: row2.carrier.type === "status" ? row2.carrier.id : null });
+        }
         for (const [field2, value] of Object.entries(mod2.controlPolicy ?? {})) {
           if (!policy.has(field2)) policy.set(field2, Array.isArray(value) ? [...value] : value);
         }
         const charm = mod2.controlPolicy?.mindControl === "charm";
         if (charm || mod2.controlPolicy?.forbidTargetSource === true) {
-          const sourceId2 = sourceIdOf(row, unitId, event);
+          const sourceId2 = sourceIdOf(row2, unitId, event);
           if (sourceId2 != null) forbiddenTargetIds.add(sourceId2);
           if (charm && !foundCharm) {
             foundCharm = true;
@@ -2148,8 +2175,28 @@ function aggregateModifiers(state, unitId, event = {}, queries2 = {}) {
       }
     }
   }
+  if (state.ruleset === "protocol") {
+    for (const statName of ["damageFlat", "damageReductionFlat"]) {
+      const sources = statSources[statName] ?? [];
+      if (sources.length) {
+        const independent = sources.filter((source) => source.independent).reduce((sum, source) => sum + (source.flat ?? 0), 0);
+        const merged = sources.filter((source) => !source.independent).map((source) => source.flat ?? 0);
+        stats.set(statName, { ...stats.get(statName) ?? { flat: 0, mult: 1, additivePercent: 0 }, flat: topThreeSum(merged) + independent });
+      }
+    }
+    for (const statName of ["damageReduction", "dr"]) {
+      const sources = statSources[statName] ?? [];
+      if (sources.length) {
+        const independent = sources.filter((source) => source.independent).reduce((sum, source) => sum + (source.flat ?? 0), 0);
+        const merged = sources.filter((source) => !source.independent).map((source) => source.flat ?? 0);
+        stats.set(statName, { ...stats.get(statName) ?? { flat: 0, mult: 1, additivePercent: 0 }, flat: (statName === "dr" ? maxOneWithMinNeg(merged) : topThreeSum(merged)) + independent });
+      }
+    }
+  }
   return {
     stats: Object.fromEntries(stats),
+    statSources,
+    flagSources,
     locks,
     flags: Object.fromEntries([...flags2].map((flag) => [flag, true])),
     controlPolicy: Object.fromEntries(policy),
@@ -2236,6 +2283,9 @@ function childFrame(state, frame, patch) {
     hook: frame.hook ?? null,
     localsRef: frame.localsRef ?? frame.frameId,
     ...frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId },
+    ...frame.rootActionActorId && { rootActionActorId: frame.rootActionActorId },
+    ...frame.reactiveChain && { reactiveChain: true },
+    ...frame.reactivePerform && { reactivePerform: true },
     ...patch
   });
 }
@@ -2261,7 +2311,7 @@ function contextFor(state, frame, host) {
     attacker,
     candidate: bound2,
     vars,
-    event: { ...event, actor: attacker, source, target: target2 },
+    event: { ...event, ...frame.reactive ? { reactive: true } : {}, actor: attacker, source, target: target2 },
     resolveEntity: (value, kind) => {
       const entity = typeof value === "string" ? own5(state.units, value) ?? own5(state.zones, value) ?? own5(state.items, value) : value?.type && (value.type === "literal" ? Object.hasOwn(value, "value") : Object.hasOwn(value, "id")) ? resolveEntity(state, value) : value;
       return kind === "unit" && own5(state.units, entity?.id) !== entity ? void 0 : entity;
@@ -2302,6 +2352,7 @@ function newEvent(state, initial) {
 }
 function scheduleHooks(state, parent, hook2, eventRef, host) {
   const event = own5(state.vm.events, eventRef);
+  const rootActionActorId = parent.rootActionActorId ?? event?.rootActionActorId ?? event?.actorId ?? parent.sourceId ?? null;
   host.expireMatchingStatuses?.(state, hook2, event);
   const entries3 = host.rules?.(state, hook2, event) ?? [];
   const ordered2 = entries3.filter(({ rule: rule2 }) => rule2.enabled !== false).sort((a, b) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.carrierOrder - b.carrierOrder || compareId(a.rule.id, b.rule.id));
@@ -2313,6 +2364,9 @@ function scheduleHooks(state, parent, hook2, eventRef, host) {
     sourceId: entry2.sourceId ?? parent.sourceId,
     ruleId: entry2.rule.id,
     carrier: entry2.carrier ?? null,
+    rootActionActorId,
+    reactiveChain: Boolean(parent.reactiveChain || event?.reactive || event?.shared || ["before_commit", "after_damage", "after_hit", "after_check"].includes(hook2) && entry2.ownerId !== rootActionActorId),
+    reactive: Boolean(event?.reactive || ["before_commit", "after_damage", "after_hit", "after_check"].includes(hook2) && entry2.ownerId !== rootActionActorId),
     ...parent.data && { data: parent.data },
     ...entry2.sourceSkillId && { sourceSkillId: entry2.sourceSkillId },
     rule: entry2.rule,
@@ -2361,7 +2415,7 @@ function automaticChoice(state, ask) {
   let ranked = ask.options;
   if (ask.kind === "cell" && enemies.length && ["best_offensive_cell", "safest_cell"].includes(ask.aiPolicy)) {
     const sign3 = ask.aiPolicy === "safest_cell" ? -1 : 1;
-    ranked = ranked.map((cell) => ({ cell, distance: Math.min(...enemies.map((enemy) => distance3D(state, cell, enemy))) })).sort((a, b) => sign3 * (a.distance - b.distance)).map((row) => row.cell);
+    ranked = ranked.map((cell) => ({ cell, distance: Math.min(...enemies.map((enemy) => distance3D(state, cell, enemy))) })).sort((a, b) => sign3 * (a.distance - b.distance)).map((row2) => row2.cell);
   } else if (ask.kind === "entity" && ask.aiPolicy === "highest_threat") {
     const threat = (option) => {
       const unit = state.units[option.id];
@@ -2822,7 +2876,7 @@ var zoneAreaShapes = Object.freeze(["single", "circle", "ring", "rect", "cells",
 var skillTargets = Object.freeze(["enemy", "ally", "self", "any", "corpse", "cell"]);
 var lockSlots = Object.freeze(["attack", "action", "move", "cast", "reaction", "fly", "teleport"]);
 var carrierFlags = Object.freeze(["undispellable", "concept_immune"]);
-var statModFlags = Object.freeze(["preserveLife", "blockRevive", "blockResourceRestore", "untargetableSingle", "harmless", "guaranteed_hit", "guaranteed_crit", "hidden", "intercept", "taunted", "infiniteAmmo", "trueSight"]);
+var statModFlags = Object.freeze(["preserveLife", "blockRevive", "blockResourceRestore", "untargetableSingle", "harmless", "guaranteed_hit", "guaranteed_crit", "guaranteed_miss", "hidden", "intercept", "taunted", "infiniteAmmo", "trueSight"]);
 var stackModes = Object.freeze(["refresh", "stack", "replace", "extend"]);
 var durationTypes = Object.freeze(["battle_turns", "until_removed", "persistent"]);
 var ratioStats = enumOf("damageReduction", "dr", "armorPiercePercent", "shatter");
@@ -2853,6 +2907,7 @@ var statMod = withRules(
     flat: numericExpr,
     mult: numericExpr,
     additivePercent: numericExpr,
+    independent: bool,
     damageType,
     checkKind: { ...text, not: literal("dodge") },
     statusId: id,
@@ -2870,6 +2925,7 @@ var statMod = withRules(
   when("flat", {}, needs("stat")),
   when("mult", {}, needs("stat")),
   when("additivePercent", {}, needs("stat")),
+  when("independent", {}, withRules(needs("stat"), { properties: { stat: enumOf("checkBonus", "dodge", "initiativeFlat") } })),
   when("stat", ratioStats, { properties: { flat: ratioFlat }, not: needs("additivePercent") }),
   when("stat", multiplierStats, { not: needs("flat") }),
   when("stat", enumOf(...flatOnlyStats), { not: { anyOf: [needs("mult"), needs("additivePercent")] } })
@@ -2911,7 +2967,8 @@ var zoneArea = withRules(
 var scalarOrExpr = either(number, bool, { type: "string", maxLength: 1024 });
 var poolDefinition = object({ name: text, cap: numericExpr, initial: numericExpr }, ["cap"]);
 var unitPools = mapOf(id, poolDefinition);
-var baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), vars: mapOf(id, scalarOrExpr), flags: list(enumOf("undispellable", "concept_immune"), 1), mods: list(ref("statMod")), rules: list(ref("rule")), shareRulesTo: ref("pureSelector") };
+var ascensionTier = enumOf("faint_element", "full_element", "faint_authority", "full_authority", "faint_law", "full_law", "divine_seat", "divine_kingdom");
+var baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), ascensionTier, vars: mapOf(id, scalarOrExpr), flags: list(enumOf("undispellable", "concept_immune"), 1), mods: list(ref("statMod")), rules: list(ref("rule")), shareRulesTo: ref("pureSelector"), sourceScoped: bool };
 var carrier2 = { ...baseCarrier, unitPools };
 var carrierFields = Object.freeze(Object.keys(carrier2).filter((key5) => key5 !== "name"));
 var statusPatchFields = Object.freeze(["remainingTurns", "durationType", "stackMode", "stacks", "expireOn", ...carrierFields]);
@@ -3046,6 +3103,8 @@ var opcodeSchemas = [
     target,
     statusId: dynamicStatusId,
     ignoreImmunity: bool,
+    originClass: enumOf("physical", "magic", "mental", "environment", "mechanism", "other"),
+    sourceScoped: bool,
     turns: numericExpr,
     stacks: numericExpr,
     stackMode: enumOf("refresh", "stack", "replace", "extend"),
@@ -3054,20 +3113,26 @@ var opcodeSchemas = [
     expireOn: ref("expiry"),
     ...lifecycleFlags
   }, ["target", "statusId"]),
-  opcode("remove_status", { target, where: booleanExpr, force: bool, reason: enumOf("dispelled", "cleansed", "expired"), outCount: id }, ["target", "where"]),
+  opcode("remove_status", { target, where: booleanExpr, stacks: numericExpr, force: bool, reason: enumOf("dispelled", "cleansed", "expired"), outCount: id }, ["target", "where"]),
   opcode("mutate_event", { patch: either(...Object.keys(patchSchemas).map((name) => ref(`patch_${name}`))) }, ["patch"]),
-  opcode("move", {
-    target,
-    mode: enumOf("teleport", "step", "push", "pull", "altitude"),
-    to: pointRef,
-    distance: numericExpr,
-    distanceUnit: enumOf("cell", "position"),
-    deltaZ: numericExpr,
-    land: bool,
-    ignoreLocks: bool,
-    collisionDamage: numericExpr,
-    onCollide: program
-  }, ["target", "mode"]),
+  opcode(
+    "move",
+    {
+      target,
+      mode: enumOf("teleport", "step", "approach", "push", "pull", "altitude"),
+      to: pointRef,
+      distance: numericExpr,
+      distanceUnit: enumOf("cell", "position"),
+      deltaZ: numericExpr,
+      land: bool,
+      ignoreLocks: bool,
+      collisionDamage: numericExpr,
+      onCollide: program
+    },
+    ["target", "mode"],
+    when("mode", literal("approach"), needs("to", "distance")),
+    when("mode", literal("altitude"), { not: either(needs("to"), needs("distance")) })
+  ),
   opcode(
     "spawn",
     { entityKind: enumOf(...Object.keys(spawnSpecs)), spec: { type: "object" }, at: pointRef, out: id },
@@ -3459,7 +3524,7 @@ var xy = ({ x, y }) => ({ x, y });
 var same2 = (a, b) => a.x === b.x && a.y === b.y;
 var cellKey3 = ({ x, y }) => `${x},${y}`;
 var at = (state, entity) => ({ ...xy(entity), z: elevation(state, entity) });
-var cells = (state) => state.grid.flatMap((row, y) => row.map((_, x) => ({ x, y })));
+var cells = (state) => state.grid.flatMap((row2, y) => row2.map((_, x) => ({ x, y })));
 var blocked = (state, p, ignored = /* @__PURE__ */ new Set(), occupants = []) => !isGround(state, p) || (state.scale?.cellM ?? 2) < 10 && coverAt(state, p.x, p.y) || occupants.some((unit) => !canOccupy(state, p.x, p.y, unit, ignored.has(unit.id) ? unit.id : void 0)) || !occupants.length && unitsAt(state, p.x, p.y).some((unit) => live(unit) && !ignored.has(unit.id));
 var fixture = (state, p) => values(state.interactives).some((item) => same2(item, p));
 var clamp2 = (value, min, max) => Math.max(min, Math.min(value, max));
@@ -3531,8 +3596,8 @@ function inherit(frame) {
   };
 }
 function logMove(state, host, unit, mode, from, path2, collision) {
-  const types = { teleport: "teleport", step: "move", push: "knockback", pull: "knockback", altitude: "altitude" };
-  const verbs2 = { teleport: "\u77AC\u79FB", step: "\u79FB\u52A8", push: "\u88AB\u63A8\u79BB", pull: "\u88AB\u62C9\u8FD1", altitude: "\u6539\u53D8\u9AD8\u5EA6" };
+  const types = { teleport: "teleport", step: "move", approach: "move", push: "knockback", pull: "knockback", altitude: "altitude" };
+  const verbs2 = { teleport: "\u77AC\u79FB", step: "\u79FB\u52A8", approach: "\u903C\u8FD1", push: "\u88AB\u63A8\u79BB", pull: "\u88AB\u62C9\u8FD1", altitude: "\u6539\u53D8\u9AD8\u5EA6" };
   const to = at(state, unit);
   const destination = `(${to.x}, ${to.y}, z=${to.z})`;
   const text8 = `${unit.name}${verbs2[mode]}\u81F3 ${destination}${collision ? "\uFF0C\u9047\u5230\u963B\u6321" : ""}`;
@@ -3627,13 +3692,19 @@ function continueMove({ state, frame, host, context }) {
     const altitude = op.land ? 0 : clamp2((unit.altitude ?? 0) + Math.trunc(delta2), 0, 12);
     if (altitude === (unit.altitude ?? 0) || altitude > (unit.altitude ?? 0) && aggregateModifiers(state, unit.id).locks.fly) return;
     unit.altitude = altitude;
-  } else if (op.mode === "step") {
+  } else if (op.mode === "step" || op.mode === "approach") {
     let steps = resumed?.steps;
     if (!steps) {
       const to = resolvePoint(op.to, scope);
       const distance2 = moveDistance(state, frame, scope, op);
       if (!point3(to) || !Number.isFinite(distance2)) return;
-      steps = findPath(state, unit, to, Math.floor(distance2));
+      if (op.mode === "step") steps = findPath(state, unit, to, Math.floor(distance2));
+      else {
+        const startDistance = distance3D(state, unit, to);
+        const candidates = movementOptions(state, unit, Math.floor(distance2)).filter((cell) => distance3D(state, cell, to) < startDistance && canOccupy(state, cell.x, cell.y, unit));
+        candidates.sort((a, b) => distance3D(state, a, to) - distance3D(state, b, to) || a.cost - b.cost || a.y - b.y || a.x - b.x);
+        steps = candidates[0]?.path ?? [];
+      }
     }
     if (!steps?.length) return;
     for (let i = path2.length; i < steps.length; i++) {
@@ -4472,6 +4543,7 @@ var sourceValue = (raw, context) => {
   if (typeof raw === "string" && !validExpr(raw)) return raw;
   return evaluateExpr(raw, context);
 };
+var hasScopedTaunt = (template) => template?.mods?.some((mod2) => mod2.flags?.includes("taunted")) || template?.controlPolicy?.mindControl === "charm" || template?.controlPolicy?.forbidTargetSource === true;
 var finite2 = (value, fallback, strict, label) => {
   if (Number.isFinite(value)) return value;
   if (strict) throw new Error(`\u65E0\u6548\u72B6\u6001${label}`);
@@ -4480,11 +4552,18 @@ var finite2 = (value, fallback, strict, label) => {
 function resolveStatusApplication(state, target2, statusId3, input = {}, { strict = false } = {}) {
   const template = getStatusTemplate(state, statusId3);
   if (!template || !target2) return null;
-  const previous = own9(target2.statuses, statusId3);
+  const sourcePresent = Object.hasOwn(input, "sourceId");
+  const sourceId2 = sourcePresent ? input.sourceId : null;
+  const sourceScoped = input.sourceScoped ?? template.sourceScoped ?? hasScopedTaunt(template);
+  const instances = Object.entries(target2.statuses ?? {}).filter(([, status2]) => status2.templateId === statusId3 || status2.id === statusId3);
+  const sameSource = sourceScoped && sourceId2 != null ? instances.find(([, status2]) => status2.sourceId === sourceId2) : null;
+  const previousEntry = sameSource ?? ((!sourceScoped || sourceId2 == null) && own9(target2.statuses, statusId3) ? [statusId3, own9(target2.statuses, statusId3)] : null);
+  const previousKey = previousEntry?.[0] ?? (!own9(target2.statuses, statusId3) ? statusId3 : sourceScoped && sourceId2 != null ? `${statusId3}__${sourceId2}` : statusId3);
+  const previous = previousEntry?.[1];
   const requestedMode = input.stackMode ?? previous?.stackMode ?? template.stackMode ?? "refresh";
   const replace = requestedMode === "replace";
-  const sourceId2 = own9(input, "sourceId") ? input.sourceId : replace ? null : previous?.sourceId ?? null;
-  const source = own9(state.units, sourceId2) ?? target2;
+  const effectiveSourceId = sourcePresent ? input.sourceId : replace ? null : previous?.sourceId ?? null;
+  const source = own9(state.units, effectiveSourceId) ?? target2;
   const context = {
     self: source,
     source,
@@ -4513,21 +4592,23 @@ function resolveStatusApplication(state, target2, statusId3, input = {}, { stric
   }
   for (const [key5, value] of Object.entries(input.vars ?? {})) if (value !== null) vars[key5] = structuredClone(value);
   const sourceCarrier = replace ? input.sourceCarrier ?? null : input.sourceCarrier ?? previous?.sourceCarrier ?? null;
-  const authority = authorityFor(state, sourceCarrier, sourceId2 ?? target2.id);
+  const authority = authorityFor(state, sourceCarrier, effectiveSourceId ?? target2.id);
   const { bindToSource, concentration, ...definition } = structuredClone(template);
   const status = {
     ...definition,
     ...lifecycleFields(input, { bindToSource, concentration }, null, input.concentrationRef),
-    id: statusId3,
+    id: previousKey,
     templateId: statusId3,
     ownerId: target2.id,
     stackMode: requestedMode,
     maxStacks,
+    sourceScoped,
+    originClass: input.originClass ?? template.originClass ?? (Object.hasOwn(PHYSICAL_STATUSES, statusId3) ? "environment" : Object.hasOwn(TACTICAL_STATUSES, statusId3) ? "mechanism" : "other"),
     stacks: bounded(requestedMode === "stack" && previous ? previous.stacks + stacks : stacks, 1, maxStacks),
     vars,
     durationType: input.durationType ?? (replace ? template.durationType : previous?.durationType ?? template.durationType) ?? "battle_turns",
     remainingTurns: requestedMode === "extend" && previous && input.remainingTurns == null && input.turns == null ? bounded(previous.remainingTurns + extension, 1, 100) : requestedMode === "stack" && previous && input.remainingTurns == null && input.turns == null ? bounded(Math.max(previous.remainingTurns, duration2), 1, 100) : bounded(duration2, 1, 100),
-    sourceId: sourceId2,
+    sourceId: effectiveSourceId,
     sourceCarrier,
     authorityRank: authority.authorityRank,
     sourceTier: authority.unitTier,
@@ -4554,7 +4635,7 @@ function resolveStatusApplication(state, target2, statusId3, input = {}, { stric
   status.appliedRound = state.round;
   status.appliedTurn = state.turn;
   if (!replace && previous?.pools) status.pools = previous.pools;
-  return { nextStatus: status, previous, replacePrevious: Boolean(previous && replace) };
+  return { nextStatus: status, previous, previousKey: previousEntry?.[0] ?? null, slotKey: previousKey, replacePrevious: Boolean(previous && replace) };
 }
 
 // src/core/vm-rules.js
@@ -4912,6 +4993,8 @@ function continueApplyStatus({ state, frame, host, context, options }) {
     if (!result || !canPlaceBoundEffect(state, result.nextStatus)) return;
     if (result.replacePrevious) removeStatus(state, target2, result.previous, "replaced", context.self, host, frame);
     frame.appliedStatus = result.nextStatus;
+    frame.appliedStatusKey = result.slotKey;
+    frame.previousStatusKey = result.previousKey;
     return;
   }
   if (frame.pc === 2 && frame.appliedStatus) {
@@ -4926,10 +5009,12 @@ function continueApplyStatus({ state, frame, host, context, options }) {
     }
     frame.pc++;
     const status = frame.appliedStatus;
-    const displaced = own10(target2.statuses, op.statusId);
+    const slotKey = frame.appliedStatusKey ?? op.statusId;
+    const displaced = own10(target2.statuses, slotKey);
+    if (frame.previousStatusKey && frame.previousStatusKey !== slotKey) delete target2.statuses[frame.previousStatusKey];
     if (displaced?.pools) status.pools = displaced.pools;
     else delete status.pools;
-    target2.statuses[op.statusId] = status;
+    target2.statuses[slotKey] = status;
     output(state, frame, frame.applicationResult, true);
     host.log(state, context.self, "status", `${target2.name}\u83B7\u5F97${status.name}\uFF08${status.stacks}\u5C42\uFF09`, host.statusLogDetail(target2, status));
     if (hasActiveConcentration(state, target2.id) && unitSkipped(state, target2)) {
@@ -4947,7 +5032,8 @@ function continueApplyStatus({ state, frame, host, context, options }) {
 }
 function removeStatus(state, target2, status, reason, actor, host, parent, detail = {}) {
   const statusId3 = status.id;
-  if (own10(target2.statuses, statusId3) !== status) return false;
+  const slotKey = Object.keys(target2.statuses ?? {}).find((key5) => target2.statuses[key5] === status);
+  if (slotKey == null) return false;
   const eventRef = newEvent(state, {
     actorId: actor?.id ?? null,
     targetId: target2.id,
@@ -4956,7 +5042,7 @@ function removeStatus(state, target2, status, reason, actor, host, parent, detai
     removeReason: reason,
     removedStatus: status
   });
-  delete target2.statuses[statusId3];
+  delete target2.statuses[slotKey];
   deleteOwnedPools(state, status);
   const text8 = reason === "expired" ? `${target2.name}\u7684${status.name}\u7ED3\u675F` : `${target2.name}\u5931\u53BB${status.name}`;
   host.log(
@@ -4985,7 +5071,8 @@ function continueRemoveStatus({ state, frame, host, context, options }) {
   const statusId3 = frame.statusKeys[frame.pc++];
   const status = own10(target2.statuses, statusId3);
   if (!status || evaluateExpr(op.where, { ...context, status }) !== true) return;
-  const protectedStatus = status.durationType === "persistent" || status.flags?.includes("undispellable");
+  const requestedStacks = op.stacks === void 0 ? null : Math.max(1, Math.floor(Number(evaluateExpr(op.stacks, { ...context, status }))));
+  const protectedStatus = status.durationType === "persistent" || status.flags?.includes("undispellable") || status.originClass === "mechanism";
   if (protectedStatus && op.force !== true) return;
   const releaseOwnStatus = context.self?.id === target2.id && (status.sourceId ?? target2.id) === target2.id;
   let authorityContestDetail;
@@ -5000,6 +5087,11 @@ function continueRemoveStatus({ state, frame, host, context, options }) {
     host.log(state, context.self, "authority", `${status.name}${authorityContestDetail.result > 0 ? "\u88AB\u5F3A\u5236\u79FB\u9664" : "\u62B5\u6297\u4E86\u5F3A\u5236\u79FB\u9664"}${authorityProse(authorityContestDetail)}`, { targetId: target2.id, contest: authorityContestDetail });
     if (authorityContestDetail.result <= 0) return;
   }
+  if (requestedStacks != null && status.category !== "shield" && Number(status.stacks) > requestedStacks) {
+    status.stacks -= requestedStacks;
+    host.log(state, context.self, "status_patch", `${target2.name}\u7684${status.name}\u51CF\u5C11${requestedStacks}\u5C42`, { targetId: target2.id, statusId: status.id, stacksRemoved: requestedStacks });
+    return;
+  }
   if (removeStatus(
     state,
     target2,
@@ -5008,7 +5100,7 @@ function continueRemoveStatus({ state, frame, host, context, options }) {
     context.self,
     host,
     frame,
-    authorityContestDetail ? { contest: authorityContestDetail } : {}
+    authorityContestDetail ? { contest: authorityContestDetail, ...requestedStacks == null ? {} : { stacksRemoved: Number(status.stacks) } } : requestedStacks == null ? {} : { stacksRemoved: Number(status.stacks) }
   )) frame.removed = (frame.removed ?? 0) + 1;
 }
 
@@ -5054,6 +5146,8 @@ function scheduleCommit(state, parent, data) {
     native: "commit",
     ownerId: parent.ownerId,
     sourceId: parent.sourceId,
+    rootActionActorId: parent.rootActionActorId ?? state.vm?.events?.[parent.eventRef]?.rootActionActorId ?? null,
+    reactiveChain: parent.reactiveChain === true || parent.reactivePerform === true || data.shared === true,
     ruleId: parent.ruleId,
     carrier: parent.carrier ?? null,
     attribution: parent.attribution ?? null,
@@ -5063,7 +5157,12 @@ function scheduleCommit(state, parent, data) {
 }
 function commitOp(env) {
   const { state, frame, op, context, select } = env;
-  const targets2 = select(op.target).filter((unit) => entry(state.units, unit.id) === unit);
+  let targets2 = select(op.target).filter((unit) => entry(state.units, unit.id) === unit);
+  const reactive = context.event?.reactive === true;
+  if (reactive && op.op === "damage") {
+    const rootId = frame.rootActionActorId ?? context.event?.rootActionActorId;
+    targets2 = targets2.filter((target2) => target2.id === frame.ownerId || target2.id === rootId);
+  }
   const sourceId2 = context.self?.id ?? frame.sourceId;
   const poolId = (ref2) => ref2?.startsWith("vars.") ? entry(context.vars, ref2.slice(5)) : ref2;
   const validPoolId2 = (key5) => typeof key5 === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key5);
@@ -5180,6 +5279,7 @@ function continueCommit({ state, frame, host, options }) {
       rawAmount: data.amount,
       finalAmount: amount,
       ...op === "damage" && { shared: data.shared === true, sharedFromId: data.sharedFromId ?? null },
+      ...frame.reactiveChain && { reactive: true },
       direct: data.direct ?? true,
       isSingle: data.isSingle ?? null,
       isArea: data.isArea ?? null,
@@ -5224,7 +5324,7 @@ function continueCommit({ state, frame, host, options }) {
         return;
       }
     }
-    const protector = op === "damage" && !data.shared && entry(state.units, event.shareTo);
+    const protector = op === "damage" && !data.shared && !event.reactive && entry(state.units, event.shareTo);
     const ratio3 = Number.isFinite(event.shareRatio) ? Math.max(0, Math.min(1, event.shareRatio)) : 0;
     if (ratio3 > 0 && alive3(protector) && protector !== target2) {
       const { resultEventRef, out, ...sharedData } = data;
@@ -5847,18 +5947,21 @@ var own11 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key
 var MAX_ACTION_CHAIN_DEPTH = 3;
 var clamp3 = (value, min, max) => Math.max(min, Math.min(max, value));
 var aggregateIntentLock = (state, unitId) => aggregateModifiers(state, unitId).controlPolicy.intentLock;
-function queueVMAction(state, { actorId, action, overrides: overrides2 = {}, record: record3 = false, chainDepth = 0 }) {
+function queueVMAction(state, { actorId, action, overrides: overrides2 = {}, record: record3 = false, chainDepth = 0, rootActionActorId = actorId, reactivePerform = false }) {
   return pushFrame(state, {
     native: "action",
     ownerId: actorId,
     sourceId: actorId,
+    rootActionActorId,
+    reactivePerform,
     chainDepth,
     data: { action, overrides: overrides2, record: record3 },
     answers: []
   });
 }
 function perform({ state, context, select, op }) {
-  const chainDepth = (state.vm.stack.findLast((frame) => frame.native === "action")?.chainDepth ?? 0) + 1;
+  const parentAction = state.vm.stack.findLast((frame) => frame.native === "action");
+  const chainDepth = (parentAction?.chainDepth ?? 0) + 1;
   if (chainDepth > MAX_ACTION_CHAIN_DEPTH) {
     context.warn?.(`perform \u5D4C\u5957\u8D85\u8FC7 ${MAX_ACTION_CHAIN_DEPTH} \u5C42\uFF0C\u5DF2\u622A\u65AD`);
     return;
@@ -5906,7 +6009,14 @@ function perform({ state, context, select, op }) {
         ...Number.isFinite(origin.z) ? { z: origin.z } : Number.isFinite(origin.altitude) ? { altitude: origin.altitude } : {}
       };
     }
-    queueVMAction(state, { actorId: actor.id, action, overrides: overrides2, chainDepth });
+    queueVMAction(state, {
+      actorId: actor.id,
+      action,
+      overrides: overrides2,
+      chainDepth,
+      rootActionActorId: context.event?.rootActionActorId ?? parentAction?.rootActionActorId ?? actor.id,
+      reactivePerform: Boolean(context.event?.reactive)
+    });
   }
 }
 function continueAction({ state, frame, host, options }) {
@@ -5918,6 +6028,10 @@ function continueAction({ state, frame, host, options }) {
   }
   if (frame.pc === 0) {
     let plan2 = host.planAction(state, actor, action, overrides2);
+    if (frame.reactivePerform && plan2?.ok && plan2.hostile === true) {
+      state.vm.stack.pop();
+      return;
+    }
     if (!plan2?.ok && plan2?.originSensitive) {
       const provisional = host.planAction(state, actor, action, { ...overrides2, deferGeometry: true });
       if (provisional?.ok) plan2 = { ...provisional, provisional: true };
@@ -5934,7 +6048,10 @@ function continueAction({ state, frame, host, options }) {
     frame.initialIntentLock = aggregateIntentLock(state, actor.id);
     const lifecycle = action.type === "skill" ? actionSkill(state, actor, action.skillId) : null;
     if (plan2.kind === "barrel") frame.ammoBefore = plan2.ammo ?? null;
+    frame.rootActionActorId ??= frame.ownerId;
     frame.eventRef = newEvent(state, {
+      rootActionActorId: frame.rootActionActorId,
+      ...frame.reactiveChain || frame.reactivePerform ? { reactive: true, reactivePerform: frame.reactivePerform === true } : {},
       ...plan2.actionContext,
       actorId: actor.id,
       actionType: action.type,
@@ -6447,24 +6564,25 @@ var vmHost = {
       amount += mod(state, event, source.id, "damageFlat", 0);
       amount = mod(state, event, source.id, "damageMult", amount);
     }
-    if (damageType2 === "true") amount = mod(state, event, target2.id, "incomingDamageMult", amount);
-    else {
-      const pierce = data.armorPierce ?? {
-        flat: source ? mod(state, event, source.id, "armorPierce", 0) : 0,
-        percent: source ? mod(state, event, source.id, "armorPiercePercent", 0) : 0
-      };
-      const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
-      const reduction = mitigation(state, target2, damageType2, data.direct !== false, pierce, context);
-      if (data.direct === false) {
-        const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
-        amount = Math.max(0, reduced - (reduction.multiplier === 1 ? Math.ceil(reduction.armor) : 0));
-      } else {
-        amount *= reduction.multiplier * (1 - reduction.attributeReduction);
-        amount *= reduction.armorMultiplier;
-      }
-      amount = damageAfterFlatReduction(state, target2, amount, context);
-      amount *= 1 - reduction.dr;
+    const pierce = data.armorPierce ?? {
+      flat: source ? mod(state, event, source.id, "armorPierce", 0) : 0,
+      percent: source ? mod(state, event, source.id, "armorPiercePercent", 0) : 0
+    };
+    const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
+    const reduction = mitigation(state, target2, damageType2, data.direct !== false, pierce, context);
+    if (damageType2 === "true" && state.ruleset !== "protocol") {
+      amount = mod(state, event, target2.id, "incomingDamageMult", amount);
+      return Math.max(0, source ? mod(state, event, source.id, "finalDamageMult", amount) : amount);
     }
+    if (data.direct === false) {
+      const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
+      amount = Math.max(0, reduced - (reduction.multiplier === 1 ? Math.ceil(reduction.armor) : 0));
+    } else {
+      amount *= reduction.multiplier * (1 - reduction.attributeReduction);
+      amount *= reduction.armorMultiplier;
+    }
+    amount = damageAfterFlatReduction(state, target2, amount, context);
+    amount *= 1 - reduction.dr;
     return Math.max(0, source ? mod(state, event, source.id, "finalDamageMult", amount) : amount);
   },
   preserveLife: encounterNonlethal,
@@ -6502,13 +6620,13 @@ var vmHost = {
     if (!planned.ok) return planned;
     if (needsTarget(action.type) && action.x === void 0 && !planned.center) return { ok: false, error: "\u7F3A\u5C11\u76EE\u6807\u5750\u6807" };
     if (overrides2.interactiveId && planned.interactiveId !== overrides2.interactiveId) return { ok: false, error: "\u539F\u4E92\u52A8\u70B9\u5DF2\u4E0D\u53EF\u7528" };
-    const primary = planned.targets?.find((row) => row.id === planned.targetId) ?? planned.targets?.[0];
+    const primary = planned.targets?.find((row2) => row2.id === planned.targetId) ?? planned.targets?.[0];
     const basePower = evaluateExpr(skill2?.power, { self: actor, source: actor, attacker: actor, units: state.units });
     const power = skill2?.power == null ? 0 : primary?.power ?? (Number.isFinite(basePower) ? basePower : 0);
     return {
       ...planned,
       center: planned.center ?? { x: action.x ?? actor.x, y: action.y ?? actor.y },
-      targetIds: planned.corpseId ? [planned.corpseId] : (planned.targets ?? []).filter((row) => row.kind !== "cover").map((row) => row.id),
+      targetIds: planned.corpseId ? [planned.corpseId] : (planned.targets ?? []).filter((row2) => row2.kind !== "cover").map((row2) => row2.id),
       costTemplate: skill2 ?? (planned.poolCostId ? { resourceCost: { resource: planned.poolCostId } } : null),
       power,
       initiativeBonus: skill2?.initiativeBonus ?? 0,
@@ -6735,7 +6853,8 @@ function grantStatus(state, unit, statusId3, options = {}) {
   unit.statuses ??= {};
   const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId3]: template } }, unit, statusId3, options, { strict: true });
   if (!result) return null;
-  unit.statuses[statusId3] = result.nextStatus;
+  if (result.previousKey && result.previousKey !== result.slotKey) delete unit.statuses[result.previousKey];
+  unit.statuses[result.slotKey] = result.nextStatus;
   record(
     state,
     result.nextStatus.sourceId ?? unit.id,
@@ -6900,8 +7019,8 @@ function mitigation(state, unit, type, hit, pierce, ctx = {}) {
   const vulnerability = modStat(state, unit, "incomingDamageMult", 1, { ...ctx, damageType: type }) - 1;
   const defensiveContext = { ...ctx, target: ctx.attacker, damageType: type };
   const stanceDR = unit?.greatswordMode === "defensive" && effectiveStance(state, unit) === "greatsword" ? stanceRules("greatsword").defensiveReduction : 0;
-  const reduction = type === "true" ? 0 : clamp4(modStat(state, unit, "damageReduction", stanceDR, defensiveContext), -1, 1);
-  const dr = type === "true" ? 0 : clamp4(modStat(state, unit, "dr", 0, defensiveContext), -1, 1);
+  const reduction = type === "true" && state.ruleset !== "protocol" ? 0 : clamp4(modStat(state, unit, "damageReduction", stanceDR, defensiveContext), -1, 1);
+  const dr = type === "true" && state.ruleset !== "protocol" ? 0 : clamp4(modStat(state, unit, "dr", 0, defensiveContext), -1, 1);
   const category = elementMitigationCategory(type, state.customElements);
   const defense = ctx.ignoreArmor || category === "true" || category === "mental" ? 0 : armorOf(state, unit, type, pierce, ctx);
   const armorMultiplier = 2e3 / (defense + 2e3);
@@ -7152,15 +7271,15 @@ function continueRound({ state, frame, host }) {
   }
   state.vm.stack.pop();
   const opening = state.logs.find((log) => log.type === "initiative")?.detail?.initiative;
-  const openingRows = opening?.filter((row) => state.order.includes(row.unitId)) ?? [];
+  const openingRows = opening?.filter((row2) => state.order.includes(row2.unitId)) ?? [];
   const hasModifier = living(state).some((unit) => aggregateModifiers(state, unit.id).stats.initiativeFlat);
   const lastChange = state.logs.findLast((log) => log.type === "initiative_order");
   if (openingRows.length && (hasModifier || lastChange?.detail.modified)) {
-    const ranked = openingRows.map((row, index) => {
-      const unit = state.units[row.unitId];
-      const delta2 = modStat(state, unit, "initiative", row.flatInit, {}, true) - row.flatInit;
-      return { id: row.unitId, total: row.total + delta2, index };
-    }).sort((a, b) => b.total - a.total || a.index - b.index).map((row) => row.id);
+    const ranked = openingRows.map((row2, index) => {
+      const unit = state.units[row2.unitId];
+      const delta2 = modStat(state, unit, "initiative", row2.flatInit, {}, true) - row2.flatInit;
+      return { id: row2.unitId, total: row2.total + delta2, index };
+    }).sort((a, b) => b.total - a.total || a.index - b.index).map((row2) => row2.id);
     const included = new Set(ranked);
     const order = [...ranked, ...state.order.filter((id3) => !included.has(id3))];
     if (order.some((id3, index) => id3 !== state.order[index])) {
@@ -7242,7 +7361,7 @@ function replayOpeningBattle(state) {
   if (!isUntouchedOpening(state)) return state;
   const { initiative: initiative2, openingRng } = state.logs[0].detail;
   if (!Array.isArray(initiative2)) return state;
-  const rolls = new Map(initiative2.map((row) => [row.unitId, row.roll]));
+  const rolls = new Map(initiative2.map((row2) => [row2.unitId, row2.roll]));
   state.rng = openingRng ?? state.rng;
   state.logs = [];
   return beginBattle(state, rolls);
@@ -7253,12 +7372,12 @@ function refreshOpeningInitiative(state) {
   if (state.round !== 1 || state.turn !== 0 || entry2?.type !== "initiative" || turn?.type !== "turn" || following.some((log) => log.type !== "status" || !log.detail.initial)) return;
   const previous = entry2.detail.initiative;
   if (!Array.isArray(previous) || !currentUnit(state)) return;
-  const rolls = new Map(previous.filter((row) => row && Number.isInteger(row.roll)).map((row) => [row.unitId, row.roll]));
+  const rolls = new Map(previous.filter((row2) => row2 && Number.isInteger(row2.roll)).map((row2) => [row2.unitId, row2.roll]));
   if (living(state).some((unit) => !rolls.has(unit.id) || unitSkipped(state, unit))) return;
   const initiative2 = initiativeOrder(state, (unit) => rolls.get(unit.id));
-  if (initiative2.every((row, i) => row.unitId === previous[i]?.unitId && row.total === previous[i]?.total && row.attackInit === previous[i]?.attackInit && row.actionInit === previous[i]?.actionInit)) return;
+  if (initiative2.every((row2, i) => row2.unitId === previous[i]?.unitId && row2.total === previous[i]?.total && row2.attackInit === previous[i]?.attackInit && row2.actionInit === previous[i]?.actionInit)) return;
   currentUnit(state).ap = 0;
-  state.order = initiative2.map((row) => row.unitId);
+  state.order = initiative2.map((row2) => row2.unitId);
   entry2.detail.initiative = initiative2;
   const first = currentUnit(state);
   first.ap = first.apMax = turnAP(state, first);
@@ -7267,7 +7386,7 @@ function refreshOpeningInitiative(state) {
 }
 var locateUnit = (state, { x, y }, targetId, match) => targetId ? tableEntry(state.units, targetId) : (match ? unitsAt(state, x, y).find(match) : void 0) ?? unitAt(state, x, y);
 var locateCover = (state, { x, y }) => coverAt(state, x, y);
-var allCells = (state) => state.grid.flatMap((row, y) => row.map((_, x) => pos(x, y)));
+var allCells = (state) => state.grid.flatMap((row2, y) => row2.map((_, x) => pos(x, y)));
 var modifierEvent = (unit, context) => {
   const { target: target2, attacker, ...rest } = context;
   return { ...rest, actorId: attacker?.id ?? rest.actorId ?? unit?.id, targetId: rest.targetId ?? target2?.id ?? unit?.id };
@@ -7414,7 +7533,7 @@ function buildActionContext(state, unit, action, { skill: skill2, weapon: weapon
   const usesWeapon = type === "attack" || type === "reload";
   const itemId = skill2?.itemId ?? skill2?.itemInstance?.id ?? (type === "shield_bash" ? unit.shield : type === "use_item" ? unit.offHand : type === "switch_weapon" ? action.itemId : null) ?? null;
   const itemTemplate = usesWeapon ? weapon2.template : equipmentFor(state, itemId).template;
-  const range2 = skill2?.rawRange ?? skill2?.range ?? 0;
+  const range3 = skill2?.rawRange ?? skill2?.range ?? 0;
   return {
     actionType: type,
     actorId: unit.id,
@@ -7429,8 +7548,8 @@ function buildActionContext(state, unit, action, { skill: skill2, weapon: weapon
     centerX: action.x ?? null,
     centerY: action.y ?? null,
     damageType: skill2 ? skill2.damage?.type ?? skill2.damageType ?? null : type === "attack" ? detonate ? "energy" : weapon2.template.damage?.type ?? weapon2.template.damageType ?? "physical" : type === "shield_bash" ? "physical" : null,
-    melee: type === "attack" ? isMelee(weapon2.template) && !weapon2.ammo : skill2 ? Boolean((skill2.damage || skill2.target === "enemy") && isMelee(skill2) && range2 > 0) : ["shield_bash", "grapple", "disarm", "trip", "push", "suppress"].includes(type),
-    isRanged: usesWeapon ? Boolean(weapon2.ammo) || !isMelee(weapon2.template) : Boolean(skill2 && !isMelee(skill2) && range2 > 0),
+    melee: type === "attack" ? isMelee(weapon2.template) && !weapon2.ammo : skill2 ? Boolean((skill2.damage || skill2.target === "enemy") && isMelee(skill2) && range3 > 0) : ["shield_bash", "grapple", "disarm", "trip", "push", "suppress"].includes(type),
+    isRanged: usesWeapon ? Boolean(weapon2.ammo) || !isMelee(weapon2.template) : Boolean(skill2 && !isMelee(skill2) && range3 > 0),
     school: skill2?.school ?? null,
     tags: [.../* @__PURE__ */ new Set([...skill2?.tags ?? [], ...itemTemplate?.tags ?? []])],
     ...usesWeapon && weapon2.instance && { infiniteAmmo: weapon2.infiniteAmmo }
@@ -7523,10 +7642,10 @@ function reaches(state, actor, at3, template, ammo) {
   const dz = elevation(state, actor) - elevation(state, at3);
   const melee = isMelee(template) && !ammo;
   const baseRange = template.range ?? 1.5;
-  const range2 = baseRange + (baseRange === 0 || melee || !dz ? 0 : dz > 0 ? template.vars?.highGroundRange ?? 1 : -1);
+  const range3 = baseRange + (baseRange === 0 || melee || !dz ? 0 : dz > 0 ? template.vars?.highGroundRange ?? 1 : -1);
   const offset = incomingDistanceOffset(state, actor, at3, { checkKind: "attack" });
   const attackOffset = modStat(state, actor, "attackDistanceOffset", 0, { checkKind: "attack", target: at3 });
-  return { distance: Math.max(0, distance3D(state, actor, at3) + offset + attackOffset), dz, range: Math.max(0, range2), melee };
+  return { distance: Math.max(0, distance3D(state, actor, at3) + offset + attackOffset), dz, range: Math.max(0, range3), melee };
 }
 function validReach(state, actor, at3, template, ammo) {
   const geometry = reaches(state, actor, at3, template, ammo);
@@ -7538,12 +7657,25 @@ function visibleUnit(state, actor, target2) {
 function visibleEnemy(state, actor, target2) {
   return target2.team !== actor.team && visibleUnit(state, actor, target2);
 }
-function tauntFor(state, actor, template, ammo) {
-  for (const status of values3(actor.statuses).filter((status2) => status2.mods?.some((mod2) => mod2.flags?.includes("taunted"))).sort(byId3)) {
-    const source = tableEntry(state.units, status.sourceId);
-    if (alive5(source) && !source.fled && visibleEnemy(state, actor, source) && validReach(state, actor, source, template, ammo)) return source;
+function isHostilePair(state, source, target2) {
+  return Boolean(source && target2 && source.id !== target2.id && source.team != null && target2.team != null && source.team !== target2.team);
+}
+function resolveTauntState(state, actor, origin = actor) {
+  const modifiers2 = aggregateModifiers(state, actor.id, { actor, origin });
+  const forbidden = modifiers2.forbiddenTargetIds;
+  const liveVisibleTaunters = [...new Set((modifiers2.flagSources?.taunted ?? []).map((source) => source.sourceId).filter((sourceId2) => sourceId2 && !forbidden.has(sourceId2)).map((sourceId2) => tableEntry(state.units, sourceId2)))].filter((source) => alive5(source) && !source.fled && isHostilePair(state, source, actor) && visibleEnemy(state, actor, source)).sort(byId3);
+  const mandatoryTaunterIds = /* @__PURE__ */ new Set();
+  for (const source of liveVisibleTaunters) {
+    const weapon2 = weaponInfo(state, actor);
+    const weaponCanReach = weapon2.template && validReach(state, origin, source, weapon2.template, weapon2.ammo);
+    const skillCanReach = values3(state.skills).some((skill2) => skill2.ownerId === actor.id && skill2.target !== "self" && skill2.damage != null && skill2.cooldown <= 0 && validReach(state, origin, source, scaledTemplate(state, actor, skill2, "skill"), null));
+    if (weaponCanReach || skillCanReach) mandatoryTaunterIds.add(source.id);
   }
-  return null;
+  return { liveVisibleTaunters, mandatoryTaunterIds };
+}
+function tauntFor(state, actor, template, ammo) {
+  const { liveVisibleTaunters } = resolveTauntState(state, actor);
+  return liveVisibleTaunters.find((source) => validReach(state, actor, source, template, ammo)) ?? null;
 }
 function opportunitySources(state, mover) {
   return living(state).filter((unit) => unit.team !== mover.team && unit.reactionAvailable !== false && !reactionBlocked(state, unit)).map((unit) => ({ unit, weapon: weaponInfo(state, unit) })).filter(({ weapon: weapon2 }) => !weapon2.ammo && isMelee(weapon2.template) && weapon2.template.damage != null);
@@ -7682,10 +7814,17 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
     stat: template.damage?.stat ?? template.stat ?? (geometry.melee ? "str" : "agi")
   };
   const flags2 = aggregateModifiers(state, actor.id, modifierEvent(actor, strike)).flags;
+  const targetFlags = target2 && !cover ? aggregateModifiers(state, target2.id, { ...strike, attacker: actor }).flags : {};
   const guaranteeCrit = hasStrikeDamage(template) && Boolean(flags2.guaranteed_crit);
   const guaranteeHit = hasStrikeDamage(template) && Boolean(guaranteeCrit || flags2.guaranteed_hit);
+  const guaranteeMiss = Boolean(targetFlags.guaranteed_miss);
   const execution = !cover && target2?.team !== actor.team && ["shaken", "routed"].includes(target2?.moraleState) && ["kill", "concept"].includes(context.intent) && hasStrikeDamage(template);
-  const dodge = execution || cover || !target2 ? 0 : modStat(state, target2, "dodge", 0, { ...strike, attacker: actor }) - (target2?.surprised && state.round === 1 ? 2 : 0);
+  const rawDodge = execution || cover || !target2 ? 0 : modStat(state, target2, "dodge", 0, { ...strike, attacker: actor }) - (target2?.surprised && state.round === 1 ? 2 : 0);
+  const targetLocks = target2 ? aggregateModifiers(state, target2.id, { actorId: actor.id, targetId: target2.id, checkKind: "attack" }).locks : {};
+  const incapacitated = Boolean(targetLocks.attack && targetLocks.action && targetLocks.move);
+  const tierDiff = state.ruleset === "protocol" && !cover && target2 ? (actor.tier ?? 1) - (target2.tier ?? 1) : 0;
+  const ignorePositiveDodge = incapacitated || tierDiff >= 2;
+  const dodge = ignorePositiveDodge ? Math.min(0, rawDodge) : rawDodge;
   const highGroundBonus = equipmentFor(state, strike.weaponId ?? actor.mainHand ?? actor.weapon).template?.vars?.highGroundAccuracy ?? 0;
   const high = Math.sign(geometry.dz) * 2 + (geometry.dz > 0 ? highGroundBonus : 0);
   const flanked = target2 && !cover ? isFlanked(state, origin, target2) : false;
@@ -7715,8 +7854,9 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
   const equipmentDefense = gearFor(state, target2).reduce((d, g) => d + (g.template?.defense ?? 0), 0) + (target2.shield ? equipmentFor(state, target2.shield).template?.defense ?? 0 : 0);
   const defense = cover ? 8 : state.ruleset === "sandbox" ? 10 + Math.floor(effectiveStat(state, target2, "agi") / 2) + equipmentDefense : 4;
   const delta2 = modStat(state, actor, "advantage", 0, strike);
-  const advantages = Math.max(0, delta2) + Number(Boolean(teleport2)) + (template.advantage ?? 0);
-  const disadvantages = Math.max(0, -delta2) + (template.disadvantage ?? 0);
+  const tierDice = state.ruleset === "protocol" && !cover && target2 ? Math.sign(tierDiff) : 0;
+  const advantages = Math.max(0, delta2) + Number(Boolean(teleport2)) + (template.advantage ?? 0) + Math.max(0, tierDice);
+  const disadvantages = Math.max(0, -delta2) + (template.disadvantage ?? 0) + Math.max(0, -tierDice);
   const advantage = Math.sign(advantages - disadvantages);
   const saveStat = !cover && target2 ? template.save : null;
   const saveDC = saveStat ? resolveDC(state, actor, template.saveDC ?? 12 + Math.floor(effectiveStat(state, actor, "int") / 2)) + modStat(state, actor, "dcBonus", 0, { target: target2, checkKind: "save", stat: saveStat }) : null;
@@ -7753,7 +7893,7 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
   };
   const power = template.power != null || template.damage ? Math.max(0, resolve("power", template.damage ? 20 : 0)) : null;
   const hits = template.damage ? clamp4(Math.floor(resolve("hits", 1)), 1, 20) : 1;
-  const protocolInitial = state.ruleset === "protocol" && template.damage ? attributeBase() + power + weaponAttack : null;
+  const protocolInitial = state.ruleset === "protocol" && template.damage ? (attributeBase() + power + weaponAttack) / hits : null;
   const armorPierce = resolveArmorPierce(state, actor, template, weapon2, strike);
   const recipient = cover || !hasStrikeDamage(template) ? target2 : guardFor(state, target2) ?? target2;
   const reduction = cover ? { multiplier: 1, armor: target2.armor ?? 0 } : mitigation(
@@ -7777,7 +7917,8 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
     { ...strikeEvent, attacker: actor, target: recipient, intercepting: recipient !== target2 }
   );
   const shown = (raw, factor = 1) => {
-    const scaled = Math.floor(applyStatMod(raw * multiplier * factor + flatDamage, outgoing.damageMult));
+    const base = raw * multiplier * factor;
+    const scaled = Math.floor(applyStatMod(base + (base > 0 ? flatDamage : 0), outgoing.damageMult));
     if (cover) return Math.max(0, scaled - (target2.armor ?? 0)) * hits;
     const modified = Math.max(0, Math.floor(scaled * reduction.multiplier * reduction.armorMultiplier * (1 - reduction.attributeReduction)));
     const mitigated = Math.max(0, Math.floor(modified - flatReduction)) * (1 - reduction.dr);
@@ -7845,8 +7986,13 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
     automatic: Boolean(automatic),
     ...areaStrike && !saveStat && { skipHitCheck: true },
     execution,
+    incapacitated,
+    tierDiff,
+    tierDice,
+    ignoreDodge: ignorePositiveDodge,
     guaranteeHit,
     guaranteeCrit,
+    guaranteeMiss,
     arrow,
     saveStat,
     saveDC,
@@ -7859,6 +8005,7 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
     power,
     hits,
     dodgeBonus: dodge,
+    rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, "damage", multiplier, { ...strike, damageType: damageType2 }),
     offHand: Boolean(weapon2?.offHand?.template),
     armor: reduction.armor,
@@ -7921,7 +8068,7 @@ var DIP_SOURCES = {
 };
 function dipSource(state, unit, center) {
   const zones = values3(state.zones).filter(isMedium).sort((a, b) => mediumRank(b) - mediumRank(a) || byId3(a, b));
-  const cells2 = center ? [center] : state.grid.flatMap((row, y) => row.map((_, x) => pos(x, y))).sort((a, b) => gridDistance(unit, a) - gridDistance(unit, b));
+  const cells2 = center ? [center] : state.grid.flatMap((row2, y) => row2.map((_, x) => pos(x, y))).sort((a, b) => gridDistance(unit, a) - gridDistance(unit, b));
   for (const at3 of cells2) {
     if (gridDistance(unit, at3) > 1 || Math.abs(elevation(state, unit) - elevation(state, at3)) > 1) continue;
     const zone = zones.find((zone2) => DIP_SOURCES[zone2.medium] && zoneContains(state, zone2, at3));
@@ -8014,8 +8161,8 @@ function shapeSelectionAllows(state, template, actor, unit, targeting) {
   const areaTargeting = areaDamage ? { ...targeting, allowFriendlyTarget: targeting.mindControlled && unit.id !== actor.id } : targeting;
   return selectionAllows(state, areaDamage && template.target == null ? { ...template, target: "any" } : template, actor, unit, areaTargeting);
 }
-function needsAimDirection(state, actor, origin, center, template, range2, targeting) {
-  return range2 > 0 && ["fan", "cone", "line"].includes(template.shape) && sameCell(origin, center) && !living(state).some((unit) => unit.id !== actor.id && sameCell(unit, center) && shapeSelectionAllows(state, template, actor, unit, targeting));
+function needsAimDirection(state, actor, origin, center, template, range3, targeting) {
+  return range3 > 0 && ["fan", "cone", "line"].includes(template.shape) && sameCell(origin, center) && !living(state).some((unit) => unit.id !== actor.id && sameCell(unit, center) && shapeSelectionAllows(state, template, actor, unit, targeting));
 }
 function usableTiles(state, actor, template, weapon2, targeting) {
   return allCells(state).filter((at3) => {
@@ -8171,12 +8318,12 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   }
   if (type === "jump") {
     if (aggregateModifiers(state, unit.id).locks.move) return fail2("\u5F53\u524D\u4E0D\u80FD\u7EB5\u8DC3");
-    const range2 = clamp4(2 + Math.floor(Math.max(effectiveStat(state, unit, "str"), effectiveStat(state, unit, "agi")) / 6), 2, 6);
+    const range3 = clamp4(2 + Math.floor(Math.max(effectiveStat(state, unit, "str"), effectiveStat(state, unit, "agi")) / 6), 2, 6);
     const eligible = (to) => {
       const dz = elevation(state, to) - elevation(state, unit);
-      return !sameCell(unit, to) && gridDistance(unit, to) <= range2 && dz >= -3 && dz <= 2 && canOccupy(state, to.x, to.y, unit) && supercoverLine(unit, to).slice(1, -1).every((at3) => cellAt(state, at3.x, at3.y)?.kind !== "wall");
+      return !sameCell(unit, to) && gridDistance(unit, to) <= range3 && dz >= -3 && dz <= 2 && canOccupy(state, to.x, to.y, unit) && supercoverLine(unit, to).slice(1, -1).every((at3) => cellAt(state, at3.x, at3.y)?.kind !== "wall");
     };
-    const cells3 = state.grid.flatMap((row, y2) => row.map((_, x2) => pos(x2, y2))).filter(eligible);
+    const cells3 = state.grid.flatMap((row2, y2) => row2.map((_, x2) => pos(x2, y2))).filter(eligible);
     if (center && !eligible(center)) return fail2("\u65E0\u6CD5\u7EB5\u8DC3\u81F3\u8BE5\u843D\u70B9", { cells: cells3 });
     if (!cells3.length) return fail2("\u6CA1\u6709\u53EF\u7528\u7EB5\u8DC3\u843D\u70B9");
     const opportunities = opportunitySources(state, unit).filter((source) => canReact(state, source, unit) && threatens(state, source, unit, unit)).map(({ unit: reactor }) => opportunityDetail(reactor, unit, center ?? unit));
@@ -8378,8 +8525,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     }
     if (!deferGeometry && aimedUnit && (aimedUnit.team !== unit.team || hostile && aimedUnit.id !== unit.id) && !visibleUnit(state, origin, aimedUnit)) return fail2("\u76EE\u6807\u6B63\u5728\u9690\u8EAB", { ...geometry, originSensitive: true });
   }
-  const taunter = hostile && !deferGeometry ? tauntFor(state, origin, template, ammo) : null;
-  if (taunter && (!aimedUnit || aimedUnit.id !== taunter.id)) return fail2(`\u53D7\u5632\u8BBD\uFF0C\u5FC5\u987B\u6307\u5B9A${taunter.name}`, { ...geometry, originSensitive: true });
+  const tauntState = hostile && !deferGeometry ? resolveTauntState(state, unit, origin) : { liveVisibleTaunters: [], mandatoryTaunterIds: /* @__PURE__ */ new Set() };
   const templateForHit = template;
   const targetUnits = shapeTargets(
     state,
@@ -8395,6 +8541,15 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     action.targetId ?? (!aoe ? aimedUnit?.id : void 0)
   );
   if (hostile && targetUnits.some(forbidden)) return fail2(forbiddenTargetError);
+  const taunterIds = [...tauntState.mandatoryTaunterIds].sort();
+  const tauntBlocked = taunterIds.length > 0 && !targetUnits.some((target2) => tauntState.mandatoryTaunterIds.has(target2.id));
+  if (tauntBlocked) return fail2(`\u53D7\u5632\u8BBD\uFF0C\u5FC5\u987B\u4F7F\u654C\u5BF9\u884C\u52A8\u8986\u76D6${taunterIds.map((id3) => tableEntry(state.units, id3)?.name ?? id3).join("\u6216")}`, {
+    ...geometry,
+    tauntBlocked: true,
+    taunterIds,
+    mandatoryTaunterIds: taunterIds,
+    cells: cells2
+  });
   const areaAttack = (template.shape ?? "single") !== "single";
   const declaredIntent = action.intent ?? unit.intent ?? "normal";
   const intentLock = controlPolicy2.intentLock;
@@ -8478,7 +8633,15 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     center,
     ...support?.length ? { support } : {},
     ...ruleImpact ? { ruleImpact } : {},
-    hostile
+    hostile,
+    tauntBlocked: false,
+    taunterIds: tauntState.liveVisibleTaunters.map((source) => source.id),
+    mandatoryTaunterIds: taunterIds,
+    aoeDeltaP: 0,
+    aoeExtraMpCost: 0,
+    aoeExtraSpCost: 0,
+    statuses: unit.statuses ?? {},
+    sprinting: unit.sprinting === true
   };
   return simulateRules ? withSurfaceImpact(state, unit, action, plan, origin) : plan;
 }
@@ -8543,10 +8706,15 @@ function spendAmmo(state, actor, weapon2, ammo) {
   const pool = getPool(state, weapon2.instance.id, ammo.resource, "item");
   if (pool && pool.current > 0) changeCounter(state, actor, weapon2, ammo, ammo.resource, pool.current - 1);
 }
+function higherRating(a, b) {
+  const left = RATING_TABLE.find((row2) => row2.name === a);
+  const right = RATING_TABLE.find((row2) => row2.name === b);
+  return !left || right?.multiplier > left.multiplier ? b : a;
+}
 function adjustedRating(base, event) {
   const delta2 = Number.isFinite(event.ratingDelta) ? Math.trunc(event.ratingDelta) : 0;
   const rating = RATING_TABLE[clamp4(RATING_TABLE.indexOf(base) - delta2, 0, RATING_TABLE.length - 1)];
-  const floor = event.minRating && RATING_TABLE.find((row) => row.name === event.minRating);
+  const floor = event.minRating && RATING_TABLE.find((row2) => row2.name === event.minRating);
   return floor && floor.multiplier > rating.multiplier ? floor : rating;
 }
 function resolveCheck(state, actor, profile, event = {}) {
@@ -8579,8 +8747,13 @@ function resolveCheck(state, actor, profile, event = {}) {
     );
     return { hit: true, critical: false, saved, roll: saveRoll, total: saveTotal };
   }
+  if (profile.guaranteeMiss && !profile.incapacitated && !profile.guaranteeHit && event.forceOutcome !== "hit" && event.forceOutcome !== "crit") {
+    return { hit: false, critical: false, rating: ratingFor(1), intent: { required: false, success: true, multiplier: 1 }, saved: false, guaranteedMiss: true };
+  }
   if (profile.automatic) {
-    const rating2 = adjustedRating(ratingFor(profile.guaranteeCrit || profile.execution ? 20 : 11), event);
+    if (event.forceOutcome === "miss") return { hit: false, critical: false, rating: ratingFor(1), intent: { required: false, success: true, multiplier: 1 }, saved: false };
+    const automaticEvent = profile.incapacitated ? { ...event, minRating: higherRating(event.minRating, "\u52C9\u5F3A") } : event;
+    const rating2 = adjustedRating(ratingFor(profile.guaranteeCrit || profile.execution ? 20 : 11), automaticEvent);
     if (profile.dice) record(state, actor, "hit_result", `${profile.name}\uFF1A\u81EA\u52A8\u547D\u4E2D`, {
       targetId: profile.id,
       ...cover,
@@ -8603,12 +8776,14 @@ function resolveCheck(state, actor, profile, event = {}) {
     state.rng = rolled.rng;
   }
   const total2 = selected2 + profile.accuracy;
+  const checkEvent = profile.incapacitated ? { ...event, minRating: higherRating(event.minRating, "\u52C9\u5F3A") } : event;
   let rating = ratingFor(total2);
-  if (selected2 !== 1 || profile.guaranteeHit) rating = adjustedRating(rating, event);
+  if (selected2 !== 1 || profile.guaranteeHit || profile.incapacitated) rating = adjustedRating(rating, checkEvent);
   if (profile.guaranteeHit && (!rating.multiplier || selected2 === 1 && rating.multiplier < 1)) rating = ratingFor(11);
   if (profile.guaranteeCrit && rating.multiplier < 1.3) rating = ratingFor(20);
   const critical = profile.guaranteeCrit || selected2 === 20;
-  const hit = Boolean(profile.guaranteeHit || selected2 !== 1 && rating.multiplier > 0);
+  const hit = Boolean(event.forceOutcome === "hit" || event.forceOutcome === "crit" || profile.incapacitated && event.forceOutcome !== "miss" || profile.guaranteeHit || selected2 !== 1 && rating.multiplier > 0);
+  if (event.forceOutcome === "miss") rating = ratingFor(1);
   if (profile.execution && hit && rating.multiplier < 1.3) rating = ratingFor(20);
   let intent = { required: false, success: true, multiplier: 1 };
   let intentDetail;
@@ -9565,14 +9740,14 @@ var dice2 = (count, sides, stat3, type, bonus = 0) => ({ count, sides, stat: sta
 var rule = (id3, hook2, program2, filter) => ({ id: id3, hook: hook2, program: program2, ...filter === void 0 ? {} : { filter } });
 var apply2 = (statusId3, target2 = "target", options = {}) => ({ op: "apply_status", target: target2, statusId: statusId3, ...options });
 var onHit = (id3, program2) => rule(id3, "after_hit", program2, "event.actorId == self.id && event.saved != true");
-var skill = (name, range2, target2, specs = {}) => ({
+var skill = (name, range3, target2, specs = {}) => ({
   name,
   quality: "\u666E\u901A",
   power: 50,
   ap: 1,
   slot: target2 === "enemy" ? "attack" : "action",
   mp: 2,
-  range: range2,
+  range: range3,
   shape: "single",
   target: target2,
   ...specs
@@ -10001,17 +10176,20 @@ function validateLifecycle(value, instance = false) {
   if (instance) checkOptional(value, "concentrationRef", (ref2) => text2(ref2, 128));
 }
 function statusTemplate(value, key5 = value?.id, state) {
-  fields(value, ["id", "name"], ["icon", "category", "description", "remainingTurns", "durationType", "stackMode", "maxStacks", "expireOn", ...carrierFields, ...lifecycleFlags2]);
+  fields(value, ["id", "name"], ["icon", "category", "description", "remainingTurns", "durationType", "stackMode", "maxStacks", "expireOn", "originClass", "sourceScoped", ...carrierFields, ...lifecycleFlags2]);
   validateLifecycle(value);
   requireThat(!own14(value, "unitPools"), "\u72B6\u6001\u6A21\u677F\u4E0D\u80FD\u58F0\u660E\u5355\u4F4D\u6C60");
   requireThat(id2(key5) && key5 === value.id && text2(value.name), "VM \u72B6\u6001 ID/\u540D\u79F0");
   checkOptional(value, "icon", (icon) => text2(icon, 24));
   checkOptional(value, "description", (description) => text2(description, 300));
   checkOptional(value, "category", (category) => text2(category, 32));
+  checkOptional(value, "originClass", (origin) => ["physical", "magic", "mental", "environment", "mechanism", "other"].includes(origin));
+  checkOptional(value, "sourceScoped", (sourceScoped) => typeof sourceScoped === "boolean");
   checkOptional(value, "remainingTurns", (turns) => int(turns, 1, 100));
   checkOptional(value, "durationType", (duration2) => statusDurations.includes(duration2));
   checkOptional(value, "stackMode", (mode) => stackModes2.includes(mode));
   checkOptional(value, "maxStacks", validStackCap);
+  if (value.stackMode === "stack" && value.category !== "shield") requireThat(own14(value, "maxStacks") && validStackCap(value.maxStacks), "\u53E0\u5C42\u72B6\u6001\u5FC5\u987B\u58F0\u660E maxStacks");
   checkOptional(value, "expireOn", validVmExpiry);
   carrierFieldsValue(value, state);
 }
@@ -10031,7 +10209,7 @@ function defineStatus(state, key5, template) {
   (state.statusTemplates ??= {})[key5] = structuredClone(definition);
   return structuredClone(definition);
 }
-var resourceCost = (x) => plain(x) && (Object.keys(x).length === 2 && id2(x.resource) && int(x.amount, 1, 1e6) || Object.keys(x).length > 0 && Object.entries(x).every(([key5, amount]) => ["hp", "mp", "sp"].includes(key5) && int(amount, 0, 25e3)));
+var resourceCost = (x) => plain(x) && Object.keys(x).length > 0 && Object.entries(x).every(([key5, amount]) => key5 === "resource" ? id2(amount) : key5 === "amount" ? int(amount, 1, 1e6) : ["hp", "mp", "sp"].includes(key5) ? int(amount, 0, 25e3) : ["mpMaxPercent", "spMaxPercent"].includes(key5) ? num(amount, 0, 1) : false) && (!own14(x, "resource") || own14(x, "amount") && Object.keys(x).every((key5) => ["resource", "amount"].includes(key5)));
 function validSaveDC(value) {
   if (int(value, 1, 50)) return true;
   return plain(value) && own14(value, "base") && own14(value, "scaleBy") && Object.keys(value).every((key5) => ["base", "scaleBy", "min", "max"].includes(key5)) && num(value.base, -1e9, 1e9) && plain(value.scaleBy) && Object.keys(value.scaleBy).length === 2 && own14(value.scaleBy, "stat") && own14(value.scaleBy, "perUnit") && attrs2.includes(value.scaleBy.stat) && num(value.scaleBy.perUnit, -1e9, 1e9) && (!own14(value, "min") || num(value.min, 1, 1e9)) && (!own14(value, "max") || num(value.max, 1, 1e9)) && (value.min ?? 1) <= (value.max ?? 50);
@@ -10073,7 +10251,7 @@ function equipmentTemplate(v, state) {
   if (own14(v, "pools")) poolDefinitions(v.pools);
 }
 function skillTemplate(v, state) {
-  fields(v, ["name", "ap", "slot", "range", "shape", "target"], ["quality", "power", "hits", "mp", "sp", "radius", "innerRadius", "width", "angle", "accuracy", "save", "saveDC", "damage", "heal", "resourceCost", "school", "damageType", "backpackItem", "initiativeBonus", "passive", ...rawDistanceFields, ...carrierFields, "pools", ...lifecycleFlags2]);
+  fields(v, ["name", "ap", "slot", "range", "shape", "target"], ["quality", "power", "hits", "mp", "sp", "radius", "innerRadius", "width", "angle", "accuracy", "save", "saveDC", "damage", "heal", "resourceCost", "school", "damageType", "backpackItem", "initiativeBonus", "passive", "usesPerBattle", ...rawDistanceFields, ...carrierFields, "pools", ...lifecycleFlags2]);
   validateLifecycle(v);
   carrierFieldsValue(v, state);
   if (own14(v, "pools")) poolDefinitions(v.pools);
@@ -10086,6 +10264,7 @@ function skillTemplate(v, state) {
   requireThat(text2(v.name) && int(v.ap, 0, 2) && ["attack", "action"].includes(v.slot) && int(v.range, 0, 64) && skillShapes.includes(v.shape) && skillTargets.includes(v.target), "\u6280\u80FD");
   checkOptional(v, "power", numericExpr2);
   checkOptional(v, "hits", numericExpr2);
+  checkOptional(v, "usesPerBattle", (x) => int(x, 1, 100));
   for (const k of ["mp", "sp"]) checkOptional(v, k, (x) => int(x, 0, 25e3));
   validateAreaDimensions(v);
   checkOptional(v, "accuracy", (x) => int(x, -100, 100));
@@ -10096,10 +10275,12 @@ function skillTemplate(v, state) {
 }
 function statusValue(v, key5, state, ownerId) {
   if (own14(v ?? {}, "templateId")) {
-    const { templateId, ownerId: owner, sourceId: sourceId2, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, ...rest } = v;
+    fields(v, ["id", "name", "templateId", "ownerId", "sourceId", "stacks", "remainingTurns", "durationType", "stackMode"], ["maxStacks", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "pools", "appliedRound", "appliedTurn", "concentrationRef", "originClass", "vars", "icon", "category", "description", "expireOn", "flags", "tags", "tier", "mods", "rules", "bindToSource", "concentration", "sourceScoped"]);
+    const { templateId, ownerId: owner, sourceId: sourceId2, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, originClass, ...rest } = v;
     validateLifecycle(v, true);
-    const template = getStatusTemplate(state, key5);
-    const { vars, ...definition } = rest;
+    const template = getStatusTemplate(state, templateId);
+    const { vars, ...definitionFields } = rest;
+    const definition = { ...definitionFields, id: templateId };
     if (sourceCarrier != null) {
       fields(sourceCarrier, ["type", "id"], ["ownerId"]);
       requireThat(["unit", "skill", "status", "item", "zone"].includes(sourceCarrier.type) && validVmSourceSkillId(sourceCarrier.id), "\u72B6\u6001\u6765\u6E90\u8F7D\u4F53");
@@ -10107,10 +10288,12 @@ function statusValue(v, key5, state, ownerId) {
     }
     if (appliedRound !== void 0 || appliedTurn !== void 0) requireThat(int(appliedRound, 1, 1e6) && int(appliedTurn, 0, 199), "\u72B6\u6001\u65BD\u52A0\u56DE\u5408");
     checkOptional(v, "effectiveTier", (x) => int(x, 1, 7));
-    if (own14(v, "authorityRank") || own14(v, "sourceTier")) requireThat(int(authorityRank, 1, 8) && int(sourceTier, 1, 7), "\u72B6\u6001\u6765\u6E90\u4F4D\u683C");
-    statusTemplate(definition, key5, state);
+    if (own14(v, "authorityRank") || own14(v, "sourceTier")) requireThat(num(authorityRank, 1, 8) && int(sourceTier, 1, 7), "\u72B6\u6001\u6765\u6E90\u4F4D\u683C");
+    statusTemplate(definition, templateId, state);
     const maxStacks = v.maxStacks ?? template?.maxStacks ?? 1;
-    requireThat(templateId === key5 && template && id2(owner) && (ownerId === void 0 || owner === ownerId) && (sourceId2 === null || id2(sourceId2)) && int(maxStacks, 1, stackCapLimit(template)) && int(stacks, 1, maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode), "VM \u72B6\u6001\u5B9E\u4F8B");
+    const validSlotKey = key5 === templateId || sourceId2 != null && key5 === `${templateId}__${sourceId2}`;
+    if (originClass !== void 0) requireThat(["physical", "magic", "mental", "environment", "mechanism", "other"].includes(originClass), "\u72B6\u6001\u6765\u6E90\u5206\u7C7B");
+    requireThat(v.id === key5 && validSlotKey && template && id2(owner) && (ownerId === void 0 || owner === ownerId) && (sourceId2 === null || id2(sourceId2)) && int(maxStacks, 1, stackCapLimit(template)) && int(stacks, 1, maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode), "VM \u72B6\u6001\u5B9E\u4F8B");
     if (own14(v, "vars")) table2(vars, (entry2) => requireThat(jsonTree(entry2), "VM \u72B6\u6001\u53D8\u91CF"));
     if (own14(v, "pools")) poolBindings(pools);
     return;
@@ -10121,6 +10304,8 @@ function statusValue(v, key5, state, ownerId) {
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   checkOptional(v, "expireOn", (x) => x === null || validVmExpiry(x));
+  checkOptional(v, "authorityRank", (x) => num(x, 1, 8));
+  checkOptional(v, "sourceTier", (x) => int(x, 1, 7));
   requireThat(v.id === key5 && v.templateId === key5 && v.name === t.name && int(v.maxStacks, 1, stackCapLimit(t)) && int(v.stacks, 1, v.maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode) && id2(v.ownerId) && (ownerId === void 0 || v.ownerId === ownerId) && (v.sourceId === null || v.sourceId === void 0 || id2(v.sourceId)), "VM \u72B6\u6001\u5B9E\u4F8B");
   if (own14(v, "vars")) table2(v.vars, (entry2) => requireThat(jsonTree(entry2), "VM \u72B6\u6001\u53D8\u91CF"));
 }
@@ -10131,7 +10316,7 @@ function validateCell(v) {
 var unitKeys = ["id", "name", "team", "x", "y", "facing", "hp", "maxHp", "mp", "maxMp", "sp", "maxSp", "ap", "used", "stats", "armor", "size", "move", "weapon", "gear", "skills", "statuses"];
 var protocolUnitKeys = ["followupUsed", "level", "mainHand", "offHand", "shield", "bodyLengthM", "tier", "mc", "nonLethal", "intent", "bonusDice", "penaltyDice", "stance", "protagonist", "moraleType", "moraleState", "greatswordMode", "attunementCharges", "initiativePercent", "attackInit", "actionInit", "flatInitiative", "lockedTargetId", "moraleCheckedRound"];
 function unitValue(v, key5, state) {
-  fields(v, unitKeys, ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields, "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields.filter((field2) => field2 !== "ascensionTier"), "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own14(v, "pools")) poolBindings(v.pools);
@@ -10323,7 +10508,7 @@ function validatePools(state) {
       const pool = pools[unit.pools?.[kind]];
       if (pool) {
         const initialKey = `initialMax${kind[0].toUpperCase()}${kind.slice(1)}`;
-        const contributor = pool.contributors.find((row) => row.ownerKind === "unit" && row.ownerId === unit.id);
+        const contributor = pool.contributors.find((row2) => row2.ownerKind === "unit" && row2.ownerId === unit.id);
         requireThat(pool.current === unit[kind] && pool.max === unit[maxKey] && (!own14(unit, initialKey) || unit[initialKey] === (contributor?.initialMaxBase ?? pool.initialMax ?? pool.max)), "\u539F\u751F\u8D44\u6E90\u955C\u50CF");
       }
     }
@@ -10387,9 +10572,9 @@ function validateState(s) {
     requireThat(num(s.scale.cellM, 1, 1e4) && int(s.scale.anchorTier, 1, 7) && s.scale.width === width && s.scale.height === s.grid.length, "\u6218\u573A\u6BD4\u4F8B\u5C3A");
     checkOptional(s.scale, "explicit", (value) => typeof value === "boolean");
   } else requireThat(width === 10 && s.grid.length === 10, "\u68CB\u76D8\u6BD4\u4F8B\u5C3A");
-  for (const row of s.grid) {
-    requireThat(Array.isArray(row) && row.length === width, "\u68CB\u76D8\u884C");
-    for (const c of row) validateCell(c);
+  for (const row2 of s.grid) {
+    requireThat(Array.isArray(row2) && row2.length === width, "\u68CB\u76D8\u884C");
+    for (const c of row2) validateCell(c);
   }
   table2(s.equipment, (v) => equipmentTemplate(v, s));
   table2(s.skills, (v) => skillTemplate(v, s));
@@ -10847,7 +11032,7 @@ function tactics(state, actor, action, plan, { isEnemy } = targetingPolicy(state
       const enemy = isEnemy(target2);
       const status = getStatusTemplate(state, op.statusId);
       const control = op.op === "apply_status" && status?.category === "control";
-      const profile = (plan.targets ?? []).find((row) => (row.recipientId ?? row.id) === target2.id);
+      const profile = (plan.targets ?? []).find((row2) => (row2.recipientId ?? row2.id) === target2.id);
       if (control && profile?.expectedDamage > 0 && !target2.statuses[op.statusId]) {
         score += enemy ? 7 + (target2.used.attack ? 2 : 0) : -7;
       }
@@ -10931,10 +11116,19 @@ function aimedOptions(state, actor, attacksOnly = false) {
   }) || (plan.surfaceImpact?.secondaryTargets ?? []).some(({ id: id3, expectedDamage }) => expectedDamage > 0 && isEnemy(state.units[id3]));
   function consider(action, plan = preview(state, action, { actingUnit: actor })) {
     const skill2 = action.type === "skill" ? actionSkill(state, actor, action.skillId) : null;
-    if (plan.ok && !(isOffensiveAreaSkill(skill2) && !hitsEnemy(plan))) choices.push({ action, score: score(action, plan) });
+    if (plan.ok && !(isOffensiveAreaSkill(skill2) && !hitsEnemy(plan))) choices.push({ action, plan, score: score(action, plan) });
   }
   const enemies = units.filter((u) => isEnemy(u) && visibleUnit(state, actor, u));
   for (const target2 of [...enemies, ...attacksOnly ? [] : covers]) consider({ type: "attack", x: target2.x, y: target2.y, ...target2.id ? { targetId: target2.id } : {} });
+  if (!attacksOnly) for (const target2 of enemies) {
+    const attackPlan = preview(state, { type: "attack", targetId: target2.id, x: target2.x, y: target2.y }, { actingUnit: actor });
+    if (attackPlan.ok) continue;
+    for (const type of ["push", "trip", "grapple", "disarm"]) {
+      const action = { type, targetId: target2.id, x: target2.x, y: target2.y };
+      const plan = preview(state, action, { actingUnit: actor });
+      if (plan.ok) choices.push({ action, plan, score: score(action, plan) + (type === "push" ? 2 : 1) });
+    }
+  }
   const items = Object.entries(actor.inventory ?? {}).filter(([id3, count]) => count > 0 && state.skills[id3]?.backpackItem);
   const templates2 = new Map([...actor.skills.map((id3) => [id3, state.skills[id3]]), ...items.map(([id3]) => [id3, state.skills[id3]]), ...equippedActiveSkills(state, actor)]);
   for (const skillId of [...templates2.keys()].sort()) {
@@ -10945,7 +11139,7 @@ function aimedOptions(state, actor, attacksOnly = false) {
     if (!query2.ok) continue;
     const effectiveSkill = actionSkill(state, actor, skillId) ?? skill2;
     const directed = ["fan", "cone", "line"].includes(effectiveSkill?.shape ?? skill2.shape);
-    const range2 = effectiveSkill?.range ?? skill2.range ?? 0;
+    const range3 = effectiveSkill?.range ?? skill2.range ?? 0;
     let candidates;
     if (skill2.target === "cell" || skill2.target === "corpse") {
       candidates = query2.cells;
@@ -10956,7 +11150,7 @@ function aimedOptions(state, actor, attacksOnly = false) {
     } else {
       candidates = query2.cells;
     }
-    if (directed && range2 > 0) candidates = candidates.filter((candidate) => !samePosition(candidate, actor));
+    if (directed && range3 > 0) candidates = candidates.filter((candidate) => !samePosition(candidate, actor));
     const actionAt = ({ x, y, id: id3 }) => ({ type: "skill", skillId, x, y, ...id3 ? { targetId: id3 } : {} });
     const runsVm = skill2.rules?.some((rule2) => rule2.hook === "active" && rule2.enabled !== false);
     if (protocol2 && runsVm && candidates.length > vmAimBudget) {
@@ -10978,8 +11172,13 @@ function aimedOptions(state, actor, attacksOnly = false) {
   return choices;
 }
 function approach(state, actor, enemies, suppress = false) {
-  const range2 = weaponInfo(state, actor).template.range ?? 0;
-  const spots = [{ x: actor.x, y: actor.y, steps: 0 }, ...reachable(state, "move", actor, Infinity)];
+  const weapon2 = weaponInfo(state, actor);
+  const alternateReach = switchableWeapons(state, actor).map((itemId) => state.equipment[state.items[itemId]?.templateId]?.range ?? 0);
+  const skillReach = Object.values(state.skills ?? {}).filter((skill2) => skill2 && !isPassiveSkill(skill2) && skill2.target !== "self" && skill2.damage != null && (actor.skills ?? []).includes(skill2.id)).map((skill2) => skill2.range ?? 0);
+  const range3 = Math.max(weapon2.template?.range ?? 0, ...alternateReach, ...skillReach);
+  const weaponCanFire = !weapon2.ammo || weapon2.ammoCount > 0 || weapon2.infiniteAmmo;
+  const hasAlternative = alternateReach.length > 0 || skillReach.length > 0;
+  const spots = [{ x: actor.x, y: actor.y, steps: 0, path: [] }, ...reachable(state, "move", actor, Infinity)];
   const clearAttackCell = (probe) => {
     const u = { ...actor, x: probe.x, y: probe.y, ap: Math.max(1, actor.ap), used: { ...actor.used, attack: 0 } };
     const s = { ...state, units: { ...state.units, [actor.id]: u } };
@@ -10990,12 +11189,12 @@ function approach(state, actor, enemies, suppress = false) {
     return enemies.some((target2) => {
       const d = distance3D(s, u, target2);
       if (suppress) return d <= 1 && clearSight2(target2);
-      if (d > range2 + 1) return false;
+      if (d > range3 + 1) return false;
       const attack = preview(s, { type: "attack", targetId: target2.id, x: target2.x, y: target2.y }, { actingUnit: u });
-      return attack.ok || attack.error === "\u5F39\u4ED3\u5DF2\u7A7A\uFF0C\u8BF7\u88C5\u586B" && d <= range2 && clearSight2(target2);
+      return attack.ok || ["\u5F39\u4ED3\u5DF2\u7A7A\uFF0C\u8BF7\u88C5\u586B", "\u5F39\u836F\u5DF2\u8017\u5C3D"].includes(attack.error) && d <= range3 && clearSight2(target2) && (weaponCanFire || hasAlternative);
     });
   };
-  const pathToAttack = spots.find(clearAttackCell);
+  const pathToAttack = spots.filter(clearAttackCell).sort((a, b) => a.steps - b.steps || a.y - b.y || a.x - b.x)[0];
   if (pathToAttack?.steps > 0) return pathToAttack.path;
   if (pathToAttack?.steps === 0) return [];
   let best, bestValue = Infinity;
@@ -11011,25 +11210,24 @@ function approach(state, actor, enemies, suppress = false) {
 function zoneOperationScore(state, zone, unit) {
   const zoneTeam = zone.team ?? state.units?.[zone.sourceId]?.team ?? null;
   const hostile = zoneTeam ? zoneTeam !== unit.team : false;
-  const text8 = (rule2) => typeof rule2.filter === "string" && /target\\.team\\s*!=\\s*source\\.team/.test(rule2.filter);
-  const walk = (program2, multiplier = 1) => (program2 ?? []).reduce((score, op) => {
+  const walk = (program2, seen = /* @__PURE__ */ new Set()) => (program2 ?? []).reduce((score, op) => {
     let value = 0;
-    if (op.op === "damage") value = -26;
-    else if (op.op === "resource" && ["sub", "sub_max"].includes(op.mode) && op.pool === "hp") value = -26;
+    if (op.op === "damage" || op.op === "resource" && ["sub", "sub_max"].includes(op.mode) && op.pool === "hp") value = -26;
     else if (op.op === "heal") value = 14;
     else if (op.op === "apply_status") {
       const category = getStatusTemplate(state, op.statusId)?.category;
-      value = category === "control" ? -24 : ["dot", "debuff"].includes(category) ? -16 : ["buff", "hot", "shield"].includes(category) ? 12 : 0;
+      const key5 = op.statusId;
+      if (!seen.has(key5)) {
+        seen.add(key5);
+        value = ["control", "dot", "debuff"].includes(category) ? hostile ? category === "control" ? -24 : -16 : 0 : ["buff", "hot", "shield"].includes(category) ? hostile ? 0 : 12 : 0;
+      }
     }
-    if (op.op === "if") value += walk(op.then, multiplier) + walk(op.else, multiplier);
-    if (op.op === "for_each") value += walk(op.body, multiplier);
-    if (op.op === "check") value += walk(op.onPass, multiplier) + walk(op.onFail, multiplier);
-    return score + value * multiplier;
+    if (op.op === "if") value += walk(op.then, seen) + walk(op.else, seen);
+    if (op.op === "for_each") value += walk(op.body, seen);
+    if (op.op === "check") value += walk(op.onPass, seen) + walk(op.onFail, seen);
+    return score + value;
   }, 0);
-  return (zone.rules ?? []).reduce((score, rule2) => {
-    const value = walk(rule2.program);
-    return score + (hostile || !text8(rule2) ? value : Math.max(0, value));
-  }, 0) + (zone.mods ?? []).reduce((score, mod2) => {
+  return (zone.rules ?? []).reduce((score, rule2) => score + walk(rule2.program), 0) + (zone.mods ?? []).reduce((score, mod2) => {
     if (mod2.locks?.length) return score + (hostile ? -24 : 12);
     const flat = typeof mod2.flat === "number" ? mod2.flat : 0;
     const mult = typeof mod2.mult === "number" ? mod2.mult : 1;
@@ -11094,16 +11292,30 @@ function chooseAction(state, actor = currentUnit(state)) {
     return { ...END };
   }
   const visible = enemies.filter((u) => visibleUnit(state, actor, u));
-  const objectives = visible.length ? visible : enemies;
+  const taunt = resolveTauntState(state, actor);
+  const objectives = taunt.mandatoryTaunterIds.size ? taunt.liveVisibleTaunters.filter((unit) => taunt.mandatoryTaunterIds.has(unit.id)) : taunt.liveVisibleTaunters.length ? taunt.liveVisibleTaunters : visible.length ? visible : enemies;
   let best = { action: END, score: 0.6 };
   const attackChoices = [];
   function consider(choice) {
     if (choice.action.type === "attack" || choice.action.type === "skill" && actionSkill(state, actor, choice.action.skillId)?.slot === "attack") {
       attackChoices.push(choice);
     }
+    if (taunt.mandatoryTaunterIds.size && ["attack", "skill", "push", "trip", "grapple", "disarm", "suppress"].includes(choice.action.type) && choice.plan?.ok) {
+      const coversTaunter = (choice.plan.targets ?? []).some((target2) => taunt.mandatoryTaunterIds.has(target2.recipientId ?? target2.id));
+      if (coversTaunter) choice.score += 35;
+    }
     if (choice.score > best.score + 1e-8) best = choice;
   }
   for (const choice of aimedOptions(state, actor)) consider(choice);
+  for (const weaponId of switchableWeapons(state, actor)) {
+    const action = { type: "switch_weapon", itemId: weaponId };
+    const switched = plan(action);
+    if (!switched.ok) continue;
+    const nextActor = { ...actor, mainHand: weaponId, weapon: weaponId, ap: Math.max(0, actor.ap - (switched.ap ?? 0)), used: { ...actor.used, ...switched.slot ? { [switched.slot]: (actor.used[switched.slot] ?? 0) + 1 } : {} } };
+    const shadow = { ...state, units: { ...state.units, [actor.id]: nextActor } };
+    const followup = Math.max(0, ...aimedOptions(shadow, nextActor).map((choice) => choice.score));
+    consider({ action, plan: switched, score: followup > 0 ? followup * 0.9 : 0 });
+  }
   const canReload = plan({ type: "reload" });
   if (canReload.ok) consider({ action: { type: "reload" }, score: canReload.ammo === 0 ? 7.5 : (canReload.capacity - canReload.ammo) * 0.5 });
   const plannedPath = approach(state, actor, objectives);
@@ -11113,12 +11325,15 @@ function chooseAction(state, actor = currentUnit(state)) {
   const ordinary = plan({ type: "move" });
   const riskyDestinations = new Set((ordinary.cells ?? []).filter((c) => c.opportunities?.length).map((c) => `${c.x},${c.y}`));
   const movements = [];
+  const lastDeparture = state.logs.findLast((entry2) => entry2.actor === actor.id && entry2.round === state.round && ["move", "sprint", "disengage"].includes(entry2.type) && entry2.detail?.from);
+  const recentDeparture = lastDeparture && `${lastDeparture.detail.from.x},${lastDeparture.detail.from.y}`;
   for (const type of ["move", "sprint", "disengage"]) {
     if (type === "disengage" && !riskyDestinations.size) continue;
     const options = type === "move" ? ordinary : plan({ type });
     if (!options.ok) continue;
     for (const cell of options.cells) {
       if (type === "disengage" && !riskyDestinations.has(`${cell.x},${cell.y}`)) continue;
+      if (recentDeparture === `${cell.x},${cell.y}` && !plannedPath.some((point4) => samePosition(point4, cell))) continue;
       const projectedDepth = plannedPath.findIndex((point4) => samePosition(point4, cell)) + 1;
       const distance2 = Math.min(...objectives.map((u) => dist(cell, u)));
       const progress = baseline - distance2;
@@ -11138,7 +11353,7 @@ function chooseAction(state, actor = currentUnit(state)) {
       movements.push({ type, cell, score, slot: options.slot, available: actor.ap - options.ap });
     }
   }
-  const evaluatedMoves = state.ruleset === "protocol" ? movements.sort((a, b) => b.score - a.score).slice(0, 3) : movements;
+  const evaluatedMoves = state.ruleset === "protocol" ? movements.sort((a, b) => b.score - a.score || a.cell.y - b.cell.y || a.cell.x - b.cell.x || a.type.localeCompare(b.type)) : movements;
   for (const { type, cell, slot: slot2, available, score: movementScore } of evaluatedMoves) {
     let score = movementScore;
     if (available > 0 && !actor.used.attack) {
@@ -11158,7 +11373,7 @@ function chooseAction(state, actor = currentUnit(state)) {
     consider({ action: { type, x: cell.x, y: cell.y }, score });
   }
   const bracing = plan({ type: "brace" });
-  if (bracing.ok && !aggregateModifiers(state, actor.id).stats.damageReduction?.flat && baseline <= 5) consider({ action: { type: "brace" }, score: bracing.coverId ? 2.5 : 1.4 });
+  if (bracing.ok && !aggregateModifiers(state, actor.id).stats.damageReduction?.flat && baseline <= 5) consider({ action: { type: "brace" }, score: bracing.coverId ? 1.2 : 0.7 });
   if (best.action.type === "end" && !actor.used.attack) {
     const positiveAttacks = attackChoices.filter((choice) => choice.score > 0);
     if (positiveAttacks.length) best = positiveAttacks.reduce((choice, current) => choice.score > current.score ? choice : current);
@@ -11219,6 +11434,14 @@ function unitView(state, unit) {
     if (plan.ok) actions.push(type);
   }
   const mb = movementBudget(state, unit);
+  const taunt = resolveTauntState(state, unit);
+  const visibleTaunterIds = taunt.liveVisibleTaunters.map((source) => source.id);
+  const mandatoryTargetIds = [...taunt.mandatoryTaunterIds].sort();
+  const tauntConstraint = {
+    mandatoryTargetIds,
+    visibleTaunterIds,
+    hint: mandatoryTargetIds.length ? `\u53D7\u5632\u8BBD\uFF1A\u654C\u5BF9\u884C\u52A8\u5FC5\u987B\u6307\u5B9A\u53EF\u8FBE\u5632\u8BBD\u6765\u6E90\uFF08${mandatoryTargetIds.join("\u3001")}\uFF09` : visibleTaunterIds.length ? `\u53EF\u89C1\u5632\u8BBD\u6765\u6E90\uFF1A${visibleTaunterIds.join("\u3001")}\uFF1B\u82E5\u53EF\u8FBE\uFF0C\u654C\u5BF9\u884C\u52A8\u5FC5\u987B\u8986\u76D6\u5176\u4E2D\u81F3\u5C11\u4E00\u540D` : "\u65E0\u5F53\u524D\u53EF\u89C1\u4E14\u53EF\u8FBE\u7684\u5632\u8BBD\u6765\u6E90"
+  };
   return {
     id: unit.id,
     name: unit.name,
@@ -11245,7 +11468,7 @@ function unitView(state, unit) {
     statuses: unit.statuses,
     moraleState: unit.moraleState ?? "steady",
     routed: unit.moraleState === "routed",
-    retreatTarget: unit.moraleState === "routed" ? state.grid.flatMap((row, y) => row.map((cell, x) => ({ x, y }))).filter((at3) => atBattleEdge(state, at3)).sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0] ?? null : null,
+    retreatTarget: unit.moraleState === "routed" ? state.grid.flatMap((row2, y) => row2.map((cell, x) => ({ x, y }))).filter((at3) => atBattleEdge(state, at3)).sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0] ?? null : null,
     mainHand: unit.mainHand ?? unit.weapon,
     offHand: unit.offHand,
     skills,
@@ -11254,6 +11477,7 @@ function unitView(state, unit) {
     equipment,
     inventory: unit.inventory ?? {},
     switchableWeapons: switchableWeapons(state, unit).map((id3) => ({ id: id3, name: state.equipment[state.items[id3]?.templateId]?.name ?? id3 })),
+    tauntConstraint,
     rangeHint: { attack: state.equipment[state.items[unit.mainHand ?? unit.weapon] ? state.items[unit.mainHand ?? unit.weapon].templateId : ""]?.range ?? 1.5 }
   };
 }
@@ -11275,7 +11499,7 @@ function battleAiPayload(state) {
     }
     actors.push(...[unit, ...linkedUnitsOf(state, unit.id).filter((member) => member.team === unit.team && usesExternalAI(state, member))].map((member) => unitView(state, member)));
   }
-  const grid = state.grid.map((row) => row.map((cell) => cell.kind === "wall" ? "#" : cell.kind === "slope" ? `^${cell.z ?? 0}` : cell.kind === "floor" ? String(cell.z ?? 0) : `${cell.kind}:${cell.z ?? 0}`).join(" "));
+  const grid = state.grid.map((row2) => row2.map((cell) => cell.kind === "wall" ? "#" : cell.kind === "slope" ? `^${cell.z ?? 0}` : cell.kind === "floor" ? String(cell.z ?? 0) : `${cell.kind}:${cell.z ?? 0}`).join(" "));
   const movement = {}, movementCarry = {};
   for (const unit of Object.values(state.units)) {
     if (unit.hp <= 0 || unit.fled) continue;
@@ -11432,9 +11656,10 @@ var commands = {
   },
   remove_status(s, c) {
     fields(c, ["type", "unitId", "statusId"]);
-    requireThat(getStatusTemplate(s, c.statusId), "statusId");
+    const template = getStatusTemplate(s, c.statusId);
     const unit = get2(s.units, c.unitId, "unitId");
-    const status = unit.statuses[c.statusId];
+    const slotKey = own14(unit.statuses, c.statusId) ? c.statusId : Object.keys(unit.statuses).find((key5) => unit.statuses[key5].id === c.statusId && unit.statuses[key5].templateId === template?.id);
+    const status = slotKey == null ? void 0 : unit.statuses[slotKey];
     requireThat(!status?.flags?.includes("undispellable"), "\u8BE5\u72B6\u6001\u4E0D\u53EF\u9A71\u6563");
     if (status) removeVMStatus(s, unit, status, "dispelled", unit);
   },
@@ -11657,6 +11882,16 @@ var flagModifiers = {
   concept_immune: "\u6982\u5FF5\u514D\u75AB"
 };
 var slotNames = { action: "\u52A8\u4F5C", move: "\u79FB\u52A8", attack: "\u653B\u51FB", cast: "\u65BD\u6CD5", reaction: "\u53CD\u5E94", fly: "\u98DE\u884C", teleport: "\u77AC\u79FB" };
+var ascensionNames = {
+  faint_element: "\u5FAE\u5F31\u8981\u7D20",
+  full_element: "\u5B8C\u6574\u8981\u7D20",
+  faint_authority: "\u5FAE\u5F31\u6743\u80FD",
+  full_authority: "\u5B8C\u6574\u6743\u80FD",
+  faint_law: "\u5FAE\u5F31\u6CD5\u5219",
+  full_law: "\u5B8C\u6574\u6CD5\u5219",
+  divine_seat: "\u795E\u4F4D",
+  divine_kingdom: "\u795E\u56FD"
+};
 var hookNames = {
   active: "\u4E3B\u52A8\u4F7F\u7528",
   before_action: "\u884C\u52A8\u524D",
@@ -11866,7 +12101,7 @@ function formatBattleReportText(report, unitNames = {}) {
           else {
             const verdict = detail.critical ? `\u5BF9${target2}\u6253\u51FA\u66B4\u51FB` : `\u51FB\u4E2D${target2}`;
             const grade = detail.automatic ? "\u81EA\u52A8\u547D\u4E2D" : checkGrade(true, detail.selected);
-            add(verdict + notes([grade, detail.rating?.name, detail.execution && "\u5904\u51B3\u52A0\u6210", dodgeNote].filter(Boolean)));
+            add(verdict + notes([grade, detail.rating?.name, detail.execution && "\u5904\u51B3\u52A0\u6210", (detail.incapacitated || detail.incapacitatedTarget) && "\u5931\u80FD\u4FDD\u5E95\u52C9\u5F3A", detail.tierIgnoreDodge && "\u5C42\u7EA7\u538B\u5236\u65E0\u89C6\u6B63\u95EA\u907F", dodgeNote].filter(Boolean)));
           }
           break;
         }
@@ -11914,8 +12149,18 @@ function formatBattleReportText(report, unitNames = {}) {
           const brace = events[i - 1];
           if (type === "status" && brace?.type === "brace" && brace.actor === detail.targetId && (detail.stacks ?? 1) === 1 && (!detail.durationType || detail.durationType === "battle_turns") && !detail.expireOn && !detail.amount && brace.detail?.turns === detail.remainingTurns && detail.mods?.length === 1 && detail.mods[0].stat === "damageReduction" && detail.vars?.reduction === brace.detail.reduction) break;
           const parts = statusNotes(detail, report.customElements);
-          if (type === "status_patch" && detail.stacks > 1) parts.unshift(`${detail.stacks} \u5C42`);
-          if (type === "status" && actor && detail.targetId && actor !== detail.targetId) parts.push(`\u6765\u6E90 ${name(event, actor)}`);
+          if (type === "status_patch" && detail.stacksRemoved != null) parts.unshift(`\u51CF\u5C11 ${detail.stacksRemoved} \u5C42${detail.stacks != null ? `\uFF0C\u5269\u4F59 ${detail.stacks} \u5C42` : ""}`);
+          else if (type === "status_patch" && detail.stacks > 1) parts.unshift(`${detail.stacks} \u5C42`);
+          if (detail.originClass && detail.originClass !== "other") {
+            const originNames = { physical: "\u7269\u7406", magic: "\u9B54\u6CD5", mental: "\u7CBE\u795E", environment: "\u73AF\u5883", mechanism: "\u673A\u5236" };
+            if (originNames[detail.originClass]) parts.unshift(`\u6765\u6E90\u7C7B\uFF1A${originNames[detail.originClass]}`);
+          }
+          if (Number.isFinite(detail.tier)) parts.push(`\u5C42\u7EA7 ${detail.tier}`);
+          if (detail.ascensionTier) parts.push(`\u4F4D\u683C ${ascensionNames[detail.ascensionTier] ?? detail.ascensionTier}`);
+          if (detail.guaranteedMiss || detail.flags?.includes("guaranteed_miss") || detail.mods?.some((mod2) => mod2.flags?.includes("guaranteed_miss"))) parts.push("\u7EDD\u5BF9\u95EA\u907F");
+          if (detail.incapacitated) parts.push("\u5931\u80FD");
+          const sourceId2 = detail.sourceId ?? actor;
+          if (["status", "status_patch"].includes(type) && sourceId2 && detail.targetId && sourceId2 !== detail.targetId) parts.push(`\u6765\u6E90 ${name(event, sourceId2)}`);
           add(replaceUnitNames(event, text8).replace(/ ×1$/, "") + notes(parts) + attributionText(detail));
           break;
         }
@@ -11935,7 +12180,14 @@ function formatBattleReportText(report, unitNames = {}) {
           if (detail.amount !== 0) {
             const origin = detail.statusId && actor && actor !== detail.targetId ? `\uFF08\u65BD\u52A0\u8005 ${name(event, actor)}\uFF09` : "";
             const damageTypeLabel = type === "damage" ? damageTypeSuffix(detail.damageType, text8, report.customElements) : "";
-            add(replaceUnitNames(event, text8) + damageTypeLabel + change2("HP", detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
+            const hitIndex = detail.hitIndex ?? detail.details?.hitIndex;
+            const totalHits = detail.totalHits ?? detail.hits ?? detail.details?.totalHits ?? detail.details?.hits;
+            const segment = Number.isFinite(totalHits) && totalHits > 1 && Number.isFinite(hitIndex) ? `\uFF08\u7B2C ${hitIndex}/${totalHits} \u6BB5\uFF09` : "";
+            const reactive = detail.reactive || detail.reactiveChain || detail.details?.reactive ? "\uFF08\u53CD\u5E94\u94FE\uFF09" : "";
+            const colossusScale = detail.colossusAreaScale ?? detail.details?.colossusAreaScale;
+            const shapeCoverage = detail.shapeCoverage ?? detail.details?.shapeCoverage;
+            const colossus = Number.isFinite(colossusScale) && colossusScale !== 1 ? `\uFF08\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${colossusScale}${shapeCoverage != null ? `\uFF0C\u8986\u76D6 ${shapeCoverage}` : ""}\uFF09` : "";
+            add(replaceUnitNames(event, text8) + segment + damageTypeLabel + colossus + reactive + change2("HP", detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
           }
           break;
         case "skill_cost":
@@ -11974,7 +12226,7 @@ function formatBattleReportText(report, unitNames = {}) {
     }
     if (!rows2.length) continue;
     lines.push("", `- \u56DE\u5408${roundLabel(round)}`);
-    for (const row of rows2) lines.push(`  - ${typeof row === "string" ? row : row.text + (row.parts.length ? `\uFF1A${row.parts.join("\uFF1B")}` : "")}`);
+    for (const row2 of rows2) lines.push(`  - ${typeof row2 === "string" ? row2 : row2.text + (row2.parts.length ? `\uFF1A${row2.parts.join("\uFF1B")}` : "")}`);
   }
   if (report.summons?.length) {
     lines.push("", "\u5728\u573A\u53EC\u5524\u7269\uFF08\u4EE5\u6C99\u76D8\u5B9E\u6D4B\u7ED3\u7B97\u4E3A\u51C6\uFF09\uFF1A");
@@ -12592,6 +12844,17 @@ var TEMPLATE = `<div class="ft-app" data-busy="false">
 // src/ui/narrate.js
 var DAMAGE_TYPES = Object.freeze(Object.fromEntries(BUILTIN_DAMAGE_TYPES.map((type) => [type, elementLabel(type)])));
 var STAT_NAMES = Object.freeze({ str: "\u529B\u91CF", agi: "\u654F\u6377", con: "\u4F53\u8D28", int: "\u667A\u529B", spi: "\u7CBE\u795E" });
+var ORIGIN_CLASS_NAMES = Object.freeze({ physical: "\u7269\u7406", magic: "\u9B54\u6CD5", mental: "\u7CBE\u795E", environment: "\u73AF\u5883", mechanism: "\u673A\u5236", other: "\u5176\u4ED6" });
+var ASCENSION_TIER_NAMES = Object.freeze({
+  faint_element: "\u5FAE\u5F31\u8981\u7D20",
+  full_element: "\u5B8C\u6574\u8981\u7D20",
+  faint_authority: "\u5FAE\u5F31\u6743\u80FD",
+  full_authority: "\u5B8C\u6574\u6743\u80FD",
+  faint_law: "\u5FAE\u5F31\u6CD5\u5219",
+  full_law: "\u5B8C\u6574\u6CD5\u5219",
+  divine_seat: "\u795E\u4F4D",
+  divine_kingdom: "\u795E\u56FD"
+});
 var MANEUVERS = { grapple: "\u64D2\u62B1", disarm: "\u7F34\u68B0", trip: "\u7ECA\u6454", push: "\u63A8\u649E" };
 var INTENT_NAMES = { normal: "\u5E38\u89C4", function: "\u673A\u80FD\u9650\u5236", core: "\u6838\u5FC3\u8981\u5BB3", kill: "\u62B9\u6740", concept: "\u6982\u5FF5\u7834\u788E" };
 var sign = (n) => n > 0 ? `+${n}` : `${n}`;
@@ -12608,8 +12871,8 @@ function nameOf(state, id3) {
   }
   return table3(state?.covers, id3)?.name ?? table3(state?.interactives, id3)?.name ?? String(id3);
 }
-function statusInfo(state, id3) {
-  return getStatusTemplate(state, id3) ?? { name: id3 };
+function statusInfo(state, id3, templateId) {
+  return getStatusTemplate(state, templateId ?? id3) ?? getStatusTemplate(state, id3) ?? { name: templateId ?? id3 };
 }
 function diceMode(dice4, kept, { advantages = 0, disadvantages = 0, bonusDice = 0 } = {}) {
   if (!Array.isArray(dice4) || dice4.length <= 1) return "normal";
@@ -12635,17 +12898,23 @@ function rollEntry(state, log) {
   const attacker = nameOf(state, log.actor), target2 = nameOf(state, d.targetId);
   const kept = d.selected ?? d.dice?.[0];
   const mode = diceMode(d.dice, kept, d);
-  const verdict = d.critical ? "\u66B4\u51FB" : d.hit ? "\u547D\u4E2D" : "\u672A\u547D\u4E2D";
+  const guaranteedMiss = Boolean(d.guaranteedMiss);
+  const incap = Boolean(d.incapacitatedTarget || d.isIncapacitated);
+  const verdict = guaranteedMiss ? "\u7EDD\u5BF9\u95EA\u907F" : d.critical ? "\u66B4\u51FB" : d.hit ? "\u547D\u4E2D" : "\u672A\u547D\u4E2D";
   const tone = d.critical ? "crit" : d.hit ? "hit" : "miss";
   const lines = [describeDice(d.dice, kept, mode)];
+  if (guaranteedMiss) lines.push("\u89E6\u53D1\u7EDD\u5BF9\u95EA\u907F\uFF1A\u5F3A\u5236\u5931\u624B");
   const atk = d.attackAccuracy ?? d.accuracy + (d.dodgeBonus ?? 0);
-  const ignored = d.ignoreDodge && d.rawDodgeBonus;
+  const ignored = (d.ignoreDodge || d.tierIgnoreDodge || incap) && d.rawDodgeBonus;
   if (Number.isFinite(d.accuracy)) {
     const summary = d.dodgeBonus ? `\u653B\u65B9\u547D\u4E2D ${sign(atk)} \u2212 \u5B88\u65B9\u95EA\u907F ${sign(d.dodgeBonus)} = \u51C0\u4FEE\u6B63 ${sign(d.accuracy)}` : `\u547D\u4E2D\u4FEE\u6B63 ${sign(d.accuracy)}${ignored ? `\uFF08\u65E0\u89C6\u5B88\u65B9\u95EA\u907F ${sign(d.rawDodgeBonus)}\uFF09` : ""}`;
     lines.push(`${summary}\uFF0C\u5408\u8BA1 ${d.total}`);
   }
   const factors = [];
+  if (d.tierAdvantage > 0) factors.push("\u5C42\u7EA7\u4F18\u52BF\uFF082d20\u53D6\u9AD8\uFF09");
+  else if (d.tierAdvantage < 0) factors.push("\u5C42\u7EA7\u52A3\u52BF\uFF082d20\u53D6\u4F4E\uFF09");
   if (d.distanceTier?.name && Number.isFinite(d.distance)) factors.push(`\u8DDD\u79BB ${num2(d.distance)} \u683C\uFF08${d.distanceTier.name}\uFF09`);
+  if (d.sprintingTarget) factors.push("\u5B88\u65B9\u75BE\u8DD1\uFF1A\u8DDD\u79BB\u4FEE\u6B63 \xD71.5");
   if (d.highGround) factors.push(d.highGround > 0 ? `\u5C45\u9AD8\u4E34\u4E0B ${sign(d.highGround)}` : `\u4EF0\u653B ${sign(d.highGround)}`);
   if (d.cover) factors.push(`\u88AB${d.coverId ? nameOf(state, d.coverId) : "\u63A9\u4F53"}\u906E\u6321 \u2212${d.cover}`);
   if (d.flanked) factors.push("\u5939\u51FB +2");
@@ -12655,13 +12924,17 @@ function rollEntry(state, log) {
     if (value) factors.push(`${label} ${sign(value)}`);
   }
   if (d.dodgeBonus) factors.push(`\u5B88\u65B9\u95EA\u907F ${d.dodgeBonus > 0 ? `\u2212${d.dodgeBonus}` : sign(-d.dodgeBonus)}`);
+  if (d.tierIgnoreDodge) factors.push("\u5C42\u7EA7\u538B\u5236\uFF1A\u65E0\u89C6\u6B63\u95EA\u907F");
+  if (incap) factors.push("\u5931\u80FD\u76EE\u6807\uFF1A\u65E0\u89C6\u6B63\u95EA\u907F \xB7 \u4FDD\u5E95\u52C9\u5F3A(0.8\xD7)");
   if (ignored) factors.push(`\u65E0\u89C6\u95EA\u907F\uFF08\u539F ${sign(d.rawDodgeBonus)}\uFF09`);
   if (d.execution) factors.push("\u5904\u51B3\u514D\u95EA\u907F");
+  if (d.guaranteedMissArmed && !guaranteedMiss) factors.push("\u7EDD\u5BF9\u95EA\u907F\u5DF2\u5C31\u7EEA");
+  if (d.ascensionTier && ASCENSION_TIER_NAMES[d.ascensionTier]) factors.push(`\u4F4D\u683C\uFF1A${ASCENSION_TIER_NAMES[d.ascensionTier]}`);
   if (factors.length) lines.push(`\u4FEE\u6B63\u6765\u6E90\uFF1A${factors.join("\uFF0C")}`);
-  if (kept === 1) lines.push(d.hit ? "\u5929\u7136 1\uFF1A\u672C\u6B21\u4ECD\u547D\u4E2D" : "\u5929\u7136 1\uFF1A\u5931\u624B");
+  if (kept === 1) lines.push(d.hit ? incap ? "\u5929\u7136 1\uFF1A\u5931\u80FD\u76EE\u6807\u4FDD\u5E95\u300C\u52C9\u5F3A\u300D\uFF080.8\xD7\uFF09\u547D\u4E2D" : "\u5929\u7136 1\uFF1A\u672C\u6B21\u4ECD\u547D\u4E2D" : "\u5929\u7136 1\uFF1A\u5931\u624B");
   else if (kept === 20) lines.push("\u5929\u7136 20\uFF1A\u5FC5\u5B9A\u66B4\u51FB");
   const rl = ratingLine(d.total, d.rating);
-  if (rl && kept !== 1) lines.push(rl);
+  if (rl && (kept !== 1 || d.hit && incap)) lines.push(rl);
   if (d.intent && d.intent.required === false && d.intent.name && d.intent.name !== "\u5E38\u89C4") lines.push(`\u610F\u56FE\uFF1A${d.intent.name}`);
   return {
     tone,
@@ -12678,7 +12951,7 @@ function rollEntry(state, log) {
       modifier: d.accuracy ?? 0,
       modifierLabel: d.dodgeBonus ? `\u51C0\u4FEE\u6B63\uFF08\u653B${sign(atk)} / \u95EA${sign(d.dodgeBonus)}\uFF09` : "\u547D\u4E2D\u4FEE\u6B63",
       total: d.total,
-      verdict: d.critical ? `\u66B4\u51FB\uFF01${d.rating?.name ? `\u300C${d.rating.name}\u300D` : ""}` : d.hit ? `\u547D\u4E2D\u300C${d.rating?.name ?? "\u6709\u6548"}\u300D` : kept === 1 ? "\u5929\u7136 1 \xB7 \u5931\u624B" : "\u672A\u547D\u4E2D",
+      verdict: guaranteedMiss ? "\u7EDD\u5BF9\u95EA\u907F \xB7 \u5931\u624B" : d.critical ? `\u66B4\u51FB\uFF01${d.rating?.name ? `\u300C${d.rating.name}\u300D` : ""}` : d.hit ? `\u547D\u4E2D\u300C${d.rating?.name ?? "\u6709\u6548"}\u300D` : kept === 1 ? "\u5929\u7136 1 \xB7 \u5931\u624B" : "\u672A\u547D\u4E2D",
       tone,
       note: d.rating?.multiplier && d.hit ? `\u4F24\u5BB3 \xD7${d.rating.multiplier}` : null
     }
@@ -12686,9 +12959,15 @@ function rollEntry(state, log) {
 }
 function damageEntry(state, log) {
   const d = log.detail ?? {};
+  const pick = (k) => d[k] ?? d.details?.[k];
   const target2 = nameOf(state, d.targetId);
   const damageType2 = d.damageType ?? d.type;
   const typeLabel = damageType2 ? elementLabel(damageType2, state?.customElements) : null;
+  const hitIndex = pick("hitIndex"), totalHits = pick("totalHits") ?? pick("hits");
+  const hitTag = Number.isFinite(totalHits) && totalHits > 1 && Number.isFinite(hitIndex) ? `[\u7B2C ${hitIndex}/${totalHits} \u6BB5]` : null;
+  const colossusScale = pick("colossusAreaScale"), shapeCov = pick("shapeCoverage");
+  const isReactive = Boolean(pick("reactive") || pick("reactiveChain"));
+  const ascensionTier2 = pick("ascensionTier");
   const lines = [];
   const dice4 = d.dice;
   if (dice4 && typeof dice4 === "object") {
@@ -12701,6 +12980,7 @@ function damageEntry(state, log) {
   if (d.attackMultiplier && d.attackMultiplier !== 1) mults.push(`\u653B\u51FB\u52A0\u6210 \xD7${num2(d.attackMultiplier)}`);
   if (d.multiplier && d.multiplier !== 1) mults.push(`\u589E\u4F24 \xD7${num2(d.multiplier)}`);
   if (d.stanceScale && d.stanceScale !== 1) mults.push(`\u67B6\u52BF \xD7${d.stanceScale}`);
+  if (Number.isFinite(colossusScale) && colossusScale !== 1) mults.push(`\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${num2(colossusScale)}${shapeCov != null ? `\uFF08\u8986\u76D6 ${shapeCov}\uFF09` : ""}`);
   if (d.shatter) mults.push(`\u788E\u51B0 +${pct(d.shatter)}`);
   if (d.vulnerability) mults.push(`\u6613\u4F24 +${pct(d.vulnerability)}`);
   if (d.reduction) mults.push(`\u51CF\u4F24 \u2212${pct(d.reduction)}`);
@@ -12708,13 +12988,32 @@ function damageEntry(state, log) {
   if (d.armorMultiplier && d.armorMultiplier < 0.995) mults.push(`\u62A4\u7532 \u2212${pct(1 - d.armorMultiplier)}`);
   if (mults.length) lines.push(`\u500D\u7387\uFF1A${mults.join("\uFF0C")}`);
   if (typeLabel) lines.unshift(`\u4F24\u5BB3\u7C7B\u578B\uFF1A${typeLabel}`);
+  if (hitTag) lines.unshift(`\u591A\u6BB5\u8FDE\u51FB\uFF1A${hitTag}`);
+  else if (Number.isFinite(totalHits) && totalHits > 1) lines.unshift(`\u591A\u6BB5\u8FDE\u51FB\uFF1A\u5171 ${totalHits} \u6BB5`);
   if (d.resistance || d.vulnerability || d.immunity) {
     const defenses = [d.immunity ? "\u514D\u75AB" : "", d.resistance ? `\u6297\u6027 \u2212${pct(d.resistance)}` : "", d.vulnerability ? `\u6613\u4F24 +${pct(d.vulnerability)}` : ""].filter(Boolean);
     if (defenses.length) lines.push(`\u76EE\u6807\u9632\u62A4\uFF1A${defenses.join("\uFF0C")}`);
   }
   if (d.absorbed) lines.push(`\u62A4\u76FE\u5438\u6536 ${d.absorbed} \u70B9`);
+  if (isReactive) lines.push("\u53CD\u5E94\u94FE\u4F24\u5BB3\uFF08\u7981\u6B62\u4E8C\u6B21\u94FE\u5F0F\u89E6\u53D1\uFF09");
+  if (ascensionTier2 && ASCENSION_TIER_NAMES[ascensionTier2]) lines.push(`\u4F4D\u683C\uFF1A${ASCENSION_TIER_NAMES[ascensionTier2]}`);
   if (Number.isFinite(d.hpBefore)) lines.push(`\u751F\u547D ${proseNumber(d.hpBefore)} \u2192 ${proseNumber(d.hpAfter)}`);
-  return { tone: "damage", icon: "\u{1FA78}", title: log.text, lines, targetId: d.targetId, amount: d.amount ?? 0, damageType: damageType2, damageTypeLabel: typeLabel };
+  const rawTitle = log.text ?? "";
+  const title = hitTag && !rawTitle.includes(hitTag) ? `${hitTag} ${rawTitle}`.trim() : rawTitle;
+  return {
+    tone: "damage",
+    icon: "\u{1FA78}",
+    title,
+    lines,
+    targetId: d.targetId,
+    amount: d.amount ?? 0,
+    damageType: damageType2,
+    damageTypeLabel: typeLabel,
+    hitIndex,
+    totalHits,
+    reactive: isReactive,
+    colossusAreaScale: colossusScale
+  };
 }
 function saveCheck(state, who, c) {
   const stat3 = STAT_NAMES[c.saveStat] ?? c.saveStat;
@@ -12861,11 +13160,19 @@ function narrate(log, state) {
       return out({ tone: "heal", icon: "\u{1F49A}", amount: d.amount ?? 0, lines });
     }
     case "status": {
-      const s = statusInfo(state, d.statusId);
+      const s = statusInfo(state, d.statusId, d.templateId);
+      const originLabel = d.originClass && d.originClass !== "other" && ORIGIN_CLASS_NAMES[d.originClass] ? `[${ORIGIN_CLASS_NAMES[d.originClass]}]` : null;
+      const sourceLabel = d.sourceId ? `\u6765\u6E90\uFF1A${nameOf(state, d.sourceId)}` : null;
+      const ascensionLabel = d.ascensionTier && ASCENSION_TIER_NAMES[d.ascensionTier] ? `\u4F4D\u683C\uFF1A${ASCENSION_TIER_NAMES[d.ascensionTier]}` : null;
+      const stackNotice = d.stacksRemoved != null ? `\u51CF\u5C11 ${d.stacksRemoved} \u5C42${d.stacks != null ? `\uFF0C\u5269\u4F59 ${d.stacks} \u5C42` : ""}` : null;
       return out({
         tone: "status",
         icon: s.icon ?? "\u25C6",
         lines: [
+          originLabel,
+          sourceLabel,
+          ascensionLabel,
+          stackNotice,
           s.description,
           d.durationType === "persistent" ? "\u8DE8\u6218\u6597\u6301\u7EED" : d.durationType === "until_removed" ? "\u6301\u7EED\u81F3\u89E3\u9664" : Number.isInteger(d.remainingTurns) ? `\u6301\u7EED ${d.remainingTurns} \u56DE\u5408` : null,
           Number.isFinite(d.amount) ? `\u62A4\u76FE ${d.amount} \u70B9` : null
@@ -12875,8 +13182,23 @@ function narrate(log, state) {
     }
     case "expire":
       return out({ icon: "\u231B", quiet: true });
-    case "status_patch":
-      return out({ icon: "\u270E", quiet: true });
+    case "status_patch": {
+      const s = statusInfo(state, d.statusId, d.templateId);
+      const originLabel = d.originClass && d.originClass !== "other" && ORIGIN_CLASS_NAMES[d.originClass] ? `[${ORIGIN_CLASS_NAMES[d.originClass]}]` : null;
+      const sourceLabel = d.sourceId ? `\u6765\u6E90\uFF1A${nameOf(state, d.sourceId)}` : null;
+      const rem = d.stacks ?? d.remainingStacks ?? d.afterStacks;
+      const stackLine = d.stacksRemoved != null ? `\u51CF\u5C11 ${d.stacksRemoved} \u5C42${rem != null ? `\uFF0C\u5269\u4F59 ${rem} \u5C42` : ""}` : null;
+      const lines = [originLabel, sourceLabel, stackLine].filter(Boolean);
+      return out({
+        tone: d.stacksRemoved != null ? "status" : "info",
+        icon: "\u270E",
+        quiet: d.stacksRemoved == null,
+        title: log.text || (stackLine ? `${nameOf(state, d.targetId)} \u7684\u300C${s.name}\u300D${stackLine}` : ""),
+        lines,
+        statusName: s.name,
+        stacksRemoved: d.stacksRemoved
+      });
+    }
     case "shield":
       return out({ tone: "heal", icon: "\u{1F6E1}\uFE0F", lines: d.remaining ? [`\u62A4\u76FE\u5269\u4F59 ${d.remaining}`] : [] });
     case "shield_break":
@@ -12980,8 +13302,13 @@ function narrate(log, state) {
       return out({ tone: "status", icon: "\u{1F331}" });
     case "deathrattle":
       return out({ tone: "crit", icon: "\u{1F480}" });
-    case "skill_cost":
-      return out({ icon: "\u{1FA78}", quiet: true });
+    case "skill_cost": {
+      const extraMp = d.aoeExtraMp ?? d.aoeExtraMpCost ?? 0;
+      const extraSp = d.aoeExtraSp ?? d.aoeExtraSpCost ?? 0;
+      const extraParts = [extraMp > 0 ? `+${extraMp} MP` : "", extraSp > 0 ? `+${extraSp} SP` : ""].filter(Boolean);
+      const lines = extraParts.length ? [`\u8DE8\u5EA6\u9644\u52A0\u6D88\u8017 ${extraParts.join(" / ")}${d.aoeDeltaP != null ? `\uFF08\u0394P=${num2(d.aoeDeltaP)}\uFF09` : ""}`] : [];
+      return out({ icon: "\u{1FA78}", quiet: !extraParts.length, lines });
+    }
     case "item":
       return out({ tone: "status", icon: "\u{1F9EA}", lines: Number.isFinite(d.remaining) ? [`\u5269\u4F59 ${d.remaining} \u6B21`] : [] });
     case "outcome":
@@ -13119,8 +13446,21 @@ var has2 = (table4, id3) => table4 && id3 != null && Object.hasOwn(table4, id3);
 var get3 = (table4, id3) => has2(table4, id3) ? table4[id3] : void 0;
 var values4 = (table4) => Object.values(table4 ?? {});
 var key4 = (x, y) => `${x},${y}`;
-var statusText = (s) => `${STATUS_ICON[s.category] ?? "\u25C6"} ${s.name ?? s.id}${s.stacks > 1 ? ` \xD7${s.stacks}` : ""}`;
-var duration = (s) => Number.isInteger(s.remainingTurns) ? `\u5269 ${s.remainingTurns} \u56DE\u5408` : s.durationType === "persistent" ? "\u5E38\u9A7B" : "";
+var hasTauntFlag = (state, s) => {
+  if (!s) return false;
+  const tpl = get3(state?.statusTemplates, s.templateId ?? s.id);
+  const mods = [...s.mods ?? [], ...tpl?.mods ?? []];
+  return mods.some((m) => Array.isArray(m?.flags) && m.flags.includes("taunted"));
+};
+var tauntStatusesOf = (state, unit) => values4(unit?.statuses).filter((s) => hasTauntFlag(state, s));
+var sourceUnitName = (state, sourceId2) => get3(state?.units, sourceId2)?.name ?? sourceId2 ?? "";
+var liveTaunterIdsOf = (state, unit) => [...new Set(tauntStatusesOf(state, unit).map((s) => s.sourceId).filter((id3) => {
+  const src = get3(state?.units, id3);
+  return src ? src.hp > 0 && !src.fled : Boolean(id3);
+}))];
+var HOSTILE_ACTIONS = /* @__PURE__ */ new Set(["attack", "skill", "suppress", "grapple", "disarm", "trip", "push", "shield_bash", "interact"]);
+var statusText = (s, state) => `${hasTauntFlag(state, s) ? "\u2691" : STATUS_ICON[s.category] ?? "\u25C6"} ${s.name ?? s.templateId ?? s.id}${s.stacks > 1 ? ` \xD7${s.stacks}` : ""}`;
+var duration = (s) => Number.isInteger(s.remainingTurns) ? `\u5269 ${s.remainingTurns} \u56DE\u5408` : s.durationType === "persistent" ? "\u5E38\u9A7B" : s.durationType === "until_removed" ? "\u6301\u7EED\u81F3\u89E3\u9664" : "";
 var terrainLabel = (t) => t.kind === "wall" ? "\u5899\u4F53\uFF0C\u6321\u4F4F\u79FB\u52A8\u548C\u89C6\u7EBF" : t.kind === "slope" ? "\u5761\u9053" : t.z > 0 ? `\u9AD8\u53F0\uFF08\u9AD8 ${t.z}\uFF09` : t.z < 0 ? `\u4F4E\u5730\uFF08${t.z}\uFF09` : "\u5E73\u5730";
 var typedDefenseText = (unit, customElements) => {
   const rows2 = [...unit.mods ?? [], ...Object.values(unit.statuses ?? {}).flatMap((status) => status.mods ?? [])];
@@ -13135,7 +13475,7 @@ var typedDefenseText = (unit, customElements) => {
     else current.resistance += Math.abs(value);
     byType.set(mod2.damageType, current);
   }
-  return [...byType].map(([type, row]) => `${elementLabel(type, customElements)} ${row.immunity ? "\u514D\u75AB" : row.vulnerability ? `\u6613\u4F24 +${pct2(row.vulnerability)}` : `\u6297\u6027 ${pct2(row.resistance)}`}`);
+  return [...byType].map(([type, row2]) => `${elementLabel(type, customElements)} ${row2.immunity ? "\u514D\u75AB" : row2.vulnerability ? `\u6613\u4F24 +${pct2(row2.vulnerability)}` : `\u6297\u6027 ${pct2(row2.resistance)}`}`);
 };
 function createRenderer(root2, portraitFor = () => []) {
   const doc = root2.ownerDocument;
@@ -13178,10 +13518,13 @@ function createRenderer(root2, portraitFor = () => []) {
     node.append(head, el2("span", "axis-unit-name", name));
     return { node, head };
   }
-  function unitToken(state, unit, z, chosen, isActive) {
+  function unitToken(state, unit, z, chosen, isActive, taunterSet) {
     const { node, head } = token(unit.name, Array.from(unit.name)[0] ?? "?", z, isActive ? "is-active" : "", unit.team);
     node.dataset.unitId = unit.id;
     node.setAttribute("aria-pressed", String(chosen));
+    const taunts = tauntStatusesOf(state, unit);
+    if (taunts.length) node.dataset.taunted = "true";
+    if (taunterSet?.has(unit.id)) node.dataset.taunterTarget = "true";
     const portraits = portraitFor(unit.id);
     if (portraits.length) {
       const image = el2("img", "axis-unit-portrait");
@@ -13211,9 +13554,11 @@ function createRenderer(root2, portraitFor = () => []) {
     node.append(bars);
     const marks = values4(unit.statuses);
     if (marks.length) {
-      const mark = marks.length > 1 ? `\u25C6${marks.length}` : marks[0].id === "downed" ? `\u{1F198}${marks[0].remainingTurns}` : marks[0].id === "overwatch" ? "\u2316" : marks[0].id === "dipped" ? "\u2726" : STATUS_ICON[marks[0].category] ?? "\u25C6";
+      const firstId = marks[0].templateId ?? marks[0].id;
+      const isTaunt = hasTauntFlag(state, marks[0]);
+      const mark = marks.length > 1 ? `\u25C6${marks.length}` : firstId === "downed" ? `\u{1F198}${marks[0].remainingTurns}` : firstId === "overwatch" ? "\u2316" : firstId === "dipped" ? "\u2726" : isTaunt ? "\u2691" : STATUS_ICON[marks[0].category] ?? "\u25C6";
       const badge = el2("span", "token-statuses", mark);
-      badge.dataset.statusId = marks[0].id;
+      badge.dataset.statusId = firstId;
       node.append(badge);
     }
     return node;
@@ -13248,12 +13593,14 @@ function createRenderer(root2, portraitFor = () => []) {
     }
     return map;
   }
-  function renderBoard(state, { selected: selected2, action, hover, preview: preview2, current, askLocked, askCells, entityChoices }) {
+  function renderBoard(state, { selected: selected2, action, hover, preview: preview2, current, askLocked, askCells, entityChoices, taunterSet, actionTaunterSet }) {
     initBoard(state);
     const moving = ["move", "sprint", "disengage", "jump"].includes(action?.type);
     const unitsAt2 = group(values4(state.units).filter((u) => u.hp > 0 && !u.fled));
     const bodiesAt = group(corpses(state)), coversAt = group(values4(state.covers)), itemsAt = group(values4(state.interactives));
-    const affected = new Set((!moving && preview2?.ok && preview2.cells || []).map((p) => key4(p.x, p.y)));
+    const tauntBlockedCells = !moving && preview2?.ok === false && preview2?.tauntBlocked && Array.isArray(preview2.cells) ? preview2.cells : [];
+    const isTauntBlockedAoe = tauntBlockedCells.length > 0;
+    const affected = new Set((!moving && (preview2?.ok ? preview2.cells : tauntBlockedCells) || []).map((p) => key4(p.x, p.y)));
     const reactions = preview2?.ok ? preview2.surfaceImpact?.reactions ?? [] : [];
     const reactionsAt = group(reactions.flatMap(({ label, cells: cells3 }) => cells3.map((cell) => ({ ...cell, label }))));
     const mediaAt = group(values4(state.zones).filter(isMedium).flatMap((zone) => mediaCells(state, zone).map((at3) => ({ ...at3, medium: zone.medium, name: zone.name }))));
@@ -13274,6 +13621,8 @@ function createRenderer(root2, portraitFor = () => []) {
       const entityOption = stack.some((u) => entityChoices?.eligible.has(u.id));
       const entitySelected = stack.some((u) => entityChoices?.selected.has(u.id));
       const answerable = askCells?.has(xy4) || entityOption;
+      const hasRequiredTaunter = stack.some((u) => actionTaunterSet?.has(u.id));
+      const isCovered = affected.has(xy4);
       cell.disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
       cell.className = [
         "tactical-cell",
@@ -13285,13 +13634,16 @@ function createRenderer(root2, portraitFor = () => []) {
         reach ? "is-reachable" : "",
         (action?.type === "interact" ? baseline.interact : baseline.attack).has(xy4) || item && baseline.interact.has(xy4) ? "is-in-range" : "",
         reach && (tile.kind === "slope" || tile.z !== originZ) ? "is-elevated-reach" : "",
-        affected.has(xy4) ? "axis-covered" : "",
+        isCovered ? "axis-covered" : "",
+        hasRequiredTaunter ? "is-taunt-required" : "",
         reactionNames.length ? "is-surface-impact" : "",
         path2.has(xy4) ? "is-path" : "",
         risks.has(xy4) ? "is-opportunity" : "",
         answerable ? "is-ask-option" : "",
         entitySelected ? "is-ask-selected" : ""
       ].filter(Boolean).join(" ");
+      if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = "2";
+      else delete cell.dataset.rangePattern;
       cell.dataset.terrainType = tile.kind;
       cell.dataset.terrainZ = tile.z;
       cell.dataset.terrainElev = tile.z < 0 ? "neg" : tile.z >= 2 ? "pos2" : "pos1";
@@ -13316,7 +13668,7 @@ function createRenderer(root2, portraitFor = () => []) {
       else cell.removeAttribute("aria-describedby");
       if (isHover) inspection = label;
       const bodies = bodiesAt.get(xy4) ?? [];
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id)]), media.map((zone) => [zone.medium, zone.name])]);
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map((zone) => [zone.medium, zone.name])]);
       if (slot2.signature === signature) continue;
       slot2.signature = signature;
       slot2.z.textContent = tile.kind !== "wall" && tile.z ? `z${sign2(tile.z)}` : "";
@@ -13330,7 +13682,7 @@ function createRenderer(root2, portraitFor = () => []) {
       slot2.units.dataset.stack = String(stack.length);
       slot2.units.replaceChildren(
         ...dead,
-        ...stack.map((u) => unitToken(state, u, tile.z, action ? action.targetId === u.id : selected2 === u.id, u.id === current?.id)),
+        ...stack.map((u) => unitToken(state, u, tile.z, action ? action.targetId === u.id : selected2 === u.id, u.id === current?.id, taunterSet)),
         ...[cover && featureToken(cover, tile.z, true), item && featureToken(item, tile.z, false)].filter(Boolean)
       );
       const marks = media.map((zone) => {
@@ -13372,7 +13724,15 @@ function createRenderer(root2, portraitFor = () => []) {
       chip.replaceChildren(el2("span", "chip-face", Array.from(u.name)[0]), el2("span", "", u.name.split(" \xB7 ")[0]));
       const count = linkedUnitsOf(state, id3).length;
       if (count) chip.append(el2("span", "ft-linked-count", `+${count}`));
-      chip.title = `${side(u.team)} ${u.name} \xB7 \u751F\u547D ${u.hp}/${u.maxHp}`;
+      const taunts = tauntStatusesOf(state, u);
+      if (taunts.length) {
+        chip.dataset.taunted = "true";
+        const srcNames = [...new Set(taunts.map((s) => sourceUnitName(state, s.sourceId)).filter(Boolean))].join("\u3001");
+        chip.title = `${side(u.team)} ${u.name} \xB7 \u751F\u547D ${u.hp}/${u.maxHp} \xB7 \u88AB\u3010${srcNames || "\u654C\u65B9"}\u3011\u5632\u8BBD`;
+      } else {
+        delete chip.dataset.taunted;
+        chip.title = `${side(u.team)} ${u.name} \xB7 \u751F\u547D ${u.hp}/${u.maxHp}`;
+      }
       chip.setAttribute("aria-current", String(id3 === current?.id));
       chip.setAttribute("aria-pressed", String(id3 === selected2));
       return chip;
@@ -13428,8 +13788,19 @@ function createRenderer(root2, portraitFor = () => []) {
     meta.append(crystals);
     if (u.moraleState && u.moraleState !== "steady") meta.append(el2("span", "ft-chip", `\u6218\u610F${moraleLabels[u.moraleState]}`));
     meta.append(el2("span", "ft-chip", `\u52A8\u4F5C${u.used?.action ? "\u5DF2\u7528" : "\u53EF\u7528"} \xB7 \u653B\u51FB${u.used?.attack ? "\u5DF2\u7528" : "\u53EF\u7528"}`));
+    if (u.sprinting === true) {
+      const sprintChip = el2("span", "ft-chip", "\u{1F3C3} \u75BE\u8DD1\u66B4\u9732\uFF08\u8DDD\u79BB\u4FEE\u6B63\xD71.5\uFF09");
+      sprintChip.dataset.statusId = "sprinting";
+      meta.append(sprintChip);
+    }
     for (const s of values4(u.statuses)) {
-      const chip = el2("span", "ft-chip", `${s.id === "downed" ? `\u{1F198}${s.remainingTurns}` : s.id === "overwatch" ? "\u2316" : s.id === "dipped" ? "\u2726" : ""}${statusText(s)}`);
+      const tplId = s.templateId ?? s.id;
+      const isTaunt = hasTauntFlag(state, s);
+      const sourceName2 = s.sourceId ? sourceUnitName(state, s.sourceId) : "";
+      const labelText = isTaunt ? `\u2691 ${s.name ?? tplId}${s.stacks > 1 ? ` \xD7${s.stacks}` : ""}${sourceName2 ? ` \u2190 ${sourceName2}` : ""}` : `${tplId === "downed" ? `\u{1F198}${s.remainingTurns}` : tplId === "overwatch" ? "\u2316" : tplId === "dipped" ? "\u2726" : ""}${statusText(s, state)}`;
+      const chip = el2("span", "ft-chip", labelText);
+      chip.dataset.statusId = tplId;
+      if (isTaunt) chip.dataset.taunt = "true";
       meta.append(chip);
     }
     node.replaceChildren(el2("span", "ft-actor-face", Array.from(u.name)[0]), name, bars, meta);
@@ -13485,7 +13856,10 @@ function createRenderer(root2, portraitFor = () => []) {
     const statusList = el2("ul", "ft-list");
     for (const s of values4(u.statuses)) {
       const li = el2("li");
-      li.append(el2("b", "", statusText(s)), document_text(` ${duration(s)}`));
+      const originText = s.originClass && s.originClass !== "other" && ORIGIN_CLASS_NAMES[s.originClass] ? ` [${ORIGIN_CLASS_NAMES[s.originClass]}]` : "";
+      const durText = duration(s);
+      const srcText = s.sourceId ? ` \xB7 \u6765\u6E90\uFF1A${sourceUnitName(state, s.sourceId)}` : "";
+      li.append(el2("b", "", statusText(s, state)), document_text(`${originText}${durText ? ` ${durText}` : ""}${srcText}`));
       if (s.description) li.append(el2("p", "", s.description));
       if (s.amount != null) li.append(el2("p", "", `\u5269\u4F59 ${s.amount} \u70B9`));
       statusList.append(li);
@@ -13540,22 +13914,22 @@ function createRenderer(root2, portraitFor = () => []) {
         out.push(el2("div", "ft-log-round", `\u7B2C ${round} \u56DE\u5408`));
       }
       if (e.quiet || !e.lines.length) {
-        const row2 = el2("div", `ft-log-entry${e.quiet ? " is-quiet" : ""}`);
-        row2.dataset.tone = e.tone;
+        const row3 = el2("div", `ft-log-entry${e.quiet ? " is-quiet" : ""}`);
+        row3.dataset.tone = e.tone;
         const t = el2("div", "ft-log-title");
         t.append(el2("span", "ft-log-icon", e.icon), el2("span", "", e.title));
-        row2.append(t);
-        out.push(row2);
+        row3.append(t);
+        out.push(row3);
         continue;
       }
-      const row = el2("details", "ft-log-entry");
-      row.dataset.tone = e.tone;
+      const row2 = el2("details", "ft-log-entry");
+      row2.dataset.tone = e.tone;
       const summary = el2("summary");
       summary.append(el2("span", "ft-log-icon", e.icon), el2("span", "", e.title));
       const ul = el2("ul");
       for (const line of e.lines) ul.append(el2("li", "", line));
-      row.append(summary, ul);
-      out.push(row);
+      row2.append(summary, ul);
+      out.push(row2);
     }
     node.replaceChildren(...out.length ? out : [el2("p", "muted", "\u6218\u6597\u8FD8\u6CA1\u5F00\u59CB\u3002")]);
     if (stick && node.parentElement) node.parentElement.scrollTop = node.parentElement.scrollHeight;
@@ -13563,7 +13937,7 @@ function createRenderer(root2, portraitFor = () => []) {
     logCount = state.logs.length;
     return grew;
   }
-  function renderPreview(state, action, hover, range2, p, actor) {
+  function renderPreview(state, action, hover, range3, p, actor) {
     const node = $("tactical-preview");
     const lines = [];
     const line = (text8, cls) => {
@@ -13577,18 +13951,33 @@ function createRenderer(root2, portraitFor = () => []) {
       node.replaceChildren();
       return;
     }
-    const label = p?.name ?? range2?.name ?? ACTION_LABELS[action.type] ?? "\u52A8\u4F5C";
-    const cost = [range2?.ap ? `${range2.ap} AP` : "", range2?.mp ? `${range2.mp} MP` : "", range2?.sp ? `${range2.sp} SP` : ""].filter(Boolean).join(" + ");
+    const label = p?.name ?? range3?.name ?? ACTION_LABELS[action.type] ?? "\u52A8\u4F5C";
+    const cost = [range3?.ap ? `${range3.ap} AP` : "", range3?.mp ? `${range3.mp} MP` : "", range3?.sp ? `${range3.sp} SP` : ""].filter(Boolean).join(" + ");
     const head = [el2("b", "", label)];
     if (cost) head.push(document_text(`\uFF0C\u6D88\u8017 ${cost}`));
-    if (range2?.shape && range2.shape !== "single") head.push(document_text(`\uFF0C${SHAPES[range2.shape] ?? range2.shape}`));
+    if (range3?.shape && range3.shape !== "single") head.push(document_text(`\uFF0C${SHAPES[range3.shape] ?? range3.shape}`));
     line(head);
     if (p?.kind === "barrel") line(`\u7206\u70B8\u6CE2\u53CA ${p.cells.length} \u683C\uFF0C\u53EF\u80FD\u4F24\u53CA\u53CB\u65B9\u3002`);
-    if (range2?.rules?.length) line(`\u6548\u679C\uFF1A${range2.rules.map(effectLabel).join("\uFF1B")}`);
-    if (action.type === "brace" && range2?.ok) line(`${range2.coverId ? `\u501F\u52A9${get3(state.covers, range2.coverId)?.name ?? "\u63A9\u4F53"}` : "\u539F\u5730"}\u9632\u5FA1\uFF1A\u53D7\u5230\u4F24\u5BB3\u51CF\u5C11 ${pct2(range2.reduction)}\uFF0C\u6301\u7EED ${range2.turns} \u56DE\u5408`);
-    if (range2?.ammo != null) line(`\u5F39\u836F ${range2.ammo}${range2.capacity ? ` / ${range2.capacity}` : ""}`);
+    if (range3?.rules?.length) line(`\u6548\u679C\uFF1A${range3.rules.map(effectLabel).join("\uFF1B")}`);
+    if (action.type === "brace" && range3?.ok) line(`${range3.coverId ? `\u501F\u52A9${get3(state.covers, range3.coverId)?.name ?? "\u63A9\u4F53"}` : "\u539F\u5730"}\u9632\u5FA1\uFF1A\u53D7\u5230\u4F24\u5BB3\u51CF\u5C11 ${pct2(range3.reduction)}\uFF0C\u6301\u7EED ${range3.turns} \u56DE\u5408`);
+    if (range3?.ammo != null) line(`\u5F39\u836F ${range3.ammo}${range3.capacity ? ` / ${range3.capacity}` : ""}`);
+    const extraMp = p?.aoeExtraMpCost ?? p?.aoeExtraMp ?? range3?.aoeExtraMpCost ?? 0;
+    const extraSp = p?.aoeExtraSpCost ?? p?.aoeExtraSp ?? range3?.aoeExtraSpCost ?? 0;
+    const deltaP = p?.aoeDeltaP ?? range3?.aoeDeltaP;
+    if (extraMp > 0 || extraSp > 0) {
+      const extra = [extraMp > 0 ? `${extraMp} MP` : "", extraSp > 0 ? `${extraSp} SP` : ""].filter(Boolean).join(" + ");
+      const dp = Number.isFinite(deltaP) ? Number.isInteger(deltaP) ? `${deltaP}` : Number(deltaP).toFixed(1) : `${deltaP ?? 0}`;
+      line(`\u8DE8\u5EA6\u9644\u52A0\u6D88\u8017 +${extra}\uFF08\u0394P=${dp}\uFF0C\u4E0D\u8DB3\u6263\u81F30\u4ECD\u53EF\u65BD\u653E\uFF09`);
+    }
     if (p?.ok === false) line(`\u2716 ${p.error}`, "is-warning");
-    else if (range2?.ok === false) line(`\u2716 ${range2.error}`, "is-warning");
+    else if (range3?.ok === false) line(`\u2716 ${range3.error}`, "is-warning");
+    else {
+      const mandatoryIds = p?.mandatoryTaunterIds ?? range3?.mandatoryTaunterIds;
+      if (Array.isArray(mandatoryIds) && mandatoryIds.length > 0 && HOSTILE_ACTIONS.has(action.type)) {
+        const names = mandatoryIds.map((id3) => sourceUnitName(state, id3)).filter(Boolean).join("\u3001");
+        if (names) line(`\u2691 \u53D7\u5632\u8BBD\u7EA6\u675F\uFF1A\u987B\u6307\u5411\u6216\u8986\u76D6\u3010${names}\u3011`);
+      }
+    }
     if (hover && p) {
       const geo = [];
       if (p.bankedProgress != null) geo.push(`\u84C4\u6B65\u8FDB\u5EA6\u5C06\u8FBE\u5230 ${p.bankedProgress / 10}%`);
@@ -13604,8 +13993,8 @@ function createRenderer(root2, portraitFor = () => []) {
       if (p.opportunities?.length) line(`\u26A0 \u501F\u673A\u98CE\u9669\uFF1A${p.opportunities.map((o) => `${o.name}\uFF08\u4F60\u79BB\u5F00 ${o.from.x},${o.from.y} \u65F6\u51FA\u624B\uFF09`).join("\u3001")}\u3002\u6539\u7528\u300C\u64A4\u79BB\u300D\u53EF\u4EE5\u907F\u514D\u3002`, "is-warning");
       if (p.ok && action.type === "disengage") line("\u64A4\u79BB\uFF1A\u8FD9\u6B21\u79FB\u52A8\u4E0D\u4F1A\u5F15\u53D1\u501F\u673A\u653B\u51FB\u3002");
       for (const t of p.targets ?? []) {
-        const row = line([el2("b", "", t.name)]);
-        if (t.damageType) row.dataset.damageType = t.damageType;
+        const row2 = line([el2("b", "", t.name)]);
+        if (t.damageType) row2.dataset.damageType = t.damageType;
         const bits = [];
         let chance = null;
         if (t.saveStat) {
@@ -13614,7 +14003,7 @@ function createRenderer(root2, portraitFor = () => []) {
         } else if (t.automatic) bits.push("\u5FC5\u5B9A\u547D\u4E2D");
         else if (Number.isFinite(t.hitChance)) {
           chance = t.hitChance;
-          const dice4 = t.advantage > 0 ? "\u4F18\u52BF\uFF08\u63B7\u4E24\u9897\u53D6\u9AD8\uFF09" : t.advantage < 0 ? "\u52A3\u52BF\uFF08\u63B7\u4E24\u9897\u53D6\u4F4E\uFF09" : "d20";
+          const dice4 = t.tierAdvantage > 0 ? "\u5C42\u7EA7\u4F18\u52BF\uFF082d20\u53D6\u9AD8\uFF09" : t.tierAdvantage < 0 ? "\u5C42\u7EA7\u52A3\u52BF\uFF082d20\u53D6\u4F4E\uFF09" : t.advantage > 0 ? "\u4F18\u52BF\uFF08\u63B7\u4E24\u9897\u53D6\u9AD8\uFF09" : t.advantage < 0 ? "\u52A3\u52BF\uFF08\u63B7\u4E24\u9897\u53D6\u4F4E\uFF09" : "d20";
           const prefix = `\u547D\u4E2D\u7387 ${pct2(t.hitChance)}\uFF1A${dice4} + `;
           if ((t.ruleset ?? state.ruleset) === "sandbox" || t.kind === "cover") bits.push(`${prefix}\u547D\u4E2D ${sign2(t.accuracy)}\uFF0C\u76EE\u6807\u9608\u503C ${t.defense}`);
           else {
@@ -13623,7 +14012,15 @@ function createRenderer(root2, portraitFor = () => []) {
           }
           if (t.accuracySources) bits.push(`\u547D\u4E2D\u4E2D\u7684\u4F53\u578B\u4FEE\u6B63 ${sign2(t.accuracySources.size)}`);
         }
+        const targetUnit = get3(state.units, t.id);
+        const mcVal = t.mc ?? targetUnit?.mc ?? 1;
         const mods = [
+          t.tierAdvantage > 0 && !(t.advantage > 0) ? "\u5C42\u7EA7\u4F18\u52BF\uFF082d20\u53D6\u9AD8\uFF09" : "",
+          t.tierAdvantage < 0 && !(t.advantage < 0) ? "\u5C42\u7EA7\u52A3\u52BF\uFF082d20\u53D6\u4F4E\uFF09" : "",
+          t.tierIgnoreDodge ? "\u5C42\u7EA7\u538B\u5236\uFF1A\u65E0\u89C6\u6B63\u95EA\u907F" : "",
+          t.incapacitatedTarget || t.isIncapacitated ? "\u5931\u80FD\u76EE\u6807\uFF1A\u65E0\u89C6\u6B63\u95EA\u907F \xB7 \u4FDD\u5E95\u52C9\u5F3A(0.8\xD7)" : "",
+          t.sprintingTarget ? "\u5B88\u65B9\u75BE\u8DD1\uFF1A\u8DDD\u79BB\u4FEE\u6B63 \xD71.5" : "",
+          t.colossusAreaScale != null && t.colossusAreaScale !== 1 ? `\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${t.colossusAreaScale}\uFF08MC ${mcVal} \xD7 \u8986\u76D6 ${t.shapeCoverage ?? 1}\uFF09` : "",
           t.coverId ? `\u88AB${get3(state.covers, t.coverId)?.name ?? "\u63A9\u4F53"}\u906E\u6321 \u2212${t.cover}` : "",
           t.highGround ? t.highGround > 0 ? `\u5C45\u9AD8\u4E34\u4E0B ${sign2(t.highGround)}` : `\u4EF0\u653B ${t.highGround}` : "",
           t.flanked ? "\u5939\u51FB" : "",
@@ -13632,18 +14029,19 @@ function createRenderer(root2, portraitFor = () => []) {
           t.shield ? `\u5BF9\u65B9\u6709 ${t.shield} \u70B9\u62A4\u76FE` : ""
         ].filter(Boolean);
         if (mods.length) bits.push(mods.join("\uFF0C"));
+        const dmgInterval = interval(t.damage ?? t.damagePreview) ?? (typeof t.damagePreview === "number" || typeof t.damagePreview === "string" ? String(t.damagePreview) : null);
         if (t.heal) bits.push(`\u6CBB\u7597 ${interval(t.heal)}`);
-        else if (t.damage) bits.push(`${t.execution ? "\u5904\u51B3\uFF1A\u5FFD\u7565\u95EA\u907F\uFF0C\u547D\u4E2D\u81F3\u5C11\u5E73\u66B4\u51FB\u3002" : ""}\u547D\u4E2D\u540E${t.damageType ? `${elementLabel(t.damageType, state.customElements)} ` : ""}\u4F24\u5BB3\u7EA6 ${interval(t.damage)}${t.hits > 1 ? `\uFF08${t.hits} \u6BB5\u5408\u8BA1\uFF09` : ""}${t.savedDamage ? `\uFF08\u8C41\u514D\u6210\u529F\u5219 ${interval(t.savedDamage)}\uFF09` : ""}`);
+        else if (dmgInterval) bits.push(`${t.execution ? "\u5904\u51B3\uFF1A\u5FFD\u7565\u95EA\u907F\uFF0C\u547D\u4E2D\u81F3\u5C11\u5E73\u66B4\u51FB\u3002" : ""}\u547D\u4E2D\u540E${t.damageType ? `${elementLabel(t.damageType, state.customElements)} ` : ""}\u4F24\u5BB3\u7EA6 ${dmgInterval}${t.hits > 1 ? `\uFF08${t.hits} \u6BB5\u5408\u8BA1\uFF09` : ""}${t.savedDamage ? `\uFF08\u8C41\u514D\u6210\u529F\u5219 ${interval(t.savedDamage)}\uFF09` : ""}${t.effectiveDamageFormula ? ` [${t.effectiveDamageFormula}]` : ""}`);
         if (t.immunity) bits.push(`${elementLabel(t.damageType, state.customElements)}\u514D\u75AB`);
         else if (t.resistance) bits.push(`${elementLabel(t.damageType, state.customElements)}\u6297\u6027 ${pct2(t.resistance)}`);
         else if (t.vulnerability) bits.push(`${elementLabel(t.damageType, state.customElements)}\u6613\u4F24 +${pct2(t.vulnerability)}`);
-        row.append(el2("div", "", bits.join("\u3002")));
+        row2.append(el2("div", "", bits.join("\u3002")));
         if (chance != null) {
           const odds = el2("div", "ft-odds"), track = el2("span", "ft-odds-bar"), fill = el2("i");
           fill.style.setProperty("--p", chance);
           track.append(fill);
           odds.append(track, el2("span", "", pct2(chance)));
-          row.append(odds);
+          row2.append(odds);
         }
       }
     }
@@ -13660,11 +14058,50 @@ function createRenderer(root2, portraitFor = () => []) {
     const actorChanged = last?.actorId !== actor?.id;
     if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {
       const cells3 = (p) => new Set((p?.ok ? p.cells : []).map((c) => key4(c.x, c.y)));
-      baseline = { move: cells3(run({ type: ui.sprint ? "sprint" : "move" })), attack: cells3(run({ type: "attack" })), interact: cells3(run({ type: "interact" })) };
+      const atkPreview = run({ type: "attack" });
+      baseline = {
+        move: cells3(run({ type: ui.sprint ? "sprint" : "move" })),
+        attack: cells3(atkPreview),
+        interact: cells3(run({ type: "interact" })),
+        mandatoryTaunters: atkPreview?.mandatoryTaunterIds ?? atkPreview?.taunterIds ?? []
+      };
     }
-    const range2 = action ? run({ type: action.type, ...action.skillId ? { skillId: action.skillId } : {} }) : null;
-    const aimed = ["move", "sprint", "disengage", "jump", "help", "attack", "skill", "interact", "lock_on", "grapple", "disarm", "trip", "push", "shield_bash"].includes(action?.type);
-    const result = aimed && hover ? run({ ...action, x: hover.x, y: hover.y }) : null;
+    const range3 = action ? run({ type: action.type, ...action.skillId ? { skillId: action.skillId } : {} }) : null;
+    const aimed = ["move", "sprint", "disengage", "jump", "help", "attack", "skill", "interact", "lock_on", "grapple", "disarm", "trip", "push", "shield_bash", "suppress"].includes(action?.type);
+    let result = null;
+    if (aimed && hover) {
+      const sameCell2 = action.x === hover.x && action.y === hover.y;
+      let nextTargetId = sameCell2 ? action.targetId : hover.targetId;
+      if (!sameCell2 && !nextTargetId && actor) {
+        const hoverUnits = values4(state.units).filter((u) => u.hp > 0 && !u.fled && u.x === hover.x && u.y === hover.y);
+        nextTargetId = (hoverUnits.find((u) => u.team !== actor.team) ?? hoverUnits[0])?.id;
+      }
+      const cmd = { ...action, x: hover.x, y: hover.y };
+      if (nextTargetId) cmd.targetId = nextTargetId;
+      else delete cmd.targetId;
+      result = run(cmd);
+    }
+    const previewTaunters = [
+      ...result?.taunterIds ?? [],
+      ...result?.mandatoryTaunterIds ?? [],
+      ...range3?.mandatoryTaunterIds ?? [],
+      ...range3?.taunterIds ?? [],
+      ...baseline.mandatoryTaunters ?? []
+    ];
+    const focusUnit = get3(state.units, selected2) ?? actor;
+    const fallbackTaunters = [
+      ...liveTaunterIdsOf(state, actor),
+      ...focusUnit && focusUnit.id !== actor?.id ? liveTaunterIdsOf(state, focusUnit) : []
+    ];
+    const taunterSet = new Set(previewTaunters.length ? [...previewTaunters, ...fallbackTaunters] : fallbackTaunters);
+    const actionTaunterList = [
+      ...result?.taunterIds ?? [],
+      ...result?.mandatoryTaunterIds ?? [],
+      ...range3?.mandatoryTaunterIds ?? [],
+      ...range3?.taunterIds ?? [],
+      ...HOSTILE_ACTIONS.has(action?.type) ? [...taunterSet] : []
+    ];
+    const actionTaunterSet = new Set(action ? actionTaunterList : []);
     if (fresh) {
       const battleKind = Object.keys(moraleTypes).find((k) => moraleTypes[k] === state.battleType);
       $("battle-title").textContent = battleKind ? `${state.title} \xB7 ${battleKind}${state.battleType === "guard" ? "\uFF08\u84DD\u65B9\u575A\u5B88\u4E94\u8F6E\uFF09" : ""}` : state.title;
@@ -13678,8 +14115,8 @@ function createRenderer(root2, portraitFor = () => []) {
     if (fresh || actorChanged) renderActor(state, actor);
     if (fresh || actorChanged || last?.canAct !== canAct || last?.autoCollaborate !== ui.autoCollaborate) renderSquad(state, current, actor, ui);
     $("sprint-indicator").textContent = ui.sprint ? "\u75BE\u8DD1\u8303\u56F4\u5DF2\u663E\u793A \xB7 \u5145\u80FD\u75BE\u8DD1\u8017 1 AP\uFF08\u52A8\u4F5C\u69FD\uFF09" : "";
-    renderBoard(state, { selected: selected2, action, hover, preview: result, current, askLocked: ui.askLocked, askCells: ui.askCells, entityChoices: ui.entityChoices });
-    if (ui.target) renderPreview(state, action, hover, range2, result, actor);
+    renderBoard(state, { selected: selected2, action, hover, preview: result, current, askLocked: ui.askLocked, askCells: ui.askCells, entityChoices: ui.entityChoices, taunterSet, actionTaunterSet });
+    if (ui.target || action && hover) renderPreview(state, action, hover, range3, result, actor);
     if (fresh || last?.selected !== selected2 || last?.inspectedId !== ui.inspectedId) {
       const feature = get3(state.covers, ui.inspectedId) ?? get3(state.interactives, ui.inspectedId);
       renderUnitCard(state, feature ? null : get3(state.units, selected2), feature);
@@ -13937,16 +14374,16 @@ function createPlayback(root2, { show, onIdle } = {}) {
     }
   }
   function formula2(parts) {
-    const row = el2("div", "ft-formula");
+    const row2 = el2("div", "ft-formula");
     for (const [value, label, cls] of parts) {
       const cell = el2("span", "");
       cell.style.display = "grid";
       cell.style.justifyItems = "center";
       cell.append(el2("b", cls ?? "", value));
       if (label) cell.append(el2("i", "", label));
-      row.append(cell);
+      row2.append(cell);
     }
-    return row;
+    return row2;
   }
   const op = (t) => [t, "", "op"];
   async function diceCard(roll) {
@@ -13961,9 +14398,9 @@ function createPlayback(root2, { show, onIdle } = {}) {
     if (roll.kind === "d20") {
       dice4 = (roll.dice?.length ? roll.dice : [roll.kept]).map(die);
       kept = roll.kept;
-      const row = el2("div", "ft-dice-row");
-      row.append(...dice4);
-      card.append(row);
+      const row2 = el2("div", "ft-dice-row");
+      row2.append(...dice4);
+      card.append(row2);
       if (roll.mode && roll.mode !== "normal") card.append(el2("div", "ft-dice-mode", { advantage: "\u4F18\u52BF\uFF1A\u53D6\u8F83\u9AD8\u7684\u4E00\u9897", disadvantage: "\u52A3\u52BF\uFF1A\u53D6\u8F83\u4F4E\u7684\u4E00\u9897", middle: "\u63B7\u4E09\u9897\uFF0C\u53D6\u4E2D\u95F4\u503C" }[roll.mode]));
       const parts = [[kept, "\u9AB0\u503C"], op(roll.modifier >= 0 ? "+" : "\u2212"), [Math.abs(roll.modifier ?? 0), roll.modifierLabel ?? "\u52A0\u503C"], op("="), [roll.total, "\u5408\u8BA1", "total"]];
       if (roll.target != null) parts.push(op("vs"), [roll.target, roll.targetLabel ?? "\u76EE\u6807"]);
@@ -14049,14 +14486,21 @@ function createPlayback(root2, { show, onIdle } = {}) {
         ctx.crit = !!d.critical;
         await Promise.all([lunge(state, log.actor, d.targetId), diceCard(entry2.roll)]);
         caption(entry2);
-        if (!d.hit) float(state, d.targetId, kept1(d) ? "\u5927\u5931\u624B" : "\u672A\u547D\u4E2D", "miss");
+        if (d.guaranteedMiss) float(state, d.targetId, "\u7EDD\u5BF9\u95EA\u907F", "miss", d.ascensionTier ? ASCENSION_TIER_NAMES[d.ascensionTier] : void 0);
+        else if (!d.hit) float(state, d.targetId, kept1(d) ? "\u5927\u5931\u624B" : "\u672A\u547D\u4E2D", "miss");
+        else if ((d.incapacitatedTarget || d.isIncapacitated) && kept1(d)) float(state, d.targetId, "\u5931\u80FD\u4FDD\u5E95", "status", "\u52C9\u5F3A 0.8\xD7");
         return;
-      case "damage":
+      case "damage": {
         caption(entry2);
-        float(state, d.targetId, `\u2212${entry2.amount}`, ctx.crit ? "crit" : "", [d.damageType ? elementLabel(d.damageType, state.customElements) : "", ctx.crit ? "\u66B4\u51FB" : d.absorbed ? `\u62A4\u76FE\u5438\u6536 ${d.absorbed}` : ""].filter(Boolean).join(" \xB7 ") || void 0, d.damageType);
+        const hitIndex = d.hitIndex ?? d.details?.hitIndex, totalHits = d.totalHits ?? d.hits ?? d.details?.totalHits ?? d.details?.hits;
+        const hitSub = totalHits > 1 && hitIndex ? `\u7B2C${hitIndex}/${totalHits}\u6BB5` : "";
+        const reactiveSub = d.reactive || d.reactiveChain || d.details?.reactive ? "\u53CD\u5E94\u94FE" : "";
+        const subText = [hitSub, reactiveSub, d.damageType ? elementLabel(d.damageType, state.customElements) : "", ctx.crit ? "\u66B4\u51FB" : d.absorbed ? `\u62A4\u76FE\u5438\u6536 ${d.absorbed}` : ""].filter(Boolean).join(" \xB7 ") || void 0;
+        float(state, d.targetId, `\u2212${entry2.amount}`, ctx.crit ? "crit" : "", subText, d.damageType);
         await shake(d.targetId, ctx.crit);
         await wait(HIT_MS);
         return;
+      }
       case "heal":
         caption(entry2);
         float(state, d.targetId ?? log.actor, `+${entry2.amount}`, "heal", d.damageType ? elementLabel(d.damageType, state.customElements) : void 0, d.damageType);
@@ -14069,8 +14513,15 @@ function createPlayback(root2, { show, onIdle } = {}) {
         return;
       case "status":
         caption(entry2);
-        float(state, d.targetId, entry2.statusName ?? entry2.title, "status");
+        float(state, d.targetId, entry2.statusName ?? entry2.title, "status", d.ascensionTier ? ASCENSION_TIER_NAMES[d.ascensionTier] : void 0);
         await wait(320);
+        return;
+      case "status_patch":
+        if (d.stacksRemoved != null) {
+          caption(entry2);
+          float(state, d.targetId ?? log.actor, `${entry2.statusName ?? "\u72B6\u6001"} \u2212${d.stacksRemoved}\u5C42`, "status");
+          await wait(260);
+        }
         return;
       case "shield":
         caption(entry2);
@@ -14257,7 +14708,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
       }
     }
   };
-  let bagAim = null, bagMenuOpen = false;
+  let bagAim = null, bagMenuOpen = false, pinnedAction = null;
   let state, live3, selectedId, action, hover, target2, sprint = false, timer, pending, carry, inspectedId, busy = false;
   let menuButtons = /* @__PURE__ */ new Map(), openDrawer = null, seenLogs = 0, battleAiBusy = false;
   let visibleAsk = null, askCells = null, entityChoices = null;
@@ -14296,7 +14747,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
   const draw = () => view.render(state, {
     selectedId,
     action,
-    hover: target2 ?? hover,
+    hover: hover ?? (action?.x != null && action?.y != null ? { x: action.x, y: action.y, targetId: action.targetId } : null) ?? target2,
     sprint,
     target: target2,
     inspectedId,
@@ -14464,6 +14915,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
   function resetSelection() {
     bagAim = null;
     bagMenuOpen = false;
+    pinnedAction = null;
     selectedId = active3(live3 ?? state)?.id;
     action = null;
     hover = target2 = null;
@@ -14759,6 +15211,7 @@ ${height2}\uFF0C${sight}`;
     if (!at3 && !bagAim && !bagMenuOpen && $("target-actions").hidden) return;
     bagAim = null;
     bagMenuOpen = false;
+    pinnedAction = null;
     target2 = action = null;
     const card = $("target-actions");
     delete card.dataset.submenu;
@@ -14817,6 +15270,7 @@ ${height2}\uFF0C${sight}`;
       return;
     }
     if (!input.preserveBagMenu) bagMenuOpen = false;
+    if (self) pinnedAction = null;
     if (self && !input.preserveSprint) {
       const check = previewSelected({ type: "sprint" });
       sprint = !sprint && check.ok;
@@ -14856,10 +15310,12 @@ ${height2}\uFF0C${sight}`;
       const plan = previewSelected(command);
       if (onActorCell && ["move", "sprint"].includes(type) && !(plan.bankedProgress > (actor.moveCarryPermille ?? 0))) return;
       const limited = plan.usesLeft === 0 || plan.cooldownRemaining > 0;
-      const showDisabled = limited || plan.forbidden && relevantForbidden(type, template) || type === "flee" && plan.error?.includes("\u8FB9\u754C");
+      const rangePlan = !plan.ok && plan.tauntBlocked && !TARGETLESS.includes(type) ? previewSelected({ type, ...skill2 ? { skillId: skill2 } : {}, ...itemId ? { itemId } : {} }) : null;
+      const unreachableTaunt = Boolean(plan.tauntBlocked && (rangePlan && (!rangePlan.ok || Array.isArray(rangePlan.cells) && rangePlan.cells.length === 0) || /可用其他武器或技能触及/.test(plan.error ?? "")));
+      const showDisabled = limited || (plan.tauntBlocked || plan.forbidden) && relevantForbidden(type, template) || type === "flee" && plan.error?.includes("\u8FB9\u754C");
       if ((plan.ok || showDisabled) && !(plan.interactiveId && options.some((o) => o.plan.interactiveId === plan.interactiveId))) {
         const label = plan.bankedProgress != null ? type === "sprint" ? "\u75BE\u8DD1\u63A8\u8FDB" : "\u84C4\u6B65\u63A8\u8FDB" : skillName ?? (skill2 || itemId || plan.interactiveId || type === "end_encounter" ? plan.name : ACTION_LABELS[type]);
-        options.push({ command, plan, label });
+        options.push({ command, plan, label, unreachableTaunt });
       }
     };
     if (canAct) {
@@ -14944,7 +15400,14 @@ ${height2}\uFF0C${sight}`;
       button.dataset.action = command.type;
       if (command.skillId) button.dataset.skillId = command.skillId;
       const ap = plan.ap ?? choice.item?.ap, mp = plan.mp ?? choice.item?.mp, sp = plan.sp ?? choice.item?.sp;
-      const cost = [ap ? `${ap} AP` : "", plan.hp ? `${plan.hp} HP` : "", mp ? `${mp} MP` : "", sp ? `${sp} SP` : ""].filter(Boolean).join(" \xB7 ");
+      const extraMp = plan.aoeExtraMpCost ?? plan.aoeExtraMp ?? 0;
+      const extraSp = plan.aoeExtraSpCost ?? plan.aoeExtraSp ?? 0;
+      const cost = [
+        ap ? `${ap} AP` : "",
+        plan.hp ? `${plan.hp} HP` : "",
+        mp ? `${mp}${extraMp > 0 ? `+${extraMp}` : ""} MP` : extraMp > 0 ? `+${extraMp} MP` : "",
+        sp ? `${sp}${extraSp > 0 ? `+${extraSp}` : ""} SP` : extraSp > 0 ? `+${extraSp} SP` : ""
+      ].filter(Boolean).join(" \xB7 ");
       const odds = plan.targets?.[0]?.hitChance;
       const bagNote = choice.bag ? [cost, choice.item.target === "self" || choice.item.range === 0 ? "\u81EA\u8EAB" : `\u5C04\u7A0B ${plan.range ?? choice.item.range}`, choice.ruleHint || "\u9009\u62E9\u76EE\u6807\u683C\u65BD\u653E"].filter(Boolean).join(" \xB7 ") : "";
       const note = choice.bagMenuEntry ? choice.summary : choice.bag ? bagNote : [cost, Number.isFinite(odds) && !plan.targets[0].automatic ? `\u547D\u4E2D ${Math.round(odds * 100)}%` : "", plan.opportunities?.length ? "\u26A0 \u4F1A\u88AB\u501F\u673A" : ""].filter(Boolean).join(" \xB7 ");
@@ -14952,7 +15415,9 @@ ${height2}\uFF0C${sight}`;
       const small = document2.createElement("small");
       small.textContent = note || ACTION_HINTS[command.type] || "";
       if (small.textContent) button.append(small);
-      button.disabled = !plan.ok;
+      const previewableTaunt = Boolean(!plan.ok && plan.tauntBlocked && !choice.unreachableTaunt && !choice.bag);
+      button.disabled = !plan.ok && !previewableTaunt;
+      if (plan.tauntBlocked) button.dataset.tauntBlocked = "true";
       button.title = plan.error || choice.ruleHint || ACTION_HINTS[command.type] || label;
       if (!plan.ok) {
         const errText = plan.error === "\u6709\u5411\u6280\u80FD\u9700\u8981\u9009\u62E9\u65B9\u5411" ? "\u6709\u5411\u6280\u80FD\u9700\u8981\u9009\u62E9\u65B9\u5411\uFF08\u70B9\u76F8\u90BB\u683C\u786E\u5B9A\u671D\u5411\uFF09" : plan.error;
@@ -14972,7 +15437,20 @@ ${height2}\uFF0C${sight}`;
     card.scrollTop = 0;
     toolbar.scrollTop = 0;
     $("confirm-action").hidden = true;
-    action = inBagSubmenu ? null : options.find((o) => !o.bagMenuEntry && o.plan.ok)?.command ?? null;
+    const matchedPinned = !inBagSubmenu && pinnedAction ? options.find((o) => !o.bagMenuEntry && o.command.type === pinnedAction.type && (o.command.skillId ?? null) === pinnedAction.skillId && (o.command.maneuver ?? null) === pinnedAction.maneuver) : null;
+    if (!matchedPinned && !inBagSubmenu) pinnedAction = null;
+    const hostileOnEnemy = Boolean(unit && actor && unit.team !== actor.team);
+    const hasOkHostile = options.some((o) => !o.bagMenuEntry && o.plan.ok && ["attack", "skill", "suppress", "grapple", "disarm", "trip", "push", "shield_bash"].includes(o.command.type));
+    const defaultChoice = matchedPinned ?? (hostileOnEnemy && !hasOkHostile ? options.find((o) => !o.bagMenuEntry && o.plan.tauntBlocked) : null) ?? options.find((o) => !o.bagMenuEntry && o.plan.ok) ?? options.find((o) => !o.bagMenuEntry && o.plan.tauntBlocked) ?? null;
+    action = inBagSubmenu ? null : defaultChoice?.command ?? null;
+    if (matchedPinned) {
+      for (const [btn, ch] of menuButtons.entries()) btn.setAttribute("aria-pressed", String(ch === matchedPinned));
+      if (matchedPinned.plan.ok && (["skill", "attack", "end_encounter"].includes(matchedPinned.command.type) || matchedPinned.plan.opportunities?.length)) {
+        const confirm = $("confirm-action");
+        confirm.hidden = false;
+        confirm.textContent = `\u786E\u8BA4${matchedPinned.label}`;
+      }
+    }
     draw();
     layoutTargetCard();
     if (input.focusSubmenu) (toolbar.querySelector("button:not(:disabled)") || $("bag-submenu-back") || $("close-target"))?.focus({ preventScroll: true });
@@ -15005,11 +15483,21 @@ ${height2}\uFF0C${sight}`;
     }
     const { command, plan, label } = choice;
     error2("");
+    if (!plan.ok) {
+      action = command;
+      pinnedAction = { type: command.type, skillId: command.skillId ?? null, maneuver: command.maneuver ?? null, label };
+      for (const btn of menuButtons.keys()) btn.setAttribute("aria-pressed", String(btn === button));
+      $("confirm-action").hidden = true;
+      draw();
+      layoutTargetCard();
+      return;
+    }
     if (!(["skill", "attack", "end_encounter"].includes(command.type) || plan.opportunities?.length)) {
       execute2(command);
       return;
     }
     action = command;
+    pinnedAction = { type: command.type, skillId: command.skillId ?? null, maneuver: command.maneuver ?? null, label };
     for (const btn of menuButtons.keys()) btn.setAttribute("aria-pressed", String(btn === button));
     const confirm = $("confirm-action");
     confirm.hidden = false;
@@ -15419,10 +15907,24 @@ ${height2}\uFF0C${sight}`;
       handlePoint(at3, e);
     }, { signal });
     const hoverPoint = (point4) => {
-      if (!pendingAsk()) {
-        hover = point4;
-        if (!target2) draw();
+      if (pendingAsk()) return;
+      hover = point4;
+      if (point4 && target2 && action && pinnedAction && !TARGETLESS.includes(action.type)) {
+        const actor = state.units[actorId] ?? active3();
+        const hoverUnits = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && u.x === point4.x && u.y === point4.y);
+        const preferred = (actor ? hoverUnits.find((u) => u.team !== actor.team) : null) ?? hoverUnits[0];
+        const nextCmd = { ...action, x: point4.x, y: point4.y };
+        if (preferred && TARGETED.has(action.type)) nextCmd.targetId = preferred.id;
+        else delete nextCmd.targetId;
+        action = nextCmd;
+        const plan = previewSelected(nextCmd);
+        const confirm = $("confirm-action");
+        if (confirm) {
+          confirm.hidden = !plan.ok;
+          if (plan.ok) confirm.textContent = `\u786E\u8BA4${pinnedAction.label ?? plan.name ?? ACTION_LABELS[action.type] ?? ""}`;
+        }
       }
+      draw();
     };
     board.addEventListener("pointerover", (e) => {
       const at3 = pointFrom(e.target), before = pointFrom(e.relatedTarget);
@@ -16111,7 +16613,14 @@ var battleTheme = `:root{--ink-0:#141423;--ink-1:#1e1e32;--ink-2:#11111d;--surfa
       background: repeating-linear-gradient(90deg, rgba(150, 112, 206, .22) 0 4px, rgba(118, 86, 170, .09) 4px 9px);
     }
     .battle-axis .tactical-cell.axis-covered[data-range-pattern="2"] {
-      background: radial-gradient(circle, rgba(206, 180, 240, .28) 1px, transparent 1.5px) 0 0 / 7px 7px, rgba(118, 86, 170, .16);
+      background: repeating-linear-gradient(135deg, rgba(235, 118, 112, .32) 0 5px, rgba(140, 48, 54, .14) 5px 10px);
+      border-color: rgba(237, 155, 143, .78);
+      box-shadow: inset 0 0 0 1px rgba(237, 155, 143, .38);
+    }
+    .battle-axis .tactical-cell.is-taunt-required {
+      border-color: var(--red-line);
+      border-style: dashed;
+      box-shadow: inset 0 0 0 1.5px var(--red-line);
     }
 
     /* \u68CB\u5B50\u5934\u50CF + Z\u8F74\u89D2\u6807\u6570\u5B57 */
@@ -16525,8 +17034,14 @@ body { margin: 0; background: var(--ink-2); }
   line-height: 8px;
 }
 .ft-board .axis-unit.is-active { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 16px rgb(var(--gold-rgb) / .55); animation: ft-breathe 1.8s ease-in-out infinite; }
+.ft-board .axis-unit[data-taunter-target="true"] {
+  border-color: var(--tone-damage, var(--red-line));
+  box-shadow: 0 0 0 2px var(--tone-damage, var(--red-line)), 0 0 14px rgb(255 154 144 / .55);
+  animation: ft-taunter-pulse 1.5s ease-in-out infinite;
+}
 .ft-board .axis-unit.is-moving { z-index: 30; }
 @keyframes ft-breathe { 50% { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 4px rgb(var(--gold-rgb) / .2); } }
+@keyframes ft-taunter-pulse { 50% { box-shadow: 0 0 0 2px var(--red-line), 0 0 4px rgb(255 154 144 / .2); } }
 
 .token-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; width: 100%; }
 .token-meter, .token-meter > i { display: block; height: 3px; border-radius: 2px; }
@@ -16536,6 +17051,7 @@ body { margin: 0; background: var(--ink-2); }
 .token-meter.mp { --meter-color: #86b8e6; }
 .token-meter.sp { --meter-color: #80cc9a; }
 .token-statuses { position: absolute; top: 1px; left: -3px; color: #e6dbfb; background: #4a3061; border: 1px solid #8168ac; border-radius: 4px; padding-inline: 2px; line-height: 1.2; font-size: 9px; }
+.ft-board .axis-unit[data-taunted="true"] .token-statuses { color: #ffd8d4; background: #5a232b; border-color: var(--tone-damage, var(--red-line)); }
 
 .battle-axis .tactical-cell.is-reachable { border-color: rgba(125, 214, 157, .72); background-image: linear-gradient(150deg, rgba(109, 186, 137, .24), rgba(46, 104, 76, .3)); }
 .battle-axis .tactical-cell.is-elevated-reach { border-style: dashed; background-image: repeating-linear-gradient(135deg, rgba(92, 184, 147, .28) 0 4px, rgba(57, 118, 90, .16) 4px 8px); }
@@ -16543,6 +17059,16 @@ body { margin: 0; background: var(--ink-2); }
 .battle-axis .tactical-cell.is-in-range.is-reachable { border-color: #86cdab; }
 .battle-axis .tactical-cell.is-in-range.is-reachable::after { content: ''; pointer-events: none; position: absolute; inset: auto 4px 3px auto; width: 7px; height: 7px; border-radius: 50%; background: #7dbbfe; }
 .battle-axis .tactical-cell.is-path { border-color: #aeedd3; box-shadow: inset 0 0 0 1px #aeedd3; }
+.battle-axis .tactical-cell.is-taunt-required {
+  border-color: var(--tone-damage, var(--red-line));
+  border-style: dashed;
+  box-shadow: inset 0 0 0 1.5px var(--tone-damage, var(--red-line));
+}
+.battle-axis .tactical-cell.axis-covered[data-range-pattern="2"] {
+  background: repeating-linear-gradient(135deg, rgba(235, 118, 112, .32) 0 5px, rgba(140, 48, 54, .14) 5px 10px);
+  border-color: rgba(237, 155, 143, .78);
+  box-shadow: inset 0 0 0 1px rgba(237, 155, 143, .38);
+}
 .battle-axis .tactical-cell.is-surface-impact { border-color: #f4b65d; box-shadow: inset 0 0 0 2px #f4b65d, inset 0 0 10px #f4b65d55; }
 .ft-medium-mark {
   padding-inline: 2px; border: 1px solid var(--medium-color); border-radius: 3px;
@@ -16607,8 +17133,12 @@ body { margin: 0; background: var(--ink-2); }
 .ft-initiative { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding-block: 2px; }
 .ft-initiative::-webkit-scrollbar { display: none; }
 .ft-app .turn-chip {
-  flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 9px 2px 3px; border: 1px solid var(--line-mid); border-radius: 15px;
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 9px 2px 3px; border: 1px solid var(--line-mid); border-radius: 15px;
   background: rgb(var(--shade-rgb) / .75); color: var(--text-soft); font: inherit; font-size: 12px; cursor: pointer; transition: transform .2s var(--ease-out), background-color .2s;
+}
+.ft-app .turn-chip[data-taunted="true"]::after {
+  content: ''; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--tone-damage, var(--red-line)); box-shadow: 0 0 6px var(--tone-damage, var(--red-line)); pointer-events: none;
 }
 .ft-app .turn-chip .chip-face { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--raised-b); font-size: 11px; }
 .ft-app .turn-chip[data-faction="blue"] { border-color: var(--blue-line); color: var(--blue-text); }
@@ -16671,6 +17201,8 @@ body { margin: 0; background: var(--ink-2); }
 .ft-linked-squad:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
 .ft-linked-squad .game-button.is-ended { opacity: .4; filter: grayscale(1); }
 .ft-chip[data-status-id="downed"] { border-color: #d06a72; box-shadow: 0 0 10px rgb(208 106 114 / .45); animation: ft-downed-pulse 1.6s ease-in-out infinite; }
+.ft-chip[data-taunt="true"] { border-color: var(--tone-damage, var(--red-line)); background: rgba(224, 122, 122, .18); color: #ffd8d4; }
+.ft-chip[data-status-id="sprinting"] { border-color: rgb(var(--gold-rgb) / .52); background: rgb(var(--gold-rgb) / .14); color: var(--accent-text); }
 @keyframes ft-downed-pulse { 50% { box-shadow: 0 0 2px rgb(208 106 114 / .15); } }
 [data-reaction-policy] { display: inline-flex; align-items: center; width: fit-content; padding: 4px 8px; border: 1px solid var(--line-mid); border-radius: 999px; background: var(--raised-b); color: var(--text-soft); cursor: pointer; user-select: none; }
 [data-reaction-policy]:hover, [data-reaction-policy]:focus-visible { border-color: var(--gold); color: var(--accent-text); }
@@ -17141,7 +17673,7 @@ body { margin: 0; background: var(--ink-2); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ft-drawer { animation: none; }
-  .ft-board .axis-unit.is-active { animation: none; }
+  .ft-board .axis-unit.is-active, .ft-board .axis-unit[data-taunter-target="true"] { animation: none; }
   .ft-die.is-rolling { animation: none; }
 }
 `;
@@ -17326,16 +17858,16 @@ function parseHeader(line) {
     ...seedText === void 0 ? {} : { seed: Number(seedText) }
   };
 }
-function parsePoint(point4, row, { width, height: height2 }, unit = false) {
+function parsePoint(point4, row2, { width, height: height2 }, unit = false) {
   const coords2 = (point4 ?? "").split(",").map((x2) => x2.trim());
   const [rawX, rawY, third, fourth] = coords2;
   if ((unit ? coords2.length < 2 || coords2.length > 4 : coords2.length !== 3 || !groundHeight.test(third)) || !xy3.test(rawX) || !xy3.test(rawY ?? "")) {
     const syntax = unit ? "\u652F\u6301 x,y\u3001x,y,z\u3001x,y,\u98DE\u884C=N \u6216 x,y,z,\u98DE\u884C=N" : "\u5E94\u4E3A x,y,z";
-    fail4(`${row}\u7684\u5750\u6807\u300C${point4 ?? ""}\u300D\u683C\u5F0F\u65E0\u6548\uFF0C${syntax}`);
+    fail4(`${row2}\u7684\u5750\u6807\u300C${point4 ?? ""}\u300D\u683C\u5F0F\u65E0\u6548\uFF0C${syntax}`);
   }
   const [x, y] = [Number(rawX), Number(rawY)];
-  if (x >= width || y >= height2) fail4(`${row}\u5750\u6807\u8D85\u51FA\u68CB\u76D8\u8303\u56F4\uFF08${x},${y} \u8D85\u51FA ${width}x${height2}\uFF09`);
-  const badSegment = (seg) => fail4(`${row}\u7684\u5750\u6807\u6BB5\u300C${seg}\u300D\u65E0\u6548\uFF0C\u7B2C 3 \u6BB5\u5E94\u4E3A\u6574\u6570 z \u6216 \u98DE\u884C=N/\u60AC\u6D6E=N\uFF0C\u7B2C 4 \u6BB5\u5E94\u4E3A \u98DE\u884C=N/\u60AC\u6D6E=N`);
+  if (x >= width || y >= height2) fail4(`${row2}\u5750\u6807\u8D85\u51FA\u68CB\u76D8\u8303\u56F4\uFF08${x},${y} \u8D85\u51FA ${width}x${height2}\uFF09`);
+  const badSegment = (seg) => fail4(`${row2}\u7684\u5750\u6807\u6BB5\u300C${seg}\u300D\u65E0\u6548\uFF0C\u7B2C 3 \u6BB5\u5E94\u4E3A\u6574\u6570 z \u6216 \u98DE\u884C=N/\u60AC\u6D6E=N\uFF0C\u7B2C 4 \u6BB5\u5E94\u4E3A \u98DE\u884C=N/\u60AC\u6D6E=N`);
   const result = { x, y };
   let altitudeMatch;
   if (third !== void 0) {
@@ -17343,36 +17875,36 @@ function parsePoint(point4, row, { width, height: height2 }, unit = false) {
     else if (fourth !== void 0 || !(altitudeMatch = third.match(airborneHeight))) badSegment(third);
   }
   if (fourth !== void 0 && !(altitudeMatch = fourth.match(airborneHeight))) badSegment(fourth);
-  if (result.z < -4 || result.z > 8) fail4(`${row}\u7684\u5730\u5F62\u9AD8\u5EA6 z=${result.z} \u8D85\u51FA\u8303\u56F4\uFF08\u5141\u8BB8 -4 \u81F3 8\uFF09`);
+  if (result.z < -4 || result.z > 8) fail4(`${row2}\u7684\u5730\u5F62\u9AD8\u5EA6 z=${result.z} \u8D85\u51FA\u8303\u56F4\uFF08\u5141\u8BB8 -4 \u81F3 8\uFF09`);
   if (altitudeMatch) {
     const altitude = Number(altitudeMatch[1]);
-    if (altitude < 0 || altitude > 12) fail4(`${row}\u7684\u79BB\u5730\u9AD8\u5EA6 ${altitude} \u8D85\u51FA\u8303\u56F4\uFF08\u5141\u8BB8 0 \u81F3 12\uFF09`);
+    if (altitude < 0 || altitude > 12) fail4(`${row2}\u7684\u79BB\u5730\u9AD8\u5EA6 ${altitude} \u8D85\u51FA\u8303\u56F4\uFF08\u5141\u8BB8 0 \u81F3 12\uFF09`);
     result.altitude = altitude;
   }
   return result;
 }
-function parseEffectArea(token, row, { width, height: height2 }) {
+function parseEffectArea(token, row2, { width, height: height2 }) {
   const board = token.match(/^(?:全场|全图|board)(?:\s*\(\s*(-?\d+)\s*-\s*(-?\d+)\s*\))?$/iu);
   const box = board ? null : token.match(/^\(\s*(\d{1,2})\s*-\s*(\d{1,2})\s*\)\s*\(\s*(\d{1,2})\s*-\s*(\d{1,2})\s*\)(?:\s*\(\s*(-?\d+)\s*-\s*(-?\d+)\s*\))?$/u);
-  if (!board && !box) fail4(`${row}\u7684\u8303\u56F4\u300C${token}\u300D\u683C\u5F0F\u65E0\u6548\uFF0C\u5E94\u4E3A \u5168\u573A\u3001\u5168\u573A(z1-z2)\u3001(x1-x2)(y1-y2)(z1-z2) \u6216 (x1-x2)(y1-y2)`);
+  if (!board && !box) fail4(`${row2}\u7684\u8303\u56F4\u300C${token}\u300D\u683C\u5F0F\u65E0\u6548\uFF0C\u5E94\u4E3A \u5168\u573A\u3001\u5168\u573A(z1-z2)\u3001(x1-x2)(y1-y2)(z1-z2) \u6216 (x1-x2)(y1-y2)`);
   const area3 = { shape: board ? "board" : "rect" };
   if (box) {
     const [x1, x2, y1, y2] = box.slice(1, 5).map(Number);
-    if (x1 > x2 || y1 > y2 || x2 >= width || y2 >= height2) fail4(`${row}\u5750\u6807\u8D85\u51FA\u68CB\u76D8\u8303\u56F4\u6216\u533A\u95F4\u8D77\u6B62\u98A0\u5012\uFF08${token}\uFF0C\u5F53\u524D\u68CB\u76D8 ${width}x${height2}\uFF09`);
+    if (x1 > x2 || y1 > y2 || x2 >= width || y2 >= height2) fail4(`${row2}\u5750\u6807\u8D85\u51FA\u68CB\u76D8\u8303\u56F4\u6216\u533A\u95F4\u8D77\u6B62\u98A0\u5012\uFF08${token}\uFF0C\u5F53\u524D\u68CB\u76D8 ${width}x${height2}\uFF09`);
     area3.rect = { x1, y1, x2, y2 };
   }
   const [low, high] = board ? board.slice(1) : box.slice(5);
   if (low !== void 0) {
     const z1 = Number(low), z2 = Number(high);
-    if (!(z1 >= -4 && z1 <= z2 && z2 <= 20)) fail4(`${row}\u7684\u9AD8\u5EA6\u533A\u95F4 (${z1}-${z2}) \u65E0\u6548\uFF08\u987B\u6EE1\u8DB3 -4 <= z1 <= z2 <= 20\uFF09`);
+    if (!(z1 >= -4 && z1 <= z2 && z2 <= 20)) fail4(`${row2}\u7684\u9AD8\u5EA6\u533A\u95F4 (${z1}-${z2}) \u65E0\u6548\uFF08\u987B\u6EE1\u8DB3 -4 <= z1 <= z2 <= 20\uFF09`);
     Object.assign(area3, { z1, z2 });
   }
   return area3;
 }
-function parseEffect(parts, row, battle) {
+function parseEffect(parts, row2, battle) {
   const [, id3, teamToken, first, second] = parts;
   const targetTeam = fieldTeams.get(teamToken.toLowerCase());
-  if (targetTeam === void 0) fail4(`${row}\u7684\u76EE\u6807\u9635\u8425\u300C${teamToken}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A \u5168\u4F53\u3001\u84DD \u6216 \u7EA2`);
+  if (targetTeam === void 0) fail4(`${row2}\u7684\u76EE\u6807\u9635\u8425\u300C${teamToken}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A \u5168\u4F53\u3001\u84DD \u6216 \u7EA2`);
   const separate = parts.length === 6 && !effectPrefix.test(first);
   const rawText2 = separate ? `${first}\uFF1A${second}` : parts.length === 6 ? second : first;
   let name = rawText2, description = rawText2;
@@ -17382,37 +17914,37 @@ function parseEffect(parts, row, battle) {
     const prefix = colon > 0 ? rawText2.slice(0, colon).trim() : "";
     if (prefix) [name, description] = [prefix, rawText2.slice(colon + 1).trim() || prefix];
   }
-  if (!name || name.length > 100) fail4(`${row}\u7684\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57\uFF08\u53EF\u7528\u300C\u540D\u5B57\uFF1A\u8BE6\u7EC6\u6548\u679C\u300D\u5206\u9694\u957F\u63CF\u8FF0\uFF09`);
-  if (!description || description.length > 500 || !separate && rawText2.length > 500) fail4(`${row}\u7684\u6548\u679C\u63CF\u8FF0\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 500 \u5B57\uFF08\u5408\u5E76\u5199\u6CD5\u603B\u957F \u2264500 \u5B57\uFF09`);
-  return { id: id3, targetTeam, name, description, rawText: rawText2, area: parseEffectArea(parts.at(-1), row, battle) };
+  if (!name || name.length > 100) fail4(`${row2}\u7684\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57\uFF08\u53EF\u7528\u300C\u540D\u5B57\uFF1A\u8BE6\u7EC6\u6548\u679C\u300D\u5206\u9694\u957F\u63CF\u8FF0\uFF09`);
+  if (!description || description.length > 500 || !separate && rawText2.length > 500) fail4(`${row2}\u7684\u6548\u679C\u63CF\u8FF0\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 500 \u5B57\uFF08\u5408\u5E76\u5199\u6CD5\u603B\u957F \u2264500 \u5B57\uFF09`);
+  return { id: id3, targetTeam, name, description, rawText: rawText2, area: parseEffectArea(parts.at(-1), row2, battle) };
 }
-function checkSource(source, row, allowMvu = false) {
+function checkSource(source, row2, allowMvu = false) {
   const path2 = source.startsWith("mvu:") ? source.slice(4).split("/") : [];
   if (source === "char_info" || allowMvu && source === "mvu") return;
   if (!path2.length || path2.some((key5) => !key5 || key5 !== key5.trim() || unsafeKey(key5) || key5 === "." || key5 === "..")) {
-    fail4(`${row}\u7684\u6765\u6E90\u300C${source}\u300D\u65E0\u6548\uFF0C\u5E94\u4E3A char_info \u6216 mvu:\u7CBE\u786E/\u8DEF\u5F84`);
+    fail4(`${row2}\u7684\u6765\u6E90\u300C${source}\u300D\u65E0\u6548\uFF0C\u5E94\u4E3A char_info \u6216 mvu:\u7CBE\u786E/\u8DEF\u5F84`);
   }
 }
 var summonModes = { \u968F\u52A8: "linked_group", \u96C6\u7FA4: "linked_group", \u72EC\u7ACB: "independent", \u5404\u81EA\u968F\u52A8: "linked_each", \u77AC\u53D1: "none" };
 var summonPolicies = { \u9876\u66FF: "replace", \u961F\u5217: "fifo", \u5C01\u9876: "cap" };
-function parseSummon(parts, row, battle) {
+function parseSummon(parts, row2, battle) {
   const [, id3, ownerId, source, name, ...options] = parts;
-  if (!identifier2.test(ownerId) || unsafeKey(ownerId)) fail4(`${row}\u7684\u5F52\u5C5E\u5355\u4F4D ID \u65E0\u6548`);
-  checkSource(source, row, true);
-  if (!name || name.length > 100) fail4(`${row}\u7684\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57`);
+  if (!identifier2.test(ownerId) || unsafeKey(ownerId)) fail4(`${row2}\u7684\u5F52\u5C5E\u5355\u4F4D ID \u65E0\u6548`);
+  checkSource(source, row2, true);
+  if (!name || name.length > 100) fail4(`${row2}\u7684\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57`);
   const summon = { id: id3, ownerId, source, name, group: id3 };
   const seen = /* @__PURE__ */ new Set();
   for (const option of options) {
     const [, key5, value] = option.match(/^([^=]+?)\s*=\s*(.+)$/u) ?? [];
-    if (!key5 || seen.has(key5)) fail4(`${row}\u542B\u65E0\u6548\u6216\u91CD\u590D\u9009\u9879\u300C${option}\u300D`);
+    if (!key5 || seen.has(key5)) fail4(`${row2}\u542B\u65E0\u6548\u6216\u91CD\u590D\u9009\u9879\u300C${option}\u300D`);
     seen.add(key5);
     if (key5 === "\u5206\u7EC4" && identifier2.test(value) && !unsafeKey(value)) summon.group = value;
     else if (key5 === "\u6A21\u5F0F" && Object.values(summonModes).includes(summonModes[value] ?? value)) summon.turnMode = summonModes[value] ?? value;
     else if (key5 === "\u7B56\u7565" && Object.values(summonPolicies).includes(summonPolicies[value] ?? value)) summon.stackPolicy = summonPolicies[value] ?? value;
     else if (key5 === "\u4E0A\u9650" && /^(?:[1-9]|1\d|20)$/.test(value)) summon.maxActive = Number(value);
     else if (key5 === "\u7C7B\u578B" && value.length <= 100) summon.archetypeHint = value;
-    else if (key5 === "\u5F00\u573A") summon.opening = value === "\u968F\u4E3B" ? "owner" : parsePoint(value, row, battle, true);
-    else fail4(`${row}\u542B\u65E0\u6548\u9009\u9879\u300C${option}\u300D`);
+    else if (key5 === "\u5F00\u573A") summon.opening = value === "\u968F\u4E3B" ? "owner" : parsePoint(value, row2, battle, true);
+    else fail4(`${row2}\u542B\u65E0\u6548\u9009\u9879\u300C${option}\u300D`);
   }
   return summon;
 }
@@ -17423,18 +17955,18 @@ function parseBattleDescriptor(value) {
   const battle = parseHeader(lines[0]);
   const ids = /* @__PURE__ */ new Set(), occupied = /* @__PURE__ */ new Set(), unitCounts = /* @__PURE__ */ new Map();
   const units = [], covers = [], interactives = [], effects = [], summons = [];
-  const claimId = (id3, row) => {
-    if (!identifier2.test(id3 ?? "") || unsafeKey(id3)) fail4(`${row}\u7684 ID\u300C${id3 ?? ""}\u300D\u683C\u5F0F\u65E0\u6548\uFF08\u987B\u4EE5\u5B57\u6BCD\u6216\u6570\u5B57\u5F00\u5934\uFF0C\u4EC5\u542B ASCII \u5B57\u6BCD\u3001\u6570\u5B57\u3001_\u3001-\uFF0C\u957F\u5EA6 \u226464\uFF09`);
+  const claimId = (id3, row2) => {
+    if (!identifier2.test(id3 ?? "") || unsafeKey(id3)) fail4(`${row2}\u7684 ID\u300C${id3 ?? ""}\u300D\u683C\u5F0F\u65E0\u6548\uFF08\u987B\u4EE5\u5B57\u6BCD\u6216\u6570\u5B57\u5F00\u5934\uFF0C\u4EC5\u542B ASCII \u5B57\u6BCD\u3001\u6570\u5B57\u3001_\u3001-\uFF0C\u957F\u5EA6 \u226464\uFF09`);
     const key5 = id3.toLowerCase();
-    if (ids.has(key5)) fail4(`${row}\u9700\u8981\u552F\u4E00 ID\uFF08\u300C${id3}\u300D\u4E0E\u524D\u5E8F\u8BB0\u5F55\u91CD\u590D\uFF09`);
+    if (ids.has(key5)) fail4(`${row2}\u9700\u8981\u552F\u4E00 ID\uFF08\u300C${id3}\u300D\u4E0E\u524D\u5E8F\u8BB0\u5F55\u91CD\u590D\uFF09`);
     ids.add(key5);
   };
-  const claimPosition = ({ x, y }, row, unit = false) => {
+  const claimPosition = ({ x, y }, row2, unit = false) => {
     const key5 = `${x},${y}`;
-    if (!unit && occupied.has(key5)) fail4(`${row}\u7684\u4F4D\u7F6E\u91CD\u590D`);
+    if (!unit && occupied.has(key5)) fail4(`${row2}\u7684\u4F4D\u7F6E\u91CD\u590D`);
     if (unit) {
       const count = unitCounts.get(key5) ?? 0;
-      if (count >= 4) fail4(`${row}\u7684\u540C\u683C\u5355\u4F4D\u8D85\u8FC7\u5BB9\u91CF 4`);
+      if (count >= 4) fail4(`${row2}\u7684\u540C\u683C\u5355\u4F4D\u8D85\u8FC7\u5BB9\u91CF 4`);
       unitCounts.set(key5, count + 1);
     }
     occupied.add(key5);
@@ -17442,7 +17974,7 @@ function parseBattleDescriptor(value) {
   for (const [i, line] of lines.slice(1).entries()) {
     const parts = line.split("|").map((x) => x.trim());
     const [kind, id3] = parts, rowNo = i + 2;
-    const row = `\u7B2C ${rowNo} \u6761 ${kind} \u8BB0\u5F55`;
+    const row2 = `\u7B2C ${rowNo} \u6761 ${kind} \u8BB0\u5F55`;
     if (effectPrefix.test(kind)) {
       const label = `\u7B2C ${rowNo} \u6761 \u6548\u679C \u8BB0\u5F55`;
       if (![5, 6].includes(parts.length)) fail4(`${label}\u9700\u8981 5 \u6BB5\u5B57\u6BB5\uFF08\u6548\u679C|ID|\u5168\u4F53/\u84DD/\u7EA2|\u540D\u79F0\u4E0E\u6548\u679C\u63CF\u8FF0|\u8303\u56F4\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
@@ -17450,43 +17982,43 @@ function parseBattleDescriptor(value) {
       claimId(id3, label);
       effects.push(parseEffect(parts, label, battle));
     } else if (kind === "unit") {
-      if (parts.length < 6 || parts.length > 7) fail4(`${row}\u9700\u8981 6 \u6BB5\u5B57\u6BB5\uFF08\u53EF\u9009\u7B2C 7 \u6BB5\u53D7\u60CA\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
-      claimId(id3, row);
+      if (parts.length < 6 || parts.length > 7) fail4(`${row2}\u9700\u8981 6 \u6BB5\u5B57\u6BB5\uFF08\u53EF\u9009\u7B2C 7 \u6BB5\u53D7\u60CA\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
+      claimId(id3, row2);
       const [, , team2, source, name, point4, surprise] = parts;
-      if (!["blue", "red"].includes(team2)) fail4(`${row}\u7684\u9635\u8425\u300C${team2}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A blue \u6216 red`);
-      checkSource(source, row);
-      if (!name || name.length > 100) fail4(`${row}\u7684\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57`);
-      const position = parsePoint(point4, row, battle, true);
-      claimPosition(position, row, true);
+      if (!["blue", "red"].includes(team2)) fail4(`${row2}\u7684\u9635\u8425\u300C${team2}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A blue \u6216 red`);
+      checkSource(source, row2);
+      if (!name || name.length > 100) fail4(`${row2}\u7684\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57`);
+      const position = parsePoint(point4, row2, battle, true);
+      claimPosition(position, row2, true);
       const surprised = surprise === "\u53D7\u60CA";
-      if (surprise !== void 0 && !surprised) fail4(`${row}\u7684\u5C3E\u90E8\u6807\u8BB0\u53EA\u80FD\u5199\u53D7\u60CA`);
+      if (surprise !== void 0 && !surprised) fail4(`${row2}\u7684\u5C3E\u90E8\u6807\u8BB0\u53EA\u80FD\u5199\u53D7\u60CA`);
       units.push({ id: id3, team: team2, source, name, ...position, ...surprised && { surprised: true } });
     } else if (kind === "summon") {
-      if (parts.length < 5) fail4(`${row}\u9700\u8981 summon|ID|\u5F52\u5C5E\u5355\u4F4DID|\u6765\u6E90|\u663E\u793A\u540D`);
+      if (parts.length < 5) fail4(`${row2}\u9700\u8981 summon|ID|\u5F52\u5C5E\u5355\u4F4DID|\u6765\u6E90|\u663E\u793A\u540D`);
       if (summons.length >= 24) fail4("\u6700\u591A 24 \u6761 summon \u8BB0\u5F55");
-      claimId(id3, row);
-      summons.push(parseSummon(parts, row, battle));
+      claimId(id3, row2);
+      summons.push(parseSummon(parts, row2, battle));
     } else if (kind === "cover") {
-      if (parts.length !== 5) fail4(`${row}\u9700\u8981 5 \u6BB5\u5B57\u6BB5\uFF08cover|ID|\u534A\u6216\u5168|\u540D\u79F0|\u5750\u6807\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
-      claimId(id3, row);
+      if (parts.length !== 5) fail4(`${row2}\u9700\u8981 5 \u6BB5\u5B57\u6BB5\uFF08cover|ID|\u534A\u6216\u5168|\u540D\u79F0|\u5750\u6807\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
+      claimId(id3, row2);
       const [, , material, name, point4] = parts;
-      if (!["\u534A", "\u5168"].includes(material)) fail4(`${row}\u7684\u63A9\u4F53\u7C7B\u578B\u300C${material}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A \u534A \u6216 \u5168`);
-      if (!name) fail4(`${row}\u7684\u63A9\u4F53\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A`);
-      const position = parsePoint(point4, row, battle);
-      claimPosition(position, row);
+      if (!["\u534A", "\u5168"].includes(material)) fail4(`${row2}\u7684\u63A9\u4F53\u7C7B\u578B\u300C${material}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A \u534A \u6216 \u5168`);
+      if (!name) fail4(`${row2}\u7684\u63A9\u4F53\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A`);
+      const position = parsePoint(point4, row2, battle);
+      claimPosition(position, row2);
       covers.push({ id: id3, name, ...position, cover: material === "\u5168" ? 5 : 2, material });
     } else if (kind === "interact") {
-      if (parts.length !== 8) fail4(`${row}\u9700\u8981 8 \u6BB5\u5B57\u6BB5\uFF08interact|ID|\u7C7B\u578B|\u6548\u679C|\u534A\u5F84|\u6570\u503C|\u540D\u79F0|\u5750\u6807\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
-      claimId(id3, row);
+      if (parts.length !== 8) fail4(`${row2}\u9700\u8981 8 \u6BB5\u5B57\u6BB5\uFF08interact|ID|\u7C7B\u578B|\u6548\u679C|\u534A\u5F84|\u6570\u503C|\u540D\u79F0|\u5750\u6807\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
+      claimId(id3, row2);
       const [, , type, effect, radiusText, damageText, name, point4] = parts;
       const radius = Number(radiusText), damage2 = Number(damageText);
-      if (!["altar", "barrel"].includes(type)) fail4(`${row}\u7684\u4E92\u52A8\u7C7B\u578B\u300C${type}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A altar \u6216 barrel`);
-      if (!["explode", "heal", "shield", "restore"].includes(effect)) fail4(`${row}\u7684\u4E92\u52A8\u6548\u679C\u300C${effect}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A explode\u3001heal\u3001shield \u6216 restore`);
-      if (!radiusText || !Number.isInteger(radius) || radius < 0 || radius > 10) fail4(`${row}\u7684\u534A\u5F84\u5FC5\u987B\u662F 0\u201310 \u7684\u6574\u6570`);
-      if (!damageText || !Number.isInteger(damage2) || damage2 < 0 || damage2 > 1e5) fail4(`${row}\u7684\u6570\u503C\u5FC5\u987B\u662F 0\u2013100000 \u7684\u6574\u6570`);
-      if (!name) fail4(`${row}\u7684\u4E92\u52A8\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A`);
-      const position = parsePoint(point4, row, battle);
-      claimPosition(position, row);
+      if (!["altar", "barrel"].includes(type)) fail4(`${row2}\u7684\u4E92\u52A8\u7C7B\u578B\u300C${type}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A altar \u6216 barrel`);
+      if (!["explode", "heal", "shield", "restore"].includes(effect)) fail4(`${row2}\u7684\u4E92\u52A8\u6548\u679C\u300C${effect}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A explode\u3001heal\u3001shield \u6216 restore`);
+      if (!radiusText || !Number.isInteger(radius) || radius < 0 || radius > 10) fail4(`${row2}\u7684\u534A\u5F84\u5FC5\u987B\u662F 0\u201310 \u7684\u6574\u6570`);
+      if (!damageText || !Number.isInteger(damage2) || damage2 < 0 || damage2 > 1e5) fail4(`${row2}\u7684\u6570\u503C\u5FC5\u987B\u662F 0\u2013100000 \u7684\u6574\u6570`);
+      if (!name) fail4(`${row2}\u7684\u4E92\u52A8\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A`);
+      const position = parsePoint(point4, row2, battle);
+      claimPosition(position, row2);
       if (interactives.length === 2) fail4("\u6700\u591A\u4E24\u6761 interact \u8BB0\u5F55");
       interactives.push({ id: id3, name, ...position, kind: type, effect, radius, damage: damage2 });
     } else fail4(`\u7B2C ${rowNo} \u6761\u8BB0\u5F55\u672A\u77E5\u884C\u7C7B\u578B\u300C${kind}\u300D\uFF0C\u5141\u8BB8\u524D\u7F00\uFF1Aunit\u3001summon\u3001cover\u3001interact\u3001\u6548\u679C`);
@@ -17527,8 +18059,8 @@ function createBattleGrid(battle, seed, units, warnings) {
       }
     }
     for (let pass = 0; pass < 4; pass++) {
-      const previous = grid.map((row) => row.map((cell) => cell.z));
-      grid.forEach((row, y) => row.forEach((cell, x) => {
+      const previous = grid.map((row2) => row2.map((cell) => cell.z));
+      grid.forEach((row2, y) => row2.forEach((cell, x) => {
         if (reserved3.has(`${x},${y}`) || painted.has(`${x},${y}`)) return;
         for (const [a, b] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
           const h = previous[b]?.[a];
@@ -17569,8 +18101,8 @@ function createBattleGrid(battle, seed, units, warnings) {
     grid[y][x] = { kind, z: z == null ? grid[y][x].z : height(z) };
   };
   if (Array.isArray(terrain)) {
-    if (terrain.length === boardHeight && terrain.every((row) => Array.isArray(row) && row.length === width)) {
-      terrain.forEach((row, y) => row.forEach((cell, x) => place([x, y, cell?.z], cellKind(cell), "grid")));
+    if (terrain.length === boardHeight && terrain.every((row2) => Array.isArray(row2) && row2.length === width)) {
+      terrain.forEach((row2, y) => row2.forEach((cell, x) => place([x, y, cell?.z], cellKind(cell), "grid")));
     } else terrain.forEach((cell) => place(cell, cellKind(cell), "terrain"));
   } else {
     for (const region of list3(terrain?.elevation)) {
@@ -18196,23 +18728,23 @@ function resolveParticipant(participant, mvuRecords, chars, protagonist, useReco
   }
   return char();
 }
-function resolveSummonSource(row, ownerRecord, mvuRecords, chars, useRecord) {
-  if (row.source === "char_info") {
+function resolveSummonSource(row2, ownerRecord, mvuRecords, chars, useRecord) {
+  if (row2.source === "char_info") {
     const eligible = chars.filter((record3) => !record3.\u5F52\u5C5E || record3.\u5F52\u5C5E === sourceName(ownerRecord));
-    return resolveCharPanel(eligible, (record3) => sourceName(record3) === row.name, useRecord);
+    return resolveCharPanel(eligible, (record3) => sourceName(record3) === row2.name, useRecord);
   }
   const notes2 = asObject(ownerRecord?.tacticalSummons);
   const ownerPath = ownerRecord?.__sourcePath ?? [];
-  if (row.source.startsWith("mvu:")) {
-    const leaf = row.source.slice(4).split("/").at(-1);
-    const path2 = row.source.slice(4).split("/");
+  if (row2.source.startsWith("mvu:")) {
+    const leaf = row2.source.slice(4).split("/").at(-1);
+    const path2 = row2.source.slice(4).split("/");
     if (samePath(path2.slice(0, -1), ownerPath) && own17(notes2, leaf)) return notes2[leaf];
     const root2 = ["\u4E8B\u4EF6", "\u6218\u672F\u6269\u5C55", "\u53EC\u5524\u7269"];
     const notePath = ownerPath[0] === "\u5173\u7CFB\u5217\u8868" ? [...root2, "\u4F19\u4F34", ownerPath[1]] : [...root2, "\u4E3B\u89D2"];
     if (samePath(path2.slice(0, -1), notePath)) return own17(notes2, leaf) ? notes2[leaf] : void 0;
     if (!mvuRecords.some((record3) => record3 === ownerRecord && samePath(record3.__sourcePath, path2))) return void 0;
   }
-  return own17(notes2, row.name) ? notes2[row.name] : Object.values(notes2).find((note) => object3(note) && sourceName(note) === row.name);
+  return own17(notes2, row2.name) ? notes2[row2.name] : Object.values(notes2).find((note) => object3(note) && sourceName(note) === row2.name);
 }
 function collectMvu(value) {
   const root2 = asObject(value?.stat_data ?? value?.statData ?? value);
@@ -18514,11 +19046,46 @@ function convertNarrative(effects, warnings, prefix, {
   return rules;
 }
 function skillCosts(value) {
-  const cost = object3(value) ? Object.entries(value).map(([k, v]) => `${k}: ${v}`).join(" ") : text3(value);
-  const slots3 = [...cost.matchAll(/(攻击|动作)\s*[:：]\s*(\d+)/g)];
+  const supplied = object3(value) ? value : null;
+  const cost = supplied ? Object.entries(supplied).map(([k, v]) => `${k}: ${v}`).join(" ") : text3(value);
+  const slots3 = [...cost.matchAll(/(攻击|动作)(?:\s*[:：]?\s*\d+)?/g)];
   const resources = {};
-  for (const [, n, key5] of cost.matchAll(/(\d+)\s*(SP|MP|HP)\b/gi)) resources[key5.toLowerCase()] = Number(n);
-  return { ...resources, slot: slots3[0]?.[1] === "\u52A8\u4F5C" ? "action" : "attack", ap: /^(?:消耗\s*[:：]\s*)?(?:无|无消耗|none|0)$/i.test(cost.trim()) ? 0 : new Set(slots3.map((s) => s[1])).size === 2 ? 2 : 1 };
+  const aliases3 = { hp: ["hp", "HP", "\u751F\u547D", "\u751F\u547D\u503C"], mp: ["mp", "MP", "\u6CD5\u529B", "\u6CD5\u529B\u503C"], sp: ["sp", "SP", "\u4F53\u529B", "\u4F53\u529B\u503C"] };
+  for (const [key5, names] of Object.entries(aliases3)) {
+    const direct = names.find((name) => supplied && own17(supplied, name));
+    if (direct) resources[key5] = finite3(Number(supplied[direct])) ? Number(supplied[direct]) : 0;
+    else {
+      const directMatch = [...cost.matchAll(new RegExp(`(?:^|[\\s,\uFF0C;\uFF1B])(?:${names.join("|")})\\s*[:\uFF1A]?\\s*(-?\\d+(?:\\.\\d+)?)`, "giu"))][0];
+      const trailingMatch = [...cost.matchAll(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:${names.join("|")})(?=$|[\\s,\uFF0C;\uFF1B\\]\u3011])`, "giu"))][0];
+      if (directMatch) resources[key5] = Number(directMatch[1]);
+      else if (trailingMatch) resources[key5] = Number(trailingMatch[1]);
+      else {
+        const bracketMatch = [...cost.matchAll(new RegExp(`(?:^|[\\[\\s,\uFF0C;\uFF1B])(?:${names.join("|")})\\s*[:\uFF1A]?\\s*(-?\\d+(?:\\.\\d+)?)`, "giu"))][0];
+        if (bracketMatch) resources[key5] = Number(bracketMatch[1]);
+      }
+    }
+  }
+  const explicitAp = supplied && (own17(supplied, "ap") || own17(supplied, "\u884C\u52A8\u70B9")) ? Number(supplied.ap ?? supplied.\u884C\u52A8\u70B9) : null;
+  const noCost = /^(?:消耗\s*[:：]\s*)?(?:无|无消耗|none|0)$/i.test(cost.trim());
+  return {
+    ...resources,
+    slot: slots3[0]?.[1] === "\u52A8\u4F5C" ? "action" : "attack",
+    ap: Number.isFinite(explicitAp) ? explicitAp : noCost ? 0 : new Set(slots3.map((s) => s[1])).size === 2 ? 2 : 1
+  };
+}
+function hitsFromTags(raw, warnings = [], name = "") {
+  const entries3 = tagEntries(raw?.tags ?? raw?.\u6807\u7B7E);
+  for (const tag2 of entries3) {
+    const match = tag2.match(/^(?:多段|连击)\s*[:：]\s*(-?\d+(?:\.\d+)?)$/u);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (!Number.isInteger(value) || value < 2 || value > 20) {
+      warnings.push(`\u300C${name}\u300D\u6807\u7B7E\u300C${tag2}\u300D\u7684 hits \u5FC5\u987B\u662F 2 \u81F3 20 \u7684\u6574\u6570\uFF0C\u5DF2\u5FFD\u7565`);
+      return null;
+    }
+    return value;
+  }
+  return null;
 }
 var damageOp = (damageType2, amount) => ({ op: "damage", target: "target", damageType: damageType2, amount });
 var powerAmount = (percent3) => percent3 === 100 ? "event.power" : `event.power * (${percent3} / 100)`;
@@ -18570,18 +19137,18 @@ function areaFields(raw, warnings, name) {
   const tags = parseAreaTags([...declaredRange != null ? [`\u6709\u6548\u8DDD\u79BB: ${declaredRange}`] : [], ...raw.\u8303\u56F4 != null ? [raw.\u8303\u56F4 === "\u5355\u4F53" ? "\u5355\u4F53" : `\u8303\u56F4: ${raw.\u8303\u56F4}`] : [], ...[].concat(raw.tags ?? raw.\u6807\u7B7E ?? [])]);
   if (tags.missingRange) warnings.push(`\u300C${name}\u300D\u6709\u6548\u8DDD\u79BB\u6807\u7B7E\u7F3A\u5C11\u683C\u6570`);
   if (tags.missingRadius && tags.radius == null && raw.radius == null) warnings.push(`\u300C${name}\u300D\u8303\u56F4\u6807\u7B7E\u7F3A\u5C11\u534A\u5F84\u683C\u6570`);
-  const tier = DISTANCE_TABLE.find((row) => row.name === tags.rangeTier);
+  const tier = DISTANCE_TABLE.find((row2) => row2.name === tags.rangeTier);
   if (tier && (tags.range < tier.min || tier.max != null && tags.range > tier.max)) {
     warnings.push(`\u300C${name}\u300D\u6709\u6548\u8DDD\u79BB ${tags.range} \u683C\u4E0E\u300C${tier.name}\u300D\u7684\u8DDD\u79BB\u533A\u95F4\u4E0D\u7B26`);
   }
   const shape2 = raw.shape ?? tags.shape;
-  const range2 = tags.range;
+  const range3 = tags.range;
   const radius = raw.radius ?? tags.radius;
   const innerRadius = raw.innerRadius ?? tags.innerRadius;
   const width = raw.width ?? (tags.width != null ? tags.width / 2 : shape2 === "line" ? 0.5 : null);
   return {
-    range: range2,
-    ...range2 != null ? { rawRange: range2 } : {},
+    range: range3,
+    ...range3 != null ? { rawRange: range3 } : {},
     shape: shape2,
     target: raw.target ?? tags.target ?? (raw.heal != null || tags.healing ? "ally" : null),
     radius,
@@ -18868,6 +19435,15 @@ function sourceResourcePath(record3, key5) {
   const current = ["current", "\u5F53\u524D", "now", "value"].find((name) => own17(owner, name));
   return current ? [...ownerPath, current] : ownerPath;
 }
+var ASCENSION_TIERS = /* @__PURE__ */ new Set(["faint_element", "full_element", "faint_authority", "full_authority", "faint_law", "full_law", "divine_seat", "divine_kingdom"]);
+function ascensionTierFor(group, name, entry2 = {}) {
+  if (ASCENSION_TIERS.has(entry2.ascensionTier)) return entry2.ascensionTier;
+  const strength = text3(name).match(/^(微弱|完整)/u)?.[1];
+  if (group === "\u8981\u7D20" && strength) return `${strength === "\u5FAE\u5F31" ? "faint" : "full"}_element`;
+  if (group === "\u6743\u80FD" && strength) return `${strength === "\u5FAE\u5F31" ? "faint" : "full"}_authority`;
+  if (group === "\u6CD5\u5219" && strength) return `${strength === "\u5FAE\u5F31" ? "faint" : "full"}_law`;
+  return void 0;
+}
 function sourceSkills(record3) {
   const value = record3.skills ?? record3.abilities ?? record3.\u6280\u80FD ?? [];
   const list4 = Array.isArray(value) ? [...value] : Object.entries(asObject(value)).map(([name, v]) => ({ ...asObject(v), name: v?.name ?? v?.\u540D\u79F0 ?? name }));
@@ -18884,7 +19460,15 @@ function sourceSkills(record3) {
     for (const [name, entry2] of Object.entries(asObject(ladder[group]))) {
       const effects = object3(entry2) ? Object.fromEntries(Object.entries(entry2).filter(([key5]) => !["\u63CF\u8FF0", "\u540D\u79F0", "\u54C1\u8D28"].includes(key5))) : entry2;
       if (!narrativeEntries(effects).length) continue;
-      list4.push({ id: `ascension:${group}:${name}`, name, \u63CF\u8FF0: entry2?.\u63CF\u8FF0, effects, passive: !Object.keys(asObject(effects)).some((label) => label.startsWith("\u4E3B\u52A8")) });
+      const ascensionTier2 = ascensionTierFor(group, name, entry2);
+      list4.push({
+        id: `ascension:${group}:${name}`,
+        name,
+        \u63CF\u8FF0: entry2?.\u63CF\u8FF0,
+        effects,
+        ...ascensionTier2 ? { ascensionTier: ascensionTier2 } : {},
+        passive: !Object.keys(asObject(effects)).some((label) => label.startsWith("\u4E3B\u52A8"))
+      });
     }
   }
   return list4.map((v, i) => [v, i]);
@@ -18931,7 +19515,7 @@ function importBackpack(bag, owner, skills, sink, entrySources, inventoryPaths, 
     const raw = item.effects ?? item.\u6548\u679C;
     const tags = [].concat(item.tags ?? item.\u6807\u7B7E ?? []).join(" ");
     const area3 = areaFields(item, warnings, name);
-    const range2 = bound(area3.range, 0, 30, 3);
+    const range3 = bound(area3.range, 0, 30, 3);
     const entries3 = [];
     const notes2 = { push: (message, metadata) => entries3.push({ message, metadata }) };
     const rules = readRules(item.rules, notes2);
@@ -18943,7 +19527,7 @@ function importBackpack(bag, owner, skills, sink, entrySources, inventoryPaths, 
       backpackItem: true,
       ap: 1,
       slot: "action",
-      range: range2,
+      range: range3,
       shape: area3.shape ?? "single",
       target: area3.target ?? "enemy",
       rules,
@@ -19099,10 +19683,17 @@ function unitFrom(record3, participant, index, equipment, skills, items, sink, i
     const notes2 = sink("effect", `/skills/${sid}`);
     const area3 = areaFields(r, notes2, skillName);
     const costs = skillCosts(r.cost ?? r.\u6D88\u8017);
+    const hitTag = hitsFromTags(r, notes2, skillName);
+    const explicitHits = own17(r, "hits") ? r.hits : own17(r, "\u547D\u4E2D\u6B21\u6570") ? r.\u547D\u4E2D\u6B21\u6570 : null;
+    const explicitHitsNumber = number2(explicitHits, NaN);
+    const explicitHitsValid = Number.isInteger(explicitHitsNumber) && explicitHitsNumber >= 1 && explicitHitsNumber <= 20 || typeof explicitHits === "string" && validExpr(explicitHits);
+    const hits = explicitHits == null ? hitTag : explicitHitsValid ? explicitHits : null;
+    if (explicitHits != null && hits == null) notes2.push(`\u300C${skillName}\u300D\u7684 hits \u5FC5\u987B\u662F 1 \u81F3 20 \u7684\u6574\u6570\u6216\u5408\u6CD5\u6570\u503C\u8868\u8FBE\u5F0F\uFF0C\u5DF2\u5FFD\u7565`);
     const mode = text3(r.\u6A21\u5F0F ?? r.mode ?? r.\u7C7B\u578B ?? r.type).toLowerCase();
     const passive = r.passive === true || mode === "passive" || mode.includes("\u88AB\u52A8") && !mode.includes("\u4E3B\u52A8");
+    const ascensionTier2 = ASCENSION_TIERS.has(r.ascensionTier) ? r.ascensionTier : null;
     const parsed = readCombatTags(r, passive ? "passive" : "active", skillName, notes2, { customElements });
-    const tag2 = (typeof r.\u4F24\u5BB3 === "string" ? r.\u4F24\u5BB3 : null) ?? parsed.entries.map((label) => label.match(/^伤害\s*[:：]\s*(.+)$/)?.[1]?.trim()).find(Boolean) ?? parsed.damageType ?? parsed.powerType;
+    const tag2 = (typeof r.\u4F24\u5BB3 === "string" ? r.\u4F24\u5BB3 : null) ?? parsed.entries.map((label) => label.replace(/^[\[【]\s*|\s*[\]】]$/gu, "").match(/^伤害\s*[:：]\s*(.+)$/)?.[1]?.trim()).find(Boolean) ?? parsed.damageType ?? parsed.powerType;
     const rawEffects = r.effects ?? r.\u6548\u679C;
     const descriptionPower = text3(r.description ?? r.\u63CF\u8FF0).match(/(?:^|[\s，。；【\[])威力\s*[:：]\s*(\d+)(?=$|[\s，。；：、】\]]|物理|能量|精神|真实)/u)?.[1];
     const power = r.power ?? r.\u5A01\u529B ?? (passive ? void 0 : parsed.fields.power ?? descriptionPower);
@@ -19124,9 +19715,9 @@ function unitFrom(record3, participant, index, equipment, skills, items, sink, i
     }), notes2);
     const singleTaggedType = resolveDamageType(tag2, customElements);
     const hasActiveDamage = rules.some((rule2) => rule2.enabled !== false && rule2.hook === "active" && [...instructions(rule2.program)].some((op) => op.op === "damage"));
-    if (!passive && !r.damage && !r.heal && !hasActiveDamage && tag2) {
+    if (!passive && !r.damage && !r.heal && tag2) {
       const packets = hasPower ? damageTags(tag2, power, customElements) : [];
-      if (!singleTaggedType && packets.length && area3.target !== "cell") {
+      if (!singleTaggedType && packets.length && area3.target !== "cell" && !hasActiveDamage) {
         const program2 = areaDamage ? [{ op: "for_each", select: { from: "action_targets" }, body: packets }] : packets;
         appendRules(rules, [activeRule2(`${prefix}-damage`, program2)], notes2);
       } else if (!singleTaggedType || !hasPower) {
@@ -19158,7 +19749,7 @@ function unitFrom(record3, participant, index, equipment, skills, items, sink, i
       ...tags2.length ? { tags: tags2 } : {},
       rawRange: area3.range ?? 1,
       ...passive ? { passive: true } : r.passive === false ? { passive: false } : {},
-      ap: passive ? 0 : bound(r.ap ?? costs.ap, 0, 2),
+      ap: passive ? 0 : bound(r.ap ?? (ascensionTier2 && (ascensionTier2.endsWith("_authority") || ascensionTier2.endsWith("_law")) && r.cost == null && r.\u6D88\u8017 == null && !/消耗\s*[:：]?/u.test(text3(rawEffects)) ? 2 : costs.ap), 0, 2),
       slot: passive || (r.slot ?? costs.slot) === "action" ? "action" : "attack",
       range: bound(area3.range, 0, 64, 1),
       shape: area3.shape ?? "single",
@@ -19166,6 +19757,7 @@ function unitFrom(record3, participant, index, equipment, skills, items, sink, i
       ...geometryFields(area3),
       ...text3(r.school) ? { school: text3(r.school).slice(0, 100) } : {},
       ...generatedMainDamage ? { damage: generatedMainDamage } : {},
+      ...hits != null ? { hits } : {},
       rules,
       mods: parsed.mods,
       pools: readPools(r.pools, notes2)
@@ -19184,8 +19776,15 @@ function unitFrom(record3, participant, index, equipment, skills, items, sink, i
         Object.assign(skills[sid], { save, saveDC });
       } else notes2.push(`\u300C${skillName}\u300D\u8C41\u514D\u5F85\u6807\u51C6\u5316\uFF1A${describe({ save: r.save, saveDC: r.saveDC })}\u3002\u89C4\u5219\u6548\u679C\u8BF7\u7528 check \u58F0\u660E\u901A\u8FC7\u4E0E\u5931\u8D25\u5206\u652F`, { userSummary: `\u6280\u80FD\u300C${skillName}\u300D\uFF1A\u5F85\u786E\u8BA4\u62B5\u6297\u68C0\u5B9A\u7684\u5C5E\u6027\u548C\u96BE\u5EA6` });
     }
-    if (object3(r.resourceCost)) skills[sid].resourceCost = clone(r.resourceCost);
-    if (costs.hp != null) skills[sid].resourceCost = { hp: bound(costs.hp, 0, 25e3), ...skills[sid].resourceCost };
+    const declaredCostText = `${text3(r.cost ?? r.\u6D88\u8017)} ${narrativeEntries(rawEffects).map(([, value]) => text3(value)).join(" ")}`;
+    const hasResourceDeclaration = object3(r.resourceCost) || /(?:消耗\s*[:：]?\s*[^，。；\]】]+)|(?:HP|MP|SP|生命值?|法力值?|体力值?)\s*[:：]?\s*\d+|(?:无消耗|none|0)\b/iu.test(declaredCostText);
+    const ascensionDefault = !hasResourceDeclaration && ascensionTier2 ? ascensionTier2.endsWith("_authority") ? { mpMaxPercent: 0.25, spMaxPercent: 0.25 } : ascensionTier2.endsWith("_law") ? { mpMaxPercent: 0.5, spMaxPercent: 0.5 } : {} : {};
+    if (object3(r.resourceCost) || Object.keys(ascensionDefault).length || costs.hp != null) {
+      skills[sid].resourceCost = { ...ascensionDefault, ...object3(r.resourceCost) ? clone(r.resourceCost) : {}, ...costs.hp != null ? { hp: bound(costs.hp, 0, 25e3) } : {} };
+    }
+    if (ascensionTier2) skills[sid].ascensionTier = ascensionTier2;
+    if (ascensionTier2?.endsWith("_law") && !own17(r, "usesPerBattle")) skills[sid].usesPerBattle = 1;
+    if (own17(r, "usesPerBattle")) skills[sid].usesPerBattle = bound(r.usesPerBattle, 1, 100);
     for (const key6 of ["damage", "heal"]) if (!passive && object3(r[key6])) skills[sid][key6] = normalizeDice(r[key6], customElements, key6 === "damage" ? damageType2 : void 0);
     return sid;
   });
@@ -19424,7 +20023,7 @@ function addOwnedSummonRows(summonRows, chars, participants, resolved, onAdd) {
     const ownerName = text3(record3.\u5F52\u5C5E);
     if (!ownerName) continue;
     const owner = participants.find((p, i) => p.name === ownerName || sourceName(resolved[i]) === ownerName);
-    if (!owner?.id || !name || summonRows.some((row) => row.ownerId === owner.id && row.name === name)) continue;
+    if (!owner?.id || !name || summonRows.some((row2) => row2.ownerId === owner.id && row2.name === name)) continue;
     summonRows.push({ id: deterministicId(`${owner.id}-${name}`, "summon"), ownerId: owner.id, source: "char_info", name });
     onAdd?.(owner.id, name);
   }
@@ -19451,14 +20050,14 @@ function openingCharInfo(battle, mvu, chars, protagonistName) {
   if (!participants.length) return chars;
   const summons = [...battle.summons ?? []];
   addOwnedSummonRows(summons, chars, participants, resolved);
-  for (const row of summons) {
-    if (row.source !== "char_info") continue;
-    const ownerIndex = participants.findIndex((p) => p.id === row.ownerId);
+  for (const row2 of summons) {
+    if (row2.source !== "char_info") continue;
+    const ownerIndex = participants.findIndex((p) => p.id === row2.ownerId);
     if (ownerIndex < 0) continue;
     const owner = resolved[ownerIndex];
-    resolveSummonSource(row, owner, mvuRecords, chars, keep);
+    resolveSummonSource(row2, owner, mvuRecords, chars, keep);
     for (const record3 of chars) {
-      if (markedSummon(record3) && sourceName(record3) === row.name && record3.\u5F52\u5C5E && [participants[ownerIndex].name, sourceName(owner)].includes(record3.\u5F52\u5C5E)) keep(record3);
+      if (markedSummon(record3) && sourceName(record3) === row2.name && record3.\u5F52\u5C5E && [participants[ownerIndex].name, sourceName(owner)].includes(record3.\u5F52\u5C5E)) keep(record3);
     }
   }
   return chars.filter((record3) => used.has(record3));
@@ -19514,7 +20113,7 @@ function hydrateFromSources(input = {}, options = {}) {
   });
   for (const [i, participant] of participants.entries()) {
     const record3 = resolved[i];
-    const summon = summonRows.find((row) => row.ownerId !== participant.id && row.name === participant.name);
+    const summon = summonRows.find((row2) => row2.ownerId !== participant.id && row2.name === participant.name);
     const name = text3(participant.name);
     const mentioned = !record3 && name.length >= 2 && participants.some((other, j) => j !== i && resolved[j] && (other.team ?? other.faction) === (participant.team ?? participant.faction) && JSON.stringify([resolved[j].\u6280\u80FD, resolved[j].\u88C5\u5907, resolved[j].skills, resolved[j].equipment]).includes(name));
     const isSummonRecord = record3?.__sourceKind === "char_info" && (markedSummon(record3) || summon);
@@ -19529,7 +20128,7 @@ function hydrateFromSources(input = {}, options = {}) {
     }
   }
   if (!participants.length) {
-    const records2 = [...mvuRecords, ...chars.filter((char) => !markedSummon(char) && !summonRows.some((row) => row.source === "char_info" && row.name === sourceName(char)) && !mvuRecords.some((record3) => sourceName(record3, record3.__sourceKey) === sourceName(char)))];
+    const records2 = [...mvuRecords, ...chars.filter((char) => !markedSummon(char) && !summonRows.some((row2) => row2.source === "char_info" && row2.name === sourceName(char)) && !mvuRecords.some((record3) => sourceName(record3, record3.__sourceKey) === sourceName(char)))];
     let index = 0;
     for (const [i, record3] of records2.entries()) {
       const count = record3.__sourceKind === "char_info" ? bound(record3.\u6570\u91CF ?? record3.count, 1, 100, 1) : 1;
@@ -19542,34 +20141,34 @@ function hydrateFromSources(input = {}, options = {}) {
   for (const [ownerIndex, ownerRecord] of resolved.entries()) {
     const ownerId = participants[ownerIndex]?.id;
     for (const name of Object.keys(ownerRecord?.tacticalSummons ?? {})) {
-      if (ownerId && !summonRows.some((row) => row.ownerId === ownerId && row.name === name)) {
+      if (ownerId && !summonRows.some((row2) => row2.ownerId === ownerId && row2.name === name)) {
         summonRows.push({ id: deterministicId(`${ownerId}-${name}`, "summon"), ownerId, source: `mvu:${ownerRecord.__sourcePath?.join("/") ?? "\u4E3B\u89D2"}/${name}`, name });
       }
     }
   }
-  for (const [index, row] of summonRows.entries()) {
-    const ownerIndex = participants.findIndex((participant) => participant.id === row.ownerId);
-    const owner = units[row.ownerId];
+  for (const [index, row2] of summonRows.entries()) {
+    const ownerIndex = participants.findIndex((participant) => participant.id === row2.ownerId);
+    const owner = units[row2.ownerId];
     const ownerRecord = ownerIndex >= 0 ? resolved[ownerIndex] : null;
     if (!owner) {
-      sink(null, "battle_init", "state").push(`\u53EC\u5524\u7269\u300C${row.name}\u300D\u627E\u4E0D\u5230\u5F52\u5C5E\u5355\u4F4D\u300C${row.ownerId}\u300D`);
+      sink(null, "battle_init", "state").push(`\u53EC\u5524\u7269\u300C${row2.name}\u300D\u627E\u4E0D\u5230\u5F52\u5C5E\u5355\u4F4D\u300C${row2.ownerId}\u300D`);
       continue;
     }
-    const sourceRecord = resolveSummonSource(row, ownerRecord, mvuRecords, chars);
+    const sourceRecord = resolveSummonSource(row2, ownerRecord, mvuRecords, chars);
     if (!sourceRecord) {
-      sink(row.ownerId, row.source, "state").push(`\u672A\u627E\u5230\u53EC\u5524\u7269\u6765\u6E90\uFF1A${row.source}\uFF08${row.name}\uFF09`);
+      sink(row2.ownerId, row2.source, "state").push(`\u672A\u627E\u5230\u53EC\u5524\u7269\u6765\u6E90\uFF1A${row2.source}\uFF08${row2.name}\uFF09`);
       continue;
     }
-    const templateId = deterministicId(row.id, "summon");
+    const templateId = deterministicId(row2.id, "summon");
     const firstItem = items.length;
     const made = unitFrom(
-      { ...asObject(sourceRecord), __sourceKind: sourceRecord.__sourceKind ?? row.source },
-      { id: `summon-template-${templateId}`, name: row.name, team: owner.team, x: owner.x, y: owner.y },
+      { ...asObject(sourceRecord), __sourceKind: sourceRecord.__sourceKind ?? row2.source },
+      { id: `summon-template-${templateId}`, name: row2.name, team: owner.team, x: owner.x, y: owner.y },
       index,
       equipment,
       skills,
       items,
-      (scope, path2) => sink(row.ownerId, row.source, scope, path2),
+      (scope, path2) => sink(row2.ownerId, row2.source, scope, path2),
       false,
       battle,
       sourceRecord,
@@ -19580,22 +20179,22 @@ function hydrateFromSources(input = {}, options = {}) {
     const features = asObject(sourceRecord.\u7279\u5F81);
     const mode = features.\u884C\u52A8\u6A21\u5F0F ?? sourceRecord.\u884C\u52A8\u6A21\u5F0F ?? sourceRecord.turnMode;
     const modes = { \u968F\u4E3B\u5171\u4EAB: "linked_group", \u968F\u4E3B\u72EC\u7ACB: "linked_each", \u72EC\u7ACB\u56DE\u5408: "independent", \u7EAF\u88AB\u52A8: "none", \u968F\u52A8: "linked_group", \u5404\u81EA\u968F\u52A8: "linked_each", \u72EC\u7ACB: "independent", \u77AC\u53D1: "none" };
-    const turnMode = row.turnMode ?? (own17(modes, mode) ? modes[mode] : void 0) ?? (["linked_group", "linked_each", "independent", "none"].includes(mode) ? mode : void 0);
+    const turnMode = row2.turnMode ?? (own17(modes, mode) ? modes[mode] : void 0) ?? (["linked_group", "linked_each", "independent", "none"].includes(mode) ? mode : void 0);
     const rawGroup = features.\u5206\u7EC4 ?? sourceRecord.\u5206\u7EC4 ?? sourceRecord.group;
-    const group = rawGroup && (!row.group || row.group === row.id) ? deterministicId(rawGroup, "summon-group") : row.group ?? templateId;
+    const group = rawGroup && (!row2.group || row2.group === row2.id) ? deterministicId(rawGroup, "summon-group") : row2.group ?? templateId;
     const limit = features.\u4E0A\u9650 ?? sourceRecord.\u4E0A\u9650 ?? sourceRecord.maxActive;
-    const maxActive = row.maxActive ?? (limit == null ? void 0 : bound(limit, 1, 20));
+    const maxActive = row2.maxActive ?? (limit == null ? void 0 : bound(limit, 1, 20));
     const duration2 = text3(features.\u5B58\u7EED ?? sourceRecord.\u5B58\u7EED);
     const amount = duration2.match(/^(\d+)\s*(?:个)?(大轮|轮|回合)$/);
     const turns = amount ? bound(amount[1], 1, 100, 1) : /本回合结束/.test(duration2) && !/依召唤|或/.test(duration2) ? 1 : null;
     const panel = { stats: summonUnit.stats, tier: Math.min(summonUnit.tier, owner.tier) };
     if (spawnBudgetIssue(owner, panel)) {
       panel.stats = fitSpawnStats(owner, panel);
-      sink(row.ownerId, row.source, "state").push(`\u53EC\u5524\u7269\u300C${row.name}\u300D\u7684\u4E94\u7EF4\u5DF2\u6309\u5F52\u5C5E\u8005\u9884\u7B97\u6536\u655B`, { kind: "auto_adjusted" });
+      sink(row2.ownerId, row2.source, "state").push(`\u53EC\u5524\u7269\u300C${row2.name}\u300D\u7684\u4E94\u7EF4\u5DF2\u6309\u5F52\u5C5E\u8005\u9884\u7B97\u6536\u655B`, { kind: "auto_adjusted" });
     }
     summonTemplates[templateId] = {
-      name: row.name,
-      ownerId: row.ownerId,
+      name: row2.name,
+      ownerId: row2.ownerId,
       ...panel,
       ...Number.isFinite(number2(findValue(sourceRecord, ["move", "movement", "\u79FB\u52A8"], null), NaN)) && { move: summonUnit.rawMove },
       ...findValue(sourceRecord, ["level", "\u7B49\u7EA7"], null) != null && { level: summonUnit.level },
@@ -19610,13 +20209,13 @@ function hydrateFromSources(input = {}, options = {}) {
       group,
       ...turnMode && { turnMode },
       ...maxActive && { maxActive },
-      ...row.stackPolicy && { stackPolicy: row.stackPolicy },
+      ...row2.stackPolicy && { stackPolicy: row2.stackPolicy },
       ...turns && { remainingTurns: turns, durationUnit: amount?.[2].endsWith("\u8F6E") ? "rounds" : "anchor_turns" }
     };
-    if (row.opening) openingSummons.push({ owner, templateId, opening: row.opening });
+    if (row2.opening) openingSummons.push({ owner, templateId, opening: row2.opening });
     items.splice(firstItem);
-    entrySources[row.ownerId] ??= {};
-    Object.assign(entrySources[row.ownerId], made.entrySources, { [`summonTemplates:${templateId}`]: { record: staticProjection(sourceRecord), declaration: row } });
+    entrySources[row2.ownerId] ??= {};
+    Object.assign(entrySources[row2.ownerId], made.entrySources, { [`summonTemplates:${templateId}`]: { record: staticProjection(sourceRecord), declaration: row2 } });
   }
   const title = text3(battle.sceneTitle ?? battle.title ?? options.title).slice(0, 100) || "\u9152\u9986\u6218\u672F\u6218\u5C40";
   const seed = integer3(options.seed ?? battle.seed, hash(battle.battleId ?? title)) >>> 0;
@@ -21401,6 +22000,10 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
 .fated-char-diagnostics[data-normalization-diagnostics="pending"] { background:rgb(229 195 120 / 8%); color:var(--ci-warning) }
 .fated-char-diagnostics[data-normalization-diagnostics="approximated"] { color:var(--ci-success) }
 .fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] { color:#a9bfd5 }
+.fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] li[data-warning-subkind="quality_overbudget"],
+.fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] li[data-warning-subkind="control_economy_notice"],
+.fated-tavern-diagnostic-entry[data-diagnostic-subkind="quality_overbudget"],
+.fated-tavern-diagnostic-entry[data-diagnostic-subkind="control_economy_notice"] { color:var(--ci-text) }
 .fated-char-diagnostics ul { margin:5px 0 0; padding-inline-start:18px; color:var(--ci-text-secondary) }
 .fated-char-raw { padding:6px 9px; border:1px dashed var(--ci-border); border-radius:8px; background:var(--ci-input); color:var(--ci-text-secondary); font-size:.84em }
 .fated-char-raw pre { max-height:12rem; overflow:auto; color:inherit }
@@ -21603,7 +22206,7 @@ async function readBattlePortraits(host, units, sourceMap, isCurrent = () => tru
     attempt(() => readVariables?.({ type: "chat" }))
   ]);
   const base = host.location?.href;
-  const overrides2 = new Map((records2 ?? []).map((row) => [`${row.owner_type}::${row.owner_name}`, row]));
+  const overrides2 = new Map((records2 ?? []).map((row2) => [`${row2.owner_type}::${row2.owner_name}`, row2]));
   const portraits = {};
   const missing = [];
   for (const [id3, type, name] of entries3) {
@@ -21710,10 +22313,11 @@ mods \u6570\u7EC4\u6BCF\u9879\uFF1A${describe2(defs2.statMod)}\u3002\u81F3\u5C11
 \u2022 \u5206\u6C60\u8D39\u7387\u4E0E\u8840\u4EE3\u84DD\uFF08pool + costFlat/costMult + costRedirect\uFF09\uFF1AcostFlat\uFF08flat-only\uFF0C\u57FA\u503C 0\uFF09\u4E0E costMult\uFF08\u57FA\u503C 1\uFF0C\u4EC5\u7528 mult \u6216 additivePercent\uFF09\u53EF\u914D pool:"mp"\uFF08\u6216 "sp"/"hp"/\u81EA\u5B9A\u4E49\u6C60 ID\uFF09\u4EC5\u7F29\u653E\u8BE5\u6C60\u6D88\u8017\uFF08\u52A8\u4F5C\u67D0\u6C60\u57FA\u7840\u8D39\u7528\u4E3A 0 \u65F6\uFF0C\u4EC5\u663E\u5F0F\u5E26 pool \u7684 costFlat \u4F1A\u52A0\u8D39\uFF09\uFF1BcostRedirect:{from:"mp", to:"hp", ratio?:1}\uFF08from !== to\uFF0C\u53EF\u914D when\uFF09\u5728\u5404\u6C60\u7F29\u653E\u540E\u5C06 from \u6C60\u8D26\u5355\u5355\u8DF3\u6539\u6263\u81F3 to \u6C60\uFF0C\u6263\u989D\u4E3A ceil(\u539F\u8D39 * ratio)\uFF08\u540C from \u591A\u6761\u4EC5\u9996\u9879\u751F\u6548\uFF0C\u4E0D\u94FE\u5F0F\u4F20\u9012\uFF1B\u6263\u51CF hp \u81EA\u52A8\u4FDD\u5E95\u4FDD\u7559 1 HP\uFF0C\u5F53\u524D HP \u2264 \u5E94\u4ED8 HP \u65F6\u7981\u6B62\u65BD\u653E\uFF09\u3002
 \u2022 \u4EE5\u4E0B\u4FEE\u9970\u53EA\u63A5\u53D7 flat \u52A0\u503C\uFF1A${flatOnlyStats.filter((name) => defs2.statMod.properties.stat.enum.includes(name)).join(" / ")}\u3002
 \u2022 \u8F93\u51FA\u4FA7\uFF08\u6301\u6709\u8005\u8FDB\u653B\uFF09\uFF1Aflat / additivePercent / mult \u5747\u652F\u6301\u52A8\u6001 Expr\u3002\u6B66\u5668\u666E\u653B\u4E2D event.power \u4E3A null\uFF08\u9762\u677F\u653B\u51FB\u529B\u8BFB weapon.attack\uFF09\uFF1B\u201C\u6BCF\u5C42\u63D0\u5347\u653B\u51FB\u529B X%\u201D\u6216\u201C\u547D\u4E2D\u9644\u52A0\u57FA\u7840\u4F24\u5BB3 \xD7 \u6BD4\u4F8B\u201D\u4F18\u5148\u76F4\u63A5\u5199 mods \u7684 stat:"damageMult", additivePercent:"\u6BD4\u4F8B\u516C\u5F0F"\uFF08\u672C\u6B66\u5668\u8BCD\u6761\u914D when:"event.weaponTemplateId == item.templateId"\uFF09\uFF0C\u907F\u514D\u5728 after_hit \u8BEF\u8BFB event.power \u6216\u91CD\u590D\u7ED3\u7B97\u62A4\u7532\u3002damageFlat \u56FA\u5B9A\u52A0\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528 flat\uFF09\uFF1BdamageMult \u8F93\u51FA\u500D\u7387\u3001finalDamageMult \u6700\u7EC8\u4F24\u5BB3\u500D\u7387\uFF08\u57FA\u503C 1\uFF0C\u7528 mult \u6216 additivePercent\uFF0C\u7981\u7528 flat\uFF09\uFF1BcritDamageBonus \u66B4\u51FB\u4F24\u5BB3\u500D\u7387\u52A0\u6210\uFF08\u57FA\u503C 0\uFF0C\u53EA\u63A5\u53D7 flat \u5C0F\u6570\u5982 {stat:"critDamageBonus", flat:0.3}\uFF0C\u7981\u7528 mult/additivePercent\uFF1B\u4F24\u5BB3\u9636\u6BB5\u53EF\u8BFB event.critical \u4E0E event.ratingMultiplier\uFF09\uFF1BarmorPierce \u56FA\u5B9A\u7A7F\u7532\uFF08\u7528 flat\uFF09\uFF1BarmorPiercePercent \u767E\u5206\u6BD4\u7A7F\u7532\uFF08\u57FA\u503C 0\uFF0C\u7528 flat:-1..1\uFF0C\u7981\u7528 additivePercent\uFF09\u3002
-\u2022 \u627F\u4F24\u4FA7\uFF08\u6301\u6709\u8005\u53D7\u51FB\uFF09\uFF1AdamageReductionFlat \u53D7\u51FB\u56FA\u5B9A\u51CF\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528\u6B63\u6570 flat\uFF0C\u52FF\u5199\u6210\u8D1F damageFlat\uFF09\uFF1BdamageReduction \u4E0E dr \u53D7\u51FB\u6BD4\u4F8B\u51CF\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528 flat:-1..1\uFF0C\u6B63\u6570\u51CF\u4F24\u3001\u8D1F\u6570\u589E\u4F24\uFF08+0.3 \u51CF\u4F24 30%\uFF09\uFF0C\u7981\u7528 additivePercent\uFF1BdamageReduction \u5728\u56FA\u51CF\u524D\u4E58\u7B97\uFF0Cdr \u5728\u56FA\u51CF\u540E\u4E58\u7B97\uFF1B\u771F\u5B9E\u4F24\u5BB3\u65E0\u89C6\u51CF\u4F24\uFF09\u3002
+\u2022 \u627F\u4F24\u4FA7\uFF08\u6301\u6709\u8005\u53D7\u51FB\uFF09\uFF1AdamageReductionFlat \u53D7\u51FB\u56FA\u5B9A\u51CF\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528\u6B63\u6570 flat\uFF0C\u52FF\u5199\u6210\u8D1F damageFlat\uFF1B\u534F\u8BAE\u6A21\u5F0F\u591A\u6765\u6E90\u6B63\u503C\u53D6\u6700\u9AD8\u4E09\u9879\u4E4B\u548C\uFF09\uFF1BdamageReduction \u4E0E dr \u53D7\u51FB\u6BD4\u4F8B\u51CF\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528 flat:-1..1\uFF0C\u6B63\u6570\u51CF\u4F24\u3001\u8D1F\u6570\u589E\u4F24\uFF08+0.3 \u51CF\u4F24 30%\uFF09\uFF0C\u7981\u7528 additivePercent\uFF1BdamageReduction \u5728\u56FA\u51CF\u524D\u4E58\u7B97\u4E14\u6B63\u503C\u53D6\u6700\u9AD8\u4E09\u9879\u4E4B\u548C\uFF0Cdr \u5728\u56FA\u51CF\u540E\u4E58\u7B97\u4E14\u6B63\u503C\u53D6\u6700\u9AD8\u4E00\u9879\uFF1B\u771F\u5B9E\u4F24\u5BB3\u65E0\u89C6\u62A4\u7532\u3001\u5C5E\u6027\u51CF\u514D\u4E0E\u56FA\u5B9A\u51CF\u4F24\uFF0C\u4F46\u4ECD\u6B63\u5E38\u8BA1\u7B97 damageReduction \u4E0E dr\uFF1B\u975E\u76F4\u63A5\u4F24\u5BB3 direct:false \u8D70\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF0C\u65E0\u989D\u5916\u589E\u4F24\u4E58\u533A\u65F6\u6263\u51CF ceil(armor)\uFF09\u3002
 \u2022 \u673A\u52A8\u4E0E\u8DDD\u79BB\uFF1Amovement \u7684\u57FA\u503C\u4E0E flat \u5747\u4E3A\u540C\u9636\u79FB\u52A8\u5355\u4F4D\uFF0C\u53E0\u52A0\u540E\u5E94\u7528\u500D\u7387\uFF0C\u518D\u6309\u5C42\u7EA7\u7C73\u6570\u6298\u7B97\u4E3A\u683C\uFF1BcheckBonus\u3001initiativeFlat \u4EC5\u63A5\u53D7 flat \u6570\u503C\u52A0\u503C\uFF0C\u4E0D\u4E58\u68C0\u5B9A\u6216\u5148\u653B\u603B\u503C\uFF1BincomingDistanceOffset \u7528 flat \u5199\u654C\u65B9\u6D4B\u7B97\u5C04\u7A0B\u3001\u8303\u56F4\u4E0E\u8DDD\u79BB\u6863\u4F4D\u65F6\u7684\u8868\u89C2\u8DDD\u79BB\u589E\u91CF\uFF08\u53EF\u7528 scale_cells(n)\uFF09\u3002
-\u2022 \u72B6\u6001\u6269\u5C55\u4E0E\u884C\u4E3A\u6807\u5FD7\uFF1AincomingAccuracy\uFF08\u88AB\u547D\u4E2D\u4FEE\u6B63\uFF09\u3001intentBonus\uFF08\u653B\u65B9\u610F\u56FE\u68C0\u5B9A\u52A0\u503C\uFF0Cflat-only\uFF1A\u6B63\u6570\u5229\u653B\u7B49\u4EF7\u4E8E\u610F\u56FE DC -N\uFF0C\u8D1F\u6570\u635F\u653B\u5982\u201C\u653B\u51FB\u65F6\u610F\u56FE DC +8\u201D\u5199 flat:-8 \u6216 "-1 * status.stacks"\uFF1B\u5168\u610F\u56FE\u7701\u7565\u610F\u56FE\u6761\u4EF6\uFF0C\u5355\u610F\u56FE\u5982\u201C\u547D\u4E2D\u6838\u5FC3\u5224\u5B9A +5\u201D\u5199 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}\uFF0C\u9650\u672C\u6B66\u5668\u518D\u5E76\u5165 event.weaponTemplateId == item.templateId\uFF1B\u52FF\u6DF7\u5165 checkBonus\uFF0C\u4E0D\u7A81\u7834\u4F4E\u4E24\u9636\u5F3A\u5236\u5931\u8D25\uFF09\u3001intentDifficulty\uFF08\u5B88\u65B9\u53D7\u51FB\u610F\u56FE\u96BE\u5EA6\u4FEE\u6B63\uFF0Cflat-only\uFF1A\u6B63\u6570\u589E\u96BE\u5229\u5B88\uFF0C\u8D1F\u6570\u964D\u96BE\uFF0Cwhen \u53EF\u8BFB event.intent / !event.melee \u7B49\uFF09\u3001shatter\uFF08\u788E\u88C2\u589E\u4F24\uFF09\u5747\u7528 stat flat\uFF1Bmods.flags \u5B9E\u88C5\u751F\u6548\u9879\u4E3A guaranteed_hit\uFF08\u653B\u51FB\u5FC5\u4E2D\u4E14\u514D\u5929\u7136 1 \u5931\u624B\uFF09\u3001guaranteed_crit\uFF08\u653B\u51FB\u5FC5\u66B4\u51FB\uFF09\u3001preserveLife\uFF08\u53D7\u51FB\u81F4\u6B7B\u4FDD\u7559 1 HP\uFF09\u3001blockRevive\uFF08\u7981\u7EDD\u590D\u6D3B\uFF09\u3001untargetableSingle\uFF08\u4E0D\u53EF\u88AB\u654C\u65B9\u5355\u4F53\u6307\u5411\u9009\u4E2D\uFF09\u3001harmless\uFF08\u9020\u6210\u7684\u4F24\u7597\u5F52\u96F6\uFF09\u3001hidden\uFF08\u9690\u8EAB\uFF09\u3001trueSight\uFF08\u771F\u89C6\uFF1A\u65E0\u89C6\u76EE\u6807\u9690\u8EAB\u5E76\u770B\u7A7F blocksLOS \u4E91\u96FE\u906E\u853D\uFF0Cwhen \u53EF\u6309 target \u8FC7\u6EE4\uFF09\u3001blockResourceRestore\uFF08\u7981\u56DE\u8840\u53CA\u5355\u4F4D\u7EA7\u6C60\u6062\u590D\uFF0C\u62E6\u622A heal\u3001mp/sp/\u81EA\u5B9A\u4E49\u6C60\u6B63\u5411\u6062\u590D\u4E0E\u573A\u666F\u6062\u590D\u70B9\uFF0C\u4E0D\u5F71\u54CD\u6263\u51CF\u3001\u4E0A\u9650\u53D8\u66F4\u3001\u88C5\u5907 local \u6C60\u4E0E\u884C\u52A8\u4F2A\u6C60\uFF09\u3001intercept\uFF08\u53EF\u63F4\u62A4\u62E6\u622A\uFF09\u3001taunted\uFF08\u88AB\u5632\u8BBD\uFF09\u3001infiniteAmmo\uFF08\u5F39\u836F\u4E0D\u9650\uFF09\u3002
-\u2022 \u68C0\u5B9A\u4E0E\u5C5E\u6027\uFF1Adodge \u53D7\u51FB\u95EA\u907F\uFF08\u57FA\u503C 0\uFF0C\u6B63\u6570 flat \u6263\u654C\u65B9\u547D\u4E2D\u3001\u8D1F\u6570\u964D\u81EA\u8EAB\u95EA\u907F\uFF1B\u7701\u7565 checkKind\uFF1A\u65E0\u72EC\u7ACB\u95EA\u907F\u68C0\u5B9A\uFF0C\u4E25\u7981\u5199 checkKind:"dodge" \u6216 {stat:"checkBonus",checkKind:"dodge"}\uFF0C\u53EF\u914D when:"facing_arc(self, attacker) == 'back'"\uFF09\u3001checkBonus \u68C0\u5B9A\u52A0\u503C\uFF08\u68C0\u5B9A\u4E0E\u8C41\u514D\u66B4\u9732 event.stat \u4E3A 'str'/'agi'/'con'/'int'/'spi'\uFF0C\u6309\u4E94\u7EF4\u9650\u5B9A\u76F4\u63A5\u5199 {stat:"checkBonus", flat:-5, when:"event.stat == 'spi'"}\uFF09\u3001dcBonus \u8C41\u514D\u96BE\u5EA6\u52A0\u503C\uFF08\u6302\u65BD\u52A0\u8005\uFF0C\u53EF\u914D statusId:"<\u72B6\u6001ID>"\u3001checkKind:"save" \u6216 when:"event.stat == '...'"\uFF0C\u65BD\u52A0\u4FA7 check(kind:"save") \u540C\u6B65\u586B statusId\uFF09\u3001resistBonus \u8C41\u514D\u62B5\u6297\u52A0\u503C\uFF08\u6302\u8C41\u514D\u8005\uFF0C\u540C\u4E0A\u9650\u5B9A\uFF09\u3001advantage \u4F18\u52A3\u52BF\u9AB0\u6570\uFF08\u652F\u6301 checkKind:"flee" \u6216 when:"event.stat == '...'"\uFF09\u3001initiativeFlat \u5148\u624B\u52A0\u503C\uFF0C\u57FA\u503C\u5747\u4E3A 0\uFF0C\u589E\u76CA\u586B\u6B63 flat\u3001\u51CF\u76CA\u586B\u8D1F flat\uFF1BhealingMult / incomingHealMult / costMult \u57FA\u503C\u5747\u4E3A 1\uFF0C\u7528 mult \u6216 additivePercent\uFF08\u7981\u7528 flat\uFF09\uFF1Bstr/agi/con/int/spi/armor \u53E0\u52A0\u6301\u6709\u8005\u9762\u677F\u503C\u3002\u5BF9\u514D\u75AB\u67D0\u72B6\u6001\u76EE\u6807\u589E\u4F24\u7528 finalDamageMult \u914D when:"is_immune(target, '<\u72B6\u6001ID>')"\u3002
+\u2022 \u72B6\u6001\u6269\u5C55\u4E0E\u884C\u4E3A\u6807\u5FD7\uFF1AincomingAccuracy\uFF08\u88AB\u547D\u4E2D\u4FEE\u6B63\uFF09\u3001intentBonus\uFF08\u653B\u65B9\u610F\u56FE\u68C0\u5B9A\u52A0\u503C\uFF0Cflat-only\uFF1A\u6B63\u6570\u5229\u653B\u7B49\u4EF7\u4E8E\u610F\u56FE DC -N\uFF0C\u8D1F\u6570\u635F\u653B\u5982\u201C\u653B\u51FB\u65F6\u610F\u56FE DC +8\u201D\u5199 flat:-8 \u6216 "-1 * status.stacks"\uFF1B\u5168\u610F\u56FE\u7701\u7565\u610F\u56FE\u6761\u4EF6\uFF0C\u5355\u610F\u56FE\u5982\u201C\u547D\u4E2D\u6838\u5FC3\u5224\u5B9A +5\u201D\u5199 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}\uFF0C\u9650\u672C\u6B66\u5668\u518D\u5E76\u5165 event.weaponTemplateId == item.templateId\uFF1B\u52FF\u6DF7\u5165 checkBonus\uFF0C\u4E0D\u7A81\u7834\u4F4E\u4E24\u9636\u5F3A\u5236\u5931\u8D25\uFF09\u3001intentDifficulty\uFF08\u5B88\u65B9\u53D7\u51FB\u610F\u56FE\u96BE\u5EA6\u4FEE\u6B63\uFF0Cflat-only\uFF1A\u6B63\u6570\u589E\u96BE\u5229\u5B88\uFF0C\u8D1F\u6570\u964D\u96BE\uFF0Cwhen \u53EF\u8BFB event.intent / !event.melee \u7B49\uFF09\u3001shatter\uFF08\u788E\u88C2\u589E\u4F24\uFF09\u5747\u7528 stat flat\uFF1Bmods.flags \u5B9E\u88C5\u751F\u6548\u9879\u4E3A guaranteed_hit\uFF08\u653B\u51FB\u5FC5\u4E2D\u4E14\u514D\u5929\u7136 1 \u5931\u624B\uFF09\u3001guaranteed_crit\uFF08\u653B\u51FB\u5FC5\u66B4\u51FB\uFF09\u3001guaranteed_miss\uFF08\u53D7\u51FB\u5F3A\u5236\u95EA\u907F\u5931\u624B\uFF0C\u5931\u80FD\u671F\u95F4\u4E0D\u751F\u6548\uFF0C\u4E0E guaranteed_hit \u76F8\u9047\u6309\u8F7D\u4F53\u4F4D\u683C\u88C1\u5B9A\uFF1B\u201C\u6BCF\u62181\u6B21\u7EDD\u5BF9\u95EA\u907F\u201D\u914D persistent \u72B6\u6001\u4E0E after_check \u8FC7\u671F\uFF09\u3001preserveLife\uFF08\u53D7\u51FB\u81F4\u6B7B\u4FDD\u7559 1 HP\uFF09\u3001blockRevive\uFF08\u7981\u7EDD\u590D\u6D3B\uFF09\u3001untargetableSingle\uFF08\u4E0D\u53EF\u88AB\u654C\u65B9\u5355\u4F53\u6307\u5411\u9009\u4E2D\uFF09\u3001harmless\uFF08\u9020\u6210\u7684\u4F24\u7597\u5F52\u96F6\uFF09\u3001hidden\uFF08\u9690\u8EAB\uFF09\u3001trueSight\uFF08\u771F\u89C6\uFF1A\u65E0\u89C6\u76EE\u6807\u9690\u8EAB\u5E76\u770B\u7A7F blocksLOS \u4E91\u96FE\u906E\u853D\uFF0Cwhen \u53EF\u6309 target \u8FC7\u6EE4\uFF09\u3001blockResourceRestore\uFF08\u7981\u56DE\u8840\u53CA\u5355\u4F4D\u7EA7\u6C60\u6062\u590D\uFF0C\u62E6\u622A heal\u3001mp/sp/\u81EA\u5B9A\u4E49\u6C60\u6B63\u5411\u6062\u590D\u4E0E\u573A\u666F\u6062\u590D\u70B9\uFF0C\u4E0D\u5F71\u54CD\u6263\u51CF\u3001\u4E0A\u9650\u53D8\u66F4\u3001\u88C5\u5907 local \u6C60\u4E0E\u884C\u52A8\u4F2A\u6C60\uFF09\u3001intercept\uFF08\u53EF\u63F4\u62A4\u62E6\u622A\uFF09\u3001taunted\uFF08\u88AB\u5632\u8BBD\uFF1A\u4E00\u7B49\u63A7\u5236\u6807\u5FD7\uFF0C\u987B\u7531\u654C\u5BF9\u6765\u6E90\u65BD\u52A0\uFF0C\u5F3A\u5236\u53D7\u5632\u8BBD\u8005\u5355\u4F53\u654C\u5BF9\u884C\u52A8\u6307\u5B9A\u53EF\u8FBE\u5632\u8BBD\u6E90\u3001\u8303\u56F4\u654C\u5BF9\u884C\u52A8\u8986\u76D6\u81F3\u5C11\u4E00\u540D\u53EF\u8FBE\u5632\u8BBD\u6E90\uFF0C\u4E14\u7981\u6B62\u5728\u6709\u8FDC\u7A0B\u624B\u6BB5\u53EF\u8FBE\u5632\u8BBD\u6E90\u65F6\u5207\u77ED\u624B\u6B66\u5668\u8F6C\u706B\u4ED6\u4EBA\uFF09\u3001infiniteAmmo\uFF08\u5F39\u836F\u4E0D\u9650\uFF09\u3002
+\u2022 \u68C0\u5B9A\u4E0E\u5C5E\u6027\uFF1AcheckBonus / dodge / initiativeFlat \u5728\u534F\u8BAE\u6A21\u5F0F\u4E0B\u591A\u6765\u6E90\u6B63\u503C\u9ED8\u8BA4\u53D6\u6700\u9AD8\u4E00\u9879\uFF08\u8D1F\u503C\u53D6\u6700\u4F4E\u4E00\u9879\u76F8\u52A0\uFF09\uFF0C\u4EC5\u539F\u6587\u660E\u5199\u201C\u72EC\u7ACB\u547D\u4E2D/\u95EA\u907F\u4FEE\u6B63\u3001\u53EF\u4E0E\u5E38\u89C4\u52A0\u503C\u53E0\u52A0\u201D\uFF08\u5982\u5B9A\u4F4D\uFF09\u65F6\u9644\u52A0 independent:true\uFF1BdcBonus \u4E0E resistBonus \u6309\u65E0 statusId \u901A\u7528\u6C60\u6700\u9AD8 + \u6307\u5B9A statusId \u7279\u5B9A\u6C60\u6700\u9AD8\u5F52\u5E76\uFF08\u63A7\u5236\u72B6\u6001\u7684\u6B63\u5411 dcBonus \u81EA\u52A8\u6298\u534A\uFF09\u3002
+
 controlPolicy\uFF1A${describe2(defs2.controlPolicy)}\u3002\u5FC3\u667A\u63A7\u573A\u5199 {controlPolicy:{mindControl:"berserk"}}\uFF08\u72C2\u4E71\uFF1AAI \u63A5\u7BA1\u65E0\u5DEE\u522B\u653B\u51FB\u654C\u6211\uFF09\u6216 {controlPolicy:{mindControl:"charm"}}\uFF08\u9B45\u60D1\uFF1AAI \u63A5\u7BA1\u5E76\u4E34\u65F6\u5012\u5411\u65BD\u52A0\u8005\u9635\u8425\uFF0C\u81EA\u52A8\u7981\u6253\u65BD\u52A0\u8005\uFF0C\u4E0D\u6539\u6301\u4E45 team\uFF09\uFF1B{controlPolicy:{forbidTargetSource:true}} \u7981\u6B62\u5355\u4F53\u6216\u8303\u56F4\u654C\u5BF9\u884C\u52A8\u5C06\u65BD\u52A0\u8005\uFF08sourceId\uFF09\u7EB3\u5165\u76EE\u6807\uFF08\u9B45\u60D1\u5DF2\u81EA\u5E26\uFF0C\u5A01\u6151/\u4E0D\u53EF\u4FB5\u72AF\u72B6\u6001\u53EF\u5355\u914D\uFF09\uFF1B\u6218\u610F\u3001\u53CB\u4F24\u4E0E\u610F\u56FE\u9501\u5B9A\u5199 {controlPolicy:{moraleLock:"steady"}}\u3001{controlPolicy:{allowFriendlyTarget:true}} \u6216 {controlPolicy:{intentLock:"kill"}}\uFF08\u539F\u751F\u6253\u51FB\u6309\u6761\u4EF6\u5982\u201C\u76EE\u6807 HP\u226420% \u89C6\u4E3A\u62B9\u6740\u201D\u4E34\u65F6\u5347\u7EA7\u610F\u56FE\u65F6\uFF0C\u5728 before_action \u5BF9 self \u65BD\u52A0 expireOn:{hook:"after_action"} \u4E14\u5E26 controlPolicy:{intentLock:"kill"} \u7684\u77AC\u65F6\u72B6\u6001\u89E6\u53D1\u91CD\u89C4\u5212\uFF09\u3002\u4EE5\u4E0A\u5B57\u6BB5\u5747\u5C5E\u4E8E controlPolicy \u5BF9\u8C61\uFF0C\u4E25\u7981\u5199\u6210 stat:"moraleLock" \u7B49\uFF01
 
 \u3010\u5E38\u89C1\u8BEF\u5199\u3011
@@ -21725,8 +22329,9 @@ controlPolicy\uFF1A${describe2(defs2.controlPolicy)}\u3002\u5FC3\u667A\u63A7\u57
 
 // src/tavern/engine-summary.js
 var PROTOCOL_RULES = `\u3010\u6218\u6597\u534F\u8BAE\uFF5C\u6A21\u677F\u4E0E\u89C4\u5219\u7684\u5206\u5DE5\u3011
-\u2022 \u6BCF\u56DE\u5408\u6709 1 \u52A8\u4F5C\u69FD\u548C 1 \u653B\u51FB\u69FD\u3002ap:1 \u5360\u5BF9\u5E94 slot\uFF0Cap:2 \u5360\u53CC\u69FD\uFF0Cap:0 \u4E0D\u5360\u69FD\u3002initiativeBonus \u6309 slot \u8BA1\u5165\u5F00\u573A attackInit \u6216 actionInit\uFF0C\u6BCF\u69FD\u53D6\u6700\u9AD8\u975E\u8D1F\u503C\u3002\u5F00\u573A\u5148\u653B\u9ED8\u8BA4\u5DF2\u5168\u989D\u8BA1\u5165\u5355\u4F4D\u9762\u677F agi\uFF1B\u534F\u8BAE\u6A21\u5F0F\u4E0B\u547D\u4E2D\u4E0E\u53D7\u51FB\u95EA\u907F\u57FA\u503C\u5747\u4E3A 0\uFF08\u4E0D\u81EA\u52A8\u8BA1\u5165\u4E94\u7EF4\uFF09\uFF0C\u4EC5\u7EDF\u8BA1\u663E\u5F0F\u7684 accuracy\u3001checkBonus \u4E0E dodge \u4FEE\u9970\u3002
-\u2022 \u5E38\u89C4\u4E3B\u51FB\u5199\u6280\u80FD\u6A21\u677F\u7684 power \u548C damage\u3002damageType \u4F7F\u7528 physical / energy / mental / true / fire / cold / lightning / thunder / acid / poison / necrotic / radiant / force / psychic\uFF0C\u6216\u5DF2\u767B\u8BB0 customElements ID\uFF1B\u5143\u7D20\u7269\u7406\u7279\u8D28\uFF08heat / ignite / cold / wet / shock / corrode / flammable / gust\uFF09\u4E0E\u5730\u9762/\u4E91\u96FE\u5A92\u4ECB\u53CA wet / oiled / burning / chilled \u56DB\u9879\u9644\u7740\u6001\u7684\u76F8\u53D8\u8054\u52A8\u7531\u5F15\u64CE\u6309\u843D\u70B9\u81EA\u52A8\u7ED3\u7B97\uFF0C\u5E38\u89C4\u5143\u7D20\u6280\u80FD\u65E0\u9700\u624B\u5199\u73AF\u5883\u68C0\u6D4B\u89C4\u5219\u3002\u6CBB\u7597\u5199 heal\u3002\u5F15\u64CE\u7ED3\u7B97\u547D\u4E2D\u8BC4\u7EA7\u3001\u4F53\u578B\u3001\u9AD8\u5DEE\u3001\u62A4\u7532\u3001\u66B4\u51FB\u3001\u610F\u56FE\uFF08normal / function / core[\u6838\u5FC3\u8981\u5BB3\uFF0C\u5373\u201C\u547D\u4E2D\u6838\u5FC3\u201D] / kill / concept\uFF1B\u8303\u56F4\u4E0E\u975E\u654C\u5BF9\u884C\u52A8\u5F3A\u5236 normal\uFF0C\u4F4E\u76EE\u6807\u4E24\u9636\u53CA\u4EE5\u4E0A\u610F\u56FE\u68C0\u5B9A\u5F3A\u5236\u5931\u8D25\uFF1B\u653B\u65B9\u610F\u56FE\u52A0\u503C\u7528 intentBonus\uFF0C\u5B88\u65B9\u96BE\u5EA6\u4FEE\u6B63\u7528 intentDifficulty\uFF1B\u4EC5\u5BF9\u6838\u5FC3\u751F\u6548\u52A0 when:"event.intent == 'core'"\uFF0C\u4E0D\u5199\u8FDB\u5E38\u89C4\u653B\u51FB checkBonus\uFF1B\u4E14\u65E0\u4E13\u95E8\u6F5C\u884C\u68C0\u5B9A\u7EF4\u5EA6\uFF09\u548C\u58EB\u6C14\u3002\u8303\u56F4\u4E3B\u51FB\u81EA\u52A8\u547D\u4E2D\u3002\u9644\u5E26\u6548\u679C\u82E5\u9700\u62B5\u6297\uFF0C\u5728 DSL \u4E2D\u5199\u72EC\u7ACB\u68C0\u5B9A\u3002power \u5355\u72EC\u586B\u5199\u4E0D\u4F1A\u5F00\u542F\u4E3B\u51FB\uFF0C\u987B\u914D\u5408 damage \u9AB0\u5B50\u5BF9\u8C61\u3002\u4F24\u5BB3\u62C6\u5206\u6216\u989D\u5916\u6548\u679C\u624D\u5199 rules\uFF0C\u907F\u514D\u91CD\u590D\u6253\u51FA\u4E3B\u51FB\u3002
+\u2022 \u6BCF\u56DE\u5408\u6709 1 \u52A8\u4F5C\u69FD\u548C 1 \u653B\u51FB\u69FD\u3002ap:1 \u5360\u5BF9\u5E94 slot\uFF0Cap:2 \u5360\u53CC\u69FD\uFF0Cap:0 \u4E0D\u5360\u69FD\u3002initiativeBonus \u6309 slot \u8BA1\u5165\u5F00\u573A attackInit \u6216 actionInit\uFF0C\u6BCF\u69FD\u53D6\u6700\u9AD8\u975E\u8D1F\u503C\u3002\u5F00\u573A\u5148\u653B\u9ED8\u8BA4\u5DF2\u5168\u989D\u8BA1\u5165\u5355\u4F4D\u9762\u677F agi\uFF1B\u534F\u8BAE\u6A21\u5F0F\u4E0B\u547D\u4E2D\u3001\u95EA\u907F\u4E0E\u5F00\u573A\u56FA\u5B9A\u5148\u624B\u4FEE\u6B63\u5747\u6309\u300C\u6B63\u503C\u53D6\u6700\u9AD8\u4E00\u9879 + \u8D1F\u503C\u53D6\u6700\u4F4E\u4E00\u9879 + independent:true \u72EC\u7ACB\u9879\u300D\u5F52\u5E76\uFF08\u4E0D\u81EA\u52A8\u8BA1\u5165\u4E94\u7EF4\uFF09\uFF0C\u72B6\u6001\u65BD\u52A0/\u62B5\u6297\u4FEE\u6B63\u6309\u300C\u901A\u7528\u6700\u9AD8 + \u7279\u5B9A\u72B6\u6001\u6700\u9AD8\u300D\u5F52\u5E76\u4E14\u65BD\u52A0\u63A7\u5236\u6548\u679C\u65F6\u6B63\u5411\u65BD\u52A0\u4FEE\u6B63\u6298\u534A\u3002\u751F\u547D\u5C42\u7EA7\u5DEE\u81EA\u52A8\u7ED3\u7B97 2d20 \u5C42\u7EA7\u4F18\u52BF/\u52A3\u52BF\uFF08\u9AD8\u5BF9\u4F4E\u53D6\u9AD8\u3001\u4F4E\u5BF9\u9AD8\u53D6\u4F4E\uFF09\uFF0C\u653B\u65B9\u5C42\u7EA7\u9AD8\u4E8E\u76EE\u6807\u81F3\u5C11 2 \u5C42\u65F6\u76EE\u6807\u6B63\u95EA\u907F\u65E0\u6548\uFF1B\u5168\u884C\u52A8\u5C01\u9501\u5931\u80FD\u76EE\u6807\uFF08\u5982\u7729\u6655/\u51BB\u7ED3\uFF09\u6B63\u95EA\u907F\u65E0\u6548\u4E14\u53D7\u51FB\u8BC4\u7EA7\u4FDD\u5E95\u52C9\u5F3A(0.8\xD7)\uFF1B\u75BE\u8DD1(sprint)\u540E\u76F4\u81F3\u81EA\u8EAB\u4E0B\u56DE\u5408\u521D\u53D7\u51FB\u8DDD\u79BB\u547D\u4E2D\u4FEE\u6B63 \xD71.5\uFF1B\u53CD\u4F24\u3001\u5206\u644A\u4E0E\u53D7\u51FB\u88AB\u52A8\u53CD\u51FB\u7531\u5F15\u64CE\u81EA\u52A8\u963B\u65AD\u94FE\u5F0F\u4E52\u4E53\u89E6\u53D1\uFF08\u66B4\u9732 event.reactive\uFF09\u3002
+\u2022 \u5E38\u89C4\u4E3B\u51FB\u5199\u6280\u80FD\u6A21\u677F\u7684 power \u548C damage\uFF08\u591A\u6BB5/\u8FDE\u51FB\u6280\u80FD\u5199 hits:N\uFF0C\u5F15\u64CE\u5C06\u6574\u7B14\u534F\u8BAE\u521D\u59CB\u4F24\u5BB3\u9664\u4EE5 hits \u540E\u6309\u4E00\u6B21\u68C0\u5B9A\u9010\u6BB5\u7ED3\u7B97\u51CF\u514D\uFF1B\u8303\u56F4\u6280\u80FD\u6309\u6CE2\u53CA\u76EE\u6807\u8DE8\u5EA6 \u0394P \u81EA\u52A8\u9644\u52A0\u989D\u5916 MP/SP \u6D88\u8017\u4E14\u4F59\u989D\u4E0D\u8DB3\u6263\u81F3 0 \u4ECD\u53EF\u91CA\u653E\uFF1B\u8303\u56F4\u4E3B\u51FB\u547D\u4E2D MC\u22652 \u5DE8\u517D\u65F6\u81EA\u52A8\u4E58 MC\xD7\u5F62\u72B6\u8986\u76D6\u7CFB\u6570\uFF09\u3002damageType \u4F7F\u7528 physical / energy / mental / true / fire / cold / lightning / thunder / acid / poison / necrotic / radiant / force / psychic\uFF0C\u6216\u5DF2\u767B\u8BB0 customElements ID\uFF08true \u771F\u5B9E\u4F24\u5BB3\u65E0\u89C6\u62A4\u7532\u3001\u5C5E\u6027\u51CF\u514D\u4E0E\u56FA\u5B9A\u51CF\u4F24\uFF0C\u4ECD\u8BA1\u767E\u5206\u6BD4\u589E\u51CF\u4F24\u4E0E DR\uFF09\uFF1B\u5143\u7D20\u7269\u7406\u7279\u8D28\uFF08heat / ignite / cold / wet / shock / corrode / flammable / gust\uFF09\u4E0E\u5730\u9762/\u4E91\u96FE\u5A92\u4ECB\u53CA wet / oiled / burning / chilled \u56DB\u9879\u9644\u7740\u6001\u7684\u76F8\u53D8\u8054\u52A8\u7531\u5F15\u64CE\u6309\u843D\u70B9\u81EA\u52A8\u7ED3\u7B97\uFF0C\u5E38\u89C4\u5143\u7D20\u6280\u80FD\u65E0\u9700\u624B\u5199\u73AF\u5883\u68C0\u6D4B\u89C4\u5219\u3002\u6CBB\u7597\u5199 heal\u3002\u5F15\u64CE\u7ED3\u7B97\u547D\u4E2D\u8BC4\u7EA7\u3001\u4F53\u578B\u3001\u9AD8\u5DEE\u3001\u62A4\u7532\u3001\u66B4\u51FB\u3001\u610F\u56FE\uFF08normal / function / core[\u6838\u5FC3\u8981\u5BB3\uFF0C\u5373\u201C\u547D\u4E2D\u6838\u5FC3\u201D] / kill / concept\uFF1B\u8303\u56F4\u4E0E\u975E\u654C\u5BF9\u884C\u52A8\u5F3A\u5236 normal\uFF0C\u4F4E\u76EE\u6807\u4E24\u9636\u53CA\u4EE5\u4E0A\u610F\u56FE\u68C0\u5B9A\u5F3A\u5236\u5931\u8D25\uFF1B\u653B\u65B9\u610F\u56FE\u52A0\u503C\u7528 intentBonus\uFF0C\u5B88\u65B9\u96BE\u5EA6\u4FEE\u6B63\u7528 intentDifficulty\uFF1B\u4EC5\u5BF9\u6838\u5FC3\u751F\u6548\u52A0 when:"event.intent == 'core'"\uFF0C\u4E0D\u5199\u8FDB\u5E38\u89C4\u653B\u51FB checkBonus\uFF1B\u4E14\u65E0\u4E13\u95E8\u6F5C\u884C\u68C0\u5B9A\u7EF4\u5EA6\uFF09\u548C\u58EB\u6C14\u3002\u8303\u56F4\u4E3B\u51FB\u81EA\u52A8\u547D\u4E2D\u3002\u9644\u5E26\u6548\u679C\u82E5\u9700\u62B5\u6297\uFF0C\u5728 DSL \u4E2D\u5199\u72EC\u7ACB\u68C0\u5B9A\u3002power \u5355\u72EC\u586B\u5199\u4E0D\u4F1A\u5F00\u542F\u4E3B\u51FB\uFF0C\u987B\u914D\u5408 damage \u9AB0\u5B50\u5BF9\u8C61\u3002\u4F24\u5BB3\u62C6\u5206\u6216\u989D\u5916\u6548\u679C\u624D\u5199 rules\uFF0C\u907F\u514D\u91CD\u590D\u6253\u51FA\u4E3B\u51FB\u3002
+\u2022 \u627F\u4F24\u4FA7\uFF08\u6301\u6709\u8005\u53D7\u51FB\uFF09\uFF1AdamageReductionFlat \u53D7\u51FB\u56FA\u5B9A\u51CF\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528\u6B63\u6570 flat\uFF0C\u52FF\u5199\u6210\u8D1F damageFlat\uFF1B\u534F\u8BAE\u6A21\u5F0F\u591A\u6765\u6E90\u6B63\u503C\u53D6\u6700\u9AD8\u4E09\u9879\u4E4B\u548C\uFF09\uFF1BdamageReduction \u4E0E dr \u53D7\u51FB\u6BD4\u4F8B\u51CF\u4F24\uFF08\u57FA\u503C 0\uFF0C\u7528 flat:-1..1\uFF0C\u6B63\u6570\u51CF\u4F24\u3001\u8D1F\u6570\u589E\u4F24\uFF08+0.3 \u51CF\u4F24 30%\uFF09\uFF0C\u7981\u7528 additivePercent\uFF1BdamageReduction \u5728\u56FA\u51CF\u524D\u4E58\u7B97\u4E14\u6B63\u503C\u53D6\u6700\u9AD8\u4E09\u9879\u4E4B\u548C\uFF0Cdr \u5728\u56FA\u51CF\u540E\u4E58\u7B97\u4E14\u6B63\u503C\u53D6\u6700\u9AD8\u4E00\u9879\uFF1B\u771F\u5B9E\u4F24\u5BB3\u65E0\u89C6\u62A4\u7532\u3001\u5C5E\u6027\u51CF\u514D\u4E0E\u56FA\u5B9A\u51CF\u4F24\uFF0C\u4F46\u4ECD\u6B63\u5E38\u8BA1\u7B97 damageReduction \u4E0E dr\uFF1B\u975E\u76F4\u63A5\u4F24\u5BB3 direct:false \u8D70\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF0C\u65E0\u989D\u5916\u589E\u4F24\u4E58\u533A\u65F6\u6263\u51CF ceil(armor)\uFF09\u3002
 \u2022 range \u662F\u65BD\u653E\u5C04\u7A0B\uFF08\u4E0A\u9650 64 \u683C\uFF09\uFF0Cradius \u662F\u8986\u76D6\u534A\u5F84\uFF08radius\u3001innerRadius\u3001width \u4E0A\u9650\u4E3A 30 \u683C\uFF09\u3002
 \u2022 \u88C5\u5907\u6A21\u677F equipment \u548C\u5B9E\u4F8B items \u901A\u8FC7 templateId \u5173\u8054\u3002\u6280\u80FD\u6A21\u677F\u5728 skills\uFF0C\u5DF2\u6709\u5355\u4F4D\u7684\u6280\u80FD\u7531 units.<id>.skills \u5F15\u7528\uFF08\u7A7F\u6234\u88C5\u5907 skills \u6570\u7EC4\u4E2D\u7684\u6280\u80FD\u4E5F\u4F1A\u81EA\u52A8\u5BF9\u6301\u6709\u8005\u751F\u6548\uFF09\u3002\u72B6\u6001\u6A21\u677F\u5728 statusTemplates\uFF0C\u53EC\u5524\u84DD\u56FE\u5728 summonTemplates\uFF1B\u6218\u573A\u521D\u59CB\u73AF\u5883\u533A\u57DF\u5B9E\u4F8B\u5728 zones\uFF08\u6309 area \u7A7A\u95F4\u5305\u542B\u5173\u7CFB\u5BF9\u533A\u57DF\u5185\u5355\u4F4D\u6302\u8F7D mods \u4E0E rules\uFF0C\u652F\u6301\u53EF\u9009 layer:"surface"|"cloud"\u3001medium\u3001blocksLOS \u89C6\u7EBF\u906E\u853D\u4E0E\u5730\u9762 moveCost\uFF09\u3002\u6301\u7EED\u6280\u80FD\u3001\u72B6\u6001\u3001\u53EC\u5524\u4E0E\u52A8\u6001\u533A\u57DF\u53EF\u8BBE bindToSource\uFF08\u968F\u6765\u6E90\u79BB\u573A\u6E05\u7406\uFF09\u6216 concentration\uFF08\u4E13\u6CE8\u4E92\u65A5\u3001\u5931\u80FD\u4E0E\u53D7\u521B\u8C41\u514D\uFF09\u3002\u4E3B\u52A8\u6280\u80FD\u7684\u989D\u5916\u7A0B\u5E8F\u5199 hook:active\u3002
 \u2022 \u6B66\u5668\u6D41\u6D3E\u4E0E\u539F\u751F\u52A8\u4F5C\u8FB9\u754C\uFF1A\u539F\u751F\u652F\u6301\u79FB\u52A8\u3001\u75BE\u8DD1(sprint)\u3001\u64A4\u79BB(disengage)\u3001\u7EB5\u8DC3(jump\uFF0C\u8DE8\u8D8A\u4F4E\u969C\u4E0E\u5730\u9762\u5A92\u4ECB)\u3001\u6B66\u5668\u8638\u53D6(dip\uFF0C\u90BB\u63A5\u5A92\u4ECB\u9644\u9B54 dipped 2 \u56DE\u5408\uFF1B\u8FDC\u7A0B\u6295\u5C04\u7A7F\u8FC7\u9AD8\u80FD\u4E91\u96FE\u6216\u540C\u9AD8\u706B\u6D77\u81EA\u52A8\u67D3\u8272)\u3001\u8B66\u6212\u5B88\u671B(overwatch)\u3001\u6025\u6551\u62C9\u8D77(help\uFF0C\u62C9\u8D77\u76F8\u90BB downed \u961F\u53CB)\u3001\u6218\u6280(\u64D2\u62B1/\u7F34\u68B0/\u7ECA\u6454/\u63A8\u649E\uFF0C\u8BA1\u4F53\u578B\u5DEE\uFF0C\u63A8\u843D\u65AD\u5D16\u81F4\u5760\u4F24\u5012\u5730\u3001\u649E\u4EBA\u649E\u63A9\u4F53\u53CC\u5411\u53D7\u521B)\u4E0E\u53CD\u5E94\u7B56\u7565(reaction_policy)\uFF1B\u5F00\u6218\u53D7\u60CA(surprised)\u9996\u8F6E\u8DF3\u8FC7\u884C\u52A8\u3001\u7981\u53CD\u5E94\u4E14\u95EA\u907F -2\uFF0C\u81F4\u6B7B\u6218\u53CC\u84DD\u65B9\u9ED8\u8BA4\u5F00\u542F\u6FD2\u6B7B\u6551\u63F4(heroicDowned\uFF0C\u9996\u6B21\u5F52\u96F6\u9501 1 HP \u5165 downed 3 \u8F6E\u5E76\u8BB0 wounded\uFF0C\u65E0\u9700\u6280\u80FD\u91CD\u590D\u81EA\u5EFA)\u3002\u6301\u76FE\u4E3A\u5251\u76FE\uFF08\u539F\u751F\u683C\u6321 block / \u76FE\u51FB shield_bash\uFF09\uFF1B\u6709\u4E3B\u624B\u65E0\u76FE\u4E14\u526F\u624B\u4E3A kind:"consumable" \u65F6\u6FC0\u6D3B\u540C\u8C03\uFF08\u539F\u751F use_item 0 AP \u4E0D\u5360\u69FD\u5BF9\u81EA\u8EAB\u6267\u884C\u526F\u624B hook:"active"\uFF0C\u6BCF\u6218\u5171 2 \u6B21\uFF09\uFF1B\u8FD1\u6218\u4E3B\u624B heavy \u6216 twoHanded \u6FC0\u6D3B\u91CD\u5251\uFF08twoHanded \u5360\u53CC\u624B\u69FD\uFF0Cheavy \u6807\u91CD\u578B\uFF1B\u653B\u52BF 1.5\xD7\u3001\u6C89\u52BF 1.2\xD7 \u4E14\u51CF\u514D 15% \u975E\u771F\u4F24\uFF0C\u65E0\u5185\u7F6E\u5F39\u53CD\u7ED3\u7B97\uFF0C\u5F39\u53CD\uFF0F\u62DB\u67B6\u53CD\u51FB\u987B\u5199\u53D7\u51FB\u89C4\u5219\uFF09\uFF1B\u7EAF\u8FDC\u7A0B\u4E3B\u624B\u5355\u6301\u6FC0\u6D3B\u5C04\u51FB\u59FF\u6001\uFF08\u4E2D\u8FDC\u8DDD\u8870\u51CF\u7F13\u548C 2\uFF0C\u5C01\u9876 0\uFF1B\u540C\u683C\u9ED8\u8BA4 -4 \u547D\u4E2D\uFF0C\u8D34\u8EAB\u514D\u7F5A\u8BBE closeQuarters:true\uFF09\uFF1B\u4E3B\u526F\u624B\u53CC\u6B66\u5668\u6FC0\u6D3B\u53CC\u6301\uFF08\u526F\u624B\u6B66\u5668\u987B\u8BBE hand:"off_hand" \u4E14\u5E26 damage \u624D\u89E6\u53D1\u666E\u653B\u526F\u624B\u8FFD\u51FB\uFF09\uFF1B\u9152\u9986\u8F6C\u6362\u8FDC\u7A0B\u6B66\u5668\u7531 pools.ammo \u8BA1\u5F39\u836F\u4F46\u9ED8\u8BA4\u4E0D\u5E26 reloadable:true\uFF08\u4E0D\u53EF\u539F\u751F\u88C5\u586B\uFF0C\u4EC5\u539F\u6587\u652F\u6301\u5C40\u5185\u88C5\u586B\u65F6\u624D\u663E\u5F0F\u8BBE reloadable:true\uFF09\u3002\u88C5\u5907\u5B9E\u4F8B\u6C60\u5728\u88C5\u5907\u89C4\u5219\u4E2D\u901A\u8FC7 item.resource.<\u6C60ID> \u8BFB\u53D6\uFF0C\u7F3A\u7701\u4E3A 0\uFF1Bequipment / skill / unit \u53EF\u58F0\u660E unitPools\uFF0C\u521D\u59CB\u5316\u540E\u4EE5 self.resource.<\u6C60ID> \u5171\u4EAB\u8BFB\u5199\uFF0CresourceCost:{resource:"<\u6C60ID>",amount:N} \u53EF\u6263\u9664\u5355\u4F4D\u6C60\uFF0C\u8DE8\u6279\u590D\u7528 sharedPoolLedger \u4E2D\u7684 poolId\uFF0C\u4E0D\u4F7F\u7528 event.souls \u7279\u5224\u3002`;
@@ -21735,7 +22340,9 @@ var ENGINE_API_SUMMARY = PROTOCOL_RULES;
 // src/tavern/status-catalog.js
 var STATUS_CATALOG = `\u3010VM \u72B6\u6001\u3011
 apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\u6001\uFF1Asuppressed \u662F\u538B\u5236\u6218\u7CFB\u7EDF\u4FDD\u7559\u72B6\u6001\uFF1B\u73AF\u5883\u7269\u7406\u76F8\u53D8\u81EA\u52A8\u7EF4\u62A4 wet(\u6F6E\u6E7F) / oiled(\u8986\u6CB9) / burning(\u707C\u70E7) / chilled(\u971C\u6EDE) \u56DB\u9879\u9644\u7740\u6001\uFF0C\u539F\u751F\u6218\u672F\u52A8\u4F5C\u81EA\u52A8\u7EF4\u62A4 dipped(\u8638\u53D6) / overwatch(\u5B88\u671B) / downed(\u91CD\u4F24\u5012\u5730) / wounded(\u91CD\u4F24\u865A\u5F31) \u56DB\u9879\u6218\u672F\u6001\uFF08\u5747\u53EF\u67E5\u8BE2\u6216\u6309\u9700\u5728 /statusTemplates/<id> \u540C\u540D\u8986\u5199\uFF09\uFF1B\u9664\u6B64\u4E4B\u5916\uFF0C\u89D2\u8272\u8BCD\u6761\u81EA\u8EAB\u7684\u707C\u70E7\u3001\u6D41\u8840\u3001\u4E2D\u6BD2\u3001\u62A4\u76FE\u3001\u63A7\u5236\u3001\u5632\u8BBD\u3001\u9690\u8EAB\u4EE5\u53CA\u4EFB\u4F55\u4E13\u5C5E\u589E\u76CA/\u51CF\u76CA\u72B6\u6001\uFF0C\u53EA\u8981\u5F53\u524D\u5FEB\u7167\u7684 sharedStatusLedger \u672A\u767B\u8BB0\uFF0C\u5C31\u5FC5\u987B\u6309\u539F\u6587\u9762\u677F\u6570\u503C\u3001\u516C\u5F0F\u3001\u6301\u7EED\u56DE\u5408\u4E0E\u53E0\u5C42\u89C4\u5219\u5148 add /statusTemplates/<id> \u58F0\u660E\uFF0C\u518D\u5F15\u7528\uFF0C\u7981\u6B62\u9759\u9ED8\u590D\u7528\u6216\u60AC\u7A7A\u5047\u5B9A\u672A\u58F0\u660E\u72B6\u6001\u3002\u7729\u6655/\u5B9A\u8EAB\u7B49\u786C\u63A7\u7528 mods.locks\uFF0C\u7F04\u9ED8/\u7981\u9B54/\u7981\u8FDC\u7A0B/\u7981\u7279\u5B9A\u6807\u7B7E\u7B49\u51C6\u5165\u9650\u5236\u7528 mods \u7684 forbidAction:true\uFF08\u914D forbidReason \u4E0E when\uFF09\uFF0C\u72C2\u4E71/\u9B45\u60D1\u4E0E\u7981\u6253\u65BD\u672F\u8005\u7528 mods.controlPolicy\uFF08mindControl:"berserk"/"charm"\u3001forbidTargetSource:true\uFF09\uFF0C\u5632\u8BBD/\u63F4\u62A4/\u9690\u8EAB/\u53CD\u9690/\u7981\u56DE\u8840\u56DE\u80FD/\u65E0\u9650\u5F39\u836F\u7528 mods.flags\uFF08taunted/intercept/hidden/trueSight/blockResourceRestore/infiniteAmmo\uFF09\uFF0C\u62A4\u76FE\u7528 category:"shield" \u5E76\u5728\u6BCF\u6B21\u65BD\u52A0\u65F6\u663E\u5F0F\u4F20\u5165 vars.shieldAmount\uFF1B\u4E25\u7981\u8DE8\u6279\u60AC\u7A7A\u5F15\u7528\u5F53\u524D\u5FEB\u7167\u4E0E\u672C\u6279\u5747\u672A\u6CE8\u518C\u7684\u72B6\u6001 ID\uFF01
-\u6A21\u677F\u5FC5\u586B id\u3001name\u3002\u53EF\u9009 icon\uFF08\u226424 \u5B57\u7B26\uFF09\u3001category\uFF08\u63A8\u8350\u679A\u4E3E\uFF1Abuff / debuff / control / dot / hot / shield\uFF1B\u62A4\u76FE\u5438\u6536\u673A\u5236\u5FC5\u987B\u5199 category:"shield" \u5E76\u5C06\u62A4\u76FE\u91CF\u5B58\u4E8E vars.shieldAmount\uFF09\u3001description\uFF08\u2264300 \u5B57\u7B26\uFF09\u3001remainingTurns\uFF08\u6574\u6570 1\u2026100\uFF09\u3001durationType\uFF08\u679A\u4E3E\uFF1Abattle_turns / until_removed / persistent\uFF09\u3001stackMode\uFF08\u679A\u4E3E\uFF1Arefresh / stack / replace / extend\uFF09\u3001maxStacks\uFF08\u6574\u6570 1\u2026999999 \u6216\u6570\u503C\u8868\u8FBE\u5F0F\uFF1B\u65BD\u52A0\u65F6\u5728\u65BD\u672F\u8005\u4E0A\u4E0B\u6587\u6C42\u503C\uFF09\u3001expireOn\uFF08{hook, filter?}\uFF0Chook \u53D6\u5141\u8BB8\u94A9\u5B50\u679A\u4E3E\uFF0Cfilter \u4E3A\u5E03\u5C14\u8868\u8FBE\u5F0F\uFF09\u3001flags\uFF08\u679A\u4E3E\u6570\u7EC4\uFF1Aundispellable / concept_immune\uFF09\u3001tags\uFF08\u5C0F\u5199\u6807\u7B7E\u6570\u7EC4\uFF09\u3001tier\uFF08\u6574\u6570 1\u20267\uFF09\u3001vars\u3001mods\u3001rules\u3001bindToSource / concentration\uFF08boolean\uFF1B\u7ED1\u5B9A\u72B6\u6001\u968F\u6765\u6E90\u79BB\u573A\u6E05\u7406\uFF0C\u4E13\u6CE8\u72B6\u6001\u8FD8\u5728\u6765\u6E90\u5F00\u542F\u65B0\u4E13\u6CE8\u3001\u5168\u9501\u5931\u80FD\u6216\u53D7\u521B\u8C41\u514D\u5931\u8D25\u65F6\u4E2D\u65AD\uFF0C\u7531\u8BBE\u4E86\u540C\u5B57\u6BB5\u7684\u4E3B\u52A8\u6280\u80FD\u65BD\u653E\u65F6\u81EA\u52A8\u7EE7\u627F\uFF0CconcentrationRef \u7531\u8FD0\u884C\u65F6\u7EF4\u62A4\uFF09\u3002\u6CE8\u610F\uFF1A/statusTemplates/<id> \u72B6\u6001\u6A21\u677F\u5B9A\u4E49\u4E25\u7981\u5199\u8FD0\u884C\u65F6\u5F53\u524D\u5C42\u6570 stacks\uFF08\u6A21\u677F\u53EA\u6709 stackMode \u4E0E maxStacks\uFF0C\u521D\u59CB\u6216\u65BD\u52A0\u5C42\u6570 stacks \u4EC5\u5728 apply_status \u6307\u4EE4\u6216 /units/<id>/statuses/<id> \u5B9E\u4F8B\u4E2D\u586B\u5199\uFF09\uFF01\u7701\u7565\u671F\u9650\u548C\u53E0\u5C42\u5B57\u6BB5\u65F6\u9ED8\u8BA4\u4E3A battle_turns\u30011 \u56DE\u5408\u3001refresh\u30011 \u5C42\u3002
+\u6A21\u677F\u5FC5\u586B id\u3001name\u3002\u53EF\u9009 icon\uFF08\u226424 \u5B57\u7B26\uFF09\u3001category\uFF08\u63A8\u8350\u679A\u4E3E\uFF1Abuff / debuff / control / dot / hot / shield\uFF1B\u62A4\u76FE\u5438\u6536\u673A\u5236\u5FC5\u987B\u5199 category:"shield" \u5E76\u5C06\u62A4\u76FE\u91CF\u5B58\u4E8E vars.shieldAmount\uFF09\u3001originClass\uFF08\u6765\u6E90\u516D\u5206\u7C7B\u679A\u4E3E\uFF1Aphysical / magic / mental / environment / mechanism / other\uFF1B\u9A71\u6563\u6309 status.originClass \u5339\u914D\u5BF9\u5E94\u51C0\u5316\u624B\u6BB5\uFF0Cmechanism \u673A\u5236\u7C7B\u4E0D\u53D7\u4ED6\u4EBA\u672A\u5E26 force:true \u7684\u5E38\u89C4\u9A71\u6563\u5F71\u54CD\uFF09\u3001sourceScoped\uFF08boolean\uFF1B\u8BBE\u4E3A true \u65F6\u5F02\u6E90\u65BD\u52A0\u5404\u81EA\u72EC\u7ACB\u8BA1\u65F6\u5E76\u5B58\u3001\u540C\u6E90\u65BD\u52A0\u5237\u65B0\u53E0\u5C42\uFF0C\u5E26 taunted / charm / forbidTargetSource \u7684\u72B6\u6001\u9ED8\u8BA4\u81EA\u52A8\u4E3A true\uFF09\u3001ascensionTier\uFF08\u767B\u795E\u4F4D\u683C\u679A\u4E3E\uFF1Afaint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom\uFF09\u3001description\uFF08\u2264300 \u5B57\u7B26\uFF09\u3001remainingTurns\uFF08\u6574\u6570 1\u2026100\uFF09\u3001durationType\uFF08\u679A\u4E3E\uFF1Abattle_turns / until_removed / persistent\uFF1B\u539F\u6587\u660E\u5199\u201C\u76F4\u81F3\u6218\u6597\u7ED3\u675F\u201D\u4E00\u5F8B\u6620\u5C04\u4E3A until_removed\uFF09\u3001stackMode\uFF08\u679A\u4E3E\uFF1Arefresh / stack / replace / extend\uFF09\u3001maxStacks\uFF08\u6574\u6570 1\u2026999999 \u6216\u6570\u503C\u8868\u8FBE\u5F0F\uFF1B\u5F53 stackMode \u4E3A "stack" \u65F6\u5FC5\u586B maxStacks\uFF0C\u4E14\u4EC5\u9650\u6218\u6597\u7684\u4E34\u65F6\u53E0\u5C42\u987B\u7528 battle_turns / until_removed \u6216\u914D expireOn \u6E05\u7A7A\u6761\u4EF6\uFF09\u3001expireOn\uFF08{hook, filter?}\uFF0Chook \u53D6\u5141\u8BB8\u94A9\u5B50\u679A\u4E3E\uFF0Cfilter \u4E3A\u5E03\u5C14\u8868\u8FBE\u5F0F\uFF09\u3001flags\uFF08\u679A\u4E3E\u6570\u7EC4\uFF1Aundispellable / concept_immune\uFF09\u3001tags\uFF08\u5C0F\u5199\u6807\u7B7E\u6570\u7EC4\uFF09\u3001tier\uFF08\u6574\u6570 1\u20267\uFF09\u3001vars\u3001mods\u3001rules\u3001bindToSource / concentration\uFF08boolean\uFF1B\u7ED1\u5B9A\u72B6\u6001\u968F\u6765\u6E90\u79BB\u573A\u6E05\u7406\uFF0C\u4E13\u6CE8\u72B6\u6001\u8FD8\u5728\u6765\u6E90\u5F00\u542F\u65B0\u4E13\u6CE8\u3001\u5168\u9501\u5931\u80FD\u6216\u53D7\u521B\u8C41\u514D\u5931\u8D25\u65F6\u4E2D\u65AD\uFF0C\u7531\u8BBE\u4E86\u540C\u5B57\u6BB5\u7684\u4E3B\u52A8\u6280\u80FD\u65BD\u653E\u65F6\u81EA\u52A8\u7EE7\u627F\uFF0CconcentrationRef \u7531\u8FD0\u884C\u65F6\u7EF4\u62A4\uFF09\u3002\u6CE8\u610F\uFF1A/statusTemplates/<id> \u72B6\u6001\u6A21\u677F\u5B9A\u4E49\u4E25\u7981\u5199\u8FD0\u884C\u65F6\u5F53\u524D\u5C42\u6570 stacks\uFF08\u6A21\u677F\u53EA\u6709 stackMode \u4E0E maxStacks\uFF0C\u521D\u59CB\u6216\u65BD\u52A0\u5C42\u6570 stacks \u4EC5\u5728 apply_status \u6307\u4EE4\u6216 /units/<id>/statuses/<id> \u5B9E\u4F8B\u4E2D\u586B\u5199\uFF09\uFF01\u7701\u7565\u671F\u9650\u548C\u53E0\u5C42\u5B57\u6BB5\u65F6\u9ED8\u8BA4\u4E3A battle_turns\u30011 \u56DE\u5408\u3001refresh\u30011 \u5C42\u3002
+\u5632\u8BBD\u8BCD\u6761\u6807\u51C6\u5316\u89C4\u8303\uFF1A\u786C\u5632\u8BBD\u58F0\u660E category:"control" \u72B6\u6001\u6A21\u677F\u5E76\u6302 mods:[{flags:["taunted"]}]\uFF08\u901A\u5E38\u914D bindToSource:true\uFF0C\u65BD\u52A0\u8005\u9635\u4EA1\u81EA\u52A8\u89E3\u9664\uFF1B\u4EC5\u7531\u654C\u5BF9\u5355\u4F4D\u65BD\u52A0\uFF0C\u7FA4\u5632\u5728 for_each \u5185\u5FC5\u68C0 candidate.team != self.team\uFF09\uFF1B\u4F34\u968F\u201C\u5411\u65BD\u6CD5\u8005\u8D70\u8FD1 N \u683C\u201D\u914D move(mode:"approach", to:"self", distance:N)\uFF1B\u9012\u51CF\u5C42\u6570\u5632\u8BBD\u914D stackMode:"stack", maxStacks:N \u5E76\u5728\u72B6\u6001 after_action \u89C4\u5219\u5185\u8C03 remove_status(target:"self", where:"status.id == status.id", stacks:1, force:true)\uFF1B\u4E0D\u5F3A\u5236\u9501\u76EE\u6807\u3001\u4EC5\u60E9\u7F5A\u8F6C\u706B\u7684\u8F6F\u5632\u8BBD\u52FF\u6302 taunted\uFF0C\u6539\u7528 mods\uFF08when:"target != null && target.team != self.team && target.id != source.id"\uFF09\u4E0E after_action \u89C4\u5219\u8868\u8FBE\u3002
+\u5632\u8BBD\u8BCD\u6761\u6807\u51C6\u5316\u89C4\u8303\uFF1A\u786C\u5632\u8BBD\u58F0\u660E category:"control" \u72B6\u6001\u6A21\u677F\u5E76\u6302 mods:[{flags:["taunted"]}]\uFF08\u901A\u5E38\u914D bindToSource:true\uFF0C\u65BD\u52A0\u8005\u9635\u4EA1\u81EA\u52A8\u89E3\u9664\uFF1B\u4EC5\u7531\u654C\u5BF9\u5355\u4F4D\u65BD\u52A0\uFF0C\u7FA4\u5632\u5728 for_each \u5185\u5FC5\u68C0 candidate.team != self.team\uFF09\uFF1B\u4F34\u968F\u201C\u5411\u65BD\u6CD5\u8005\u8D70\u8FD1 N \u683C\u201D\u914D move(mode:"approach", to:"self", distance:N)\uFF1B\u9012\u51CF\u5C42\u6570\u5632\u8BBD\u914D stackMode:"stack", maxStacks:N \u5E76\u5728\u72B6\u6001 after_action \u89C4\u5219\u5185\u8C03 remove_status(target:"self", where:"status.id == status.id", stacks:1, force:true)\uFF1B\u4E0D\u5F3A\u5236\u9501\u76EE\u6807\u3001\u4EC5\u60E9\u7F5A\u8F6C\u706B\u7684\u8F6F\u5632\u8BBD\u52FF\u6302 taunted\uFF0C\u6539\u7528 mods\uFF08when:"target != null && target.team != self.team && target.id != source.id"\uFF09\u4E0E after_action \u89C4\u5219\u8868\u8FBE\u3002
 \u5468\u671F\u4F24\u5BB3\u548C\u6CBB\u7597\u7528 turn_start \u6216 turn_end \u89C4\u5219\uFF0C\u72B6\u6001\u81EA\u7136\u5230\u671F\u89E6\u53D1\u7684\u540E\u7F6E\u6548\u679C\uFF0F\u53CD\u566C\u76F4\u63A5\u5199\u5728\u8BE5\u72B6\u6001\u6A21\u677F\u81EA\u8EAB\u7684 after_status_removed \u89C4\u5219\uFF08filter:"event.statusId == status.id && event.reason == 'expired'"\uFF09\uFF0C\u6301\u7EED\u9650\u5236\u7528 mods.locks\uFF0C\u6570\u503C\u4FEE\u9970\u7528 mods\uFF0C\u62A4\u76FE\u7528 category:"shield"\uFF0C\u62A4\u76FE\u91CF\u5B58\u4E8E vars.shieldAmount\u3002\u51E1\u6A21\u677F\u5185\u90E8\u8BFB\u53D6 status.vars.<\u540D>\uFF08\u542B\u62A4\u76FE vars.shieldAmount\uFF09\uFF0C\u6BCF\u6B21 apply_status \u65BD\u52A0\u65F6\u5747\u987B\u5728 vars \u4E2D\u663E\u5F0F\u4F20\u5165\u672C\u6B21\u6C42\u503C\u53C2\u6570\uFF1B\u82E5\u539F\u8BCD\u6761\u533A\u5206\u9996\u6B21\u65BD\u52A0\u4E0E\u5DF2\u6301\u6709\u7EED\u671F\uFF08\u5982\u201C\u6301\u7EED M \u56DE\u5408\uFF0C\u5DF2\u5904\u4E8E\u8BE5\u72B6\u6001\u5219\u56DE\u5408 +N\u201D\uFF09\uFF0C\u7528 if(has_status(target,'<id>')) \u5206\u652F\u5206\u522B\u8C03\u7528 stackMode:"extend", extendTurns:N \u4E0E\u5E38\u89C4 turns:M\u3002\u72B6\u6001\u6A21\u677F\u81EA\u8EAB\u89C4\u5219\u5185 status.* \u59CB\u7EC8\u6307\u5411\u672C\u72B6\u6001\u8F7D\u4F53\u81EA\u8EAB\uFF08\u5207\u52FF\u5728\u589E\u76CA\u72B6\u6001\u7684 before_status \u94A9\u5B50\u5185\u5199 status.category == 'control' \u4F01\u56FE\u62E6\u622A\u5916\u90E8\u63A7\u5236\uFF0C\u5916\u90E8\u5F85\u65BD\u52A0\u72B6\u6001\u4EC5\u66B4\u9732 event.statusId\uFF1B\u4EC5 remove_status \u7684 where \u5185 status.* \u6307\u5411\u88AB\u7B5B\u67E5\u7684\u76EE\u6807\u72B6\u6001\uFF0C\u53EF\u8BFB\u53D6 status.id\u3001status.category \u7B49\u6CE8\u518C\u5B57\u6BB5\uFF09\u3002
 \u9700\u8981\u76F4\u63A5\u6DFB\u52A0\u521D\u59CB\u72B6\u6001\u65F6\uFF0C\u5728 /units/<unitId>/statuses/<statusId> \u5199\u5165\u95ED\u5408\u5B9E\u4F8B\uFF0C\u5FC5\u586B id\u3001templateId\uFF08\u5747\u7B49\u4E8E\u72B6\u6001 ID\uFF09\u3001ownerId\uFF08\u7B49\u4E8E\u5355\u4F4D ID\uFF09\u3001name\uFF08\u987B\u4E0E\u72B6\u6001\u6A21\u677F name \u5B8C\u5168\u4E00\u81F4\uFF09\u3001remainingTurns\uFF08\u6574\u6570 1\u2026100\uFF0Cpersistent \u4E5F\u5FC5\u586B\u6B63\u6574\u6570\u5982 1\uFF09\u3001durationType\u3001stackMode\u3001maxStacks\uFF08\u6B63\u6574\u6570\uFF09\u3001stacks\uFF08\u6574\u6570 1\u2026maxStacks\uFF09\uFF0C\u53EF\u9009 sourceId\uFF08\u5355\u4F4D ID \u6216 null\uFF09\u7B49\u6A21\u677F\u5B57\u6BB5\uFF1B\u5B9E\u4F8B vars \u5199\u5DF2\u6C42\u503C\u7684 JSON \u503C\u3002`;
 
@@ -21759,7 +22366,7 @@ var DEFAULT_SLOTS = [
   { id: "extra", label: "\u81EA\u5B9A\u4E49\u8865\u5145\uFF08\u53EF\u7A7A\uFF09", role: "system", enabled: false, desc: "\u7528\u6237\u81EA\u5DF1\u586B\u7684\u989D\u5916\u63D0\u793A\u8BCD" }
 ].map((slot2) => ({ builtin: true, ...slot2, content: slot2.content ?? "" }));
 var TAG_MAPPING = `\u3010\u4E16\u754C\u4E66\u6807\u7B7E \u2192 VM \u6620\u5C04\u3011
-\u2022 \u9759\u6001\u6807\u7B7E\u53EF\u80FD\u5DF2\u5199\u5165 attack\u3001defense\u3001accuracy\u3001initiativeBonus \u4E0E mods\u3002\u547D\u4E2D\u4FEE\u6B63\u7528 {stat:"checkBonus",checkKind:"attack",flat:N}\uFF0C\u53D7\u51FB\u95EA\u907F\u7528 {stat:"dodge",flat:N}\uFF0C\u4E0D\u5E26 checkKind\u3002\u4FDD\u7559\u5DF2\u586B\u9879\uFF08\u7528 /mods/- \u8FFD\u52A0\uFF09\uFF0C\u53EA\u5B9E\u73B0\u672A\u843D\u76D8\u7684\u673A\u5236\uFF1B\u4E0D\u8981\u91CD\u590D\u53E0\u52A0\u540C\u6E90\u6570\u503C\u3002\u7EAF\u590D\u8FF0\u5F52 narrative\uFF0C\u4E0D\u7528\u521D\u59CB\u5B57\u6BB5\u62A5 existing\u3002
+\u2022 \u9759\u6001\u6807\u7B7E\u53EF\u80FD\u5DF2\u5199\u5165 attack\u3001defense\u3001accuracy\u3001initiativeBonus \u4E0E mods\u3002\u547D\u4E2D\u4FEE\u6B63\u7528 {stat:"checkBonus",checkKind:"attack",flat:N}\uFF0Cdodge \u53D7\u51FB\u95EA\u907F\u7528 {stat:"dodge",flat:N}\uFF0C\u7701\u7565 checkKind\u3002\u4FDD\u7559\u5DF2\u586B\u9879\uFF08\u7528 /mods/- \u8FFD\u52A0\uFF09\uFF0C\u53EA\u5B9E\u73B0\u672A\u843D\u76D8\u7684\u673A\u5236\uFF1B\u4E0D\u8981\u91CD\u590D\u53E0\u52A0\u540C\u6E90\u6570\u503C\u3002\u7EAF\u590D\u8FF0\u5F52 narrative\uFF0C\u4E0D\u7528\u521D\u59CB\u5B57\u6BB5\u62A5 existing\u3002
 \u2022 \u5E38\u89C4\u8BC4\u7EA7\u4E3B\u51FB\u7528\u6A21\u677F power \u914D\u5408 damage \u9AB0\u5B50\u5BF9\u8C61\u3002[\u5A01\u529B: X \u7269\u7406] \u7B49\u4EF7\u4E8E [\u5A01\u529B: X][\u4F24\u5BB3: \u7269\u7406]\u3002\u8F6C\u6362\u5668\u9047\u5230 [\u5A01\u529B: X] \u4E14\u6CA1\u6709\u81EA\u5B9A\u4E49 active \u4E3B\u4F24\u89C4\u5219\u65F6\uFF0C\u4F1A\u81EA\u52A8\u751F\u6210 damage:{count:1,sides:4,stat}\uFF0C\u5355\u4E00\u4F24\u5BB3\u6807\u7B7E\u5B58\u5728\u65F6\u518D\u5199\u5165 type\u3002\u53EA\u6709\u6DF7\u5408\u4F24\u5BB3\u6216\u660E\u786E\u7684\u72EC\u7ACB\u516C\u5F0F\u624D\u7531 active \u89C4\u5219\u66FF\u4EE3\u6A21\u677F\u4E3B\u51FB\uFF0C\u4E0D\u8981\u91CD\u590D\u6DFB\u52A0\u4E3B\u51FB\u3002\u6DF7\u5408\u4F24\u5BB3\u3001\u56FA\u5B9A\u4F24\u5BB3\u5305\u6216\u72EC\u7ACB\u516C\u5F0F\u624D\u7531 active \u89C4\u5219\u5199 damage \u6307\u4EE4\uFF0C\u540C\u4E00\u7B14\u4F24\u5BB3\u53EA\u7ED3\u7B97\u4E00\u6B21\u3002
 \u2022 \u6DF7\u5408\u4F24\u5BB3\uFF08\u5982\u7269\u7406\u4E0E\u80FD\u91CF\u6309\u6570\u503C\u6216\u767E\u5206\u6BD4\u5E76\u5217\uFF09\u5728 hook:"active" \u5185\u62C6\u4E3A\u591A\u6761\u6309\u5E8F\u6267\u884C\u7684 damage \u6307\u4EE4\uFF0C\u5404\u5206\u91CF\u6309\u540C\u4E00\u57FA\u51C6\u6C42\u503C\uFF0C\u4E0D\u518D\u989D\u5916\u53E0\u52A0\u6A21\u677F\u603B\u5A01\u529B\u4E3B\u51FB\u3002\u6807\u51C6\u4F24\u5BB3\u6807\u7B7E\u5982 [\u5A01\u529B:75][\u4F24\u5BB3:\u80FD\u91CF45/\u771F\u5B9E30] \u5373\u4F7F\u53E6\u6709\u53D9\u4E8B\u6548\u679C\uFF0C\u4E5F\u5DF2\u81EA\u52A8\u89E3\u6790\u5A01\u529B\u4E0E\u4E3B\u51FB\uFF1B\u8303\u56F4\u89C4\u5219\u7528 for_each \u7684 from:"action_targets" \u9010\u4E2A\u5904\u7406\u672C\u6B21\u884C\u52A8\u5DF2\u5708\u5B9A\u7684\u5355\u4F4D\u3002\u4FDD\u7559\u5DF2\u751F\u6210\u7684\u89C4\u5219\uFF0C\u53EA\u8865\u5C1A\u672A\u5B9E\u73B0\u7684\u9644\u52A0\u6548\u679C\uFF0C\u4E0D\u8981\u518D\u6309\u603B\u5A01\u529B\u6216\u5404\u5206\u91CF\u91CD\u590D\u6DFB\u52A0\u4F24\u5BB3\u3002
 \u2022 [\u5173\u8054\u5C5E\u6027: <\u5C5E\u6027>] \u6216\u6807\u7B7E\u4E2D\u7684\u4E94\u7EF4\u540D\u79F0\u6307\u5411\u65BD\u672F\u8005\u4E3B\u5C5E\u6027\uFF08str / agi / con / int / spi\uFF09\uFF0C\u9700\u5C5E\u6027\u7F29\u653E\u65F6\u5199\u5165 damage.stat \u6216\u5728\u516C\u5F0F\u4E2D\u8BFB self.<stat>\uFF1B\u539F\u6587\u8981\u6C42\u62B5\u6297\u8303\u56F4\u6280\u80FD\u7684\u9644\u5E26\u6548\u679C\u65F6\uFF0C\u5728 after_hit \u89C4\u5219\u91CC\u7528 check(kind:"save")\uFF0C\u5E76\u5728 onPass/onFail \u4E2D\u7ED3\u7B97\u9644\u5E26\u6548\u679C\u3002\u7528 event.skillId == skill.id \u9650\u5B9A\u6765\u6E90\u3002
@@ -21773,7 +22380,22 @@ var diagnosisProtocol = `<disposition_ledger>
 3. \u5148\u524D\u5DF2\u5B9E\u73B0\uFF08existing\uFF09\uFF1A\u4EC5\u5F53\u8BE5\u884C\u4E3A\u5DF2\u7531\u66F4\u65E9\u6279\u6B21\u6216\u9996\u8F6E\u5DF2\u843D\u76D8\u8865\u4E01\u65B0\u589E\u5728\u5F53\u524D\u5FEB\u7167\u7684 rules/N \u6216 mods/N \u65F6\uFF0C\u5728\u9876\u5C42 existing \u63D0\u4EA4 {unitId, originPath, message(\u6216\u552F\u4E00effectName), path, value}\uFF08path \u5FC5\u5E26\u5177\u4F53\u6570\u5B57\u4E0B\u6807\u5982 /skills/<id>/rules/0\uFF0Cvalue \u4E3A\u8BE5\u5355\u6761\u5BF9\u8C61\uFF0C\u4E25\u7981\u5199\u6574\u6570\u7EC4\u6216\u62FF\u8F6C\u6362\u5668\u521D\u59CB\u9762\u677F\u5B57\u6BB5\u5192\u5145 existing\uFF1B\u8FD4\u4FEE\u8F6E\u82E5\u6B63\u5728\u4FEE\u6539\u540C\u5BBF\u4E3B rules\uFF0C\u76F4\u63A5\u5E76\u5165\u8BE5\u8865\u4E01 resolves \u5373\u53EF\uFF0C\u52FF\u53D1 no-op \u8865\u4E01\uFF09\u3002
 4. \u7EAF\u672A\u5B9E\u73B0\uFF08unresolved\uFF09\u6216\u975E\u6218\u6597\u5916\u56F4\uFF08narrative\uFF09\uFF1A\u65E0\u8865\u4E01\u6539\u52A8\u65F6\u4E8C\u9009\u4E00\u2014\u2014\u6218\u5185\u7F3A\u53C2\u6216\u5F15\u64CE\u8FB9\u754C\u5165 unresolved\uFF08{unitId, originPath, message, kind, reason}\uFF09\uFF0C\u7EAF\u98CE\u5473\u5916\u89C2\u6216\u6218\u5916\u7CFB\u7EDF\uFF08\u542B\u6240\u6709\u6D88\u8017 fp / FP \u547D\u8FD0\u70B9\u7684\u8BCD\u6761\uFF09\u5165 narrative\uFF08{unitId, originPath, message, reason}\uFF09\u3002reason \u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587\u77ED\u53E5\uFF1B\u4E25\u7981\u540C\u4E00\u8B66\u544A\u591A\u5904\u91CD\u590D\u51FA\u73B0\uFF0C\u4E25\u7981\u628A\u4E3B\u51FB\u4F24\u5BB3\u8BCD\u6761\u5F52\u5165 narrative\u3002
 </disposition_ledger>`;
-var protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join("\n\n");
+var QUALITY_AND_SAVE_RULES = `\u3010\u54C1\u8D28\u6570\u503C\u95F8\u95E8\u3001\u8C41\u514D DC \u516C\u5F0F\u4E0E\u767B\u795E\u9636\u4F4D\u3011
+\u2022 \u539F\u6587\u4F18\u5148\u94C1\u5F8B\uFF1A\u82E5\u89D2\u8272\u5361/\u4E16\u754C\u4E66\u539F\u6587\u5DF2\u660E\u786E\u5199\u51FA\u5177\u4F53\u6570\u503C\u3001\u767E\u5206\u6BD4\u3001\u56DE\u5408\u6570\u6216\u201C\u5FC5\u5B9A\u547D\u4E2D/\u65E0\u89C6\u8C41\u514D\u201D\uFF0C\u4E25\u683C\u6309\u539F\u6587\u6570\u5B57\u5FE0\u5B9E\u7F16\u8BD1\uFF08\u5207\u52FF\u64C5\u81EA\u524A\u5F31\u7BE1\u6539\u539F\u6587\u8BBE\u5B9A\uFF09\uFF01\u552F\u5F53\u539F\u6587\u4EC5\u63CF\u8FF0\u6A21\u7CCA\u6548\u679C\u800C\u672A\u7ED9\u51FA\u5177\u4F53\u53C2\u6570\u3001\u9700\u7531\u4F60\u8865\u5168\u6570\u503C\u6216\u8C41\u514D\u68C0\u5B9A\u65F6\uFF0C\u5FC5\u987B\u4E25\u683C\u9075\u5FAA\u8F7D\u4F53 quality \u5BF9\u5E94\u6863\u4F4D\u533A\u95F4\uFF08\u4E25\u7981\u8D85\u9650\u7F16\u9020\uFF09\uFF1A
+  - \u516D\u6863\u5E38\u89C4\u57FA\u51C6\uFF08\u666E\u901A / \u4F18\u826F / \u7A00\u6709 / \u53F2\u8BD7 / \u4F20\u8BF4 / \u795E\u8BDD\uFF09\uFF1A
+    \u56FA\u5B9A\u4F24\u5BB3 +[5-20] / [25-60] / [70-150] / [180-350] / [400-700] / [800-1200]\uFF1B
+    \u56FA\u5B9A\u51CF\u4F24 +[3-10] / [15-30] / [40-80] / [100-200] / [200-400] / [400-800]\uFF1B
+    \u5E38\u89C4\u767E\u5206\u6BD4 [3-5]% / [6-8]% / [9-12]% / [13-16]% / [17-25]% / [25-30]%\uFF08\u6700\u5927\u6C60\u603B\u91CF HoT/DoT \u6BCF\u56DE\u5408 \xD70.5\uFF0C\u5438\u8840/\u53CD\u4F24\u6D41\u91CF \xD71.5\uFF09\uFF1B
+    \u57FA\u7840\u8D44\u6E90 [45-75] / [150-250] / [420-700] / [1100-1800] / [2600-4400] / [5700-9600]\uFF08HoT/DoT \u6BCF\u56DE\u5408 \xD70.5\uFF0C\u77AC\u65F6\u6062\u590D/\u6263\u9664 \xD71.5\uFF1B\u6D88\u8017\u54C1\u518D \xD72\uFF09\uFF1B
+    \u547D\u4E2D/\u95EA\u907F/\u7279\u5B9A\u72B6\u6001\u52A0\u503C\uFF1A\u666E\u4F18\u65E0\uFF0C\u7A00 +[1-2]\uFF0C\u53F2 +[3-5]\uFF0C\u4F20 +[6-8]\uFF0C\u795E +[8-10]\uFF1B\u901A\u7528\u72B6\u6001\u52A0\u503C\uFF1A\u666E\u4F18\u65E0\uFF0C\u7A00 +[1-2]\uFF0C\u53F2 +[2-3]\uFF0C\u4F20 +[4-5]\uFF0C\u795E +[6-8]\uFF1B
+    \u6301\u7EED\u56DE\u5408\uFF1A\u5E38\u89C4\u589E\u51CF\u76CA/DoT\uFF08\u4F181-3 / \u7A002-3 / \u53F22-4 / \u4F203-5 / \u795E4-6\uFF09\uFF0C\u5F31\u63A7\uFF08\u53F21-3 / \u4F202-3 / \u795E2-4\uFF09\uFF0C\u5F3A\u63A7\uFF08\u4F201-3 / \u795E2-3\uFF09\uFF1BDR \u4E0E\u767E\u5206\u6BD4\u7A7F\u7532\u4EC5\u53F2\u8BD7\u8D77\u89E3\u9501\uFF1B\u6982\u5FF5\u514D\u75AB\u4E0E\u6BCF\u62181\u6B21\u7EDD\u5BF9\u547D\u4E2D/\u95EA\u907F\u4EC5\u795E\u8BDD\u6216\u552F\u4E00/\u6CD5\u5219\u53EF\u7528\uFF1B\u300C\u552F\u4E00\u300D\u4E0E\u767B\u795E\u80FD\u529B\u4E0D\u53D7\u5E38\u89C4\u516D\u6863\u4E0A\u9650\u7EA6\u675F\u3002
+  - \u5BF9\u654C\u9644\u52A0\u6548\u679C\u8C41\u514D\u68C0\u5B9A DC \u4E09\u6863\u516C\u5F0F\uFF08\u539F\u6587\u672A\u5199\u5FC5\u4E2D\u65F6\uFF0C\u5BF9\u654C\u65BD\u52A0\u8D1F\u9762/\u63A7\u5236\u72B6\u6001\u987B\u914D check(kind:"save", statusId:"<\u72B6\u6001ID>")\uFF1B\u8C41\u514D\u57FA\u7840 DC \u4E2D\u4F4D\u503C\u53D6 \u666E0 / \u4F182 / \u7A005 / \u53F210 / \u4F2017 / \u795E25\uFF09\uFF1A
+    \u2460 \u666E\u901A\u6863\uFF08\u65E0\u884C\u4E3A\u7981\u4EE4\uFF09\uFF1Adc \u5199 "<\u57FA\u7840DC> + 10 + self.<\u65BD\u653E\u5C5E\u6027>"\uFF1B
+    \u2461 \u5F31\u63A7\u6863\uFF08\u7981\u79FB\u52A8/\u65BD\u6CD5/\u666E\u653B/\u5355\u69FD\u3001forbidAction \u6216 taunted \u5632\u8BBD\uFF09\uFF1Adc \u5199 "<\u57FA\u7840DC> + 5 + floor(0.5 * self.<\u65BD\u653E\u5C5E\u6027>)"\uFF1B
+    \u2462 \u8D85\u9650/\u5F3A\u63A7\u6863\uFF08\u5168\u9501\u7729\u6655/\u51BB\u7ED3\u5F3A\u63A7\uFF0C\u6216\u5E26\u4EE3\u4EF7\u8D85\u9650\u4F46\u4E0D\u8D85\u8FC7\u539F\u4E0A\u9650 2 \u500D\uFF09\uFF1Adc \u5199 "<\u57FA\u7840DC> + floor(0.5 * self.<\u65BD\u653E\u5C5E\u6027>)"\u3002
+    \u539F\u6587\u6A21\u7CCA\u65F6\uFF0C\u7981\u6B62\u7ED9\u9AD8\u5A01\u529B\u7206\u53D1\u3001[\u591A\u6BB5/\u8FDE\u51FB] \u6216\u5927\u8303\u56F4\u4F24\u5BB3\u6280\u80FD\u51ED\u7A7A\u8111\u8865\u5F3A\u63A7\u3002
+\u2022 \u591A\u6BB5\u4E0E\u767B\u795E\u9ED8\u8BA4\u5951\u7EA6\uFF1A[\u591A\u6BB5: N] / [\u8FDE\u51FB: N] \u6620\u5C04\u4E3A\u6280\u80FD\u6A21\u677F hits:N\uFF081\u202620\uFF09\uFF1B\u767B\u795E\u957F\u9636\u6761\u76EE\u53EF\u9009\u6807 ascensionTier\uFF08faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom\uFF09\uFF0C\u8F6C\u6362\u5668\u5DF2\u4E3A\u6743\u80FD\uFF0825% \u6700\u5927 MP/SP + \u53CC\u69FD\uFF09\u4E0E\u6CD5\u5219\uFF0850% \u6700\u5927 MP/SP + \u53CC\u69FD + \u6BCF\u6218 1 \u6B21 usesPerBattle:1\uFF09\u5199\u5165 resourceCost.mpMaxPercent / spMaxPercent\uFF0C\u4FDD\u7559\u65E2\u6709\u914D\u7F6E\u52FF\u91CD\u590D\u7528 resource \u6307\u4EE4\u53CC\u500D\u6263\u8D39\u3002`;
+var protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, QUALITY_AND_SAVE_RULES, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join("\\n\\n");
 var PATCH_RULES = String.raw`<output_contract>
 【输出契约与材料权威边界】
 • 快照的 raw、MVU 和 char_info 是只读来源，里面的「效果」/ effects 只用于理解词条原意；补丁路径严格以当前战局快照的可写模板为准，禁止写 /effects/... 或修改来源资料，只写入对应模板的 rules / mods / pools / skills 等合法字段。MVU 写回绑定由宿主读取真实字段路径生成，禁止写 sourceMap 或构造 MVU 路径。sharedPoolLedger 标记 MVU写回 的池由宿主写回战斗净变化，其余自定义池只在战局内生效。
@@ -21808,15 +22430,15 @@ var PATCH_RULES = String.raw`<output_contract>
 【宿主模板闭合字段与枚举全表】
 • 伤害类型：${damageTypeList} 或已登记 customElements ID。physical 计全额护甲，energy 与能量类元素计半额护甲及灵智减伤，mental / psychic 无视护甲并计精神减伤，true 无视护甲及减伤。已有自定义元素直接复用 customElementsLedger 的 ID。确需新增时，先 add /customElements/<id>，再在本批引用。定义含 id（与键相同，匹配 ^[a-z][a-z0-9_-]{0,31}$）、name（1…24 字符），可选 aliases（至多 8 项，每项 1…24 字符）、category（energy / physical / mental，缺省 energy）与 traits（不重复物理特质数组，1…4 项，枚举：heat / ignite / cold / wet / shock / corrode / flammable / gust；无对应物理相变性质时省略，常规元素联动由引擎自动结算）。
 • 骰子对象 dice（用于 damage / heal）：必填 count（整数 0…1000000）、sides（count>0 时整数 ≥1）；可选 bonus（整数）、stat（枚举：str / agi / con / int / spi）、multiplier（数值 0…8）、type（伤害类型，见上表）。协议规则下常规主击由模板 power、关联属性 stat 与伤害类型 type 驱动，但 damage 对象必须存在（如 {"count":1,"sides":4,"stat":"str","type":"physical"}）。
-• 额外消耗对象 resourceCost：{"hp"?:0…25000, "mp"?:0…25000, "sp"?:0…25000}（至少一项），或自定义池 {"resource":"<池ID>", "amount":1…1000000}（装备实例池或单位共享池）。
+• 额外消耗对象 resourceCost：{"hp"?:0…25000, "mp"?:0…25000, "sp"?:0…25000, "mpMaxPercent"?:0…1, "spMaxPercent"?:0…1}（至少一项），或自定义池 {"resource":"<池ID>", "amount":1…1000000}（装备实例池或单位共享池）。
 • 自定义池表 pools：{"<池ID>": {"cap": 非负数或数值Expr, "initial"?: 非负数或数值Expr（≤cap）, "reloadable"?: boolean}}，仅 equipment 声明本装备实例池（如 ammo）；装备规则用 item.resource.<池ID> 读取（缺省 0，其他载体禁用），local:true 写入。
 • 单位共享池表 unitPools：{"<池ID>": {"name"?: 文本, "cap": 非负数或数值Expr, "initial"?: 非负数或数值Expr（≤cap）}}，仅 equipment / skill / unit 可声明（statusTemplate 与 /zones/<id> 不支持），同名声明合并为单位池，current 默认 initial ?? 0；跨载体读写 self.resource.<池ID> 或 resource(self, '<池ID>')，跨批复用 sharedPoolLedger 的 poolId。
 • 通用载体字段（装备、技能、状态模板、战场区域 zones 均支持）：tags（小写标签数组 ^[a-z0-9][a-z0-9_-]{0,31}$）、tier（品级文本 唯一/普通…神话 或整数 1…8）、vars（ID → Expr）、flags（枚举数组：undispellable / concept_immune）、mods（statMod 数组）、rules（rule 数组）。
 • 技能模板 /skills/<id>：
   - 必填：name（非空文本）、ap（整数 0 / 1 / 2，0 不占槽）、slot（枚举：attack / action）、range（整数 0…64）、shape（枚举：single / circle / ring / fan / cone / line）、target（枚举：enemy / ally / self / any / corpse / cell）。
-  - 可选：quality（枚举：唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、power（整数 0…1000000000）、mp（整数 0…25000）、sp（整数 0…25000）、resourceCost、damage（dice 对象）、heal（dice 对象）、damageType（见伤害类型表）、accuracy（整数 -20…30）、initiativeBonus（整数 -100…100，按 slot 计入开场先手）、passive（boolean）、bindToSource / concentration（boolean；设为 true 时本技能 hook:"active" 产出的状态、区域与召唤物一键自动继承，指令可显式写 false 豁免）、backpackItem（仅背包消耗品为 true，须配 ap:1、slot:"action"，保留库存且不加入单位 skills）、school（文本）、save（枚举：str / agi / con / int / spi，须与 saveDC 成对出现）、saveDC（整数 1…50、缩放对象或 Expr 字符串）、radius / innerRadius / width（数值 0…30）、angle（整数 1…360）、rawRange / rawRadius / rawInnerRadius / rawWidth / rawMoveDistance（非负数）。
+  - 可选：quality（枚举：唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、power（整数 0…1000000000）、mp（整数 0…25000）、sp（整数 0…25000）、resourceCost、damage（dice 对象）、heal（dice 对象）、hits（1…20 整数或数值 Expr）、usesPerBattle（整数 1…100）、ascensionTier、damageType（见伤害类型表）、accuracy（整数 -20…30）、initiativeBonus（整数 -100…100，按 slot 计入开场先手）、passive（boolean）、bindToSource / concentration（boolean；设为 true 时本技能 hook:"active" 产出的状态、区域与召唤物一键自动继承，指令可显式写 false 豁免）、backpackItem（仅背包消耗品为 true，须配 ap:1、slot:"action"，保留库存且不加入单位 skills）、school（文本）、save（枚举：str / agi / con / int / spi，须与 saveDC 成对出现）、saveDC（整数 1…50、缩放对象或 Expr 字符串）、radius / innerRadius / width（数值 0…30）、angle（整数 1…360）、rawRange / rawRadius / rawInnerRadius / rawWidth / rawMoveDistance（非负数）。
 • 装备模板 /equipment/<id>：
-  - 必填：name。武器若声明 range（整数 0…64）则必须同时声明 damage（dice 对象），二者成对出现；武器斜杠分段距离第一项归模板普攻，后续项依次归挂载的装备主动技能。
+  - 可选 ascensionTier（faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom）。必填：name。武器若声明 range（整数 0…64）则必须同时声明 damage（dice 对象），二者成对出现；武器斜杠分段距离第一项归模板普攻，后续项依次归挂载的装备主动技能。
   - 可选枚举：quality（唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、kind（weapon / shield / armor / accessory / consumable）、weaponClass（light_blade / ranged / greatsword / staff / shield / auxiliary）、hand（one_handed / two_handed / off_hand）、rangeType（melee / ranged）、shape（single / circle / ring / fan / cone / line）、target（enemy / ally / self / any / cell）。
   - 可选数值与布尔：attack（整数 0…1000000000）、accuracy（整数 -20…30）、armor（整数 0…1000000）、defense（整数 0…1000000）、ranged / closeQuarters / heavy / twoHanded / shield（boolean）、boundTo（单位 ID）、weaponType（文本）、skills（技能 ID 数组，去重）、radius / innerRadius / width / angle / raw* 距离字段及通用载体字段。装备可用 unitPools 声明挂在持有者身上的共享池，pools 仅声明本装备实例池。流派联动：双手占槽设 twoHanded:true，重型设 heavy:true（近战主手任一激活重剑：攻势 1.5×、沉势 1.2× 且减免 15% 非真伤，无内置弹反结算，招架反击须写受击规则）；纯远程主手单持激活射击姿态（中远距衰减缓和 2，封顶 0；同格默认 -4 命中，贴身免罚设 closeQuarters:true）；双持普攻触发副手追击要求副手武器 hand:"off_hand" 且带 damage；有主手无盾且副手为 kind:"consumable" 时激活同调（0 AP 不占槽对 self 执行副手 hook:"active"，每战共 2 次）；持盾激活剑盾格挡与盾击。
 
@@ -21890,16 +22512,16 @@ function rawText(ctx) {
   let text8 = "\u3010\u539F\u59CB\u8D44\u6599\uFF08\u53EA\u8BFB\uFF09\u3011";
   let included = false;
   for (const id3 of ids) {
-    const row = Object.hasOwn(raw, id3) ? raw[id3] : null;
-    if (!row) continue;
+    const row2 = Object.hasOwn(raw, id3) ? raw[id3] : null;
+    if (!row2) continue;
     const fields3 = RAW_FIELDS.filter((key5) => {
-      const value = row[key5];
+      const value = row2[key5];
       if (value == null) return false;
       if (typeof value === "string") return Boolean(value.trim());
       return typeof value !== "object" || Object.keys(value).length > 0;
     });
     if (!fields3.length) continue;
-    const payload = json(Object.fromEntries(fields3.map((key5) => [key5, row[key5]])));
+    const payload = json(Object.fromEntries(fields3.map((key5) => [key5, row2[key5]])));
     const body = payload.length <= RAW_PER_UNIT_LIMIT ? payload : payload.slice(0, RAW_PER_UNIT_LIMIT - unitNotice.length) + unitNotice;
     const block = `
 
@@ -23315,14 +23937,14 @@ async function characterRecords(sources, hydrated) {
     const char = p ? mapping.sourceId && resolveCharPanel(chars, (record3) => sourceId(record3) === mapping.sourceId) || resolveCharPanel(chars, matches2) : chars.find(matches2);
     const sourceKind = unit.source === "MVU" || mv && !char ? "mvu" : char ? "char_info" : "battle_init";
     const defs3 = (table4, ids) => Object.fromEntries(ids.filter((id3) => typeof id3 === "string" && Object.hasOwn(table4 ?? {}, id3)).map((id3) => [id3, table4[id3]]));
-    const summonRows = (battle.summons ?? []).filter((row) => row.ownerId === unit.id || row.ownerId === p?.id);
+    const summonRows = (battle.summons ?? []).filter((row2) => row2.ownerId === unit.id || row2.ownerId === p?.id);
     const raw = {
       ...mv && { mvu: clean(mv) },
       ...char && { char_info: clean(char) },
       battle_init: clean(p),
-      ...summonRows.length && { summons: summonRows.map((row) => ({
-        declaration: row,
-        ...row.source === "char_info" && { record: clean(resolveSummonSource(row, unit.source === "MVU" ? mv : char, mvu, chars)) }
+      ...summonRows.length && { summons: summonRows.map((row2) => ({
+        declaration: row2,
+        ...row2.source === "char_info" && { record: clean(resolveSummonSource(row2, unit.source === "MVU" ? mv : char, mvu, chars)) }
       })) },
       equipment: defs3(battle.equipment, [p?.mainHand, p?.offHand, p?.shield, ...Array.isArray(p?.gear) ? p.gear : []]),
       skills: defs3(battle.skills, Array.isArray(p?.skills) ? p.skills : [])
@@ -23517,6 +24139,28 @@ var traitLabels = {
   flammable: "\u53EF\u71C3",
   gust: "\u6C14\u6D6A"
 };
+var ascensionTierLabels = {
+  faint_element: "\u5FAE\u5F31\u8981\u7D20",
+  full_element: "\u5B8C\u6574\u8981\u7D20",
+  faint_authority: "\u5FAE\u5F31\u6743\u80FD",
+  full_authority: "\u5B8C\u6574\u6743\u80FD",
+  faint_law: "\u5FAE\u5F31\u6CD5\u5219",
+  full_law: "\u5B8C\u6574\u6CD5\u5219",
+  divine_seat: "\u795E\u4F4D",
+  divine_kingdom: "\u795E\u56FD"
+};
+var originClassLabels = {
+  physical: "\u7269\u7406",
+  magic: "\u9B54\u6CD5",
+  mental: "\u7CBE\u795E",
+  environment: "\u73AF\u5883",
+  mechanism: "\u673A\u5236",
+  other: "\u5176\u4ED6"
+};
+var carrierQualityChips = (t, info) => [
+  t?.quality ?? info?.quality ?? null,
+  t?.ascensionTier ? ascensionTierLabels[t.ascensionTier] ?? t.ascensionTier : info?.ascensionTier ? ascensionTierLabels[info.ascensionTier] ?? info.ascensionTier : null
+].filter(Boolean);
 function cardElementLabel(type, customElements) {
   const label = elementLabel(type, customElements);
   const traits = (customElements?.[type]?.traits ?? []).map((trait) => traitLabels[trait]).filter(Boolean);
@@ -23555,6 +24199,8 @@ function skillDisplay(template = {}, skillInfo = {}, customElements = {}) {
   }
   if (!components.length && skillInfo.damageType) add(skillInfo.damageType);
   const costs = [["sp", "SP"], ["mp", "MP"], ["hp", "HP"]].map(([key5, label]) => [label, template.resourceCost?.[key5] ?? template[key5]]).filter(([, value]) => value !== void 0 && value !== null && value !== 0 && value !== "0").map(([label, value]) => `${displayNumber(value) ?? value} ${label}`);
+  if (template.resourceCost?.spMaxPercent) costs.push(`${Math.round(template.resourceCost.spMaxPercent * 100)}% \u6700\u5927SP`);
+  if (template.resourceCost?.mpMaxPercent) costs.push(`${Math.round(template.resourceCost.mpMaxPercent * 100)}% \u6700\u5927MP`);
   const area3 = [];
   if (template.shape && template.shape !== "single") area3.push(shapes2[template.shape] ?? template.shape);
   if (template.radius != null) area3.push(`\u534A\u5F84 ${template.radius}`);
@@ -23568,7 +24214,18 @@ function ruleSummary(rule2, state) {
   const statusName = (id3) => getStatusTemplate(state, id3)?.name ?? id3;
   const describe3 = (op) => {
     const prefix = op.enabled === false ? "\u5DF2\u5173\u95ED\uFF1A" : "";
-    if (op.op === "apply_status") return `${prefix}\u65BD\u52A0 ${statusName(op.statusId)}${typeof op.turns === "number" ? ` ${op.turns} \u56DE\u5408` : ""}`;
+    if (op.op === "apply_status") {
+      const effOrigin = op.originClass ?? getStatusTemplate(state, op.statusId)?.originClass;
+      const originTag = effOrigin && effOrigin !== "other" && originClassLabels[effOrigin] ? `[${originClassLabels[effOrigin]}]` : "";
+      return `${prefix}\u65BD\u52A0${originTag} ${statusName(op.statusId)}${typeof op.turns === "number" ? ` ${op.turns} \u56DE\u5408` : ""}`;
+    }
+    if (op.op === "remove_status") {
+      return `${prefix}${op.stacks != null ? `\u79FB\u9664\u72B6\u6001 ${displayNumber(op.stacks) ?? op.stacks} \u5C42` : "\u79FB\u9664\u72B6\u6001"}`;
+    }
+    if (op.op === "move") {
+      const modeVerb = op.mode === "approach" ? "\u903C\u8FD1" : op.mode === "push" ? "\u63A8\u5F00" : op.mode === "pull" ? "\u62C9\u8FD1" : op.mode === "teleport" ? "\u77AC\u79FB" : "\u4F4D\u79FB";
+      return [prefix + modeVerb, op.distance != null ? `${displayNumber(op.distance) ?? op.distance} \u683C` : null].filter(Boolean).join(" ");
+    }
     return [prefix + (verbs[op.op] ?? "\u6548\u679C"), op.damageType ? cardElementLabel(op.damageType, state?.customElements) : null, typeof op.amount === "number" ? op.amount : null].filter((value) => value != null).join(" ");
   };
   return `${rule2.enabled === false ? "\u5DF2\u5173\u95ED\uFF1A" : ""}${when2[rule2.hook] ?? "\u89E6\u53D1"} \u2192 ${rule2.program.map(describe3).join("\uFF1B")}`;
@@ -23610,7 +24267,7 @@ var modLabels = {
 var ratioStats2 = /* @__PURE__ */ new Set(["armorPiercePercent", "damageReduction", "dr"]);
 var percent2 = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 10 });
 var slots2 = { action: "\u52A8\u4F5C", attack: "\u653B\u51FB", move: "\u79FB\u52A8", cast: "\u65BD\u6CD5", reaction: "\u53CD\u5E94", fly: "\u5347\u7A7A", teleport: "\u77AC\u79FB" };
-var flags = { preserveLife: "\u4FDD\u7559\u751F\u547D", blockRevive: "\u7981\u6B62\u590D\u6D3B", blockResourceRestore: "\u7981\u6B62\u8D44\u6E90\u6062\u590D", untargetableSingle: "\u4E0D\u53EF\u88AB\u5355\u4F53\u9009\u4E2D", harmless: "\u65E0\u5BB3", guaranteed_hit: "\u5FC5\u5B9A\u547D\u4E2D", guaranteed_crit: "\u5FC5\u5B9A\u66B4\u51FB", hidden: "\u9690\u8EAB", intercept: "\u53EF\u62E6\u622A\u653B\u51FB", taunted: "\u88AB\u5632\u8BBD", infiniteAmmo: "\u5F39\u836F\u4E0D\u9650", trueSight: "\u771F\u89C6\u53CD\u9690" };
+var flags = { preserveLife: "\u4FDD\u7559\u751F\u547D", blockRevive: "\u7981\u6B62\u590D\u6D3B", blockResourceRestore: "\u7981\u6B62\u8D44\u6E90\u6062\u590D", untargetableSingle: "\u4E0D\u53EF\u88AB\u5355\u4F53\u9009\u4E2D", harmless: "\u65E0\u5BB3", guaranteed_hit: "\u5FC5\u5B9A\u547D\u4E2D", guaranteed_crit: "\u5FC5\u5B9A\u66B4\u51FB", guaranteed_miss: "\u7EDD\u5BF9\u95EA\u907F", hidden: "\u9690\u8EAB", intercept: "\u53EF\u62E6\u622A\u653B\u51FB", taunted: "\u88AB\u5632\u8BBD", infiniteAmmo: "\u5F39\u836F\u4E0D\u9650", trueSight: "\u771F\u89C6\u53CD\u9690" };
 var mindControlLabels = { berserk: "\u72C2\u4E71\u65E0\u5DEE\u522B", charm: "\u9B45\u60D1\u5012\u6208" };
 var checks = { attack: "\u653B\u51FB", save: "\u8C41\u514D", contest: "\u5BF9\u6297", d20: "\u666E\u901A", chance: "\u6982\u7387" };
 var signed2 = (n, asPercent) => typeof n === "number" ? `${n >= 0 ? "+" : ""}${asPercent ? percent2.format(n) : n}` : `\u6309\u516C\u5F0F ${n}`;
@@ -23620,7 +24277,8 @@ function modSummary(mod2, customElements = {}) {
     const values5 = [
       mod2.flat != null ? signed2(mod2.flat, ratioStats2.has(mod2.stat)) : null,
       mod2.mult != null ? `\xD7${typeof mod2.mult === "number" ? mod2.mult : `\uFF08${mod2.mult}\uFF09`}` : null,
-      mod2.additivePercent != null ? signed2(mod2.additivePercent, true) : null
+      mod2.additivePercent != null ? signed2(mod2.additivePercent, true) : null,
+      mod2.independent ? "\uFF08\u72EC\u7ACB\uFF09" : null
     ].filter(Boolean);
     parts.push([modLabels[mod2.stat], ...values5].join(" "));
   }
@@ -23710,7 +24368,7 @@ function fillInstance(box, make, unit, state, raw, select, { collapsed = false, 
       const grantedSkills = template?.skills ?? [];
       const effectCount = fx.length + mods.length + grantedSkills.length;
       const expandable = effectCount > 0;
-      const row = make(expandable ? "details" : "div", { class: "fated-char-row" });
+      const row2 = make(expandable ? "details" : "div", { class: "fated-char-row" });
       const head = make(expandable ? "summary" : "div", { class: "fated-char-row-head" });
       head.append(line("span", "fated-char-row-name", label));
       for (const m of meta) head.append(line("span", "fated-char-chip", m));
@@ -23724,11 +24382,11 @@ function fillInstance(box, make, unit, state, raw, select, { collapsed = false, 
         });
         head.append(discard);
       }
-      row.append(head);
-      for (const rule2 of fx) row.append(line("p", "fated-mini", `${rule2.label ? `${rule2.label} \xB7 ` : ""}${ruleSummary(rule2, state)}`));
-      for (const mod2 of mods) row.append(line("p", "fated-mini", modSummary(mod2, state?.customElements)));
-      for (const id3 of grantedSkills) row.append(line("p", "fated-mini", `\u9644\u5E26\u6280\u80FD \xB7 ${state?.skills?.[id3]?.name ?? id3}`));
-      block.append(row);
+      row2.append(head);
+      for (const rule2 of fx) row2.append(line("p", "fated-mini", `${rule2.label ? `${rule2.label} \xB7 ` : ""}${ruleSummary(rule2, state)}`));
+      for (const mod2 of mods) row2.append(line("p", "fated-mini", modSummary(mod2, state?.customElements)));
+      for (const id3 of grantedSkills) row2.append(line("p", "fated-mini", `\u9644\u5E26\u6280\u80FD \xB7 ${state?.skills?.[id3]?.name ?? id3}`));
+      block.append(row2);
     }
     body.append(block);
   };
@@ -23741,7 +24399,7 @@ function fillInstance(box, make, unit, state, raw, select, { collapsed = false, 
     const item = state?.items?.[id3], t = state?.equipment?.[item?.templateId] ?? unit.equipment?.find((e) => e.id === id3)?.template;
     const d = t?.damage;
     const dice4 = d ? `${d.count}d${d.sides}${d.bonus ? ` ${d.bonus > 0 ? "+" : ""}${d.bonus}` : ""}${d.stat ? ` + ${attributes2[d.stat] ?? d.stat}` : ""} ${d.type ? cardElementLabel(d.type, state?.customElements) : ""}`.trim() : null;
-    gear.push({ label: `[${slot2}] ${t?.name ?? id3}`, path: item?.templateId ? `/equipment/${item.templateId}` : null, meta: [t?.attack != null ? `\u653B\u51FB ${t.attack}` : null, t?.defense ? `\u9632\u5FA1 ${t.defense}` : null, t?.accuracy ? `\u547D\u4E2D ${signed2(t.accuracy)}` : null, t?.range != null ? `\u8DDD\u79BB ${t.range}` : null, dice4].filter(Boolean), template: t, item });
+    gear.push({ label: `[${slot2}] ${t?.name ?? id3}`, path: item?.templateId ? `/equipment/${item.templateId}` : null, meta: [...carrierQualityChips(t), t?.attack != null ? `\u653B\u51FB ${t.attack}` : null, t?.defense ? `\u9632\u5FA1 ${t.defense}` : null, t?.accuracy ? `\u547D\u4E2D ${signed2(t.accuracy)}` : null, t?.range != null ? `\u8DDD\u79BB ${t.range}` : null, dice4].filter(Boolean), template: t, item });
   }
   section("\u88C5\u5907", gear);
   const innate = new Set(unit.skills ?? []);
@@ -23750,9 +24408,10 @@ function fillInstance(box, make, unit, state, raw, select, { collapsed = false, 
     for (const [id3, template] of equippedActiveSkills(state, unit)) if (!skillTemplates.has(id3)) skillTemplates.set(id3, template);
   }
   const skills = [...skillTemplates].map(([id3, t]) => {
-    const display = skillDisplay(t, unit.skillInfo?.[id3], state?.customElements);
+    const info = unit.skillInfo?.[id3];
+    const display = skillDisplay(t, info, state?.customElements);
     const cost = display.costs.join(" / ");
-    return { label: t?.name ?? id3, path: innate.has(id3) || state?.skills?.[id3] ? `/skills/${id3}` : null, meta: [!innate.has(id3) ? "\u88C5\u5907\u9644\u5E26" : null, t?.passive && !t.rules?.some((rule2) => rule2.hook === "active") ? "\u88AB\u52A8" : null, cost ? `\u6D88\u8017 ${cost}` : "\u65E0\u8D44\u6E90\u6D88\u8017", t?.power != null ? `\u5A01\u529B ${t.power}` : null, t?.hits != null ? `\u6253\u51FB\u6BB5\u6570 ${t.hits}` : null, display.damage || "\u65E0\u4F24\u5BB3\u7C7B\u578B", `\u5C04\u7A0B ${display.range}`, `\u8303\u56F4 ${display.area}`].filter(Boolean), template: t };
+    return { label: t?.name ?? id3, path: innate.has(id3) || state?.skills?.[id3] ? `/skills/${id3}` : null, meta: [...carrierQualityChips(t, info), !innate.has(id3) ? "\u88C5\u5907\u9644\u5E26" : null, t?.passive && !t.rules?.some((rule2) => rule2.hook === "active") ? "\u88AB\u52A8" : null, t?.usesPerBattle != null ? `\u9650 ${t.usesPerBattle} \u6B21/\u6218` : null, cost ? `\u6D88\u8017 ${cost}` : "\u65E0\u8D44\u6E90\u6D88\u8017", t?.power != null ? `\u5A01\u529B ${t.power}` : null, t?.hits != null ? `\u6253\u51FB\u6BB5\u6570 ${t.hits}` : null, display.damage || "\u65E0\u4F24\u5BB3\u7C7B\u578B", `\u5C04\u7A0B ${display.range}`, `\u8303\u56F4 ${display.area}`].filter(Boolean), template: t };
   });
   section("\u6280\u80FD", skills);
   const details = make("details", { class: "fated-char-raw" });
@@ -23958,8 +24617,8 @@ function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, edit
     if (pinned && log.clientHeight) log.scrollTop = log.scrollHeight;
   }
   function updateMessage(message) {
-    let row = rows2.get(message);
-    if (!row) {
+    let row2 = rows2.get(message);
+    if (!row2) {
       let switchVersion = function(offset) {
         sessions.selectVersion(shownId, message, message.versionIndex + offset);
         render();
@@ -24033,28 +24692,28 @@ function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, edit
         }
       });
       log.append(bubble);
-      row = { bubble, badge, body, actions, feedback, editor, saveEdit, editButton, rerollButton, applyButton, undoButton, copyButton, previous, counter: counter2, next };
-      rows2.set(message, row);
+      row2 = { bubble, badge, body, actions, feedback, editor, saveEdit, editButton, rerollButton, applyButton, undoButton, copyButton, previous, counter: counter2, next };
+      rows2.set(message, row2);
     }
-    row.bubble.dataset.status = message.status ?? "";
-    row.badge.textContent = statusLabels[message.status] ?? "";
+    row2.bubble.dataset.status = message.status ?? "";
+    row2.badge.textContent = statusLabels[message.status] ?? "";
     const assistant = message.role === "assistant";
     const content = assistant ? message.content : [message.toolName, message.content, message.toolResult == null ? "" : typeof message.toolResult === "string" ? message.toolResult : JSON.stringify(message.toolResult, null, 2)].filter(Boolean).join("\n");
-    if (row.content !== content) {
-      row.content = content;
-      row.body.replaceChildren();
-      if (assistant) renderMarkdown(row.body, content, make);
-      else row.body.textContent = content;
+    if (row2.content !== content) {
+      row2.content = content;
+      row2.body.replaceChildren();
+      if (assistant) renderMarkdown(row2.body, content, make);
+      else row2.body.textContent = content;
     }
     const versionCount = message.versions?.length ?? 1;
-    row.rerollButton.hidden = !assistant;
-    row.applyButton.hidden = !assistant || !!message.undoReceipt || message.status !== "ok" || !extractJson(message.content).length;
-    row.undoButton.hidden = !assistant || !message.undoReceipt;
-    row.copyButton.hidden = !assistant || !message.content.trim();
-    row.previous.hidden = row.next.hidden = row.counter.hidden = versionCount < 2;
-    row.counter.textContent = `${(message.versionIndex ?? 0) + 1} / ${versionCount}`;
-    row.feedback.dataset.tone = message.applyError ? "error" : "ok";
-    row.feedback.textContent = message.applyError ?? message.applyNotice ?? "";
+    row2.rerollButton.hidden = !assistant;
+    row2.applyButton.hidden = !assistant || !!message.undoReceipt || message.status !== "ok" || !extractJson(message.content).length;
+    row2.undoButton.hidden = !assistant || !message.undoReceipt;
+    row2.copyButton.hidden = !assistant || !message.content.trim();
+    row2.previous.hidden = row2.next.hidden = row2.counter.hidden = versionCount < 2;
+    row2.counter.textContent = `${(message.versionIndex ?? 0) + 1} / ${versionCount}`;
+    row2.feedback.dataset.tone = message.applyError ? "error" : "ok";
+    row2.feedback.textContent = message.applyError ?? message.applyNotice ?? "";
   }
   function render() {
     const session = sessions.active();
@@ -24083,13 +24742,13 @@ function mountAiPage(page, { make, on, sessions, send: send2, stop, reroll, edit
     const session = sessions.active();
     const lastUser = session.messages.findLast((message) => message.role === "user");
     const editing = lastUser && rows2.has(lastUser) && !rows2.get(lastUser).editor.hidden;
-    for (const [message, row] of rows2) {
-      row.editButton.hidden = message !== lastUser || editing;
-      row.actions.hidden = message.role === "user" ? row.editButton.hidden : message.role !== "assistant" || !message.status;
-      row.editButton.disabled = row.saveEdit.disabled = row.applyButton.disabled = row.undoButton.disabled = busy;
-      row.rerollButton.disabled = busy || editing;
-      row.previous.disabled = busy || !message.versions?.[message.versionIndex - 1];
-      row.next.disabled = busy || !message.versions?.[message.versionIndex + 1];
+    for (const [message, row2] of rows2) {
+      row2.editButton.hidden = message !== lastUser || editing;
+      row2.actions.hidden = message.role === "user" ? row2.editButton.hidden : message.role !== "assistant" || !message.status;
+      row2.editButton.disabled = row2.saveEdit.disabled = row2.applyButton.disabled = row2.undoButton.disabled = busy;
+      row2.rerollButton.disabled = busy || editing;
+      row2.previous.disabled = busy || !message.versions?.[message.versionIndex - 1];
+      row2.next.disabled = busy || !message.versions?.[message.versionIndex + 1];
     }
     info.textContent = `${session.messages.length} \u6761\u6D88\u606F \xB7 \u521B\u5EFA\u4E8E ${formatTime(session.createdAt)}`;
     submit.disabled = busy || !input.value.trim() || editing;
@@ -24504,6 +25163,105 @@ function requestTavernAI(host, config, messages, fetchImpl, signal, onStreamChun
   return config.apiMode === "custom" || config.apiMode === "direct" ? requestViaCustomApi(config, messages, options) : requestViaTavern(host, config, messages, options);
 }
 
+// src/core/quality-gates.js
+var range2 = (min, max) => Object.freeze([min, max]);
+var row = (maxAffixes, flatDamage, flatReduction, percent3, resource2, materialDcMod, saveBaseDc, saveBaseDcDefault, moveLimit) => Object.freeze({ maxAffixes, flatDamage: range2(...flatDamage), flatReduction: range2(...flatReduction), percent: range2(...percent3), resource: range2(...resource2), materialDcMod: range2(...materialDcMod), saveBaseDc: range2(...saveBaseDc), saveBaseDcDefault, moveLimit });
+var QUALITY_BUDGET_TABLE = Object.freeze({
+  \u666E\u901A: row(1, [5, 20], [3, 10], [0.03, 0.05], [45, 75], [0, 0], [0, 0], 0, 1),
+  \u4F18\u826F: row(2, [25, 60], [15, 30], [0.06, 0.08], [150, 250], [1, 2], [1, 3], 2, 2),
+  \u7A00\u6709: row(2, [70, 150], [40, 80], [0.09, 0.12], [420, 700], [3, 5], [4, 7], 5, 3),
+  \u53F2\u8BD7: row(3, [180, 350], [100, 200], [0.13, 0.16], [1100, 1800], [6, 9], [8, 13], 10, 4),
+  \u4F20\u8BF4: row(3, [400, 700], [200, 400], [0.17, 0.25], [2600, 4400], [10, 15], [14, 20], 17, 5),
+  \u795E\u8BDD: row(3, [800, 1200], [400, 800], [0.25, 0.3], [5700, 9600], [16, 25], [21, 30], 25, 6)
+});
+var QUALITY_FLAT_MOD_TABLE = Object.freeze({
+  hitDodgeSpecificStatus: Object.freeze([null, null, range2(1, 2), range2(3, 5), range2(6, 8), range2(8, 10)]),
+  statCheck: Object.freeze([null, null, null, range2(1, 2), range2(3, 4), range2(5, 6)]),
+  flee: Object.freeze([null, null, null, range2(1, 2), range2(3, 4), range2(5, 6)]),
+  initiative: Object.freeze([null, null, null, range2(1, 3), range2(3, 5), range2(5, 8)]),
+  generalStatus: Object.freeze([null, null, range2(1, 2), range2(2, 3), range2(4, 5), range2(6, 8)])
+});
+var PERCENT_BAND_FACTORS = Object.freeze({ multiplier: 1, totalInstant: 1, totalPerTurn: 0.5, throughput: 1.5 });
+var RESOURCE_BAND_FACTORS = Object.freeze({ base: 1, perTurn: 0.5, instant: 1.5, consumable: 2 });
+var QUALITY_DURATION_TABLE = Object.freeze({
+  buffDebuffDotHot: Object.freeze([null, range2(1, 3), range2(2, 3), range2(2, 4), range2(3, 5), range2(4, 6)]),
+  environment: Object.freeze([null, null, range2(1, 3), range2(2, 3), range2(2, 4), range2(3, 5)]),
+  weakControl: Object.freeze([null, null, null, range2(1, 3), range2(2, 3), range2(2, 4)]),
+  strongControl: Object.freeze([null, null, null, null, range2(1, 3), range2(2, 3)])
+});
+var QUALITY_SPECIAL_UNLOCKS = Object.freeze({
+  dr: Object.freeze([null, null, null, range2(0.02, 0.05), range2(0.06, 0.1), range2(0.11, 0.15)]),
+  armorPiercePercent: Object.freeze([null, null, null, range2(0.05, 0.08), range2(0.09, 0.15), range2(0.16, 0.2)]),
+  critDamageBonus: "\u53F2\u8BD7",
+  temporarySummon: "\u53F2\u8BD7",
+  deathSave: "\u4F20\u8BF4",
+  guaranteed_hit: "\u795E\u8BDD",
+  guaranteed_miss: "\u795E\u8BDD",
+  concept_immune: "\u795E\u8BDD",
+  resourceReset: "\u795E\u8BDD",
+  fullDamageConversion: "\u795E\u8BDD"
+});
+var SAVE_DC_TIERS = Object.freeze({ ordinary: Object.freeze({ tierOffset: 10, statScale: 1 }), weakControl: Object.freeze({ tierOffset: 5, statScale: 0.5 }), overLimitOrStrongControl: Object.freeze({ tierOffset: 0, statScale: 0.5 }) });
+function auditQualityBudget(patch, baseline, sentWarnings = []) {
+  if (!Array.isArray(patch) || !baseline || typeof baseline !== "object" || !Array.isArray(sentWarnings)) throw new TypeError("invalid quality audit inputs");
+  const notices = [], violations = [];
+  for (const operation2 of patch) {
+    if (!operation2 || typeof operation2.path !== "string" || !["add", "replace"].includes(operation2.op)) continue;
+    const parts = operation2.path.split("/").slice(1).map(unescapePointer);
+    const [root2, id3] = parts;
+    if (!["skills", "equipment", "items", "statusTemplates", "zones"].includes(root2) || !id3) continue;
+    const base = baseline[root2]?.[id3];
+    const source = root2 === "items" ? baseline.equipment?.[base?.templateId] : base;
+    const quality = source?.quality;
+    if (!QUALITY_BUDGET_TABLE[quality]) continue;
+    const next = structuredClone(baseline);
+    applyPointerOperation(next, operation2, parts);
+    const carrier4 = root2 === "items" ? next.equipment?.[next.items?.[id3]?.templateId] : next[root2]?.[id3];
+    if (!carrier4) continue;
+    const checkPath = parts.slice(2);
+    const metricContext = checkPath.at(-1) === "flat" && checkPath[0] === "mods" ? carrier4.mods?.[Number(checkPath[1])]?.stat : null;
+    for (const check of budgetChecks(carrier4, source, checkPath, operation2.value, metricContext)) {
+      if (check.allowed) continue;
+      const evidence = findEvidence(sentWarnings, id3, operation2.path, check.metric, check.actual);
+      const record3 = { path: operation2.path, entry: carrier4.name ?? carrier4.id ?? id3, source: evidence ? "source" : "normalization", metric: check.metric, actual: check.actual, range: check.range, evidence: evidence?.rawExcerpt ?? null };
+      if (evidence) notices.push({ ...record3, kind: "auto_adjusted", subkind: "quality_overbudget", message: `\u300C${record3.entry}\u300D\u539F\u6587\u660E\u5199\u6570\u503C\u8D85\u51FA${quality}\u54C1\u8D28\u5E38\u89C4\u533A\u95F4\uFF0C\u5DF2\u6309\u539F\u8BBE\u5B9A\u4FDD\u7559` });
+      else violations.push(record3);
+    }
+  }
+  return { notices, violations };
+}
+var unescapePointer = (part) => part.replaceAll("~1", "/").replaceAll("~0", "~");
+function applyPointerOperation(root2, operation2, parts) {
+  const parent = parts.slice(0, -1).reduce((value, key6) => value?.[key6], root2);
+  if (!parent) return;
+  const key5 = parts.at(-1);
+  if (operation2.op === "remove") delete parent[key5];
+  else parent[key5] = structuredClone(operation2.value);
+}
+function budgetChecks(carrier4, source, path2, value, metricContext) {
+  const checks2 = [], leaf = path2.at(-1), metric = metricContext ?? leaf, scalar3 = typeof value === "number" ? value : null;
+  const quality = carrier4.quality, tier = ["\u666E\u901A", "\u4F18\u826F", "\u7A00\u6709", "\u53F2\u8BD7", "\u4F20\u8BF4", "\u795E\u8BDD"].indexOf(quality);
+  const tableKey2 = { damageFlat: "flatDamage", damageReductionFlat: "flatReduction", flatDamage: "flatDamage", flatReduction: "flatReduction" }[metric] ?? metric;
+  const range3 = QUALITY_BUDGET_TABLE[quality][tableKey2];
+  if (scalar3 != null && Array.isArray(range3)) checks2.push({ metric, actual: scalar3, range: range3, allowed: scalar3 >= range3[0] && scalar3 <= range3[1] * 2 });
+  if (["dr", "armorPiercePercent"].includes(metric) && scalar3 != null) {
+    const unlock = QUALITY_SPECIAL_UNLOCKS[metric]?.[tier];
+    checks2.push({ metric, actual: scalar3, range: unlock, allowed: Array.isArray(unlock) && scalar3 >= unlock[0] && scalar3 <= unlock[1] * 2 });
+  }
+  if (["guaranteed_hit", "guaranteed_miss", "concept_immune"].includes(metric) && value === true) checks2.push({ metric, actual: true, range: QUALITY_SPECIAL_UNLOCKS[metric], allowed: tier >= 5 });
+  if (carrier4.quality === "\u552F\u4E00" || carrier4.ascensionTier) return [];
+  return checks2;
+}
+function findEvidence(warnings, id3, path2, metric, value) {
+  return warnings.find((warning) => {
+    const sourcePath = warning.originPath ?? warning.path ?? "";
+    if (!(sourcePath.includes(`/${id3}`) || warning.entryId === id3 || warning.unitId === id3)) return false;
+    const text8 = `${warning.rawExcerpt ?? ""} ${warning.message ?? ""} ${warning.userSummary ?? ""}`;
+    const amount = metric.toLowerCase().includes("percent") || metric.toLowerCase().includes("mult") ? `${Number(value) * 100}%` : String(value);
+    return text8.includes(amount) && (metric.toLowerCase().includes("percent") ? /%/.test(text8) : true);
+  });
+}
+
 // src/tavern/mvu-utils.js
 var own21 = (value, key5) => value != null && Object.hasOwn(value, key5);
 var isObject3 = (value) => value && typeof value === "object" && !Array.isArray(value);
@@ -24599,9 +25357,9 @@ function fingerprintAt(state, path2) {
   }
   return JSON.stringify(value);
 }
-function partitionNormalizationPatch({ liveState, baselineState, existingOps = [], rawPatch = [], conflictingDefinitions = [], validate = () => {
+function partitionNormalizationPatch({ liveState, baselineState, existingOps = [], rawPatch = [], sentWarnings = [], conflictingDefinitions = [], validate = () => {
 }, apply: apply3 = applyPatch, normalize = (state) => state, allowedUnitIds, expand = (operation2) => [operation2] }) {
-  const candidates = [], rejected = [];
+  const candidates = [], rejected = [], qualityNotices = [];
   for (const [index, operation2] of (Array.isArray(rawPatch) ? rawPatch : []).entries()) {
     const unitId = typeof operation2?.path === "string" ? operation2.path.match(/^\/units\/([^/]+)/)?.[1] : void 0;
     const itemRoot = typeof operation2?.path === "string" ? operation2.path.match(/^\/items\/([^/]+)$/)?.[1] : void 0;
@@ -24642,18 +25400,21 @@ function partitionNormalizationPatch({ liveState, baselineState, existingOps = [
   };
   const trial = (live3, base, items) => {
     const operations2 = items.flatMap((item) => expand(strip(item)));
+    const audit = auditQualityBudget(operations2, base, sentWarnings);
+    if (audit.violations.length) throw new Error(`\u54C1\u8D28\u6570\u503C\u8D85\u9650\uFF1A${audit.violations.map((item) => `${item.path}=${item.actual}`).join("\u3001")}`);
     const nextLive = apply3(deepClone(live3), operations2, true);
     const nextBase = apply3(deepClone(base), operations2, true);
     for (const state of [nextLive, nextBase]) {
       normalize(state);
       validate(state);
     }
-    return { nextLive, nextBase };
+    return { nextLive, nextBase, auditNotices: audit.notices };
   };
   let workLive = deepClone(liveState), workBase = apply3(deepClone(baselineState), existingOps, true);
   try {
-    const { nextLive, nextBase } = trial(workLive, workBase, candidates);
-    return { accepted: candidates, rejected, workLive: nextLive, workBase: nextBase };
+    const { nextLive, nextBase, auditNotices } = trial(workLive, workBase, candidates);
+    qualityNotices.push(...auditNotices);
+    return { accepted: candidates, rejected, workLive: nextLive, workBase: nextBase, qualityNotices };
   } catch (_) {
   }
   const accepted = [], remaining = candidates.slice();
@@ -24666,6 +25427,7 @@ function partitionNormalizationPatch({ liveState, baselineState, existingOps = [
         workLive = result.nextLive;
         workBase = result.nextBase;
         accepted.push(item);
+        qualityNotices.push(...result.auditNotices);
         progressed = true;
       } catch (error2) {
         item.lastError = error2?.message || "\u8865\u4E01\u6821\u9A8C\u5931\u8D25";
@@ -24681,6 +25443,7 @@ function partitionNormalizationPatch({ liveState, baselineState, existingOps = [
           workLive = result.nextLive;
           workBase = result.nextBase;
           accepted.push(...items);
+          qualityNotices.push(...result.auditNotices);
           continue;
         } catch {
         }
@@ -24690,7 +25453,7 @@ function partitionNormalizationPatch({ liveState, baselineState, existingOps = [
     }
     remaining.splice(0, remaining.length, ...next);
   }
-  return { accepted, rejected, workLive, workBase };
+  return { accepted, rejected, workLive, workBase, qualityNotices };
 }
 function formatRejectedItem(item, state = {}) {
   const [, table4, id3] = String(item.path || "").split("/");
@@ -25041,6 +25804,20 @@ function style(doc) {
   node.textContent = tavernTheme;
   (doc.head || doc.documentElement)?.append(node);
 }
+function isAutoAdjustedDiagnostic(entry2) {
+  const target2 = entry2?.warning ?? entry2;
+  return Boolean(target2 && typeof target2 === "object" && (target2.kind === "auto_adjusted" || target2.subkind === "quality_overbudget" || target2.subkind === "control_economy_notice"));
+}
+function normalizeDiagnosticsBuckets(diagnostics = {}) {
+  if (!diagnostics || typeof diagnostics !== "object") return {};
+  const autoAdjusted = Array.isArray(diagnostics.autoAdjusted) ? [...diagnostics.autoAdjusted] : [];
+  const pending = [];
+  for (const item of Array.isArray(diagnostics.pending) ? diagnostics.pending : []) {
+    if (isAutoAdjustedDiagnostic(item)) autoAdjusted.push(item);
+    else pending.push(item);
+  }
+  return { ...diagnostics, autoAdjusted, pending };
+}
 var DIAGNOSTIC_GROUPS = Object.freeze([
   ["autoAdjusted", "\u81EA\u52A8\u9002\u914D"],
   ["pending", "\u5F85\u5904\u7406"],
@@ -25257,6 +26034,7 @@ function acceptNormalizationResponse({
       baselineState: baseline,
       existingOps,
       rawPatch: rebasedPatch,
+      sentWarnings: sent,
       conflictingDefinitions: conflicts.filter((item) => item.op.op === "add" && /^\/(?:customElements|skills|statusTemplates)\/[^/]+$/.test(item.path)).map((item) => item.path),
       allowedUnitIds: unitIds,
       expand,
@@ -25375,6 +26153,7 @@ function acceptNormalizationResponse({
       eligibleWarnings,
       repairWarnings: repair,
       repairError,
+      qualityNotices: partition.qualityNotices ?? [],
       operationsToApply,
       effective,
       patch,
@@ -27377,12 +28156,13 @@ function mountTavernOverlay(options = {}) {
   }
   function warningGroups(warnings = sources.warnings ?? []) {
     const live3 = liveState();
-    return classifyWarnings(warnings, {
+    const normalizedWarnings = (warnings ?? []).map((w) => isAutoAdjustedDiagnostic(w) && w.kind !== "auto_adjusted" ? { ...w, kind: "auto_adjusted" } : w);
+    return normalizeDiagnosticsBuckets(classifyWarnings(normalizedWarnings, {
       notes: config.unresolvedNotes[activeBattleKey],
-      exemptions: exemptionRecords(activeBattleKey, warnings),
+      exemptions: exemptionRecords(activeBattleKey, normalizedWarnings),
       sourceFor: narrativeSourceFor(characters),
       fingerprint: (path2) => fingerprintAt(live3, path2)
-    });
+    }));
   }
   function updateWarningExemption(warning, ignore) {
     if (!activeBattleKey || aiController) return;
@@ -27445,15 +28225,13 @@ function mountTavernOverlay(options = {}) {
       if (!rows2.length) continue;
       const group = el(doc, expandable ? "details" : "div", { class: "fated-char-diagnostics", "data-normalization-diagnostics": kind });
       const list4 = el(doc, "ul");
-      for (const row of rows2) {
-        const warning = row.warning ?? row;
-        const category = row.kind === "missing_info" ? "\u539F\u6587\u7F3A\u53C2 \xB7 " : row.kind === "engine_limit" ? "\u673A\u5236\u6682\u4E0D\u652F\u6301 \xB7 " : "";
-        const item = el(
-          doc,
-          "li",
-          { title: warning.rawExcerpt || warningDisplay(warning) },
-          `${warningDisplay(warning)}${row.reason ? ` \u2014 ${category}${row.reason}` : ""}`
-        );
+      for (const row2 of rows2) {
+        const warning = row2.warning ?? row2;
+        const category = row2.kind === "missing_info" ? "\u539F\u6587\u7F3A\u53C2 \xB7 " : row2.kind === "engine_limit" ? "\u673A\u5236\u6682\u4E0D\u652F\u6301 \xB7 " : "";
+        const item = el(doc, "li", {
+          title: warning.rawExcerpt || warningDisplay(warning),
+          ...warning?.subkind ? { "data-warning-subkind": String(warning.subkind) } : {}
+        }, `${warningDisplay(warning)}${row2.reason ? ` \u2014 ${category}${row2.reason}` : ""}`);
         const action = (name, label2, handler) => {
           const button = el(doc, "button", { type: "button", "data-warning-action": name }, label2);
           button.disabled = Boolean(aiController) && expandable;
@@ -27461,7 +28239,7 @@ function mountTavernOverlay(options = {}) {
           item.append(" ", button);
         };
         if (kind === "needsAttention" || kind === "pending" && isSceneZoneWarning(warning)) action("ignore", "\u8BBE\u4E3A\u975E\u6218\u6597\u5FFD\u7565", () => updateWarningExemption(warning, true));
-        if (kind === "needsAttention" || kind === "approximated") action("supplement", "\u53BB\u8F85\u52A9 AI \u8865\u5145", () => openWarningComposer(warning, row.reason));
+        if (kind === "needsAttention" || kind === "approximated") action("supplement", "\u53BB\u8F85\u52A9 AI \u8865\u5145", () => openWarningComposer(warning, row2.reason));
         if (kind === "nonCombat") action("restore", "\u6062\u590D\u4E3A\u5F85\u7F16\u8BD1", () => updateWarningExemption(warning, false));
         list4.append(item);
       }
@@ -28045,22 +28823,22 @@ ${tag2.textContent || ""}
       const team2 = targetTeam === "red" ? "\u4EC5\u7EA2\u65B9" : targetTeam === "blue" ? "\u4EC5\u84DD\u65B9" : "\u5168\u4F53";
       const { rect, z1, z2 } = area3;
       const horizontal = area3.shape === "board" ? "\u5168\u573A" : `(${rect.x1}-${rect.x2})(${rect.y1}-${rect.y2})`;
-      const range2 = `${horizontal}${z1 !== void 0 || z2 !== void 0 ? `(${z1 ?? -4}-${z2 ?? 20})` : ""}`;
-      const row = el(doc, "li", { class: "fated-battle-zone-item", "data-zone-id": id4 });
-      row.append(`[${team2}] `, el(doc, "strong", {}, name), ` \xB7 ${range2} \xB7 `);
+      const range3 = `${horizontal}${z1 !== void 0 || z2 !== void 0 ? `(${z1 ?? -4}-${z2 ?? 20})` : ""}`;
+      const row2 = el(doc, "li", { class: "fated-battle-zone-item", "data-zone-id": id4 });
+      row2.append(`[${team2}] `, el(doc, "strong", {}, name), ` \xB7 ${range3} \xB7 `);
       const rules = zone?.rules?.length ?? 0, mods = zone?.mods?.length ?? 0;
       const path2 = `/zones/${id4}`;
       const has3 = (kind) => groups[kind].some(({ warning }) => pathUnder(warning.originPath, path2));
       const status = has3("needsAttention") || has3("approximated") ? "\u90E8\u5206\u5B9E\u73B0 / \u5F85\u5173\u6CE8" : rules || mods ? `\u5DF2\u7F16\u8BD1\uFF08${rules}\u89C4\u5219/${mods}\u4FEE\u9970\uFF09` : has3("nonCombat") ? "\u5DF2\u8C41\u514D\uFF08\u975E\u6218\u6597\u73AF\u5883\uFF09" : !zone ? "\u5DF2\u79BB\u573A" : "\u5F85\u6807\u51C6\u5316";
-      row.append(status);
+      row2.append(status);
       if (rules || mods) {
         const reset = el(doc, "button", { type: "button", class: "fated-entry-discard", "data-zone-discard": id4 }, "\u91CD\u7F6E\u5E76\u91CDroll");
         reset.disabled = Boolean(aiController);
         on(reset, "click", () => discardStandardizedEntry(activeBattleKey, { unitId: null, path: path2, name }));
-        row.append(" ", reset);
+        row2.append(" ", reset);
       }
-      row.append(el(doc, "p", { class: "fated-mini" }, description));
-      list4.append(row);
+      row2.append(el(doc, "p", { class: "fated-mini" }, description));
+      list4.append(row2);
     }
     card.append(list4);
   }

@@ -106,6 +106,7 @@ export function acceptNormalizationResponse({
       baselineState: baseline,
       existingOps,
       rawPatch: rebasedPatch,
+      sentWarnings: sent,
       conflictingDefinitions: conflicts
         .filter(item => item.op.op === 'add' && /^\/(?:customElements|skills|statusTemplates)\/[^/]+$/.test(item.path))
         .map(item => item.path),
@@ -209,7 +210,7 @@ export function acceptNormalizationResponse({
       });
     }
     return { data, notes, unmatchedNotes, current, next, baseline, before, rebasedPatch, conflicts, partition, rejected,
-      blockedWarnings, eligibleWarnings, repairWarnings: repair, repairError, operationsToApply, effective, patch,
+      blockedWarnings, eligibleWarnings, repairWarnings: repair, repairError, qualityNotices: partition.qualityNotices ?? [], operationsToApply, effective, patch,
       changedOperations, solved, narrative, verified, missing, missingWarnings: missing,
       explicitUnresolved, explicitNarrative, accepted: effective.length };
   } catch (error) {

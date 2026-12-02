@@ -118,7 +118,7 @@ export const zoneAreaShapes = Object.freeze(['single', 'circle', 'ring', 'rect',
 export const skillTargets = Object.freeze(['enemy', 'ally', 'self', 'any', 'corpse', 'cell']);
 export const lockSlots = Object.freeze(['attack', 'action', 'move', 'cast', 'reaction', 'fly', 'teleport']);
 export const carrierFlags = Object.freeze(['undispellable', 'concept_immune']);
-export const statModFlags = Object.freeze(['preserveLife', 'blockRevive', 'blockResourceRestore', 'untargetableSingle', 'harmless', 'guaranteed_hit', 'guaranteed_crit', 'hidden', 'intercept', 'taunted', 'infiniteAmmo', 'trueSight']);
+export const statModFlags = Object.freeze(['preserveLife', 'blockRevive', 'blockResourceRestore', 'untargetableSingle', 'harmless', 'guaranteed_hit', 'guaranteed_crit', 'guaranteed_miss', 'hidden', 'intercept', 'taunted', 'infiniteAmmo', 'trueSight']);
 export const stackModes = Object.freeze(['refresh', 'stack', 'replace', 'extend']);
 export const durationTypes = Object.freeze(['battle_turns', 'until_removed', 'persistent']);
 const ratioStats = enumOf('damageReduction', 'dr', 'armorPiercePercent', 'shatter');
@@ -127,13 +127,14 @@ export const flatOnlyStats = Object.freeze(['incomingDistanceOffset', 'armorPier
 const multiplierStats = enumOf('incomingDamageMult', 'damageMult', 'finalDamageMult', 'healingMult', 'incomingHealMult', 'costMult');
 const ratioFlat = either({ ...number, minimum: -1, maximum: 1 }, formula);
 const statMod = withRules(object({
-  stat, flat: numericExpr, mult: numericExpr, additivePercent: numericExpr, damageType, checkKind: { ...text, not: literal('dodge') }, statusId: id,
+  stat, flat: numericExpr, mult: numericExpr, additivePercent: numericExpr, independent: bool, damageType, checkKind: { ...text, not: literal('dodge') }, statusId: id,
   locks: list(slot, 1), flags: list(enumOf(...statModFlags), 1),
   controlPolicy, when: booleanExpr, pool: id, forbidAction: literal(true), forbidReason: { ...text, minLength: 1, maxLength: 120 },
   costRedirect: object({ from: id, to: id, ratio: { type: 'number', exclusiveMinimum: 0, maximum: 100 } }, ['from', 'to']),
 }), either(needs('stat'), needs('locks'), needs('flags'), needs('controlPolicy'), needs('forbidAction'), needs('costRedirect')),
 when('forbidReason', {}, needs('forbidAction')),
 when('flat', {}, needs('stat')), when('mult', {}, needs('stat')), when('additivePercent', {}, needs('stat')),
+when('independent', {}, withRules(needs('stat'), { properties: { stat: enumOf('checkBonus', 'dodge', 'initiativeFlat') } })),
 when('stat', ratioStats, { properties: { flat: ratioFlat }, not: needs('additivePercent') }),
 when('stat', multiplierStats, { not: needs('flat') }),
 when('stat', enumOf(...flatOnlyStats), { not: { anyOf: [needs('mult'), needs('additivePercent')] } }));
@@ -160,7 +161,8 @@ when('shape', literal('rect'), needs('rect')), when('shape', literal('cells'), n
 const scalarOrExpr = either(number, bool, { type: 'string', maxLength: 1024 });
 const poolDefinition = object({ name: text, cap: numericExpr, initial: numericExpr }, ['cap']);
 const unitPools = mapOf(id, poolDefinition);
-const baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), vars: mapOf(id, scalarOrExpr), flags: list(enumOf('undispellable', 'concept_immune'), 1), mods: list(ref('statMod')), rules: list(ref('rule')), shareRulesTo: ref('pureSelector') };
+const ascensionTier = enumOf('faint_element', 'full_element', 'faint_authority', 'full_authority', 'faint_law', 'full_law', 'divine_seat', 'divine_kingdom');
+const baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), ascensionTier, vars: mapOf(id, scalarOrExpr), flags: list(enumOf('undispellable', 'concept_immune'), 1), mods: list(ref('statMod')), rules: list(ref('rule')), shareRulesTo: ref('pureSelector'), sourceScoped: bool };
 const carrier = { ...baseCarrier, unitPools };
 export const carrierFields = Object.freeze(Object.keys(carrier).filter(key => key !== 'name'));
 export const statusPatchFields = Object.freeze(['remainingTurns', 'durationType', 'stackMode', 'stacks', 'expireOn', ...carrierFields]);
@@ -220,12 +222,14 @@ const opcodeSchemas = [
   when('mode', literal('swap'), withRules({ ...needs('otherPool'), properties: { pool: entityId } }, { not: needs('amount') })),
   when('mode', enumOf('add', 'sub', 'set', 'add_max', 'sub_max', 'set_max'), { ...needs('amount'), not: needs('otherPool') })),
   opcode('link_pool', { units: selector, pools: list(enumOf('hp', 'mp', 'sp'), 1), mode: enumOf('link', 'unlink') }, ['units', 'pools', 'mode']),
-  opcode('apply_status', { target, statusId: dynamicStatusId, ignoreImmunity: bool, turns: numericExpr, stacks: numericExpr, stackMode: enumOf('refresh', 'stack', 'replace', 'extend'),
+  opcode('apply_status', { target, statusId: dynamicStatusId, ignoreImmunity: bool, originClass: enumOf('physical','magic','mental','environment','mechanism','other'), sourceScoped: bool, turns: numericExpr, stacks: numericExpr, stackMode: enumOf('refresh', 'stack', 'replace', 'extend'),
     extendTurns: numericExpr, vars: carrier.vars, expireOn: ref('expiry'), ...lifecycleFlags }, ['target', 'statusId']),
-  opcode('remove_status', { target, where: booleanExpr, force: bool, reason: enumOf('dispelled', 'cleansed', 'expired'), outCount: id }, ['target', 'where']),
+  opcode('remove_status', { target, where: booleanExpr, stacks: numericExpr, force: bool, reason: enumOf('dispelled', 'cleansed', 'expired'), outCount: id }, ['target', 'where']),
   opcode('mutate_event', { patch: either(...Object.keys(patchSchemas).map(name => ref(`patch_${name}`))) }, ['patch']),
-  opcode('move', { target, mode: enumOf('teleport', 'step', 'push', 'pull', 'altitude'),
-    to: pointRef, distance: numericExpr, distanceUnit: enumOf('cell', 'position'), deltaZ: numericExpr, land: bool, ignoreLocks: bool, collisionDamage: numericExpr, onCollide: program }, ['target', 'mode']),
+  opcode('move', { target, mode: enumOf('teleport', 'step', 'approach', 'push', 'pull', 'altitude'),
+    to: pointRef, distance: numericExpr, distanceUnit: enumOf('cell', 'position'), deltaZ: numericExpr, land: bool, ignoreLocks: bool, collisionDamage: numericExpr, onCollide: program }, ['target', 'mode'],
+  when('mode', literal('approach'), needs('to', 'distance')),
+  when('mode', literal('altitude'), { not: either(needs('to'), needs('distance')) })),
   opcode('spawn', { entityKind: enumOf(...Object.keys(spawnSpecs)), spec: { type: 'object' }, at: pointRef, out: id }, ['entityKind', 'spec'],
   ...Object.keys(spawnSpecs).map(kind => when('entityKind', literal(kind), { properties: { spec: ref(`spawn_${kind}`) } }))),
   opcode('despawn', { entityKind: enumOf('zone', 'cover', 'terrain', 'unit'), select: selector }, ['entityKind', 'select']),

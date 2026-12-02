@@ -219,22 +219,23 @@ export const vmHost = {
       amount += mod(state, event, source.id, 'damageFlat', 0);
       amount = mod(state, event, source.id, 'damageMult', amount);
     }
-    if (damageType === 'true') amount = mod(state, event, target.id, 'incomingDamageMult', amount);
-    else {
-      const pierce = data.armorPierce ?? { flat: source ? mod(state, event, source.id, 'armorPierce', 0) : 0,
-        percent: source ? mod(state, event, source.id, 'armorPiercePercent', 0) : 0 };
-      const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
-      const reduction = mitigation(state, target, damageType, data.direct !== false, pierce, context);
-      if (data.direct === false) {
-        const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
-        amount = Math.max(0, reduced - (reduction.multiplier === 1 ? Math.ceil(reduction.armor) : 0));
-      } else {
-        amount *= reduction.multiplier * (1 - reduction.attributeReduction);
-        amount *= reduction.armorMultiplier;
-      }
-      amount = damageAfterFlatReduction(state, target, amount, context);
-      amount *= 1 - reduction.dr;
+    const pierce = data.armorPierce ?? { flat: source ? mod(state, event, source.id, 'armorPierce', 0) : 0,
+      percent: source ? mod(state, event, source.id, 'armorPiercePercent', 0) : 0 };
+    const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
+    const reduction = mitigation(state, target, damageType, data.direct !== false, pierce, context);
+    if (damageType === 'true' && state.ruleset !== 'protocol') {
+      amount = mod(state, event, target.id, 'incomingDamageMult', amount);
+      return Math.max(0, source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount);
     }
+    if (data.direct === false) {
+      const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
+      amount = Math.max(0, reduced - (reduction.multiplier === 1 ? Math.ceil(reduction.armor) : 0));
+    } else {
+      amount *= reduction.multiplier * (1 - reduction.attributeReduction);
+      amount *= reduction.armorMultiplier;
+    }
+    amount = damageAfterFlatReduction(state, target, amount, context);
+    amount *= 1 - reduction.dr;
     return Math.max(0, source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount);
   },
   preserveLife: encounterNonlethal,

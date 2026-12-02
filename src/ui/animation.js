@@ -1,7 +1,7 @@
 // 演出导演：把一次行动产生的日志按顺序演给玩家看。
 // 规则状态是瞬时结算的；演出期间棋盘停留在行动前的画面，逐条播放
 // 移动 → 掷骰 → 命中/伤害 → 字幕，播完再切到结算后的画面。
-import { narrate } from './narrate.js';
+import { narrate, ASCENSION_TIER_NAMES } from './narrate.js';
 import { elementLabel } from '../core/elements.js';
 
 const STEP_MS = 150, BANNER_MS = 750, RIBBON_MS = 1300, ROLL_MS = 560, HOLD_MS = 1050, HIT_MS = 420, CAPTION_LIFE = 6500;
@@ -294,20 +294,34 @@ export function createPlayback(root, { show, onIdle } = {}) {
         ctx.crit = !!d.critical;
         await Promise.all([lunge(state, log.actor, d.targetId), diceCard(entry.roll)]);
         caption(entry);
-        if (!d.hit) float(state, d.targetId, kept1(d) ? '大失手' : '未命中', 'miss');
+        if (d.guaranteedMiss) float(state, d.targetId, '绝对闪避', 'miss', d.ascensionTier ? ASCENSION_TIER_NAMES[d.ascensionTier] : undefined);
+        else if (!d.hit) float(state, d.targetId, kept1(d) ? '大失手' : '未命中', 'miss');
+        else if ((d.incapacitatedTarget || d.isIncapacitated) && kept1(d)) float(state, d.targetId, '失能保底', 'status', '勉强 0.8×');
         return;
-      case 'damage':
+      case 'damage': {
         caption(entry);
-        float(state, d.targetId, `−${entry.amount}`, ctx.crit ? 'crit' : '', [d.damageType ? elementLabel(d.damageType, state.customElements) : '', ctx.crit ? '暴击' : d.absorbed ? `护盾吸收 ${d.absorbed}` : ''].filter(Boolean).join(' · ') || undefined, d.damageType);
+        const hitIndex = d.hitIndex ?? d.details?.hitIndex, totalHits = d.totalHits ?? d.hits ?? d.details?.totalHits ?? d.details?.hits;
+        const hitSub = totalHits > 1 && hitIndex ? `第${hitIndex}/${totalHits}段` : '';
+        const reactiveSub = (d.reactive || d.reactiveChain || d.details?.reactive) ? '反应链' : '';
+        const subText = [hitSub, reactiveSub, d.damageType ? elementLabel(d.damageType, state.customElements) : '', ctx.crit ? '暴击' : d.absorbed ? `护盾吸收 ${d.absorbed}` : ''].filter(Boolean).join(' · ') || undefined;
+        float(state, d.targetId, `−${entry.amount}`, ctx.crit ? 'crit' : '', subText, d.damageType);
         await shake(d.targetId, ctx.crit);
         await wait(HIT_MS);
         return;
+      }
       case 'heal':
         caption(entry); float(state, d.targetId ?? log.actor, `+${entry.amount}`, 'heal', d.damageType ? elementLabel(d.damageType, state.customElements) : undefined, d.damageType); await wait(HIT_MS); return;
       case 'defeat':
         caption(entry); float(state, d.targetId, '倒下', 'miss'); await fall(d.targetId); return;
       case 'status':
-        caption(entry); float(state, d.targetId, entry.statusName ?? entry.title, 'status'); await wait(320); return;
+        caption(entry); float(state, d.targetId, entry.statusName ?? entry.title, 'status', d.ascensionTier ? ASCENSION_TIER_NAMES[d.ascensionTier] : undefined); await wait(320); return;
+      case 'status_patch':
+        if (d.stacksRemoved != null) {
+          caption(entry);
+          float(state, d.targetId ?? log.actor, `${entry.statusName ?? '状态'} −${d.stacksRemoved}层`, 'status');
+          await wait(260);
+        }
+        return;
       case 'shield':
         caption(entry); float(state, d.targetId ?? log.actor, '护盾', 'heal'); await wait(300); return;
       case 'cover_damage': case 'cover_break':

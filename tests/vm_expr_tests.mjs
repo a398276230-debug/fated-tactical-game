@@ -137,6 +137,19 @@ test('queries use deterministic read-only context and bind candidate per result'
   assert.equal(context.candidate, self);
 });
 
+test('status expressions expose template identity, origin class, and aggregate scoped stacks', () => {
+  const unit = { statuses: {
+    mark: { id: 'mark', templateId: 'mark', stacks: 2, originClass: 'magic' },
+    mark__b: { id: 'mark__b', templateId: 'mark', stacks: 3, originClass: 'environment' },
+  } };
+  const context = { self: unit, status: unit.statuses.mark__b };
+  assert.equal(evaluateExpr('status.templateId', context), 'mark');
+  assert.equal(evaluateExpr('status.originClass', context), 'environment');
+  assert.equal(evaluateExpr('self.stacks.mark', context), 5);
+  assert.equal(evaluateExpr('self.stacks.mark__b', context), 3);
+  assert.equal(evaluateExpr("has_status(self, 'mark')", context), true);
+});
+
 test('compilation reports static reads and protects the cached dependency set', () => {
   const source = "count_units('candidate.hp > vars.cutoff') > 0 ? distance() : event.finalAmount";
   const expression = compileExpr(source);

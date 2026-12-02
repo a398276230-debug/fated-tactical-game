@@ -6,7 +6,7 @@ import { elevation } from '../core/spatial.js';
 import { linkedUnitsOf, sharedSquadUnits } from '../core/turn-routing.js';
 import { zoneContains } from '../core/vm-select.js';
 import { bodySizeLabel, moraleLabels, moraleTypes, stanceLabel } from '../core/combat_protocol.js';
-import { narrateAll, STAT_NAMES } from './narrate.js';
+import { narrateAll, STAT_NAMES, ORIGIN_CLASS_NAMES } from './narrate.js';
 import { elementLabel } from '../core/elements.js';
 import { isMedium, mediaCells } from '../core/element-media.js';
 import { surfaceReactionLines } from './target_card.js';
@@ -37,8 +37,21 @@ const has = (table, id) => table && id != null && Object.hasOwn(table, id);
 const get = (table, id) => (has(table, id) ? table[id] : undefined);
 const values = table => Object.values(table ?? {});
 const key = (x, y) => `${x},${y}`;
-const statusText = s => `${STATUS_ICON[s.category] ?? '◆'} ${s.name ?? s.id}${s.stacks > 1 ? ` ×${s.stacks}` : ''}`;
-const duration = s => (Number.isInteger(s.remainingTurns) ? `剩 ${s.remainingTurns} 回合` : s.durationType === 'persistent' ? '常驻' : '');
+const hasTauntFlag = (state, s) => {
+  if (!s) return false;
+  const tpl = get(state?.statusTemplates, s.templateId ?? s.id);
+  const mods = [...(s.mods ?? []), ...(tpl?.mods ?? [])];
+  return mods.some(m => Array.isArray(m?.flags) && m.flags.includes('taunted'));
+};
+const tauntStatusesOf = (state, unit) => values(unit?.statuses).filter(s => hasTauntFlag(state, s));
+const sourceUnitName = (state, sourceId) => get(state?.units, sourceId)?.name ?? sourceId ?? '';
+const liveTaunterIdsOf = (state, unit) => [...new Set(tauntStatusesOf(state, unit).map(s => s.sourceId).filter(id => {
+  const src = get(state?.units, id);
+  return src ? (src.hp > 0 && !src.fled) : Boolean(id);
+}))];
+const HOSTILE_ACTIONS = new Set(['attack', 'skill', 'suppress', 'grapple', 'disarm', 'trip', 'push', 'shield_bash', 'interact']);
+const statusText = (s, state) => `${hasTauntFlag(state, s) ? '⚑' : STATUS_ICON[s.category] ?? '◆'} ${s.name ?? s.templateId ?? s.id}${s.stacks > 1 ? ` ×${s.stacks}` : ''}`;
+const duration = s => (Number.isInteger(s.remainingTurns) ? `剩 ${s.remainingTurns} 回合` : s.durationType === 'persistent' ? '常驻' : s.durationType === 'until_removed' ? '持续至解除' : '');
 const terrainLabel = t => (t.kind === 'wall' ? '墙体，挡住移动和视线' : t.kind === 'slope' ? '坡道' : t.z > 0 ? `高台（高 ${t.z}）` : t.z < 0 ? `低地（${t.z}）` : '平地');
 const typedDefenseText = (unit, customElements) => {
   const rows = [...(unit.mods ?? []), ...Object.values(unit.statuses ?? {}).flatMap(status => status.mods ?? [])];
@@ -98,10 +111,13 @@ export function createRenderer(root, portraitFor = () => []) {
     return { node, head };
   }
 
-  function unitToken(state, unit, z, chosen, isActive) {
+  function unitToken(state, unit, z, chosen, isActive, taunterSet) {
     const { node, head } = token(unit.name, Array.from(unit.name)[0] ?? '?', z, isActive ? 'is-active' : '', unit.team);
     node.dataset.unitId = unit.id;
     node.setAttribute('aria-pressed', String(chosen));
+    const taunts = tauntStatusesOf(state, unit);
+    if (taunts.length) node.dataset.taunted = 'true';
+    if (taunterSet?.has(unit.id)) node.dataset.taunterTarget = 'true';
     const portraits = portraitFor(unit.id);
     if (portraits.length) {
       const image = el('img', 'axis-unit-portrait');
@@ -128,9 +144,11 @@ export function createRenderer(root, portraitFor = () => []) {
     node.append(bars);
     const marks = values(unit.statuses);
     if (marks.length) {
-      const mark = marks.length > 1 ? `◆${marks.length}` : marks[0].id === 'downed' ? `🆘${marks[0].remainingTurns}` : marks[0].id === 'overwatch' ? '⌖' : marks[0].id === 'dipped' ? '✦' : STATUS_ICON[marks[0].category] ?? '◆';
+      const firstId = marks[0].templateId ?? marks[0].id;
+      const isTaunt = hasTauntFlag(state, marks[0]);
+      const mark = marks.length > 1 ? `◆${marks.length}` : firstId === 'downed' ? `🆘${marks[0].remainingTurns}` : firstId === 'overwatch' ? '⌖' : firstId === 'dipped' ? '✦' : isTaunt ? '⚑' : STATUS_ICON[marks[0].category] ?? '◆';
       const badge = el('span', 'token-statuses', mark);
-      badge.dataset.statusId = marks[0].id;
+      badge.dataset.statusId = firstId;
       node.append(badge);
     }
     return node;
@@ -164,12 +182,14 @@ export function createRenderer(root, portraitFor = () => []) {
     return map;
   }
 
-  function renderBoard(state, { selected, action, hover, preview, current, askLocked, askCells, entityChoices }) {
+  function renderBoard(state, { selected, action, hover, preview, current, askLocked, askCells, entityChoices, taunterSet, actionTaunterSet }) {
     initBoard(state);
     const moving = ['move', 'sprint', 'disengage', 'jump'].includes(action?.type);
     const unitsAt = group(values(state.units).filter(u => u.hp > 0 && !u.fled));
     const bodiesAt = group(corpses(state)), coversAt = group(values(state.covers)), itemsAt = group(values(state.interactives));
-    const affected = new Set((!moving && preview?.ok && preview.cells || []).map(p => key(p.x, p.y)));
+    const tauntBlockedCells = !moving && preview?.ok === false && preview?.tauntBlocked && Array.isArray(preview.cells) ? preview.cells : [];
+    const isTauntBlockedAoe = tauntBlockedCells.length > 0;
+    const affected = new Set((!moving && (preview?.ok ? preview.cells : tauntBlockedCells) || []).map(p => key(p.x, p.y)));
     const reactions = preview?.ok ? preview.surfaceImpact?.reactions ?? [] : [];
     const reactionsAt = group(reactions.flatMap(({ label, cells }) => cells.map(cell => ({ ...cell, label }))));
     const mediaAt = group(values(state.zones).filter(isMedium).flatMap(zone =>
@@ -191,14 +211,18 @@ export function createRenderer(root, portraitFor = () => []) {
       const entityOption = stack.some(u => entityChoices?.eligible.has(u.id));
       const entitySelected = stack.some(u => entityChoices?.selected.has(u.id));
       const answerable = askCells?.has(xy) || entityOption;
+      const hasRequiredTaunter = stack.some(u => actionTaunterSet?.has(u.id));
+      const isCovered = affected.has(xy);
       cell.disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
       cell.className = ['tactical-cell', tile.kind !== 'floor' ? `terrain-${tile.kind}` : tile.z ? 'terrain-plateau' : '', ...edges.map(c => `cliff-${c}`),
         chosen ? 'is-selected' : '', isHover ? 'is-hovered' : '', isHover && preview?.ok === false ? 'is-invalid' : '',
         reach ? 'is-reachable' : '', (action?.type === 'interact' ? baseline.interact : baseline.attack).has(xy) || (item && baseline.interact.has(xy)) ? 'is-in-range' : '',
         reach && (tile.kind === 'slope' || tile.z !== originZ) ? 'is-elevated-reach' : '',
-        affected.has(xy) ? 'axis-covered' : '', reactionNames.length ? 'is-surface-impact' : '',
+        isCovered ? 'axis-covered' : '', hasRequiredTaunter ? 'is-taunt-required' : '', reactionNames.length ? 'is-surface-impact' : '',
         path.has(xy) ? 'is-path' : '', risks.has(xy) ? 'is-opportunity' : '',
         answerable ? 'is-ask-option' : '', entitySelected ? 'is-ask-selected' : ''].filter(Boolean).join(' ');
+      if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = '2';
+      else delete cell.dataset.rangePattern;
       cell.dataset.terrainType = tile.kind;
       cell.dataset.terrainZ = tile.z;
       cell.dataset.terrainElev = tile.z < 0 ? 'neg' : tile.z >= 2 ? 'pos2' : 'pos1';
@@ -215,7 +239,7 @@ export function createRenderer(root, portraitFor = () => []) {
       else cell.removeAttribute('aria-describedby');
       if (isHover) inspection = label;
       const bodies = bodiesAt.get(xy) ?? [];
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id)]), media.map(zone => [zone.medium, zone.name])]);
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map(zone => [zone.medium, zone.name])]);
       if (slot.signature === signature) continue;
       slot.signature = signature;
       slot.z.textContent = tile.kind !== 'wall' && tile.z ? `z${sign(tile.z)}` : '';
@@ -227,7 +251,7 @@ export function createRenderer(root, portraitFor = () => []) {
         return node;
       });
       slot.units.dataset.stack = String(stack.length);
-      slot.units.replaceChildren(...dead, ...stack.map(u => unitToken(state, u, tile.z, action ? action.targetId === u.id : selected === u.id, u.id === current?.id)),
+      slot.units.replaceChildren(...dead, ...stack.map(u => unitToken(state, u, tile.z, action ? action.targetId === u.id : selected === u.id, u.id === current?.id, taunterSet)),
         ...[cover && featureToken(cover, tile.z, true), item && featureToken(item, tile.z, false)].filter(Boolean));
       const marks = media.map(zone => {
         const mark = el('span', 'ft-medium-mark', MEDIUM_MARKS[zone.medium]);
@@ -270,7 +294,15 @@ export function createRenderer(root, portraitFor = () => []) {
       chip.replaceChildren(el('span', 'chip-face', Array.from(u.name)[0]), el('span', '', u.name.split(' · ')[0]));
       const count = linkedUnitsOf(state, id).length;
       if (count) chip.append(el('span', 'ft-linked-count', `+${count}`));
-      chip.title = `${side(u.team)} ${u.name} · 生命 ${u.hp}/${u.maxHp}`;
+      const taunts = tauntStatusesOf(state, u);
+      if (taunts.length) {
+        chip.dataset.taunted = 'true';
+        const srcNames = [...new Set(taunts.map(s => sourceUnitName(state, s.sourceId)).filter(Boolean))].join('、');
+        chip.title = `${side(u.team)} ${u.name} · 生命 ${u.hp}/${u.maxHp} · 被【${srcNames || '敌方'}】嘲讽`;
+      } else {
+        delete chip.dataset.taunted;
+        chip.title = `${side(u.team)} ${u.name} · 生命 ${u.hp}/${u.maxHp}`;
+      }
       chip.setAttribute('aria-current', String(id === current?.id));
       chip.setAttribute('aria-pressed', String(id === selected));
       return chip;
@@ -325,8 +357,21 @@ export function createRenderer(root, portraitFor = () => []) {
     meta.append(crystals);
     if (u.moraleState && u.moraleState !== 'steady') meta.append(el('span','ft-chip',`战意${moraleLabels[u.moraleState]}`));
     meta.append(el('span', 'ft-chip', `动作${u.used?.action ? '已用' : '可用'} · 攻击${u.used?.attack ? '已用' : '可用'}`));
+    if (u.sprinting === true) {
+      const sprintChip = el('span', 'ft-chip', '🏃 疾跑暴露（距离修正×1.5）');
+      sprintChip.dataset.statusId = 'sprinting';
+      meta.append(sprintChip);
+    }
     for (const s of values(u.statuses)) {
-      const chip = el('span', 'ft-chip', `${s.id === 'downed' ? `🆘${s.remainingTurns}` : s.id === 'overwatch' ? '⌖' : s.id === 'dipped' ? '✦' : ''}${statusText(s)}`);
+      const tplId = s.templateId ?? s.id;
+      const isTaunt = hasTauntFlag(state, s);
+      const sourceName = s.sourceId ? sourceUnitName(state, s.sourceId) : '';
+      const labelText = isTaunt
+        ? `⚑ ${s.name ?? tplId}${s.stacks > 1 ? ` ×${s.stacks}` : ''}${sourceName ? ` ← ${sourceName}` : ''}`
+        : `${tplId === 'downed' ? `🆘${s.remainingTurns}` : tplId === 'overwatch' ? '⌖' : tplId === 'dipped' ? '✦' : ''}${statusText(s, state)}`;
+      const chip = el('span', 'ft-chip', labelText);
+      chip.dataset.statusId = tplId;
+      if (isTaunt) chip.dataset.taunt = 'true';
       meta.append(chip);
     }
     node.replaceChildren(el('span', 'ft-actor-face', Array.from(u.name)[0]), name, bars, meta);
@@ -363,7 +408,11 @@ export function createRenderer(root, portraitFor = () => []) {
       `奖励骰 ${u.bonusDice ?? 0}/2`, u.hp && melee ? (u.reactionAvailable === false ? '本轮借机攻击已用' : '可以借机攻击') : ''].filter(Boolean).join(' · '));
     const statusList = el('ul', 'ft-list');
     for (const s of values(u.statuses)) {
-      const li = el('li'); li.append(el('b', '', statusText(s)), document_text(` ${duration(s)}`));
+      const li = el('li');
+      const originText = s.originClass && s.originClass !== 'other' && ORIGIN_CLASS_NAMES[s.originClass] ? ` [${ORIGIN_CLASS_NAMES[s.originClass]}]` : '';
+      const durText = duration(s);
+      const srcText = s.sourceId ? ` · 来源：${sourceUnitName(state, s.sourceId)}` : '';
+      li.append(el('b', '', statusText(s, state)), document_text(`${originText}${durText ? ` ${durText}` : ''}${srcText}`));
       if (s.description) li.append(el('p', '', s.description));
       if (s.amount != null) li.append(el('p', '', `剩余 ${s.amount} 点`));
       statusList.append(li);
@@ -447,8 +496,23 @@ export function createRenderer(root, portraitFor = () => []) {
     if (range?.rules?.length) line(`效果：${range.rules.map(effectLabel).join('；')}`);
     if (action.type === 'brace' && range?.ok) line(`${range.coverId ? `借助${get(state.covers, range.coverId)?.name ?? '掩体'}` : '原地'}防御：受到伤害减少 ${pct(range.reduction)}，持续 ${range.turns} 回合`);
     if (range?.ammo != null) line(`弹药 ${range.ammo}${range.capacity ? ` / ${range.capacity}` : ''}`);
+    const extraMp = p?.aoeExtraMpCost ?? p?.aoeExtraMp ?? range?.aoeExtraMpCost ?? 0;
+    const extraSp = p?.aoeExtraSpCost ?? p?.aoeExtraSp ?? range?.aoeExtraSpCost ?? 0;
+    const deltaP = p?.aoeDeltaP ?? range?.aoeDeltaP;
+    if (extraMp > 0 || extraSp > 0) {
+      const extra = [extraMp > 0 ? `${extraMp} MP` : '', extraSp > 0 ? `${extraSp} SP` : ''].filter(Boolean).join(' + ');
+      const dp = Number.isFinite(deltaP) ? (Number.isInteger(deltaP) ? `${deltaP}` : Number(deltaP).toFixed(1)) : `${deltaP ?? 0}`;
+      line(`跨度附加消耗 +${extra}（ΔP=${dp}，不足扣至0仍可施放）`);
+    }
     if (p?.ok === false) line(`✖ ${p.error}`, 'is-warning');
     else if (range?.ok === false) line(`✖ ${range.error}`, 'is-warning');
+    else {
+      const mandatoryIds = p?.mandatoryTaunterIds ?? range?.mandatoryTaunterIds;
+      if (Array.isArray(mandatoryIds) && mandatoryIds.length > 0 && HOSTILE_ACTIONS.has(action.type)) {
+        const names = mandatoryIds.map(id => sourceUnitName(state, id)).filter(Boolean).join('、');
+        if (names) line(`⚑ 受嘲讽约束：须指向或覆盖【${names}】`);
+      }
+    }
     if (hover && p) {
       const geo = [];
       if (p.bankedProgress != null) geo.push(`蓄步进度将达到 ${p.bankedProgress / 10}%`);
@@ -474,7 +538,15 @@ export function createRenderer(root, portraitFor = () => []) {
         } else if (t.automatic) bits.push('必定命中');
         else if (Number.isFinite(t.hitChance)) {
           chance = t.hitChance;
-          const dice = t.advantage > 0 ? '优势（掷两颗取高）' : t.advantage < 0 ? '劣势（掷两颗取低）' : 'd20';
+          const dice = t.tierAdvantage > 0
+            ? '层级优势（2d20取高）'
+            : t.tierAdvantage < 0
+              ? '层级劣势（2d20取低）'
+              : t.advantage > 0
+                ? '优势（掷两颗取高）'
+                : t.advantage < 0
+                  ? '劣势（掷两颗取低）'
+                  : 'd20';
           const prefix = `命中率 ${pct(t.hitChance)}：${dice} + `;
           if ((t.ruleset ?? state.ruleset) === 'sandbox' || t.kind === 'cover') bits.push(`${prefix}命中 ${sign(t.accuracy)}，目标阈值 ${t.defense}`);
           else {
@@ -483,12 +555,26 @@ export function createRenderer(root, portraitFor = () => []) {
           }
           if (t.accuracySources) bits.push(`命中中的体型修正 ${sign(t.accuracySources.size)}`);
         }
-        const mods = [t.coverId ? `被${get(state.covers, t.coverId)?.name ?? '掩体'}遮挡 −${t.cover}` : '', t.highGround ? (t.highGround > 0 ? `居高临下 ${sign(t.highGround)}` : `仰攻 ${t.highGround}`) : '',
-          t.flanked ? '夹击' : '', t.backstab ? '背刺' : '', t.recipientId && t.recipientId !== t.id ? `${get(state.units, t.recipientId)?.name ?? t.recipientId}会替它挡下` : '',
-          t.shield ? `对方有 ${t.shield} 点护盾` : ''].filter(Boolean);
+        const targetUnit = get(state.units, t.id);
+        const mcVal = t.mc ?? targetUnit?.mc ?? 1;
+        const mods = [
+          t.tierAdvantage > 0 && !(t.advantage > 0) ? '层级优势（2d20取高）' : '',
+          t.tierAdvantage < 0 && !(t.advantage < 0) ? '层级劣势（2d20取低）' : '',
+          t.tierIgnoreDodge ? '层级压制：无视正闪避' : '',
+          t.incapacitatedTarget || t.isIncapacitated ? '失能目标：无视正闪避 · 保底勉强(0.8×)' : '',
+          t.sprintingTarget ? '守方疾跑：距离修正 ×1.5' : '',
+          t.colossusAreaScale != null && t.colossusAreaScale !== 1 ? `巨兽范围承伤 ×${t.colossusAreaScale}（MC ${mcVal} × 覆盖 ${t.shapeCoverage ?? 1}）` : '',
+          t.coverId ? `被${get(state.covers, t.coverId)?.name ?? '掩体'}遮挡 −${t.cover}` : '',
+          t.highGround ? (t.highGround > 0 ? `居高临下 ${sign(t.highGround)}` : `仰攻 ${t.highGround}`) : '',
+          t.flanked ? '夹击' : '',
+          t.backstab ? '背刺' : '',
+          t.recipientId && t.recipientId !== t.id ? `${get(state.units, t.recipientId)?.name ?? t.recipientId}会替它挡下` : '',
+          t.shield ? `对方有 ${t.shield} 点护盾` : '',
+        ].filter(Boolean);
         if (mods.length) bits.push(mods.join('，'));
+        const dmgInterval = interval(t.damage ?? t.damagePreview) ?? (typeof t.damagePreview === 'number' || typeof t.damagePreview === 'string' ? String(t.damagePreview) : null);
         if (t.heal) bits.push(`治疗 ${interval(t.heal)}`);
-        else if (t.damage) bits.push(`${t.execution ? '处决：忽略闪避，命中至少平暴击。' : ''}命中后${t.damageType ? `${elementLabel(t.damageType, state.customElements)} ` : ''}伤害约 ${interval(t.damage)}${t.hits > 1 ? `（${t.hits} 段合计）` : ''}${t.savedDamage ? `（豁免成功则 ${interval(t.savedDamage)}）` : ''}`);
+        else if (dmgInterval) bits.push(`${t.execution ? '处决：忽略闪避，命中至少平暴击。' : ''}命中后${t.damageType ? `${elementLabel(t.damageType, state.customElements)} ` : ''}伤害约 ${dmgInterval}${t.hits > 1 ? `（${t.hits} 段合计）` : ''}${t.savedDamage ? `（豁免成功则 ${interval(t.savedDamage)}）` : ''}${t.effectiveDamageFormula ? ` [${t.effectiveDamageFormula}]` : ''}`);
         if (t.immunity) bits.push(`${elementLabel(t.damageType, state.customElements)}免疫`);
         else if (t.resistance) bits.push(`${elementLabel(t.damageType, state.customElements)}抗性 ${pct(t.resistance)}`);
         else if (t.vulnerability) bits.push(`${elementLabel(t.damageType, state.customElements)}易伤 +${pct(t.vulnerability)}`);
@@ -515,11 +601,50 @@ export function createRenderer(root, portraitFor = () => []) {
     const actorChanged = last?.actorId !== actor?.id;
     if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {
       const cells = p => new Set((p?.ok ? p.cells : []).map(c => key(c.x, c.y)));
-      baseline = { move: cells(run({ type: ui.sprint ? 'sprint' : 'move' })), attack: cells(run({ type: 'attack' })), interact: cells(run({ type: 'interact' })) };
+      const atkPreview = run({ type: 'attack' });
+      baseline = {
+        move: cells(run({ type: ui.sprint ? 'sprint' : 'move' })),
+        attack: cells(atkPreview),
+        interact: cells(run({ type: 'interact' })),
+        mandatoryTaunters: atkPreview?.mandatoryTaunterIds ?? atkPreview?.taunterIds ?? [],
+      };
     }
     const range = action ? run({ type: action.type, ...(action.skillId ? { skillId: action.skillId } : {}) }) : null;
-    const aimed = ['move', 'sprint', 'disengage', 'jump', 'help', 'attack', 'skill', 'interact', 'lock_on', 'grapple', 'disarm', 'trip', 'push', 'shield_bash'].includes(action?.type);
-    const result = aimed && hover ? run({ ...action, x: hover.x, y: hover.y }) : null;
+    const aimed = ['move', 'sprint', 'disengage', 'jump', 'help', 'attack', 'skill', 'interact', 'lock_on', 'grapple', 'disarm', 'trip', 'push', 'shield_bash', 'suppress'].includes(action?.type);
+    let result = null;
+    if (aimed && hover) {
+      const sameCell = action.x === hover.x && action.y === hover.y;
+      let nextTargetId = sameCell ? action.targetId : hover.targetId;
+      if (!sameCell && !nextTargetId && actor) {
+        const hoverUnits = values(state.units).filter(u => u.hp > 0 && !u.fled && u.x === hover.x && u.y === hover.y);
+        nextTargetId = (hoverUnits.find(u => u.team !== actor.team) ?? hoverUnits[0])?.id;
+      }
+      const cmd = { ...action, x: hover.x, y: hover.y };
+      if (nextTargetId) cmd.targetId = nextTargetId;
+      else delete cmd.targetId;
+      result = run(cmd);
+    }
+    const previewTaunters = [
+      ...(result?.taunterIds ?? []),
+      ...(result?.mandatoryTaunterIds ?? []),
+      ...(range?.mandatoryTaunterIds ?? []),
+      ...(range?.taunterIds ?? []),
+      ...(baseline.mandatoryTaunters ?? []),
+    ];
+    const focusUnit = get(state.units, selected) ?? actor;
+    const fallbackTaunters = [
+      ...liveTaunterIdsOf(state, actor),
+      ...(focusUnit && focusUnit.id !== actor?.id ? liveTaunterIdsOf(state, focusUnit) : []),
+    ];
+    const taunterSet = new Set(previewTaunters.length ? [...previewTaunters, ...fallbackTaunters] : fallbackTaunters);
+    const actionTaunterList = [
+      ...(result?.taunterIds ?? []),
+      ...(result?.mandatoryTaunterIds ?? []),
+      ...(range?.mandatoryTaunterIds ?? []),
+      ...(range?.taunterIds ?? []),
+      ...(HOSTILE_ACTIONS.has(action?.type) ? [...taunterSet] : []),
+    ];
+    const actionTaunterSet = new Set(action ? actionTaunterList : []);
     if (fresh) {
       const battleKind = Object.keys(moraleTypes).find(k => moraleTypes[k] === state.battleType);
       $('battle-title').textContent = battleKind ? `${state.title} · ${battleKind}${state.battleType === 'guard' ? '（蓝方坚守五轮）' : ''}` : state.title;
@@ -533,8 +658,8 @@ export function createRenderer(root, portraitFor = () => []) {
     if (fresh || actorChanged) renderActor(state, actor);
     if (fresh || actorChanged || last?.canAct !== canAct || last?.autoCollaborate !== ui.autoCollaborate) renderSquad(state, current, actor, ui);
     $('sprint-indicator').textContent = ui.sprint ? '疾跑范围已显示 · 充能疾跑耗 1 AP（动作槽）' : '';
-    renderBoard(state, { selected, action, hover, preview: result, current, askLocked: ui.askLocked, askCells: ui.askCells, entityChoices: ui.entityChoices });
-    if (ui.target) renderPreview(state, action, hover, range, result, actor);
+    renderBoard(state, { selected, action, hover, preview: result, current, askLocked: ui.askLocked, askCells: ui.askCells, entityChoices: ui.entityChoices, taunterSet, actionTaunterSet });
+    if (ui.target || (action && hover)) renderPreview(state, action, hover, range, result, actor);
     if (fresh || last?.selected !== selected || last?.inspectedId !== ui.inspectedId) {
       const feature = get(state.covers, ui.inspectedId) ?? get(state.interactives, ui.inspectedId);
       renderUnitCard(state, feature ? null : get(state.units, selected), feature);

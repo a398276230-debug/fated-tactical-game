@@ -10,13 +10,14 @@ const MAX_ACTION_CHAIN_DEPTH = 3;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const aggregateIntentLock = (state, unitId) => aggregateModifiers(state, unitId).controlPolicy.intentLock;
 
-export function queueVMAction(state, { actorId, action, overrides = {}, record = false, chainDepth = 0 }) {
-  return pushFrame(state, { native: 'action', ownerId: actorId, sourceId: actorId, chainDepth,
+export function queueVMAction(state, { actorId, action, overrides = {}, record = false, chainDepth = 0, rootActionActorId = actorId, reactivePerform = false }) {
+  return pushFrame(state, { native: 'action', ownerId: actorId, sourceId: actorId, rootActionActorId, reactivePerform, chainDepth,
     data: { action, overrides, record }, answers: [] });
 }
 
 export function perform({ state, context, select, op }) {
-  const chainDepth = (state.vm.stack.findLast(frame => frame.native === 'action')?.chainDepth ?? 0) + 1;
+  const parentAction = state.vm.stack.findLast(frame => frame.native === 'action');
+  const chainDepth = (parentAction?.chainDepth ?? 0) + 1;
   if (chainDepth > MAX_ACTION_CHAIN_DEPTH) {
     context.warn?.(`perform 嵌套超过 ${MAX_ACTION_CHAIN_DEPTH} 层，已截断`);
     return;
@@ -58,7 +59,9 @@ export function perform({ state, context, select, op }) {
       overrides.origin = { x: origin.x, y: origin.y,
         ...(Number.isFinite(origin.z) ? { z: origin.z } : Number.isFinite(origin.altitude) ? { altitude: origin.altitude } : {}) };
     }
-    queueVMAction(state, { actorId: actor.id, action, overrides, chainDepth });
+    queueVMAction(state, { actorId: actor.id, action, overrides, chainDepth,
+      rootActionActorId: context.event?.rootActionActorId ?? parentAction?.rootActionActorId ?? actor.id,
+      reactivePerform: Boolean(context.event?.reactive) });
   }
 }
 
@@ -68,6 +71,7 @@ export function continueAction({ state, frame, host, options }) {
   if (!actor || (frame.pc < 3 && (actor.hp <= 0 || actor.fled))) { state.vm.stack.pop(); return; }
   if (frame.pc === 0) {
     let plan = host.planAction(state, actor, action, overrides);
+    if (frame.reactivePerform && plan?.ok && plan.hostile === true) { state.vm.stack.pop(); return; }
     if (!plan?.ok && plan?.originSensitive) {
       const provisional = host.planAction(state, actor, action, { ...overrides, deferGeometry: true });
       if (provisional?.ok) plan = { ...provisional, provisional: true };
@@ -84,7 +88,9 @@ export function continueAction({ state, frame, host, options }) {
     frame.initialIntentLock = aggregateIntentLock(state, actor.id);
     const lifecycle = action.type === 'skill' ? actionSkill(state, actor, action.skillId) : null;
     if (plan.kind === 'barrel') frame.ammoBefore = plan.ammo ?? null;
-    frame.eventRef = newEvent(state, { ...plan.actionContext,
+    frame.rootActionActorId ??= frame.ownerId;
+    frame.eventRef = newEvent(state, { rootActionActorId: frame.rootActionActorId,
+      ...(frame.reactiveChain || frame.reactivePerform ? { reactive: true, reactivePerform: frame.reactivePerform === true } : {}), ...plan.actionContext,
       actorId: actor.id, actionType: action.type, skillId: action.skillId ?? null,
       ...(lifecycle?.bindToSource === true && { bindToSource: true }),
       ...(lifecycle?.concentration === true && { concentration: true }),

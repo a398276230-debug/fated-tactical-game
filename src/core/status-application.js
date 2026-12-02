@@ -2,7 +2,7 @@ import { evaluateExpr, validExpr } from './formula.js';
 import { validVmExpiry } from './vm-schema.js';
 import { authorityFor } from './vm-authority.js';
 import { lifecycleFields } from './vm-lifecycle.js';
-import { getStatusTemplate } from '../presets/status-defaults.js';
+import { getStatusTemplate, PHYSICAL_STATUSES, TACTICAL_STATUSES } from '../presets/status-defaults.js';
 
 const own = (record, key) => record != null && Object.hasOwn(record, key) ? record[key] : undefined;
 const bounded = (value, min, max) => Math.min(max, Math.max(min, Math.floor(value)));
@@ -10,6 +10,8 @@ const sourceValue = (raw, context) => {
   if (typeof raw === 'string' && !validExpr(raw)) return raw;
   return evaluateExpr(raw, context);
 };
+const hasScopedTaunt = template => template?.mods?.some(mod => mod.flags?.includes('taunted'))
+  || template?.controlPolicy?.mindControl === 'charm' || template?.controlPolicy?.forbidTargetSource === true;
 const finite = (value, fallback, strict, label) => {
   if (Number.isFinite(value)) return value;
   if (strict) throw new Error(`无效状态${label}`);
@@ -19,11 +21,18 @@ const finite = (value, fallback, strict, label) => {
 export function resolveStatusApplication(state, target, statusId, input = {}, { strict = false } = {}) {
   const template = getStatusTemplate(state, statusId);
   if (!template || !target) return null;
-  const previous = own(target.statuses, statusId);
+  const sourcePresent = Object.hasOwn(input, 'sourceId');
+  const sourceId = sourcePresent ? input.sourceId : null;
+  const sourceScoped = input.sourceScoped ?? template.sourceScoped ?? hasScopedTaunt(template);
+  const instances = Object.entries(target.statuses ?? {}).filter(([, status]) => status.templateId === statusId || status.id === statusId);
+  const sameSource = sourceScoped && sourceId != null ? instances.find(([, status]) => status.sourceId === sourceId) : null;
+  const previousEntry = sameSource ?? ((!sourceScoped || sourceId == null) && own(target.statuses, statusId) ? [statusId, own(target.statuses, statusId)] : null);
+  const previousKey = previousEntry?.[0] ?? (!own(target.statuses, statusId) ? statusId : sourceScoped && sourceId != null ? `${statusId}__${sourceId}` : statusId);
+  const previous = previousEntry?.[1];
   const requestedMode = input.stackMode ?? previous?.stackMode ?? template.stackMode ?? 'refresh';
   const replace = requestedMode === 'replace';
-  const sourceId = own(input, 'sourceId') ? input.sourceId : replace ? null : previous?.sourceId ?? null;
-  const source = own(state.units, sourceId) ?? target;
+  const effectiveSourceId = sourcePresent ? input.sourceId : replace ? null : previous?.sourceId ?? null;
+  const source = own(state.units, effectiveSourceId) ?? target;
   const context = { self: source, source, target, event: {}, status: previous ?? null,
     vars: input.contextVars ?? previous?.vars ?? {} };
   const capValue = sourceValue(template.maxStacks ?? 1, context);
@@ -46,19 +55,20 @@ export function resolveStatusApplication(state, target, statusId, input = {}, { 
   }
   for (const [key, value] of Object.entries(input.vars ?? {})) if (value !== null) vars[key] = structuredClone(value);
   const sourceCarrier = replace ? input.sourceCarrier ?? null : input.sourceCarrier ?? previous?.sourceCarrier ?? null;
-  const authority = authorityFor(state, sourceCarrier, sourceId ?? target.id);
+  const authority = authorityFor(state, sourceCarrier, effectiveSourceId ?? target.id);
   const { bindToSource, concentration, ...definition } = structuredClone(template);
   const status = {
     ...definition, ...lifecycleFields(input, { bindToSource, concentration }, null, input.concentrationRef),
-    id: statusId, templateId: statusId, ownerId: target.id,
-    stackMode: requestedMode, maxStacks,
+    id: previousKey, templateId: statusId, ownerId: target.id,
+    stackMode: requestedMode, maxStacks, sourceScoped,
+    originClass: input.originClass ?? template.originClass ?? (Object.hasOwn(PHYSICAL_STATUSES, statusId) ? 'environment' : Object.hasOwn(TACTICAL_STATUSES, statusId) ? 'mechanism' : 'other'),
     stacks: bounded(requestedMode === 'stack' && previous ? previous.stacks + stacks : stacks, 1, maxStacks), vars,
     durationType: input.durationType ?? (replace ? template.durationType : previous?.durationType ?? template.durationType) ?? 'battle_turns',
     remainingTurns: requestedMode === 'extend' && previous && input.remainingTurns == null && input.turns == null
       ? bounded(previous.remainingTurns + extension, 1, 100)
       : requestedMode === 'stack' && previous && input.remainingTurns == null && input.turns == null
         ? bounded(Math.max(previous.remainingTurns, duration), 1, 100) : bounded(duration, 1, 100),
-    sourceId, sourceCarrier,
+    sourceId: effectiveSourceId, sourceCarrier,
     authorityRank: authority.authorityRank, sourceTier: authority.unitTier,
     ...(Number.isFinite(input.effectiveTier) ? { effectiveTier: input.effectiveTier } : {}),
     tags: structuredClone(template.tags ?? []), flags: structuredClone(template.flags ?? []),
@@ -82,5 +92,5 @@ export function resolveStatusApplication(state, target, statusId, input = {}, { 
   status.appliedRound = state.round;
   status.appliedTurn = state.turn;
   if (!replace && previous?.pools) status.pools = previous.pools;
-  return { nextStatus: status, previous, replacePrevious: Boolean(previous && replace) };
+  return { nextStatus: status, previous, previousKey: previousEntry?.[0] ?? null, slotKey: previousKey, replacePrevious: Boolean(previous && replace) };
 }

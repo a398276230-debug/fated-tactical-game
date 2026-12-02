@@ -45,25 +45,48 @@ export function progressView(doc, label, value, max = 1) {
 }
 
 export function diagnosticView(doc, diagnostics = {}) {
+  const normalized = normalizeDiagnosticsBuckets(diagnostics);
   const root = doc.createElement('section');
   root.className = 'fated-tavern-diagnostics';
   root.append(
-    diagnosticGroup(doc, '自动适配', diagnostics.autoAdjusted ?? []),
-    diagnosticGroup(doc, '待处理', diagnostics.pending ?? [], { open: true }),
-    diagnosticGroup(doc, '近似', diagnostics.approximated ?? []),
-    diagnosticGroup(doc, '需关注', diagnostics.needsAttention ?? []),
-    diagnosticGroup(doc, '非战斗', diagnostics.nonCombat ?? []),
+    diagnosticGroup(doc, '自动适配', normalized.autoAdjusted ?? []),
+    diagnosticGroup(doc, '待处理', normalized.pending ?? [], { open: true }),
+    diagnosticGroup(doc, '近似', normalized.approximated ?? []),
+    diagnosticGroup(doc, '需关注', normalized.needsAttention ?? []),
+    diagnosticGroup(doc, '非战斗', normalized.nonCombat ?? []),
   );
   return root;
 }
 
+export function isAutoAdjustedDiagnostic(entry) {
+  const target = entry?.warning ?? entry;
+  return Boolean(target && typeof target === 'object' && (
+    target.kind === 'auto_adjusted'
+    || target.subkind === 'quality_overbudget'
+    || target.subkind === 'control_economy_notice'
+  ));
+}
+
+export function normalizeDiagnosticsBuckets(diagnostics = {}) {
+  if (!diagnostics || typeof diagnostics !== 'object') return {};
+  const autoAdjusted = Array.isArray(diagnostics.autoAdjusted) ? [...diagnostics.autoAdjusted] : [];
+  const pending = [];
+  for (const item of Array.isArray(diagnostics.pending) ? diagnostics.pending : []) {
+    if (isAutoAdjustedDiagnostic(item)) autoAdjusted.push(item);
+    else pending.push(item);
+  }
+  return { ...diagnostics, autoAdjusted, pending };
+}
+
 export function diagnosticText(diagnostic) {
   if (typeof diagnostic === 'string') return diagnostic;
-  return diagnostic?.userSummary ?? diagnostic?.message ?? diagnostic?.reason ?? '';
+  const target = diagnostic?.warning ?? diagnostic;
+  return diagnostic?.userSummary ?? target?.userSummary ?? target?.message ?? diagnostic?.reason ?? target?.reason ?? '';
 }
 
 export function diagnosticsPayload(diagnostics = {}) {
-  return Object.fromEntries(Object.entries(diagnostics).map(([key, value]) => [key, Array.isArray(value) ? value.map(diagnosticText) : value]));
+  const normalized = normalizeDiagnosticsBuckets(diagnostics);
+  return Object.fromEntries(Object.entries(normalized).map(([key, value]) => [key, Array.isArray(value) ? value.map(diagnosticText) : value]));
 }
 
 const DIAGNOSTIC_GROUPS = Object.freeze([
@@ -72,8 +95,9 @@ const DIAGNOSTIC_GROUPS = Object.freeze([
 ]);
 
 export function diagnosticGroups(diagnostics = {}) {
+  const normalized = normalizeDiagnosticsBuckets(diagnostics);
   return DIAGNOSTIC_GROUPS.map(([key, title]) => ({
-    key, title, entries: Array.isArray(diagnostics[key]) ? diagnostics[key] : [],
+    key, title, entries: Array.isArray(normalized[key]) ? normalized[key] : [],
   }));
 }
 
@@ -89,14 +113,18 @@ export function diagnosticEntry(doc, entry, index = 0) {
   const row = doc.createElement('div');
   row.className = 'fated-tavern-diagnostic-entry';
   row.dataset.diagnosticIndex = String(index);
+  const target = entry?.warning ?? entry;
+  if (target && typeof target === 'object' && target.subkind) {
+    row.dataset.diagnosticSubkind = String(target.subkind);
+  }
   const textNode = doc.createElement('span');
   textNode.className = 'fated-tavern-diagnostic-entry-text';
   textNode.textContent = diagnosticText(entry);
   row.append(textNode);
-  if (entry && typeof entry === 'object' && entry.originPath) {
+  if (target && typeof target === 'object' && target.originPath) {
     const path = doc.createElement('code');
     path.className = 'fated-tavern-diagnostic-entry-path';
-    path.textContent = entry.originPath;
+    path.textContent = target.originPath;
     row.append(path);
   }
   return row;

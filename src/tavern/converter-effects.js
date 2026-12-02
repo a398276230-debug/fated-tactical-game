@@ -234,11 +234,44 @@ export function convertNarrative(effects, warnings, prefix, { allowPower = false
 }
 
 export function skillCosts(value) {
-  const cost = object(value) ? Object.entries(value).map(([k,v]) => `${k}: ${v}`).join(' ') : text(value);
-  const slots = [...cost.matchAll(/(攻击|动作)\s*[:：]\s*(\d+)/g)];
+  const supplied = object(value) ? value : null;
+  const cost = supplied ? Object.entries(supplied).map(([k, v]) => `${k}: ${v}`).join(' ') : text(value);
+  const slots = [...cost.matchAll(/(攻击|动作)(?:\s*[:：]?\s*\d+)?/g)];
   const resources = {};
-  for (const [,n,key] of cost.matchAll(/(\d+)\s*(SP|MP|HP)\b/gi)) resources[key.toLowerCase()] = Number(n);
-  return { ...resources, slot: slots[0]?.[1] === '动作' ? 'action' : 'attack', ap: /^(?:消耗\s*[:：]\s*)?(?:无|无消耗|none|0)$/i.test(cost.trim()) ? 0 : new Set(slots.map(s => s[1])).size === 2 ? 2 : 1 };
+  const aliases = { hp: ['hp', 'HP', '生命', '生命值'], mp: ['mp', 'MP', '法力', '法力值'], sp: ['sp', 'SP', '体力', '体力值'] };
+  for (const [key, names] of Object.entries(aliases)) {
+    const direct = names.find(name => supplied && own(supplied, name));
+    if (direct) resources[key] = finite(Number(supplied[direct])) ? Number(supplied[direct]) : 0;
+    else {
+      const directMatch = [...cost.matchAll(new RegExp(`(?:^|[\\s,，;；])(?:${names.join('|')})\\s*[:：]?\\s*(-?\\d+(?:\\.\\d+)?)`, 'giu'))][0];
+      const trailingMatch = [...cost.matchAll(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:${names.join('|')})(?=$|[\\s,，;；\\]】])`, 'giu'))][0];
+      if (directMatch) resources[key] = Number(directMatch[1]);
+      else if (trailingMatch) resources[key] = Number(trailingMatch[1]);
+      else {
+        const bracketMatch = [...cost.matchAll(new RegExp(`(?:^|[\\[\\s,，;；])(?:${names.join('|')})\\s*[:：]?\\s*(-?\\d+(?:\\.\\d+)?)`, 'giu'))][0];
+        if (bracketMatch) resources[key] = Number(bracketMatch[1]);
+      }
+    }
+  }
+  const explicitAp = supplied && (own(supplied, 'ap') || own(supplied, '行动点')) ? Number(supplied.ap ?? supplied.行动点) : null;
+  const noCost = /^(?:消耗\s*[:：]\s*)?(?:无|无消耗|none|0)$/i.test(cost.trim());
+  return { ...resources, slot: slots[0]?.[1] === '动作' ? 'action' : 'attack',
+    ap: Number.isFinite(explicitAp) ? explicitAp : noCost ? 0 : new Set(slots.map(s => s[1])).size === 2 ? 2 : 1 };
+}
+
+export function hitsFromTags(raw, warnings = [], name = '') {
+  const entries = tagEntries(raw?.tags ?? raw?.标签);
+  for (const tag of entries) {
+    const match = tag.match(/^(?:多段|连击)\s*[:：]\s*(-?\d+(?:\.\d+)?)$/u);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (!Number.isInteger(value) || value < 2 || value > 20) {
+      warnings.push(`「${name}」标签「${tag}」的 hits 必须是 2 至 20 的整数，已忽略`);
+      return null;
+    }
+    return value;
+  }
+  return null;
 }
 const damageOp = (damageType, amount) => ({ op: 'damage', target: 'target', damageType, amount });
 const powerAmount = percent => percent === 100 ? 'event.power' : `event.power * (${percent} / 100)`;

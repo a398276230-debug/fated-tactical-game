@@ -10,6 +10,13 @@ import { BUILTIN_DAMAGE_TYPES, elementLabel } from '../core/elements.js';
 
 export const DAMAGE_TYPES = Object.freeze(Object.fromEntries(BUILTIN_DAMAGE_TYPES.map(type => [type, elementLabel(type)])));
 export const STAT_NAMES = Object.freeze({ str: '力量', agi: '敏捷', con: '体质', int: '智力', spi: '精神' });
+export const ORIGIN_CLASS_NAMES = Object.freeze({ physical: '物理', magic: '魔法', mental: '精神', environment: '环境', mechanism: '机制', other: '其他' });
+export const ASCENSION_TIER_NAMES = Object.freeze({
+  faint_element: '微弱要素', full_element: '完整要素',
+  faint_authority: '微弱权能', full_authority: '完整权能',
+  faint_law: '微弱法则', full_law: '完整法则',
+  divine_seat: '神位', divine_kingdom: '神国',
+});
 const MANEUVERS = { grapple: '擒抱', disarm: '缴械', trip: '绊摔', push: '推撞' };
 const INTENT_NAMES = { normal: '常规', function: '机能限制', core: '核心要害', kill: '抹杀', concept: '概念破碎' };
 import { resourceLabel } from '../core/resource_names.js';
@@ -33,8 +40,8 @@ export function nameOf(state, id) {
 
 export function teamOf(state, id) { return table(state?.units, id)?.team ?? null; }
 
-export function statusInfo(state, id) {
-  return getStatusTemplate(state, id) ?? { name: id };
+export function statusInfo(state, id, templateId) {
+  return getStatusTemplate(state, templateId ?? id) ?? getStatusTemplate(state, id) ?? { name: templateId ?? id };
 }
 
 /** 判断一组 d20 的取法。 */
@@ -65,18 +72,24 @@ function rollEntry(state, log) {
   const attacker = nameOf(state, log.actor), target = nameOf(state, d.targetId);
   const kept = d.selected ?? d.dice?.[0];
   const mode = diceMode(d.dice, kept, d);
-  const verdict = d.critical ? '暴击' : d.hit ? '命中' : '未命中';
+  const guaranteedMiss = Boolean(d.guaranteedMiss);
+  const incap = Boolean(d.incapacitatedTarget || d.isIncapacitated);
+  const verdict = guaranteedMiss ? '绝对闪避' : d.critical ? '暴击' : d.hit ? '命中' : '未命中';
   const tone = d.critical ? 'crit' : d.hit ? 'hit' : 'miss';
   const lines = [describeDice(d.dice, kept, mode)];
+  if (guaranteedMiss) lines.push('触发绝对闪避：强制失手');
   const atk = d.attackAccuracy ?? (d.accuracy + (d.dodgeBonus ?? 0));
-  const ignored = d.ignoreDodge && d.rawDodgeBonus;
+  const ignored = (d.ignoreDodge || d.tierIgnoreDodge || incap) && d.rawDodgeBonus;
   if (Number.isFinite(d.accuracy)) {
     const summary = d.dodgeBonus ? `攻方命中 ${sign(atk)} − 守方闪避 ${sign(d.dodgeBonus)} = 净修正 ${sign(d.accuracy)}`
       : `命中修正 ${sign(d.accuracy)}${ignored ? `（无视守方闪避 ${sign(d.rawDodgeBonus)}）` : ''}`;
     lines.push(`${summary}，合计 ${d.total}`);
   }
   const factors = [];
+  if (d.tierAdvantage > 0) factors.push('层级优势（2d20取高）');
+  else if (d.tierAdvantage < 0) factors.push('层级劣势（2d20取低）');
   if (d.distanceTier?.name && Number.isFinite(d.distance)) factors.push(`距离 ${num(d.distance)} 格（${d.distanceTier.name}）`);
+  if (d.sprintingTarget) factors.push('守方疾跑：距离修正 ×1.5');
   if (d.highGround) factors.push(d.highGround > 0 ? `居高临下 ${sign(d.highGround)}` : `仰攻 ${sign(d.highGround)}`);
   if (d.cover) factors.push(`被${d.coverId ? nameOf(state, d.coverId) : '掩体'}遮挡 −${d.cover}`);
   if (d.flanked) factors.push('夹击 +2');
@@ -86,29 +99,40 @@ function rollEntry(state, log) {
     if (value) factors.push(`${label} ${sign(value)}`);
   }
   if (d.dodgeBonus) factors.push(`守方闪避 ${d.dodgeBonus > 0 ? `−${d.dodgeBonus}` : sign(-d.dodgeBonus)}`);
+  if (d.tierIgnoreDodge) factors.push('层级压制：无视正闪避');
+  if (incap) factors.push('失能目标：无视正闪避 · 保底勉强(0.8×)');
   if (ignored) factors.push(`无视闪避（原 ${sign(d.rawDodgeBonus)}）`);
   if (d.execution) factors.push('处决免闪避');
+  if (d.guaranteedMissArmed && !guaranteedMiss) factors.push('绝对闪避已就绪');
+  if (d.ascensionTier && ASCENSION_TIER_NAMES[d.ascensionTier]) factors.push(`位格：${ASCENSION_TIER_NAMES[d.ascensionTier]}`);
   if (factors.length) lines.push(`修正来源：${factors.join('，')}`);
-  if (kept === 1) lines.push(d.hit ? '天然 1：本次仍命中' : '天然 1：失手');
+  if (kept === 1) lines.push(d.hit ? (incap ? '天然 1：失能目标保底「勉强」（0.8×）命中' : '天然 1：本次仍命中') : '天然 1：失手');
   else if (kept === 20) lines.push('天然 20：必定暴击');
   const rl = ratingLine(d.total, d.rating);
-  if (rl && kept !== 1) lines.push(rl);
+  if (rl && (kept !== 1 || (d.hit && incap))) lines.push(rl);
   if (d.intent && d.intent.required === false && d.intent.name && d.intent.name !== '常规') lines.push(`意图：${d.intent.name}`);
   return {
     tone, icon: d.critical ? '💥' : d.hit ? '⚔️' : '💨',
     title: `${attacker} 攻击 ${target}：${verdict}${d.hit && d.rating?.name && !d.critical ? `（${d.rating.name}）` : ''}`,
     lines, targetId: d.targetId,
     roll: { kind: 'd20', label: `${attacker} → ${target} · 命中评级`, dice: d.dice ?? [kept], kept, mode, modifier: d.accuracy ?? 0,
-      modifierLabel: d.dodgeBonus ? `净修正（攻${sign(atk)} / 闪${sign(d.dodgeBonus)}）` : '命中修正', total: d.total, verdict: d.critical ? `暴击！${d.rating?.name ? `「${d.rating.name}」` : ''}` : d.hit ? `命中「${d.rating?.name ?? '有效'}」` : kept === 1 ? '天然 1 · 失手' : '未命中', tone,
+      modifierLabel: d.dodgeBonus ? `净修正（攻${sign(atk)} / 闪${sign(d.dodgeBonus)}）` : '命中修正', total: d.total,
+      verdict: guaranteedMiss ? '绝对闪避 · 失手' : d.critical ? `暴击！${d.rating?.name ? `「${d.rating.name}」` : ''}` : d.hit ? `命中「${d.rating?.name ?? '有效'}」` : kept === 1 ? '天然 1 · 失手' : '未命中', tone,
       note: d.rating?.multiplier && d.hit ? `伤害 ×${d.rating.multiplier}` : null },
   };
 }
 
 function damageEntry(state, log) {
   const d = log.detail ?? {};
+  const pick = k => d[k] ?? d.details?.[k];
   const target = nameOf(state, d.targetId);
   const damageType = d.damageType ?? d.type;
   const typeLabel = damageType ? elementLabel(damageType, state?.customElements) : null;
+  const hitIndex = pick('hitIndex'), totalHits = pick('totalHits') ?? pick('hits');
+  const hitTag = Number.isFinite(totalHits) && totalHits > 1 && Number.isFinite(hitIndex) ? `[第 ${hitIndex}/${totalHits} 段]` : null;
+  const colossusScale = pick('colossusAreaScale'), shapeCov = pick('shapeCoverage');
+  const isReactive = Boolean(pick('reactive') || pick('reactiveChain'));
+  const ascensionTier = pick('ascensionTier');
   const lines = [];
   const dice = d.dice;
   if (dice && typeof dice === 'object') {
@@ -121,6 +145,7 @@ function damageEntry(state, log) {
   if (d.attackMultiplier && d.attackMultiplier !== 1) mults.push(`攻击加成 ×${num(d.attackMultiplier)}`);
   if (d.multiplier && d.multiplier !== 1) mults.push(`增伤 ×${num(d.multiplier)}`);
   if (d.stanceScale && d.stanceScale !== 1) mults.push(`架势 ×${d.stanceScale}`);
+  if (Number.isFinite(colossusScale) && colossusScale !== 1) mults.push(`巨兽范围承伤 ×${num(colossusScale)}${shapeCov != null ? `（覆盖 ${shapeCov}）` : ''}`);
   if (d.shatter) mults.push(`碎冰 +${pct(d.shatter)}`);
   if (d.vulnerability) mults.push(`易伤 +${pct(d.vulnerability)}`);
   if (d.reduction) mults.push(`减伤 −${pct(d.reduction)}`);
@@ -128,13 +153,20 @@ function damageEntry(state, log) {
   if (d.armorMultiplier && d.armorMultiplier < .995) mults.push(`护甲 −${pct(1 - d.armorMultiplier)}`);
   if (mults.length) lines.push(`倍率：${mults.join('，')}`);
   if (typeLabel) lines.unshift(`伤害类型：${typeLabel}`);
+  if (hitTag) lines.unshift(`多段连击：${hitTag}`);
+  else if (Number.isFinite(totalHits) && totalHits > 1) lines.unshift(`多段连击：共 ${totalHits} 段`);
   if (d.resistance || d.vulnerability || d.immunity) {
     const defenses = [d.immunity ? '免疫' : '', d.resistance ? `抗性 −${pct(d.resistance)}` : '', d.vulnerability ? `易伤 +${pct(d.vulnerability)}` : ''].filter(Boolean);
     if (defenses.length) lines.push(`目标防护：${defenses.join('，')}`);
   }
   if (d.absorbed) lines.push(`护盾吸收 ${d.absorbed} 点`);
+  if (isReactive) lines.push('反应链伤害（禁止二次链式触发）');
+  if (ascensionTier && ASCENSION_TIER_NAMES[ascensionTier]) lines.push(`位格：${ASCENSION_TIER_NAMES[ascensionTier]}`);
   if (Number.isFinite(d.hpBefore)) lines.push(`生命 ${proseNumber(d.hpBefore)} → ${proseNumber(d.hpAfter)}`);
-  return { tone: 'damage', icon: '🩸', title: log.text, lines, targetId: d.targetId, amount: d.amount ?? 0, damageType, damageTypeLabel: typeLabel };
+  const rawTitle = log.text ?? '';
+  const title = hitTag && !rawTitle.includes(hitTag) ? `${hitTag} ${rawTitle}`.trim() : rawTitle;
+  return { tone: 'damage', icon: '🩸', title, lines, targetId: d.targetId, amount: d.amount ?? 0, damageType, damageTypeLabel: typeLabel,
+    hitIndex, totalHits, reactive: isReactive, colossusAreaScale: colossusScale };
 }
 
 function saveCheck(state, who, c) {
@@ -221,14 +253,35 @@ export function narrate(log, state) {
       return out({ tone: 'heal', icon: '💚', amount: d.amount ?? 0, lines });
     }
     case 'status': {
-      const s = statusInfo(state, d.statusId);
+      const s = statusInfo(state, d.statusId, d.templateId);
+      const originLabel = d.originClass && d.originClass !== 'other' && ORIGIN_CLASS_NAMES[d.originClass] ? `[${ORIGIN_CLASS_NAMES[d.originClass]}]` : null;
+      const sourceLabel = d.sourceId ? `来源：${nameOf(state, d.sourceId)}` : null;
+      const ascensionLabel = d.ascensionTier && ASCENSION_TIER_NAMES[d.ascensionTier] ? `位格：${ASCENSION_TIER_NAMES[d.ascensionTier]}` : null;
+      const stackNotice = d.stacksRemoved != null ? `减少 ${d.stacksRemoved} 层${d.stacks != null ? `，剩余 ${d.stacks} 层` : ''}` : null;
       return out({ tone: 'status', icon: s.icon ?? '◆',
-        lines: [s.description, d.durationType === 'persistent' ? '跨战斗持续' : d.durationType === 'until_removed' ? '持续至解除'
-          : Number.isInteger(d.remainingTurns) ? `持续 ${d.remainingTurns} 回合` : null,
+        lines: [originLabel, sourceLabel, ascensionLabel, stackNotice, s.description,
+          d.durationType === 'persistent' ? '跨战斗持续' : d.durationType === 'until_removed' ? '持续至解除'
+            : Number.isInteger(d.remainingTurns) ? `持续 ${d.remainingTurns} 回合` : null,
           Number.isFinite(d.amount) ? `护盾 ${d.amount} 点` : null].filter(Boolean), statusName: s.name });
     }
     case 'expire': return out({ icon: '⌛', quiet: true });
-    case 'status_patch': return out({ icon: '✎', quiet: true });
+    case 'status_patch': {
+      const s = statusInfo(state, d.statusId, d.templateId);
+      const originLabel = d.originClass && d.originClass !== 'other' && ORIGIN_CLASS_NAMES[d.originClass] ? `[${ORIGIN_CLASS_NAMES[d.originClass]}]` : null;
+      const sourceLabel = d.sourceId ? `来源：${nameOf(state, d.sourceId)}` : null;
+      const rem = d.stacks ?? d.remainingStacks ?? d.afterStacks;
+      const stackLine = d.stacksRemoved != null ? `减少 ${d.stacksRemoved} 层${rem != null ? `，剩余 ${rem} 层` : ''}` : null;
+      const lines = [originLabel, sourceLabel, stackLine].filter(Boolean);
+      return out({
+        tone: d.stacksRemoved != null ? 'status' : 'info',
+        icon: '✎',
+        quiet: d.stacksRemoved == null,
+        title: log.text || (stackLine ? `${nameOf(state, d.targetId)} 的「${s.name}」${stackLine}` : ''),
+        lines,
+        statusName: s.name,
+        stacksRemoved: d.stacksRemoved,
+      });
+    }
     case 'shield': return out({ tone: 'heal', icon: '🛡️', lines: d.remaining ? [`护盾剩余 ${d.remaining}`] : [] });
     case 'shield_break': return out({ tone: 'damage', icon: '💔' });
     case 'shatter': return out({ tone: 'crit', icon: '🧊', lines: d.multiplier ? [`这一击伤害 ×${d.multiplier}`] : [] });
@@ -279,7 +332,13 @@ export function narrate(log, state) {
     case 'zone_expire': return out({ icon: '🌀', quiet: true });
     case 'spawn': return out({ tone: 'status', icon: '🌱' });
     case 'deathrattle': return out({ tone: 'crit', icon: '💀' });
-    case 'skill_cost': return out({ icon: '🩸', quiet: true });
+    case 'skill_cost': {
+      const extraMp = d.aoeExtraMp ?? d.aoeExtraMpCost ?? 0;
+      const extraSp = d.aoeExtraSp ?? d.aoeExtraSpCost ?? 0;
+      const extraParts = [extraMp > 0 ? `+${extraMp} MP` : '', extraSp > 0 ? `+${extraSp} SP` : ''].filter(Boolean);
+      const lines = extraParts.length ? [`跨度附加消耗 ${extraParts.join(' / ')}${d.aoeDeltaP != null ? `（ΔP=${num(d.aoeDeltaP)}）` : ''}`] : [];
+      return out({ icon: '🩸', quiet: !extraParts.length, lines });
+    }
     case 'item': return out({ tone: 'status', icon: '🧪', lines: Number.isFinite(d.remaining) ? [`剩余 ${d.remaining} 次`] : [] });
     case 'outcome': return out({ tone: 'outcome', icon: '🏁' });
     default: return out({});

@@ -1,4 +1,4 @@
-import { applyAction, equippedActiveSkills, isAiControlled, isPassiveSkill, movementBudget, preview, skillAvailability, switchableWeapons } from './combat.js';
+import { applyAction, equippedActiveSkills, isAiControlled, isPassiveSkill, movementBudget, preview, resolveTauntState, skillAvailability, switchableWeapons } from './combat.js';
 import { elevation, atBattleEdge } from './spatial.js';
 import { canRouteActor, linkedUnitsOf } from './turn-routing.js';
 import { chooseAction } from './ai.js';
@@ -42,6 +42,18 @@ function unitView(state, unit) {
     if (plan.ok) actions.push(type);
   }
   const mb = movementBudget(state, unit);
+  const taunt = resolveTauntState(state, unit);
+  const visibleTaunterIds = taunt.liveVisibleTaunters.map(source => source.id);
+  const mandatoryTargetIds = [...taunt.mandatoryTaunterIds].sort();
+  const tauntConstraint = {
+    mandatoryTargetIds,
+    visibleTaunterIds,
+    hint: mandatoryTargetIds.length
+      ? `受嘲讽：敌对行动必须指定可达嘲讽来源（${mandatoryTargetIds.join('、')}）`
+      : visibleTaunterIds.length
+        ? `可见嘲讽来源：${visibleTaunterIds.join('、')}；若可达，敌对行动必须覆盖其中至少一名`
+        : '无当前可见且可达的嘲讽来源',
+  };
   return { id: unit.id, name: unit.name, team: unit.team, faction: unit.team === 'red' ? '敌方' : '玩家方',
     moveRemaining: mb.remainingCells, moveMax: mb.maxCells, moveCarryPercent: mb.currentCarryPermille / 10,
     alive: unit.hp > 0, fled: !!unit.fled, hp: unit.hp, maxHp: unit.maxHp, mp: unit.mp, maxMp: unit.maxMp, sp: unit.sp, maxSp: unit.maxSp,
@@ -50,6 +62,7 @@ function unitView(state, unit) {
     retreatTarget: unit.moraleState === 'routed' ? (state.grid.flatMap((row,y) => row.map((cell,x) => ({x,y}))).filter(at => atBattleEdge(state, at)).sort((a,b) => Math.hypot(a.x-unit.x,a.y-unit.y)-Math.hypot(b.x-unit.x,b.y-unit.y))[0] ?? null) : null,
     mainHand: unit.mainHand ?? unit.weapon, offHand: unit.offHand, skills, actions, atEdge: atBattleEdge(state, unit),
     equipment, inventory: unit.inventory ?? {}, switchableWeapons: switchableWeapons(state, unit).map(id => ({ id, name: state.equipment[state.items[id]?.templateId]?.name ?? id })),
+    tauntConstraint,
     rangeHint: { attack: state.equipment[state.items[unit.mainHand ?? unit.weapon] ? state.items[unit.mainHand ?? unit.weapon].templateId : '']?.range ?? 1.5 },
   };
 }

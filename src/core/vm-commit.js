@@ -46,13 +46,20 @@ function applyPseudo(state, unit, key, mode, amount) {
 
 export function scheduleCommit(state, parent, data) {
   return pushFrame(state, { native: 'commit', ownerId: parent.ownerId, sourceId: parent.sourceId,
+    rootActionActorId: parent.rootActionActorId ?? state.vm?.events?.[parent.eventRef]?.rootActionActorId ?? null,
+    reactiveChain: parent.reactiveChain === true || parent.reactivePerform === true || data.shared === true,
     ruleId: parent.ruleId, carrier: parent.carrier ?? null, attribution: parent.attribution ?? null,
     callerId: parent.localsRef ?? parent.frameId, data });
 }
 
 function commitOp(env) {
   const { state, frame, op, context, select } = env;
-  const targets = select(op.target).filter(unit => entry(state.units, unit.id) === unit);
+  let targets = select(op.target).filter(unit => entry(state.units, unit.id) === unit);
+  const reactive = context.event?.reactive === true;
+  if (reactive && op.op === 'damage') {
+    const rootId = frame.rootActionActorId ?? context.event?.rootActionActorId;
+    targets = targets.filter(target => target.id === frame.ownerId || target.id === rootId);
+  }
   const sourceId = context.self?.id ?? frame.sourceId;
   const poolId = ref => ref?.startsWith('vars.') ? entry(context.vars, ref.slice(5)) : ref;
   const validPoolId = key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key);
@@ -147,6 +154,7 @@ export function continueCommit({ state, frame, host, options }) {
       authorityRank: authority.authorityRank, sourceTier: authority.unitTier,
       ...(data.instantDeath === true && { instantDeath: true }), poolId: pool.id, damageType: data.damageType ?? null, rawAmount: data.amount, finalAmount: amount,
       ...(op === 'damage' && { shared: data.shared === true, sharedFromId: data.sharedFromId ?? null }),
+      ...(frame.reactiveChain && { reactive: true }),
       direct: data.direct ?? true, isSingle: data.isSingle ?? null, isArea: data.isArea ?? null, isRanged: data.isRanged ?? null,
       sourceRuleId: frame.ruleId, preserveLife: data.lethal === false || Boolean(target.nonLethal || host.flag?.(state, target, 'preserveLife') || host.preserveLife?.(state, source)),
       actionType: data.actionType ?? null, skillId: data.skillId ?? null, weaponTemplateId: data.weaponTemplateId ?? null,
@@ -173,7 +181,7 @@ export function continueCommit({ state, frame, host, options }) {
       host.log(state, source, 'authority', `${target.name}的概念保护${contest.result < 0 ? '拦截了即死' : '被即死穿透'}${authorityProse(contest)}`, { targetId: target.id, contest });
       if (contest.result < 0) { state.vm.stack.pop(); return; }
     }
-    const protector = op === 'damage' && !data.shared && entry(state.units, event.shareTo);
+    const protector = op === 'damage' && !data.shared && !event.reactive && entry(state.units, event.shareTo);
     const ratio = Number.isFinite(event.shareRatio) ? Math.max(0, Math.min(1, event.shareRatio)) : 0;
     if (ratio > 0 && alive(protector) && protector !== target) {
       const { resultEventRef, out, ...sharedData } = data;

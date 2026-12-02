@@ -24,6 +24,10 @@ const flagModifiers = {
   harmless: '无害', undispellable: '不可驱散', concept_immune: '概念免疫',
 };
 const slotNames = { action: '动作', move: '移动', attack: '攻击', cast: '施法', reaction: '反应', fly: '飞行', teleport: '瞬移' };
+const ascensionNames = {
+  faint_element: '微弱要素', full_element: '完整要素', faint_authority: '微弱权能', full_authority: '完整权能',
+  faint_law: '微弱法则', full_law: '完整法则', divine_seat: '神位', divine_kingdom: '神国',
+};
 const hookNames = {
   active: '主动使用', before_action: '行动前', before_target: '选定目标前', before_check: '检定前',
   after_natural_roll: '掷出自然骰后', after_check: '检定后', before_commit: '结算前', before_status: '施加状态前',
@@ -223,7 +227,7 @@ export function formatBattleReportText(report, unitNames = {}) {
           else {
             const verdict = detail.critical ? `对${target}打出暴击` : `击中${target}`;
             const grade = detail.automatic ? '自动命中' : checkGrade(true, detail.selected);
-            add(verdict + notes([grade, detail.rating?.name, detail.execution && '处决加成', dodgeNote].filter(Boolean)));
+            add(verdict + notes([grade, detail.rating?.name, detail.execution && '处决加成', (detail.incapacitated || detail.incapacitatedTarget) && '失能保底勉强', detail.tierIgnoreDodge && '层级压制无视正闪避', dodgeNote].filter(Boolean)));
           }
           break;
         }
@@ -269,8 +273,18 @@ export function formatBattleReportText(report, unitNames = {}) {
             && !detail.expireOn && !detail.amount && brace.detail?.turns === detail.remainingTurns
             && detail.mods?.length === 1 && detail.mods[0].stat === 'damageReduction' && detail.vars?.reduction === brace.detail.reduction) break;
           const parts = statusNotes(detail, report.customElements);
-          if (type === 'status_patch' && detail.stacks > 1) parts.unshift(`${detail.stacks} 层`);
-          if (type === 'status' && actor && detail.targetId && actor !== detail.targetId) parts.push(`来源 ${name(event, actor)}`);
+          if (type === 'status_patch' && detail.stacksRemoved != null) parts.unshift(`减少 ${detail.stacksRemoved} 层${detail.stacks != null ? `，剩余 ${detail.stacks} 层` : ''}`);
+          else if (type === 'status_patch' && detail.stacks > 1) parts.unshift(`${detail.stacks} 层`);
+          if (detail.originClass && detail.originClass !== 'other') {
+            const originNames = { physical: '物理', magic: '魔法', mental: '精神', environment: '环境', mechanism: '机制' };
+            if (originNames[detail.originClass]) parts.unshift(`来源类：${originNames[detail.originClass]}`);
+          }
+          if (Number.isFinite(detail.tier)) parts.push(`层级 ${detail.tier}`);
+          if (detail.ascensionTier) parts.push(`位格 ${ascensionNames[detail.ascensionTier] ?? detail.ascensionTier}`);
+          if (detail.guaranteedMiss || detail.flags?.includes('guaranteed_miss') || detail.mods?.some(mod => mod.flags?.includes('guaranteed_miss'))) parts.push('绝对闪避');
+          if (detail.incapacitated) parts.push('失能');
+          const sourceId = detail.sourceId ?? actor;
+          if (['status', 'status_patch'].includes(type) && sourceId && detail.targetId && sourceId !== detail.targetId) parts.push(`来源 ${name(event, sourceId)}`);
           add(replaceUnitNames(event, text).replace(/ ×1$/, '') + notes(parts) + attributionText(detail));
           break;
         }
@@ -289,7 +303,16 @@ export function formatBattleReportText(report, unitNames = {}) {
           if (detail.amount !== 0) {
             const origin = detail.statusId && actor && actor !== detail.targetId ? `（施加者 ${name(event, actor)}）` : '';
             const damageTypeLabel = type === 'damage' ? damageTypeSuffix(detail.damageType, text, report.customElements) : '';
-            add(replaceUnitNames(event, text) + damageTypeLabel + change('HP', detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
+            const hitIndex = detail.hitIndex ?? detail.details?.hitIndex;
+            const totalHits = detail.totalHits ?? detail.hits ?? detail.details?.totalHits ?? detail.details?.hits;
+            const segment = Number.isFinite(totalHits) && totalHits > 1 && Number.isFinite(hitIndex)
+              ? `（第 ${hitIndex}/${totalHits} 段）` : '';
+            const reactive = detail.reactive || detail.reactiveChain || detail.details?.reactive ? '（反应链）' : '';
+            const colossusScale = detail.colossusAreaScale ?? detail.details?.colossusAreaScale;
+            const shapeCoverage = detail.shapeCoverage ?? detail.details?.shapeCoverage;
+            const colossus = Number.isFinite(colossusScale) && colossusScale !== 1
+              ? `（巨兽范围承伤 ×${colossusScale}${shapeCoverage != null ? `，覆盖 ${shapeCoverage}` : ''}）` : '';
+            add(replaceUnitNames(event, text) + segment + damageTypeLabel + colossus + reactive + change('HP', detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
           }
           break;
         case 'skill_cost':

@@ -108,6 +108,17 @@ test('modifier operands aggregate independently with damage and check qualifiers
   assert.equal(effect.stats.checkBonus.flat, 10);
 });
 
+test('protocol damage modifiers retain filtered sources and merge top positives plus the worst penalty', () => {
+  const state = stateOf(unit('a', { ruleset: 'protocol', statuses: {
+    one: { mods: [{ stat: 'damageReduction', flat: .4 }, { stat: 'damageReduction', flat: -.3 }] },
+    two: { mods: [{ stat: 'damageReduction', flat: .3 }, { stat: 'damageReduction', flat: .2 }, { stat: 'damageReduction', flat: .1 }] },
+  } }));
+  state.ruleset = 'protocol';
+  const result = aggregateModifiers(state, 'a');
+  assert.ok(Math.abs(result.stats.damageReduction.flat - .6) < 1e-12);
+  assert.equal(result.statSources.damageReduction.length, 5);
+});
+
 test('following zones update modifiers, locks, flags and control policy from current position', () => {
   const state = stateOf(unit('a', { x: 0 }), unit('b', { x: 1, statuses: { confusion: { mods: [
     { locks: ['attack'], controlPolicy: { intentLock: 'kill', moraleLock: 'steady' } },

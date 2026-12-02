@@ -648,6 +648,10 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
 .fated-char-diagnostics[data-normalization-diagnostics="pending"] { background:rgb(229 195 120 / 8%); color:var(--ci-warning) }
 .fated-char-diagnostics[data-normalization-diagnostics="approximated"] { color:var(--ci-success) }
 .fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] { color:#a9bfd5 }
+.fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] li[data-warning-subkind="quality_overbudget"],
+.fated-char-diagnostics[data-normalization-diagnostics="autoAdjusted"] li[data-warning-subkind="control_economy_notice"],
+.fated-tavern-diagnostic-entry[data-diagnostic-subkind="quality_overbudget"],
+.fated-tavern-diagnostic-entry[data-diagnostic-subkind="control_economy_notice"] { color:var(--ci-text) }
 .fated-char-diagnostics ul { margin:5px 0 0; padding-inline-start:18px; color:var(--ci-text-secondary) }
 .fated-char-raw { padding:6px 9px; border:1px dashed var(--ci-border); border-radius:8px; background:var(--ci-input); color:var(--ci-text-secondary); font-size:.84em }
 .fated-char-raw pre { max-height:12rem; overflow:auto; color:inherit }

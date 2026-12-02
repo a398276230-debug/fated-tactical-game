@@ -1,4 +1,5 @@
 import { normalizationPath } from './normalization-batches.js';
+import { auditQualityBudget } from '../core/quality-gates.js';
 import { normalizationTransactions } from './normalization-replay.js';
 import { parseAIResponse } from './overlay-ai.js';
 import { applyJsonPatch, deepClone as clone, deepMerge, isObject, normalizePath, own, safeProperty } from './mvu-utils.js';
@@ -28,8 +29,8 @@ export function fingerprintAt(state, path) {
 }
 
 export { deepMerge, applyPatch };
-export function partitionNormalizationPatch({ liveState, baselineState, existingOps = [], rawPatch = [], conflictingDefinitions = [], validate = () => {}, apply = applyPatch, normalize = state => state, allowedUnitIds, expand = operation => [operation] }) {
-  const candidates = [], rejected = [];
+export function partitionNormalizationPatch({ liveState, baselineState, existingOps = [], rawPatch = [], sentWarnings = [], conflictingDefinitions = [], validate = () => {}, apply = applyPatch, normalize = state => state, allowedUnitIds, expand = operation => [operation] }) {
+  const candidates = [], rejected = [], qualityNotices = [];
   for (const [index, operation] of (Array.isArray(rawPatch) ? rawPatch : []).entries()) {
     const unitId = typeof operation?.path === 'string' ? operation.path.match(/^\/units\/([^/]+)/)?.[1] : undefined;
     const itemRoot = typeof operation?.path === 'string' ? operation.path.match(/^\/items\/([^/]+)$/)?.[1] : undefined;
@@ -72,15 +73,18 @@ export function partitionNormalizationPatch({ liveState, baselineState, existing
   const strip = item => { const { resolves, ...operation } = item.op; return operation; };
   const trial = (live, base, items) => {
     const operations = items.flatMap(item => expand(strip(item)));
+    const audit = auditQualityBudget(operations, base, sentWarnings);
+    if (audit.violations.length) throw new Error(`品质数值超限：${audit.violations.map(item => `${item.path}=${item.actual}`).join('、')}`);
     const nextLive = apply(clone(live), operations, true);
     const nextBase = apply(clone(base), operations, true);
     for (const state of [nextLive, nextBase]) { normalize(state); validate(state); }
-    return { nextLive, nextBase };
+    return { nextLive, nextBase, auditNotices: audit.notices };
   };
   let workLive = clone(liveState), workBase = apply(clone(baselineState), existingOps, true);
   try {
-    const { nextLive, nextBase } = trial(workLive, workBase, candidates);
-    return { accepted: candidates, rejected, workLive: nextLive, workBase: nextBase };
+    const { nextLive, nextBase, auditNotices } = trial(workLive, workBase, candidates);
+    qualityNotices.push(...auditNotices);
+    return { accepted: candidates, rejected, workLive: nextLive, workBase: nextBase, qualityNotices };
   } catch (_) { /* isolate invalid operations below */ }
   const accepted = [], remaining = candidates.slice();
   while (remaining.length) {
@@ -88,7 +92,7 @@ export function partitionNormalizationPatch({ liveState, baselineState, existing
     for (const item of remaining) {
       try {
         const result = trial(workLive, workBase, [item]);
-        workLive = result.nextLive; workBase = result.nextBase; accepted.push(item); progressed = true;
+        workLive = result.nextLive; workBase = result.nextBase; accepted.push(item); qualityNotices.push(...result.auditNotices); progressed = true;
       } catch (error) { item.lastError = error?.message || '补丁校验失败'; next.push(item); }
     }
     if (!progressed) {
@@ -99,7 +103,7 @@ export function partitionNormalizationPatch({ liveState, baselineState, existing
         const items = next.filter(item => group.patch.includes(item.op));
         if (items.length > 1) try {
           const result = trial(workLive, workBase, items);
-          workLive = result.nextLive; workBase = result.nextBase; accepted.push(...items); continue;
+          workLive = result.nextLive; workBase = result.nextBase; accepted.push(...items); qualityNotices.push(...result.auditNotices); continue;
         } catch { /* report the individual validation errors */ }
         rejected.push(...items.map(item => ({ index: item.index, op: item.op, path: item.op.path, reason: item.lastError })));
       }
@@ -107,7 +111,7 @@ export function partitionNormalizationPatch({ liveState, baselineState, existing
     }
     remaining.splice(0, remaining.length, ...next);
   }
-  return { accepted, rejected, workLive, workBase };
+  return { accepted, rejected, workLive, workBase, qualityNotices };
 }
 export function formatRejectedItem(item, state = {}) {
   const [, table, id] = String(item.path || '').split('/');

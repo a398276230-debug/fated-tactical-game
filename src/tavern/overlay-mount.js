@@ -25,7 +25,7 @@ import { acceptNormalizationResponse, rejectedWarning, repairWarnings, runNormal
 import { buildAIRequest, extractJsonBlocks, messageMeta, parseAIResponse, preferredJson, requestAI, requestTavernAI, safeKey } from './overlay-ai.js';
 import { applyPatch, chatPatch, fingerprintAt, formatRejectedItem, parseJSONPatch } from './overlay-patch.js';
 import { LARGE_CONFIG_KEYS, TAVERN_VERSION, battleEntryIndex, chatId, configFor, isQuotaExceededError, putConfig, separateConfigKey, sourceBundle, tavernIdentity, tavernMessages } from './overlay-sources.js';
-import { style } from './overlay-diagnostics-view.js';
+import { style, isAutoAdjustedDiagnostic, normalizeDiagnosticsBuckets } from './overlay-diagnostics-view.js';
 import { computeStorageDiagnostics, loadCustomElements, mergeCustomElements, pruneBattleScopedMap, pruneBattleStorageExcept as pruneStoredBattles,
   toPersistedOpeningSource, toStoredCharSnapshot } from './overlay-storage.js';
 import { detectLegacyCombatScripts, washChatMessages, washPromptText } from './preset-stripper.js';
@@ -402,10 +402,12 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   }
   function warningGroups(warnings = sources.warnings ?? []) {
     const live = liveState();
-    return classifyWarnings(warnings, {
-      notes: config.unresolvedNotes[activeBattleKey], exemptions: exemptionRecords(activeBattleKey, warnings),
+    const normalizedWarnings = (warnings ?? []).map(w =>
+      isAutoAdjustedDiagnostic(w) && w.kind !== 'auto_adjusted' ? { ...w, kind: 'auto_adjusted' } : w);
+    return normalizeDiagnosticsBuckets(classifyWarnings(normalizedWarnings, {
+      notes: config.unresolvedNotes[activeBattleKey], exemptions: exemptionRecords(activeBattleKey, normalizedWarnings),
       sourceFor: narrativeSourceFor(characters), fingerprint: path => fingerprintAt(live, path),
-    });
+    }));
   }
   function updateWarningExemption(warning, ignore) {
     if (!activeBattleKey || aiController) return;
@@ -453,8 +455,10 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       for (const row of rows) {
         const warning = row.warning ?? row;
         const category = row.kind === 'missing_info' ? '原文缺参 · ' : row.kind === 'engine_limit' ? '机制暂不支持 · ' : '';
-        const item = el(doc, 'li', { title: warning.rawExcerpt || warningDisplay(warning) },
-          `${warningDisplay(warning)}${row.reason ? ` — ${category}${row.reason}` : ''}`);
+        const item = el(doc, 'li', {
+          title: warning.rawExcerpt || warningDisplay(warning),
+          ...(warning?.subkind ? { 'data-warning-subkind': String(warning.subkind) } : {}),
+        }, `${warningDisplay(warning)}${row.reason ? ` — ${category}${row.reason}` : ''}`);
         const action = (name, label, handler) => {
           const button = el(doc, 'button', { type: 'button', 'data-warning-action': name }, label);
           button.disabled = Boolean(aiController) && expandable;

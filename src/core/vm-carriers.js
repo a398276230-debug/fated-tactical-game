@@ -1,4 +1,5 @@
 import { evaluateExpr } from './formula.js';
+import { maxOneWithMinNeg, topThreeSum } from './combat_protocol.js';
 import { movementBudget } from './combat-actions.js';
 import { isStatusImmune } from './vm-immunity.js';
 import { distance3D, hasLOS } from './spatial.js';
@@ -255,8 +256,10 @@ function matchesModifier(mod, event) {
  */
 export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
   const stats = new Map();
+  const statSources = {};
   const locks = Object.fromEntries(slots.map(slot => [slot, false]));
   const flags = new Set();
+  const flagSources = {};
   const policy = new Map();
   const costRedirects = [];
   let forbid = false;
@@ -290,6 +293,7 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
         if (mod.costRedirect) costRedirects.push(mod.costRedirect);
         if (mod.stat === 'costFlat' && mod.pool !== undefined) pooledCostFlat += values.flat ?? 0;
         if (mod.stat && Object.keys(values).length) {
+          (statSources[mod.stat] ??= []).push({ ...values, independent: mod.independent === true, statusId: mod.statusId ?? null, carrier: { ...row.carrier } });
           const total = stats.get(mod.stat) ?? { flat: 0, mult: 1, additivePercent: 0 };
           total.flat += values.flat ?? 0;
           total.mult *= values.mult ?? 1;
@@ -297,7 +301,10 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
           stats.set(mod.stat, total);
         }
         for (const lock of mod.locks ?? []) if (Object.hasOwn(locks, lock)) locks[lock] = true;
-        for (const flag of mod.flags ?? []) flags.add(flag);
+        for (const flag of mod.flags ?? []) {
+          flags.add(flag);
+          (flagSources[flag] ??= []).push({ carrier: { ...row.carrier }, sourceId: sourceIdOf(row, unitId, event), ownerId: row.nativeOwnerId ?? unitId, statusId: row.carrier.type === 'status' ? row.carrier.id : null });
+        }
         for (const [field, value] of Object.entries(mod.controlPolicy ?? {})) {
           if (!policy.has(field)) policy.set(field, Array.isArray(value) ? [...value] : value);
         }
@@ -313,8 +320,26 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
       }
     }
   }
+  if (state.ruleset === 'protocol') {
+    for (const statName of ['damageFlat', 'damageReductionFlat']) {
+      const sources = statSources[statName] ?? [];
+      if (sources.length) {
+        const independent = sources.filter(source => source.independent).reduce((sum, source) => sum + (source.flat ?? 0), 0);
+        const merged = sources.filter(source => !source.independent).map(source => source.flat ?? 0);
+        stats.set(statName, { ...(stats.get(statName) ?? { flat: 0, mult: 1, additivePercent: 0 }), flat: topThreeSum(merged) + independent });
+      }
+    }
+    for (const statName of ['damageReduction', 'dr']) {
+      const sources = statSources[statName] ?? [];
+      if (sources.length) {
+        const independent = sources.filter(source => source.independent).reduce((sum, source) => sum + (source.flat ?? 0), 0);
+        const merged = sources.filter(source => !source.independent).map(source => source.flat ?? 0);
+        stats.set(statName, { ...(stats.get(statName) ?? { flat: 0, mult: 1, additivePercent: 0 }), flat: (statName === 'dr' ? maxOneWithMinNeg(merged) : topThreeSum(merged)) + independent });
+      }
+    }
+  }
   return {
-    stats: Object.fromEntries(stats), locks, flags: Object.fromEntries([...flags].map(flag => [flag, true])),
+    stats: Object.fromEntries(stats), statSources, flagSources, locks, flags: Object.fromEntries([...flags].map(flag => [flag, true])),
     controlPolicy: Object.fromEntries(policy), forbiddenTargetIds, charmTeam, forbid, forbidReason, costRedirects, pooledCostFlat,
   };
 }

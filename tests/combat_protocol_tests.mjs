@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BL_SIZE_TABLE, DISTANCE_TABLE, INTENTS, MORALE, areaResolution, damagePipeline, distanceTier, initiative, intentCheck, meleeMultiplier, moraleResult, nonLethalHp, ratingFor, sizeFor, sizeHitModifier, stanceFor } from '../src/core/combat_protocol.js';
+import { ASCENSION_AUTHORITY, BL_SIZE_TABLE, DISTANCE_TABLE, INTENTS, MORALE, SHAPE_COVERAGE, areaResolution, damagePipeline, distanceTier, initiative, intentCheck, maxOneWithMinNeg, meleeMultiplier, mergeCappedSources, moraleResult, nonLethalHp, ratingFor, resolveAuthorityRank, sizeFor, sizeHitModifier, stanceFor, topThreeSum } from '../src/core/combat_protocol.js';
 import { rollProtocolD20 } from '../src/core/rng.js';
 
 test('六档体型、伤害档位与距离命中表边界', () => {
@@ -20,6 +20,16 @@ test('BL/MC 互斥、近战倍率、战技与先手公式', () => {
   assert.equal(initiative({agility:10,percent:.2,d20:4,attack:[2,6],action:[1,3],flat:2}),27);
   assert.equal(INTENTS.concept.difficulty,20); assert.equal(intentCheck('kill',1,3,20,1).success,false);
 });
+test('协议修正取正值上限与最负项，登神位格保持独立于空间层级', () => {
+  assert.ok(Math.abs(mergeCappedSources([.4, .3, .2, .1, -.25, -.1], 3) - .65) < 1e-12);
+  assert.equal(topThreeSum([5, 4, 3, 2, -7, -1]), 5);
+  assert.ok(Math.abs(maxOneWithMinNeg([.4, .3, -.5, -.2]) + .1) < 1e-12);
+  assert.deepEqual(SHAPE_COVERAGE, { single: 1, circle: 1, fan: .8, ring: .8, cone: .6, line: .5 });
+  assert.deepEqual(ASCENSION_AUTHORITY, { faint_element: 4.5, full_element: 5, faint_authority: 5.5, full_authority: 6, faint_law: 6.5, full_law: 7, divine_seat: 7.5, divine_kingdom: 7.8 });
+  assert.equal(resolveAuthorityRank({ ascensionTier: 'faint_element' }, { tier: 3 }).authorityRank, 4.5);
+  assert.equal(resolveAuthorityRank({ quality: '唯一' }, { tier: 2 }).authorityRank, 8);
+});
+
 test('纯伤害流水线、集群命中数、战意与非致死下限', () => {
   const d=damagePipeline({initial:100,defense:2000,penetration:.5,type:'physical',attributes:{str:0,agi:0,con:0}});
   assert.equal(d.effectiveDefense,1000); assert.equal(d.armorMultiplier,2/3); assert.ok(Math.abs(d.damage-100*2/3)<1e-12);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameAPI } from '../src/api/game_api.js';
-import { reachable } from '../src/core/combat.js';
+import { reachable, grantStatus } from '../src/core/combat.js';
+import { statusValue } from '../src/api/validation.js';
 
 const venom = (patch = {}) => ({ id: 'slow-venom', name: '迟滞毒素', category: 'dot', remainingTurns: 2,
   durationType: 'battle_turns', stackMode: 'stack', maxStacks: 3, vars: { damage: 1 },
@@ -28,6 +29,23 @@ function turn(api, id) {
   for (let i = 0; i < 12 && api.getStateSummary().currentUnitId !== id; i++) api.playAction({ type: 'end' });
   assert.equal(api.getStateSummary().currentUnitId, id);
 }
+
+test('source-scoped statuses keep a stable bare first key and separate deterministic foreign instances', () => {
+  const state = { ruleset: 'protocol', round: 1, turn: 1, units: {
+    target: { id: 'target', tier: 1, hp: 10, statuses: {} },
+    a: { id: 'a', tier: 1, hp: 10 }, b: { id: 'b', tier: 1, hp: 10 },
+  }, statusTemplates: { taunt: { id: 'taunt', name: '嘲讽', category: 'control', remainingTurns: 2, mods: [{ flags: ['taunted'] }] } }, skills: {}, items: {}, equipment: {}, zones: {}, logs: [] };
+  const target = state.units.target;
+  grantStatus(state, target, 'taunt', { sourceId: 'a' });
+  grantStatus(state, target, 'taunt', { sourceId: 'b' });
+  grantStatus(state, target, 'taunt', { sourceId: 'a', turns: 4 });
+  assert.deepEqual(Object.keys(target.statuses).sort(), ['taunt', 'taunt__b']);
+  assert.equal(target.statuses.taunt.id, 'taunt');
+  assert.equal(target.statuses.taunt.remainingTurns, 4);
+  assert.equal(target.statuses.taunt__b.sourceId, 'b');
+  assert.doesNotThrow(() => statusValue(target.statuses.taunt__b, 'taunt__b', state, 'target'));
+  assert.throws(() => statusValue({ ...target.statuses.taunt__b, id: 'taunt__a' }, 'taunt__b', state, 'target'));
+});
 
 test('a skill stacks a registered status, locks movement, and ticks on its owner turn', () => {
   const api = boot();

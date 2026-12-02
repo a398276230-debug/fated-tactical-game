@@ -37,7 +37,7 @@ test('重剑攻势 1.5×、零 AP 切沉势 1.2×，只减免 15% 非真伤', ()
  applyAction(s,switchMode); assert.equal(u.ap,ap); assert.equal(u.greatswordMode,'defensive');
  assert.equal(damage()-unscaled(),120);
  assert.equal(mitigation(s,u,'physical',true,0).multiplier,.85);
- assert.equal(mitigation(s,u,'true',true,0).multiplier,1);
+ assert.equal(mitigation(s,u,'true',true,0).multiplier,.85);
 });
 
 test('双手远程只在正距离缓和衰减，贴身 -4，装填与高地射程独立', () => {

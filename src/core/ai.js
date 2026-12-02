@@ -1,4 +1,4 @@
-import { weaponInfo, actionSkill, currentUnit, equippedActiveSkills, getStatusTemplate, isPassiveSkill, preview, reachable, shieldTotal, visibleUnit } from './combat.js';
+import { weaponInfo, actionSkill, currentUnit, equippedActiveSkills, getStatusTemplate, isPassiveSkill, preview, reachable, shieldTotal, visibleUnit, resolveTauntState, switchableWeapons } from './combat.js';
 import { aggregateModifiers, unitSkipped } from './vm-carriers.js';
 import { zoneContains } from './vm-select.js';
 import { atBattleEdge, coverBetween, distance3D, elevation, facingToward, hasLOS } from './spatial.js';
@@ -176,10 +176,19 @@ export function aimedOptions(state, actor, attacksOnly = false) {
       expectedDamage > 0 && isEnemy(state.units[id]));
   function consider(action, plan = preview(state, action, { actingUnit: actor })) {
     const skill = action.type === 'skill' ? actionSkill(state, actor, action.skillId) : null;
-    if (plan.ok && !(isOffensiveAreaSkill(skill) && !hitsEnemy(plan))) choices.push({ action, score: score(action, plan) });
+    if (plan.ok && !(isOffensiveAreaSkill(skill) && !hitsEnemy(plan))) choices.push({ action, plan, score: score(action, plan) });
   }
   const enemies = units.filter(u => isEnemy(u) && visibleUnit(state, actor, u));
   for (const target of [...enemies, ...(attacksOnly ? [] : covers)]) consider({ type: 'attack', x: target.x, y: target.y, ...(target.id ? { targetId: target.id } : {}) });
+  if (!attacksOnly) for (const target of enemies) {
+    const attackPlan = preview(state, { type:'attack', targetId:target.id, x:target.x, y:target.y }, { actingUnit:actor });
+    if (attackPlan.ok) continue;
+    for (const type of ['push', 'trip', 'grapple', 'disarm']) {
+      const action = { type, targetId: target.id, x: target.x, y: target.y };
+      const plan = preview(state, action, { actingUnit: actor });
+      if (plan.ok) choices.push({ action, plan, score: score(action, plan) + (type === 'push' ? 2 : 1) });
+    }
+  }
   const items = Object.entries(actor.inventory ?? {}).filter(([id, count]) => count > 0 && state.skills[id]?.backpackItem);
   const templates = new Map([...actor.skills.map(id => [id, state.skills[id]]), ...items.map(([id]) => [id, state.skills[id]]), ...equippedActiveSkills(state, actor)]);
   for (const skillId of [...templates.keys()].sort()) {
@@ -232,8 +241,14 @@ export function aimedOptions(state, actor, attacksOnly = false) {
 // Obstacle-aware objective distances. Firing positions include cells facing ranged targets,
 // while melee units pursue the boundary around their opponents rather than the occupied tile.
 function approach(state, actor, enemies, suppress = false) {
-  const range = weaponInfo(state, actor).template.range ?? 0;
-  const spots = [{ x: actor.x, y: actor.y, steps: 0 }, ...reachable(state, 'move', actor, Infinity)];
+  const weapon = weaponInfo(state, actor);
+  const alternateReach = switchableWeapons(state, actor).map(itemId => state.equipment[state.items[itemId]?.templateId]?.range ?? 0);
+  const skillReach = Object.values(state.skills ?? {}).filter(skill => skill && !isPassiveSkill(skill) && skill.target !== 'self'
+    && skill.damage != null && (actor.skills ?? []).includes(skill.id)).map(skill => skill.range ?? 0);
+  const range = Math.max(weapon.template?.range ?? 0, ...alternateReach, ...skillReach);
+  const weaponCanFire = !weapon.ammo || weapon.ammoCount > 0 || weapon.infiniteAmmo;
+  const hasAlternative = alternateReach.length > 0 || skillReach.length > 0;
+  const spots = [{ x: actor.x, y: actor.y, steps: 0, path: [] }, ...reachable(state, 'move', actor, Infinity)];
   const clearAttackCell = probe => {
     const u = { ...actor, x: probe.x, y: probe.y, ap: Math.max(1, actor.ap), used: { ...actor.used, attack: 0 } };
     const s = { ...state, units: { ...state.units, [actor.id]: u } };
@@ -246,10 +261,11 @@ function approach(state, actor, enemies, suppress = false) {
       if (suppress) return d <= 1 && clearSight(target);
       if (d > range + 1) return false;
       const attack = preview(s, { type: 'attack', targetId: target.id, x: target.x, y: target.y }, { actingUnit: u });
-      return attack.ok || attack.error === '弹仓已空，请装填' && d <= range && clearSight(target);
+      return attack.ok || ['弹仓已空，请装填', '弹药已耗尽'].includes(attack.error) && d <= range && clearSight(target)
+        && (weaponCanFire || hasAlternative);
     });
   };
-  const pathToAttack = spots.find(clearAttackCell);
+  const pathToAttack = spots.filter(clearAttackCell).sort((a, b) => a.steps - b.steps || a.y - b.y || a.x - b.x)[0];
   if (pathToAttack?.steps > 0) return pathToAttack.path;
   if (pathToAttack?.steps === 0) return [];
   // No reachable legal firing tile, e.g. targets on a disconnected cliff. Approach as far as allowed.
@@ -264,25 +280,26 @@ function approach(state, actor, enemies, suppress = false) {
 function zoneOperationScore(state, zone, unit) {
   const zoneTeam = zone.team ?? state.units?.[zone.sourceId]?.team ?? null;
   const hostile = zoneTeam ? zoneTeam !== unit.team : false;
-  const text = rule => typeof rule.filter === 'string' && /target\\.team\\s*!=\\s*source\\.team/.test(rule.filter);
-  const walk = (program, multiplier = 1) => (program ?? []).reduce((score, op) => {
+
+  const walk = (program, seen = new Set()) => (program ?? []).reduce((score, op) => {
     let value = 0;
-    if (op.op === 'damage') value = -26;
-    else if (op.op === 'resource' && ['sub', 'sub_max'].includes(op.mode) && op.pool === 'hp') value = -26;
+    if (op.op === 'damage' || op.op === 'resource' && ['sub', 'sub_max'].includes(op.mode) && op.pool === 'hp') value = -26;
     else if (op.op === 'heal') value = 14;
     else if (op.op === 'apply_status') {
       const category = getStatusTemplate(state, op.statusId)?.category;
-      value = category === 'control' ? -24 : ['dot', 'debuff'].includes(category) ? -16 : ['buff', 'hot', 'shield'].includes(category) ? 12 : 0;
+      const key = op.statusId;
+      if (!seen.has(key)) {
+        seen.add(key);
+        value = ['control', 'dot', 'debuff'].includes(category) ? hostile ? (category === 'control' ? -24 : -16) : 0
+          : ['buff', 'hot', 'shield'].includes(category) ? hostile ? 0 : 12 : 0;
+      }
     }
-    if (op.op === 'if') value += walk(op.then, multiplier) + walk(op.else, multiplier);
-    if (op.op === 'for_each') value += walk(op.body, multiplier);
-    if (op.op === 'check') value += walk(op.onPass, multiplier) + walk(op.onFail, multiplier);
-    return score + value * multiplier;
+    if (op.op === 'if') value += walk(op.then, seen) + walk(op.else, seen);
+    if (op.op === 'for_each') value += walk(op.body, seen);
+    if (op.op === 'check') value += walk(op.onPass, seen) + walk(op.onFail, seen);
+    return score + value;
   }, 0);
-  return (zone.rules ?? []).reduce((score, rule) => {
-    const value = walk(rule.program);
-    return score + (hostile || !text(rule) ? value : Math.max(0, value));
-  }, 0) + (zone.mods ?? []).reduce((score, mod) => {
+  return (zone.rules ?? []).reduce((score, rule) => score + walk(rule.program), 0) + (zone.mods ?? []).reduce((score, mod) => {
     if (mod.locks?.length) return score + (hostile ? -24 : 12);
     const flat = typeof mod.flat === 'number' ? mod.flat : 0;
     const mult = typeof mod.mult === 'number' ? mod.mult : 1;
@@ -352,16 +369,32 @@ export function chooseAction(state, actor = currentUnit(state)) {
     return {...END};
   }
   const visible = enemies.filter(u => visibleUnit(state, actor, u));
-  const objectives = visible.length ? visible : enemies;
+  const taunt = resolveTauntState(state, actor);
+  const objectives = taunt.mandatoryTaunterIds.size
+    ? taunt.liveVisibleTaunters.filter(unit => taunt.mandatoryTaunterIds.has(unit.id))
+    : taunt.liveVisibleTaunters.length ? taunt.liveVisibleTaunters : visible.length ? visible : enemies;
   let best = { action: END, score: .6 };
   const attackChoices = [];
   function consider(choice) {
     if (choice.action.type === 'attack' || choice.action.type === 'skill' && actionSkill(state, actor, choice.action.skillId)?.slot === 'attack') {
       attackChoices.push(choice);
     }
+    if (taunt.mandatoryTaunterIds.size && ['attack', 'skill', 'push', 'trip', 'grapple', 'disarm', 'suppress'].includes(choice.action.type) && choice.plan?.ok) {
+      const coversTaunter = (choice.plan.targets ?? []).some(target => taunt.mandatoryTaunterIds.has(target.recipientId ?? target.id));
+      if (coversTaunter) choice.score += 35;
+    }
     if (choice.score > best.score + 1e-8) best = choice;
   }
   for (const choice of aimedOptions(state, actor)) consider(choice);
+  for (const weaponId of switchableWeapons(state, actor)) {
+    const action = { type: 'switch_weapon', itemId: weaponId };
+    const switched = plan(action);
+    if (!switched.ok) continue;
+    const nextActor = { ...actor, mainHand: weaponId, weapon: weaponId, ap: Math.max(0, actor.ap - (switched.ap ?? 0)), used: { ...actor.used, ...(switched.slot ? { [switched.slot]: (actor.used[switched.slot] ?? 0) + 1 } : {}) } };
+    const shadow = { ...state, units: { ...state.units, [actor.id]: nextActor } };
+    const followup = Math.max(0, ...aimedOptions(shadow, nextActor).map(choice => choice.score));
+    consider({ action, plan: switched, score: followup > 0 ? followup * .9 : 0 });
+  }
   const canReload = plan({ type: 'reload' });
   if (canReload.ok) consider({ action: { type: 'reload' }, score: canReload.ammo === 0 ? 7.5 : (canReload.capacity - canReload.ammo) * .5 });
 
@@ -372,12 +405,16 @@ export function chooseAction(state, actor = currentUnit(state)) {
   const ordinary = plan({ type: 'move' });
   const riskyDestinations = new Set((ordinary.cells ?? []).filter(c => c.opportunities?.length).map(c => `${c.x},${c.y}`));
   const movements = [];
+  const lastDeparture = state.logs.findLast(entry => entry.actor === actor.id && entry.round === state.round
+    && ['move', 'sprint', 'disengage'].includes(entry.type) && entry.detail?.from);
+  const recentDeparture = lastDeparture && `${lastDeparture.detail.from.x},${lastDeparture.detail.from.y}`;
   for (const type of ['move', 'sprint', 'disengage']) {
     if (type === 'disengage' && !riskyDestinations.size) continue;
     const options = type === 'move' ? ordinary : plan({ type });
     if (!options.ok) continue;
     for (const cell of options.cells) {
       if (type === 'disengage' && !riskyDestinations.has(`${cell.x},${cell.y}`)) continue;
+      if (recentDeparture === `${cell.x},${cell.y}` && !plannedPath.some(point => samePosition(point, cell))) continue;
       const projectedDepth = plannedPath.findIndex(point => samePosition(point, cell)) + 1;
       const distance = Math.min(...objectives.map(u => dist(cell, u)));
       const progress = baseline - distance;
@@ -385,7 +422,8 @@ export function chooseAction(state, actor = currentUnit(state)) {
       const cover = coverQuality(state, cell, objectives) - startingCover;
       const zoneDelta = zoneCellScore(state, actor, cell) - zoneCellScore(state, actor, actor);
       const canAttack = actor.ap > 0 && !actor.used.attack;
-      let score = (canAttack ? (projectedDepth ? 1.8 + projectedDepth * .55 : progress * .35) : 0) + high * .8 + cover + zoneDelta;
+      let score = (canAttack ? (projectedDepth ? 1.8 + projectedDepth * .55 : progress * .35) : 0)
+        + high * .8 + cover + zoneDelta;
       if (zoneCellScore(state, actor, actor) <= -14 && zoneDelta > 0) score += Math.min(50, 14 + zoneDelta);
       if (cell.bankedProgress != null) {
         const gain = cell.bankedProgress - (actor.moveCarryPermille ?? 0);
@@ -398,7 +436,7 @@ export function chooseAction(state, actor = currentUnit(state)) {
     }
   }
   const evaluatedMoves = state.ruleset === 'protocol'
-    ? movements.sort((a, b) => b.score - a.score).slice(0, 3) : movements;
+    ? movements.sort((a, b) => b.score - a.score || a.cell.y - b.cell.y || a.cell.x - b.cell.x || a.type.localeCompare(b.type)) : movements;
   for (const { type, cell, slot, available, score: movementScore } of evaluatedMoves) {
     let score = movementScore;
     if (available > 0 && !actor.used.attack) {
@@ -414,7 +452,7 @@ export function chooseAction(state, actor = currentUnit(state)) {
     consider({ action: { type, x: cell.x, y: cell.y }, score });
   }
   const bracing = plan({ type: 'brace' });
-  if (bracing.ok && !aggregateModifiers(state, actor.id).stats.damageReduction?.flat && baseline <= 5) consider({ action: { type: 'brace' }, score: bracing.coverId ? 2.5 : 1.4 });
+  if (bracing.ok && !aggregateModifiers(state, actor.id).stats.damageReduction?.flat && baseline <= 5) consider({ action: { type: 'brace' }, score: bracing.coverId ? 1.2 : .7 });
   // Ending while a legal attack slot is still available throws away a whole
   // resource. Keep higher-value movement, brace, reload, or skill choices,
   // but use the best legal attack whenever END would otherwise win.

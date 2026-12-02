@@ -33,11 +33,11 @@ export const STATUSES = Object.freeze({
   stun: def('stun', '眩晕', '💫', 'control', 1, '跳过行动。', {
     tags: ['control'], mods: [{ locks: allSlots }],
   }),
-  charge: def('charge', '蓄力', '⚡', 'buff', 1, '本回合下一次攻击增伤。', {
-    mods: [{ stat: 'damageMult', additivePercent: '0.15 * status.stacks', when: 'event.actionType == "attack"' }],
+  charge: def('charge', '蓄力', '⚡', 'buff', 1, '本回合近战或蓄力攻击伤害提高 (10 + 层级×5)%。', {
+    mods: [{ stat: 'damageMult', additivePercent: '(0.1 + 0.05 * self.tier) * status.stacks', when: 'event.actionType == "attack" || (event.actionType == "skill" && has_tag(event, "charge"))' }],
   }),
-  lock_on: def('lock_on', '定位', '⌖', 'buff', 1, '本回合对锁定目标命中提高。', {
-    mods: [{ stat: 'checkBonus', checkKind: 'attack', flat: '1 * status.stacks', when: 'event.targetId == status.vars.targetId' }],
+  lock_on: def('lock_on', '定位', '⌖', 'buff', 1, '本回合法术或远程射击获得独立命中修正 +层级。', {
+    mods: [{ stat: 'checkBonus', checkKind: 'attack', flat: 'self.tier * status.stacks', independent: true, when: '!event.melee || event.isRanged || event.actionType == "skill"' }],
   }),
   weakness: def('weakness', '弱点识别', '◉', 'buff', 3, '每层为探察者的意图检定加 2。', {
     stackMode: 'stack', maxStacks: 3, mods: [{ stat: 'intentBonus', flat: '2 * status.stacks' }],

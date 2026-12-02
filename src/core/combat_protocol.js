@@ -42,6 +42,8 @@ export function boardMoveCellsFromMoveM(moveM, scale) {
 }
 export const QUALITY_TIER = Object.freeze({ 普通: 1, 优良: 2, 稀有: 3, 史诗: 4, 传说: 5, 神话: 6 });
 export const QUALITY_AUTHORITY = Object.freeze({ ...QUALITY_TIER, 唯一: 8 });
+export const ASCENSION_AUTHORITY = Object.freeze({ faint_element: 4.5, full_element: 5, faint_authority: 5.5, full_authority: 6, faint_law: 6.5, full_law: 7, divine_seat: 7.5, divine_kingdom: 7.8 });
+export const SHAPE_COVERAGE = Object.freeze({ single: 1, circle: 1, fan: .8, ring: .8, cone: .6, line: .5 });
 const clampTier = tier => Math.max(1, Math.min(7, Math.trunc(Number(tier) || 1)));
 export function tierFromCellM(cellM) {
   const value = Number(cellM);
@@ -65,8 +67,12 @@ export function resolveEffectiveTier(carrierKind, quality, unitTier) {
 }
 export function resolveAuthorityRank(carrier = {}, ownerUnit = {}) {
   const unitTier = clampTier(ownerUnit.tier ?? carrier.sourceTier ?? 1);
+  const savedRank = Number(carrier.authorityRank);
+  const savedSourceTier = Number(carrier.sourceTier);
+  const validSavedRank = Number.isFinite(savedRank) && (Number.isInteger(savedRank) && savedRank >= 1 && savedRank <= 8 || Object.values(ASCENSION_AUTHORITY).includes(savedRank));
+  if (validSavedRank && Number.isInteger(savedSourceTier) && savedSourceTier >= 1 && savedSourceTier <= 7) return { authorityRank: savedRank, unitTier: savedSourceTier };
   const authorityRank = carrier.quality === '唯一' ? 8
-    : QUALITY_AUTHORITY[carrier.quality] ?? Math.max(1, Math.min(7, Math.trunc(Number(carrier.authorityRank ?? carrier.tier ?? unitTier) || unitTier)));
+    : ASCENSION_AUTHORITY[carrier.ascensionTier] ?? QUALITY_AUTHORITY[carrier.quality] ?? Math.max(1, Math.min(7, Math.trunc(Number(carrier.authorityRank ?? carrier.tier ?? unitTier) || unitTier)));
   return { authorityRank, unitTier };
 }
 export function scaledCells(raw, effectiveTier, cellM, { max = Infinity, floor = false } = {}) {
@@ -164,10 +170,18 @@ export function typedArmor(type, defense, customElements) {
 export function damageAttributeReduction(type, { con = 0, str = 0, agi = 0, spi = 0, int = 0 } = {}, customElements) {
   return attributeReductionForElement(type, { con, str, agi, spi, int }, customElements);
 }
+export function mergeCappedSources(values = [], positiveCap = 1) {
+  const finite = values.map(Number).filter(Number.isFinite);
+  const positive = finite.filter(value => value > 0).sort((a, b) => b - a).slice(0, Math.max(0, positiveCap));
+  const negative = finite.filter(value => value < 0);
+  return positive.reduce((sum, value) => sum + value, 0) + (negative.length ? Math.min(...negative) : 0);
+}
+export const topThreeSum = values => mergeCappedSources(values, 3);
+export const maxOneWithMinNeg = values => mergeCappedSources(values, 1);
 export function damagePipeline({ initial = 0, bonus = 0, reductions = [], type = 'physical', defense = 0, penetration = 0, attributes = {}, flatReduction = 0, dr = 0, damageMultiplier = 1, customElements } = {}) {
   const category = elementMitigationCategory(type, customElements);
   const ignoresMitigation = category === 'true';
-  const reduction = ignoresMitigation ? 0 : Math.min(1, reductions.slice().sort((a, b) => b - a).slice(0, 3).reduce((a, b) => a + b, 0));
+  const reduction = ignoresMitigation ? 0 : Math.min(1, topThreeSum(reductions));
   const effectiveDefense = typedArmor(type, Math.max(0, defense * (1 - penetration)), customElements);
   const armor = 2000 / (effectiveDefense + 2000);
   const attributeReduction = damageAttributeReduction(type, attributes, customElements);

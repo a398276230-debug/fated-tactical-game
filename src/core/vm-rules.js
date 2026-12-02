@@ -294,6 +294,8 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     if (!result || !canPlaceBoundEffect(state, result.nextStatus)) return;
     if (result.replacePrevious) removeStatus(state, target, result.previous, 'replaced', context.self, host, frame);
     frame.appliedStatus = result.nextStatus;
+    frame.appliedStatusKey = result.slotKey;
+    frame.previousStatusKey = result.previousKey;
     return;
   }
   if (frame.pc === 2 && frame.appliedStatus) {
@@ -305,10 +307,12 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     }
     frame.pc++;
     const status = frame.appliedStatus;
-    const displaced = own(target.statuses, op.statusId);
+    const slotKey = frame.appliedStatusKey ?? op.statusId;
+    const displaced = own(target.statuses, slotKey);
+    if (frame.previousStatusKey && frame.previousStatusKey !== slotKey) delete target.statuses[frame.previousStatusKey];
     if (displaced?.pools) status.pools = displaced.pools;
     else delete status.pools;
-    target.statuses[op.statusId] = status;
+    target.statuses[slotKey] = status;
     output(state, frame, frame.applicationResult, true);
     host.log(state, context.self, 'status', `${target.name}获得${status.name}（${status.stacks}层）`, host.statusLogDetail(target, status));
     if (hasActiveConcentration(state, target.id) && unitSkipped(state, target)) {
@@ -327,10 +331,11 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
 
 export function removeStatus(state, target, status, reason, actor, host, parent, detail = {}) {
   const statusId = status.id;
-  if (own(target.statuses, statusId) !== status) return false;
+  const slotKey = Object.keys(target.statuses ?? {}).find(key => target.statuses[key] === status);
+  if (slotKey == null) return false;
   const eventRef = newEvent(state, { actorId: actor?.id ?? null, targetId: target.id, statusId,
     reason, removeReason: reason, removedStatus: status });
-  delete target.statuses[statusId];
+  delete target.statuses[slotKey];
   deleteOwnedPools(state, status);
   const text = reason === 'expired' ? `${target.name}的${status.name}结束` : `${target.name}失去${status.name}`;
   host.log(state, actor, reason === 'expired' ? 'expire' : 'cleanse', text,
@@ -352,7 +357,8 @@ export function continueRemoveStatus({ state, frame, host, context, options }) {
   const statusId = frame.statusKeys[frame.pc++];
   const status = own(target.statuses, statusId);
   if (!status || evaluateExpr(op.where, { ...context, status }) !== true) return;
-  const protectedStatus = status.durationType === 'persistent' || status.flags?.includes('undispellable');
+  const requestedStacks = op.stacks === undefined ? null : Math.max(1, Math.floor(Number(evaluateExpr(op.stacks, { ...context, status }))));
+  const protectedStatus = status.durationType === 'persistent' || status.flags?.includes('undispellable') || status.originClass === 'mechanism';
   if (protectedStatus && op.force !== true) return;
   const releaseOwnStatus = context.self?.id === target.id && (status.sourceId ?? target.id) === target.id;
   let authorityContestDetail;
@@ -369,6 +375,11 @@ export function continueRemoveStatus({ state, frame, host, context, options }) {
     host.log(state, context.self, 'authority', `${status.name}${authorityContestDetail.result > 0 ? '被强制移除' : '抵抗了强制移除'}${authorityProse(authorityContestDetail)}`, { targetId: target.id, contest: authorityContestDetail });
     if (authorityContestDetail.result <= 0) return;
   }
+  if (requestedStacks != null && status.category !== 'shield' && Number(status.stacks) > requestedStacks) {
+    status.stacks -= requestedStacks;
+    host.log(state, context.self, 'status_patch', `${target.name}的${status.name}减少${requestedStacks}层`, { targetId: target.id, statusId: status.id, stacksRemoved: requestedStacks });
+    return;
+  }
   if (removeStatus(state, target, status, op.reason ?? 'dispelled', context.self, host, frame,
-    authorityContestDetail ? { contest: authorityContestDetail } : {})) frame.removed = (frame.removed ?? 0) + 1;
+    authorityContestDetail ? { contest: authorityContestDetail, ...(requestedStacks == null ? {} : { stacksRemoved: Number(status.stacks) }) } : requestedStacks == null ? {} : { stacksRemoved: Number(status.stacks) })) frame.removed = (frame.removed ?? 0) + 1;
 }

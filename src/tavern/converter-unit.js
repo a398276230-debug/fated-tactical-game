@@ -14,7 +14,7 @@ import { createBattleGrid } from './terrain.js';
 import { parseBattleTime } from '../core/battle_time.js';
 import { parseAreaTags, tagEntries } from './area-tags.js';
 import { asObject, attrNames, bound, charSources, clone, collectMvu, defaultCoverHp, describe, deterministicId, dynamicTag, emptyEntry, extractUnitPoolEntries, findValue, hash, integer, narrativeEntries, number, object, own, parseBattleInit, parseCharInfo, protagonistAliases, qualityOf, rawTagValues, resolveParticipant, resolveSummonSource, resource, resourceValue, RESOURCE_ALIASES, RESOURCE_MAX_ALIASES, safeResource, samePath, sourceId, sourceName, staticProjection, statAliases, statsOf, statusId, statusTurns, text, tierNumber, unitPoolKeyFromLabel, warningSink, WARNING_SCOPES } from './converter-parse.js';
-import { activeRule, ammoCounter, appendRules, areaFields, attachAmmoPool, convertNarrative, damageTags, elementTags, finalizeEquipment, geometryFields, instructions, isAreaDamage, mapEffects, normalizeDice, normalizeEquipment, readCombatTags, readMods, readPools, readRules, resolveDamageType, skillCosts } from './converter-effects.js';
+import { activeRule, ammoCounter, appendRules, areaFields, attachAmmoPool, convertNarrative, damageTags, elementTags, finalizeEquipment, geometryFields, hitsFromTags, instructions, isAreaDamage, mapEffects, normalizeDice, normalizeEquipment, readCombatTags, readMods, readPools, readRules, resolveDamageType, skillCosts } from './converter-effects.js';
 
 /*
  * The tavern boundary is intentionally boring and deterministic.  It accepts
@@ -163,6 +163,15 @@ function sourceResourcePath(record, key) {
   const current = ['current', '当前', 'now', 'value'].find(name => own(owner, name));
   return current ? [...ownerPath, current] : ownerPath;
 }
+const ASCENSION_TIERS = new Set(['faint_element', 'full_element', 'faint_authority', 'full_authority', 'faint_law', 'full_law', 'divine_seat', 'divine_kingdom']);
+function ascensionTierFor(group, name, entry = {}) {
+  if (ASCENSION_TIERS.has(entry.ascensionTier)) return entry.ascensionTier;
+  const strength = text(name).match(/^(微弱|完整)/u)?.[1];
+  if (group === '要素' && strength) return `${strength === '微弱' ? 'faint' : 'full'}_element`;
+  if (group === '权能' && strength) return `${strength === '微弱' ? 'faint' : 'full'}_authority`;
+  if (group === '法则' && strength) return `${strength === '微弱' ? 'faint' : 'full'}_law`;
+  return undefined;
+}
 function sourceSkills(record) {
   const value = record.skills ?? record.abilities ?? record.技能 ?? [];
   const list = Array.isArray(value) ? [...value] : Object.entries(asObject(value)).map(([name, v]) => ({ ...asObject(v), name: v?.name ?? v?.名称 ?? name }));
@@ -180,7 +189,10 @@ function sourceSkills(record) {
     for (const [name, entry] of Object.entries(asObject(ladder[group]))) {
       const effects = object(entry) ? Object.fromEntries(Object.entries(entry).filter(([key]) => !['描述','名称','品质'].includes(key))) : entry;
       if (!narrativeEntries(effects).length) continue;
-      list.push({ id: `ascension:${group}:${name}`, name, 描述: entry?.描述, effects, passive: !Object.keys(asObject(effects)).some(label => label.startsWith('主动')) });
+      const ascensionTier = ascensionTierFor(group, name, entry);
+      list.push({ id: `ascension:${group}:${name}`, name, 描述: entry?.描述, effects,
+        ...(ascensionTier ? { ascensionTier } : {}),
+        passive: !Object.keys(asObject(effects)).some(label => label.startsWith('主动')) });
     }
   }
   return list.map((v, i) => [v, i]);
@@ -378,10 +390,18 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
     const notes = sink('effect', `/skills/${sid}`);
     const area = areaFields(r, notes, skillName);
     const costs = skillCosts(r.cost ?? r.消耗);
+    const hitTag = hitsFromTags(r, notes, skillName);
+    const explicitHits = own(r, 'hits') ? r.hits : own(r, '命中次数') ? r.命中次数 : null;
+    const explicitHitsNumber = number(explicitHits, NaN);
+    const explicitHitsValid = Number.isInteger(explicitHitsNumber) && explicitHitsNumber >= 1 && explicitHitsNumber <= 20
+      || typeof explicitHits === 'string' && validExpr(explicitHits);
+    const hits = explicitHits == null ? hitTag : explicitHitsValid ? explicitHits : null;
+    if (explicitHits != null && hits == null) notes.push(`「${skillName}」的 hits 必须是 1 至 20 的整数或合法数值表达式，已忽略`);
     const mode = text(r.模式 ?? r.mode ?? r.类型 ?? r.type).toLowerCase();
     const passive = r.passive === true || mode === 'passive' || mode.includes('被动') && !mode.includes('主动');
+    const ascensionTier = ASCENSION_TIERS.has(r.ascensionTier) ? r.ascensionTier : null;
     const parsed = readCombatTags(r, passive ? 'passive' : 'active', skillName, notes, { customElements });
-    const tag = (typeof r.伤害 === 'string' ? r.伤害 : null) ?? parsed.entries.map(label => label.match(/^伤害\s*[:：]\s*(.+)$/)?.[1]?.trim()).find(Boolean) ?? parsed.damageType ?? parsed.powerType;
+    const tag = (typeof r.伤害 === 'string' ? r.伤害 : null) ?? parsed.entries.map(label => label.replace(/^[\[【]\s*|\s*[\]】]$/gu, '').match(/^伤害\s*[:：]\s*(.+)$/)?.[1]?.trim()).find(Boolean) ?? parsed.damageType ?? parsed.powerType;
     const rawEffects = r.effects ?? r.效果;
     // Old cards sometimes put the power declaration in the description rather than tags.
     const descriptionPower = text(r.description ?? r.描述).match(/(?:^|[\s，。；【\[])威力\s*[:：]\s*(\d+)(?=$|[\s，。；：、】\]]|物理|能量|精神|真实)/u)?.[1];
@@ -402,9 +422,9 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
       onNarrativeWarning: (message, metadata) => narrativeNotes.push({ message, metadata }) }), notes);
     const singleTaggedType = resolveDamageType(tag, customElements);
     const hasActiveDamage = rules.some(rule => rule.enabled !== false && rule.hook === 'active' && [...instructions(rule.program)].some(op => op.op === 'damage'));
-    if (!passive && !r.damage && !r.heal && !hasActiveDamage && tag) {
+    if (!passive && !r.damage && !r.heal && tag) {
       const packets = hasPower ? damageTags(tag, power, customElements) : [];
-      if (!singleTaggedType && packets.length && area.target !== 'cell') {
+      if (!singleTaggedType && packets.length && area.target !== 'cell' && !hasActiveDamage) {
         const program = areaDamage ? [{ op: 'for_each', select: { from: 'action_targets' }, body: packets }] : packets;
         appendRules(rules, [activeRule(`${prefix}-damage`, program)], notes);
       } else if (!singleTaggedType || !hasPower) {
@@ -435,11 +455,13 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
     skillInfo[sid] = { description:text(r.description ?? r.描述), damageType, hp:costs.hp };
     skills[sid] = {
       name: skillName,
-      ...(qualityOf(r) ? { quality: qualityOf(r) } : {}), ...(tags.length ? { tags } : {}), rawRange: area.range ?? 1, ...(passive ? { passive: true } : r.passive === false ? { passive: false } : {}), ap: passive ? 0 : bound(r.ap ?? costs.ap, 0, 2), slot: passive || (r.slot ?? costs.slot) === 'action' ? 'action' : 'attack',
+      ...(qualityOf(r) ? { quality: qualityOf(r) } : {}), ...(tags.length ? { tags } : {}), rawRange: area.range ?? 1, ...(passive ? { passive: true } : r.passive === false ? { passive: false } : {}),
+      ap: passive ? 0 : bound(r.ap ?? (ascensionTier && (ascensionTier.endsWith('_authority') || ascensionTier.endsWith('_law')) && r.cost == null && r.消耗 == null && !/消耗\s*[:：]?/u.test(text(rawEffects)) ? 2 : costs.ap), 0, 2), slot: passive || (r.slot ?? costs.slot) === 'action' ? 'action' : 'attack',
       range: bound(area.range, 0, 64, 1), shape: area.shape ?? 'single',
       target: area.target ?? (areaDamage && object(r.damage) ? 'any' : 'enemy'), ...geometryFields(area),
       ...(text(r.school) ? { school: text(r.school).slice(0, 100) } : {}),
       ...(generatedMainDamage ? { damage: generatedMainDamage } : {}),
+      ...(hits != null ? { hits } : {}),
       rules, mods: parsed.mods, pools: readPools(r.pools, notes),
     };
     if (damageType) skills[sid].damageType = damageType;
@@ -457,8 +479,18 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
         Object.assign(skills[sid], { save, saveDC });
       } else notes.push(`「${skillName}」豁免待标准化：${describe({ save: r.save, saveDC: r.saveDC })}。规则效果请用 check 声明通过与失败分支`, { userSummary: `技能「${skillName}」：待确认抵抗检定的属性和难度` });
     }
-    if (object(r.resourceCost)) skills[sid].resourceCost = clone(r.resourceCost);
-    if (costs.hp != null) skills[sid].resourceCost = { hp:bound(costs.hp, 0, 25000), ...skills[sid].resourceCost };
+    const declaredCostText = `${text(r.cost ?? r.消耗)} ${narrativeEntries(rawEffects).map(([, value]) => text(value)).join(' ')}`;
+    const hasResourceDeclaration = object(r.resourceCost) || /(?:消耗\s*[:：]?\s*[^，。；\]】]+)|(?:HP|MP|SP|生命值?|法力值?|体力值?)\s*[:：]?\s*\d+|(?:无消耗|none|0)\b/iu.test(declaredCostText);
+    const ascensionDefault = !hasResourceDeclaration && ascensionTier
+      ? ascensionTier.endsWith('_authority') ? { mpMaxPercent: .25, spMaxPercent: .25 }
+        : ascensionTier.endsWith('_law') ? { mpMaxPercent: .5, spMaxPercent: .5 } : {}
+      : {};
+    if (object(r.resourceCost) || Object.keys(ascensionDefault).length || costs.hp != null) {
+      skills[sid].resourceCost = { ...ascensionDefault, ...(object(r.resourceCost) ? clone(r.resourceCost) : {}), ...(costs.hp != null ? { hp: bound(costs.hp, 0, 25000) } : {}) };
+    }
+    if (ascensionTier) skills[sid].ascensionTier = ascensionTier;
+    if (ascensionTier?.endsWith('_law') && !own(r, 'usesPerBattle')) skills[sid].usesPerBattle = 1;
+    if (own(r, 'usesPerBattle')) skills[sid].usesPerBattle = bound(r.usesPerBattle, 1, 100);
     for (const key of ['damage', 'heal']) if (!passive && object(r[key])) skills[sid][key] = normalizeDice(r[key], customElements, key === 'damage' ? damageType : undefined);
     return sid;
   });

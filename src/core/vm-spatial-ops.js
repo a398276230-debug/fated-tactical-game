@@ -4,7 +4,7 @@ import { applyMediumEntry, mediaCells, mediumRank, mediumZone, physicsEnabled, p
 import { elementTraits } from './elements.js';
 import { resolveSpatialImpulse } from './element-impulse.js';
 export { removeZone } from './element-media.js';
-import { MAX_CELL_CAPACITY, unitCellCost, canOccupy, cellAt, canDisplaceStep, canStep, coverAt, distance3D, elevation, facingToward, findPath, isGround, unitAt, unitsAt, displacementDrop, displacementBlocker } from './spatial.js';
+import { MAX_CELL_CAPACITY, unitCellCost, canOccupy, cellAt, canDisplaceStep, canStep, coverAt, distance3D, elevation, facingToward, findPath, movementOptions, isGround, unitAt, unitsAt, displacementDrop, displacementBlocker } from './spatial.js';
 import { spawnPanel, spawnBudgetIssue } from './spawn-unit.js';
 import { sizeMultiplier } from './prebattle_resources.js';
 import { newEvent, pushFrame, scheduleHooks } from './tactical-vm.js';
@@ -94,8 +94,8 @@ function inherit(frame) {
 }
 
 function logMove(state, host, unit, mode, from, path, collision) {
-  const types = { teleport: 'teleport', step: 'move', push: 'knockback', pull: 'knockback', altitude: 'altitude' };
-  const verbs = { teleport: '瞬移', step: '移动', push: '被推离', pull: '被拉近', altitude: '改变高度' };
+  const types = { teleport: 'teleport', step: 'move', approach: 'move', push: 'knockback', pull: 'knockback', altitude: 'altitude' };
+  const verbs = { teleport: '瞬移', step: '移动', approach: '逼近', push: '被推离', pull: '被拉近', altitude: '改变高度' };
   const to = at(state, unit);
   const destination = `(${to.x}, ${to.y}, z=${to.z})`;
   const text = `${unit.name}${verbs[mode]}至 ${destination}${collision ? '，遇到阻挡' : ''}`;
@@ -179,13 +179,20 @@ function continueMove({ state, frame, host, context }) {
     const altitude = op.land ? 0 : clamp((unit.altitude ?? 0) + Math.trunc(delta), 0, 12);
     if (altitude === (unit.altitude ?? 0) || altitude > (unit.altitude ?? 0) && aggregateModifiers(state, unit.id).locks.fly) return;
     unit.altitude = altitude;
-  } else if (op.mode === 'step') {
+  } else if (op.mode === 'step' || op.mode === 'approach') {
     let steps = resumed?.steps;
     if (!steps) {
       const to = resolvePoint(op.to, scope);
       const distance = moveDistance(state, frame, scope, op);
       if (!point(to) || !Number.isFinite(distance)) return;
-      steps = findPath(state, unit, to, Math.floor(distance));
+      if (op.mode === 'step') steps = findPath(state, unit, to, Math.floor(distance));
+      else {
+        const startDistance = distance3D(state, unit, to);
+        const candidates = movementOptions(state, unit, Math.floor(distance)).filter(cell => distance3D(state, cell, to) < startDistance
+          && canOccupy(state, cell.x, cell.y, unit));
+        candidates.sort((a, b) => distance3D(state, a, to) - distance3D(state, b, to) || a.cost - b.cost || a.y - b.y || a.x - b.x);
+        steps = candidates[0]?.path ?? [];
+      }
     }
     if (!steps?.length) return;
     for (let i = path.length; i < steps.length; i++) {

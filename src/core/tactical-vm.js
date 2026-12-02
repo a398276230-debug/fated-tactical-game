@@ -61,7 +61,9 @@ export function startVM(state, spec) {
 function childFrame(state, frame, patch) {
   return pushFrame(state, { kind: frame.kind, ownerId: frame.ownerId, sourceId: frame.sourceId, ruleId: frame.ruleId,
     eventRef: frame.eventRef, carrier: frame.carrier ?? null, attribution: frame.attribution ?? null, scope: frame.scope ?? null, hook: frame.hook ?? null, localsRef: frame.localsRef ?? frame.frameId,
-    ...(frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId }), ...patch });
+    ...(frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId }),
+    ...(frame.rootActionActorId && { rootActionActorId: frame.rootActionActorId }),
+    ...(frame.reactiveChain && { reactiveChain: true }), ...(frame.reactivePerform && { reactivePerform: true }), ...patch });
 }
 
 function registers(state, frame) {
@@ -80,7 +82,7 @@ function contextFor(state, frame, host) {
   const carrier = resolveEntity(state, frame.carrier);
   const itemTemplate = frame.carrier?.type === 'item' ? own(state.equipment, carrier?.templateId) : undefined;
   return {
-    state, self, source, target, attacker, candidate: bound, vars, event: { ...event, actor: attacker, source, target },
+    state, self, source, target, attacker, candidate: bound, vars, event: { ...event, ...(frame.reactive ? { reactive: true } : {}), actor: attacker, source, target },
     resolveEntity: (value, kind) => {
       const entity = typeof value === 'string' ? own(state.units, value) ?? own(state.zones, value) ?? own(state.items, value)
         : value?.type && (value.type === 'literal' ? Object.hasOwn(value, 'value') : Object.hasOwn(value, 'id'))
@@ -118,6 +120,7 @@ export function newEvent(state, initial) {
 
 export function scheduleHooks(state, parent, hook, eventRef, host) {
   const event = own(state.vm.events, eventRef);
+  const rootActionActorId = parent.rootActionActorId ?? event?.rootActionActorId ?? event?.actorId ?? parent.sourceId ?? null;
   host.expireMatchingStatuses?.(state, hook, event);
   const entries = host.rules?.(state, hook, event) ?? [];
   const ordered = entries.filter(({ rule }) => rule.enabled !== false).sort((a, b) =>
@@ -125,6 +128,9 @@ export function scheduleHooks(state, parent, hook, eventRef, host) {
   // Evaluate filters when the rule is reached so they can observe earlier event mutations.
   for (const entry of ordered.reverse()) pushFrame(state, { kind: 'hook', hook, eventRef, ownerId: entry.ownerId,
     sourceId: entry.sourceId ?? parent.sourceId, ruleId: entry.rule.id, carrier: entry.carrier ?? null,
+    rootActionActorId,
+    reactiveChain: Boolean(parent.reactiveChain || event?.reactive || event?.shared || (['before_commit','after_damage','after_hit','after_check'].includes(hook) && entry.ownerId !== rootActionActorId)),
+    reactive: Boolean(event?.reactive || (['before_commit','after_damage','after_hit','after_check'].includes(hook) && entry.ownerId !== rootActionActorId)),
     ...(parent.data && { data: parent.data }),
     ...(entry.sourceSkillId && { sourceSkillId: entry.sourceSkillId }),
     rule: entry.rule, useKey: entry.useKey ?? `${entry.ownerId}:${entry.rule.dedupeKey ?? entry.rule.id}`, program: entry.rule.program });
