@@ -1,4 +1,8 @@
 import { normalizationPath } from './normalization-batches.js';
+import { validateState } from '../api/validation.js';
+import { syncEquipmentEffects } from '../core/combat.js';
+import { reconcileLiveBattlePatch } from './live-battle-patch.js';
+import { chatEntryRoot, encodePointer, isPoolScalar, openingEligibility, partitionChatPatch, patchUnitOperations } from './chat-patch-partition.js';
 import { auditQualityBudget } from '../core/quality-gates.js';
 import { normalizationTransactions } from './normalization-replay.js';
 import { parseAIResponse } from './overlay-ai.js';
@@ -166,7 +170,104 @@ function applyPatch(target, patch, strict = false) {
   return result;
 }
 
-const chatTables = ['units', 'skills', 'equipment', 'items', 'statusTemplates', 'summonTemplates', 'customElements', 'covers', 'interactives', 'zones'];
+const chatTables = ['units', 'skills', 'equipment', 'items', 'statusTemplates', 'summonTemplates', 'customElements', 'covers', 'interactives', 'zones', 'pools'];
+
+export function normalizeChatOperations(state, payload) {
+  const groups = new Map(), rejected = [];
+  let index = 0;
+  const invalid = (i, item, path, reason) => rejected.push({ key: `invalid:${i}`, indexes: [i], ops: [clone(item)], path, reason });
+  const admit = (operation, i = index++) => {
+    const path = operation?.path ?? '';
+    const keys = normalizePath(path);
+    const [table, , field] = keys;
+    const init = path === '/customElements' && operation?.op === 'add' && !own(state, 'customElements')
+      && isObject(operation.value) && !Object.keys(operation.value).length;
+    const safeTree = value => !value || typeof value !== 'object' || Object.keys(value).every(key => safeProperty(key) && safeTree(value[key]));
+    const scalarPool = table !== 'pools' || keys.length === 3 && isPoolScalar(field);
+    if (!operation || !['add', 'replace', 'remove'].includes(operation.op) || operation.op !== 'remove' && !own(operation, 'value')
+      || !keys.every(key => key && safeProperty(key)) || /~(?![01])/u.test(path) || !chatTables.includes(table)
+      || !(keys.length >= 2 || init) || !scalarPool || !safeTree(operation.value)) {
+      invalid(i, operation, path, '非法或未授权的补丁操作'); return;
+    }
+    const key = init ? '/customElements' : chatEntryRoot(path, state);
+    if (!groups.has(key)) groups.set(key, { key, indexes: [], ops: [] });
+    groups.get(key).indexes.push(i);
+    groups.get(key).ops.push(clone(operation));
+  };
+  const semanticLeaves = (keys, base, extra) => {
+    if (isObject(base) && isObject(extra)) {
+      for (const [key, next] of Object.entries(extra)) semanticLeaves([...keys, key], own(base, key) ? base[key] : undefined, next);
+    } else admit({ op: base === undefined ? 'add' : 'replace', path: encodePointer(keys), value: extra });
+  };
+  const tableEntries = (table, entries) => {
+    if (!Array.isArray(entries) && !isObject(entries)) { invalid(index++, entries, `/${table}`, '表编辑必须为记录或带 ID 的数组'); return; }
+    const idCounts = new Map();
+    if (Array.isArray(entries)) for (const row of entries) if (row?.id) idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
+    const rows = Array.isArray(entries) ? entries.map(row => [row?.id, row]) : Object.entries(entries);
+    for (const [id, record] of rows) {
+      if (typeof id !== 'string' || !id || !safeProperty(id) || (idCounts.get(id) ?? 0) > 1) {
+        invalid(index++, record, `/${table}`, '实体 ID 缺失或重复'); continue;
+      }
+      const value = Array.isArray(entries) ? patchValue([record], table)[id] : record;
+      semanticLeaves([table, id], own(state[table], id) ? state[table][id] : undefined, value);
+    }
+  };
+  const envelope = value => {
+    if (Array.isArray(value)) { value.forEach(op => admit(op)); return; }
+    if (value?.op) { admit(value); return; }
+    if (!isObject(value)) { invalid(index++, value, '', '未识别的聊天补丁'); return; }
+    let recognized = false;
+    for (const [key, member] of Object.entries(value)) {
+      if (chatTables.includes(key)) { recognized = true; tableEntries(key, member); }
+      else if (['patch', 'patches', 'jsonPatch', 'battle_patch'].includes(key)) { recognized = true; envelope(member); }
+      else if (key === 'unit_patch') {
+        recognized = true;
+        if (Array.isArray(member)) envelope(member);
+        else {
+          const id = member?.unitId ?? member?.id;
+          if (!own(state.units, id) || !isObject(member.patch)) invalid(index++, member, '/units', '单位补丁目标无效');
+          else semanticLeaves(['units', id], state.units[id], member.patch);
+        }
+      }
+    }
+    if (!recognized) {
+      try { chatPatch(state, value).forEach(op => admit(op)); }
+      catch (error) { invalid(index++, value, '', error.message); }
+    }
+  };
+  envelope(payload);
+  return { units: [...groups.values()], rejected };
+}
+
+export function trialChatPatch(base, operations, validate = validateState) {
+  const draft = applyPatch(base, operations, true);
+  const next = reconcileLiveBattlePatch(base, draft, operations);
+  syncEquipmentEffects(next);
+  validate(next);
+  return next;
+}
+
+export function prepareChatPatch(current, opening, payload, validate = validateState) {
+  const trial = (base, ops) => trialChatPatch(base, ops, validate);
+  const parsed = normalizeChatOperations(current, payload);
+  const live = partitionChatPatch(current, parsed.units, trial);
+  const eligibilities = new Map(live.accepted.map(unit => [unit.key, openingEligibility(unit, current)]));
+  const permanent = partitionChatPatch(opening, live.accepted.filter(unit => !eligibilities.get(unit.key)), trial);
+  const keys = new Set(permanent.accepted.map(unit => unit.key));
+  return {
+    live: live.state, opening: permanent.state,
+    openingPatch: patchUnitOperations(opening, permanent.accepted),
+    liveOnlyPatch: patchUnitOperations(current, live.accepted.filter(unit => !keys.has(unit.key))),
+    report: {
+      acceptedLive: live.accepted.map(({ key, indexes, ops }) => ({ key, indexes, paths: ops.map(op => op.path) })),
+      acceptedOpening: [...keys],
+      liveOnly: live.accepted.filter(unit => !keys.has(unit.key)).map(({ key }) => ({ key,
+        reason: eligibilities.get(key) ?? permanent.rejected.find(row => row.key === key)?.reason ?? '开场依赖无法应用' })),
+      rejected: [...parsed.rejected, ...live.rejected].sort((a, b) => a.indexes[0] - b.indexes[0]),
+      undone: false,
+    },
+  };
+}
 export function chatPatch(state, payload) {
   const unrecognized = () => new Error('无法识别该 JSON 的目标路径，请让 AI 输出 {"patch":[{"op":"replace","path":"/...","value":...}]} 格式');
   const semantic = payload?.battle_patch ?? payload;

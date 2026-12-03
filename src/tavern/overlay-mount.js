@@ -23,7 +23,7 @@ import { mountAiPage } from './ai-page.js';
 import { chatUndoChanges, chatInversePatch } from './ai-patch-undo.js';
 import { acceptNormalizationResponse, rejectedWarning, repairWarnings, runNormalizationRepair } from './normalization-commit.js';
 import { buildAIRequest, extractJsonBlocks, messageMeta, parseAIResponse, preferredJson, requestAI, requestTavernAI, safeKey } from './overlay-ai.js';
-import { applyPatch, chatPatch, fingerprintAt, formatRejectedItem, parseJSONPatch } from './overlay-patch.js';
+import { applyPatch, fingerprintAt, formatRejectedItem, parseJSONPatch, prepareChatPatch, trialChatPatch } from './overlay-patch.js';
 import { LARGE_CONFIG_KEYS, TAVERN_VERSION, battleEntryIndex, chatId, configFor, isQuotaExceededError, putConfig, separateConfigKey, sourceBundle, tavernIdentity, tavernMessages } from './overlay-sources.js';
 import { style, isAutoAdjustedDiagnostic, normalizeDiagnosticsBuckets } from './overlay-diagnostics-view.js';
 import { computeStorageDiagnostics, loadCustomElements, mergeCustomElements, pruneBattleScopedMap, pruneBattleStorageExcept as pruneStoredBattles,
@@ -276,10 +276,11 @@ export function mountTavernOverlay(options = {}) {
   const on = (node, event, fn, opts = {}) => { if (!node) return; const options2 = controller ? { ...opts, signal: controller.signal } : opts; node.addEventListener(event, fn, options2); if (!controller) listeners.push(() => node.removeEventListener(event, fn, opts)); };
   const root = el(doc, 'div', { 'data-fated-tavern-overlay': '', 'data-dlc-theme': initialTheme });
   const baselineCache = { key: null, state: null };
-function hydrateBaseline(input, { seed } = {}) {
+function hydrateBaseline(input, { seed, prepareOpening } = {}) {
   const custom = getGlobal(document?.defaultView ?? globalThis, 'FatedTactical')?.hydrateBattleState;
   const customElements = loadCustomElements(storage);
   const hydratedInput = { ...input, customElements };
+  if (prepareOpening) return hydrateBattleState(hydratedInput, { seed, throwOnValidation: true, prepareOpening }).state;
   if (custom) return custom(hydratedInput, { seed, throwOnValidation: true }).state;
   const key = JSON.stringify([hydratedInput, seed ?? null]);
   if (baselineCache.key === key && baselineCache.state) return structuredClone(baselineCache.state);
@@ -1708,15 +1709,21 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const target = pages.sandbox.querySelector('[data-sandbox-mount]');
     if (target) target.dataset.tavernMode = 'true';
     const rebuild = ({ seed }) => {
-      const opening = hydrateBaseline(battleInput, { seed });
       const ownBatches = batches(battleInstanceId);
-      const { state: normalized, kept } = replayNormalization(opening, ownBatches, battleCharacters, battleRawWarnings, {
-        apply: applyNormalization, validate: () => {}, fingerprint: fingerprintAt,
+      let kept = [];
+      const next = buildChatOpening(battleInput, seed, chatOpeningPatches(battleInstanceId), state => {
+        const result = replayNormalization(state, ownBatches, battleCharacters, battleRawWarnings, {
+          apply: applyOpeningNormalization, validate: () => {}, fingerprint: fingerprintAt,
+        });
+        kept = result.kept;
+        return result.state;
       });
       if (kept.length !== ownBatches.length) {
         persistSettings({ normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [battleInstanceId]: kept }, battleInstanceId) });
       }
-      const next = restoreChatOpening(normalized, battleInstanceId);
+      if (chatLivePatches(battleInstanceId).length && !writeWithEvictionRetry(battleStorageKey(battleInstanceId, 'chat-live-patches'), [])) {
+        throw new Error('无法清理本局聊天调整，未重开');
+      }
       updateChatInstances(next, liveState());
       return next;
     };
@@ -1889,29 +1896,44 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const stored = readBattleStorage(key, 'chat-opening-patches');
     return Array.isArray(stored) ? stored : [];
   }
+  function applyOpeningNormalization(state, patch) {
+    if (!patch?.length) return state;
+    const next = applyPatch(state, patch, true);
+    syncEquipmentEffects(next);
+    (options.validateState || defaultValidateState)(next);
+    return next;
+  }
+  function chatLivePatches(key) {
+    const stored = readBattleStorage(key, 'chat-live-patches');
+    return Array.isArray(stored) ? stored : [];
+  }
   function replayChatPatches(state, entries, onConflict) {
-    let applied = false;
     for (const { patch } of entries) {
       try {
-        const next = applyPatch(state, patch, Array.isArray(patch));
-        syncEquipmentEffects(next);
-        refreshOutcome(next);
-        (options.validateState || defaultValidateState)(next);
-        state = next;
-        applied = true;
+        if (Array.isArray(patch)) state = trialChatPatch(state, patch, options.validateState || defaultValidateState);
+        else {
+          // The user's existing stored semantic records remain readable.
+          const next = applyPatch(state, patch);
+          syncEquipmentEffects(next);
+          (options.validateState || defaultValidateState)(next);
+          state = next;
+        }
       } catch (error) {
         if (!onConflict) throw error;
         onConflict(error);
       }
     }
-    if (applied) refreshOpeningInitiative(state);
     return state;
   }
-  function restoreChatOpening(state, key) {
-    const conflicts = [];
-    const next = replayChatPatches(state, chatOpeningPatches(key), error => conflicts.push(error.message));
-    if (conflicts.length) notify('部分辅助 AI 补丁未能重放', '', null, false, { tone: 'warning', unresolved: conflicts });
-    return replayOpeningBattle(next);
+  function buildChatOpening(input, seed, entries, normalize, { onConflict, inspect } = {}) {
+    return hydrateBaseline(input, { seed, prepareOpening: raw => {
+      const state = replayChatPatches(normalize(raw), entries, onConflict);
+      return inspect ? inspect(state) ?? state : state;
+    } });
+  }
+  function chatOpeningSeed(key) {
+    const saved = storage?.getItem(battleStorageKey(key, 'fated-tactical/battle-v1/seed'));
+    return saved != null && /^\d+$/u.test(saved) ? Number(saved) : sources.seed;
   }
   async function scan({ rehydrate = false, refreshSource = false } = {}) {
     const epoch = ++scanEpoch;
@@ -1987,8 +2009,12 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const remaining = remainingDiagnostics(rawWarnings, stored, fresh, kept);
       toast.hidden = true;
       currentState = nextState ? applyNormalization(nextState, kept.flatMap(batch => batch.patch)) : null;
-      if (currentState && (resetDeleted || rehydrate || !savedBattle)) currentState = restoreChatOpening(currentState, key);
-      if (currentState && hydrated?.sourceMap) currentState = calibrateOpeningPools(currentState, hydrated.sourceMap);
+      if (currentState && (resetDeleted || rehydrate || !savedBattle)) {
+        const conflicts = [];
+        currentState = buildChatOpening(sources.input, chatOpeningSeed(key), chatOpeningPatches(key),
+          raw => applyOpeningNormalization(raw, kept.flatMap(batch => batch.patch)), { onConflict: error => conflicts.push(error.message) });
+        if (conflicts.length) notify('部分辅助 AI 补丁未能重放', '', null, false, { tone: 'warning', unresolved: conflicts });
+      } else if (currentState && hydrated?.sourceMap) currentState = calibrateOpeningPools(currentState, hydrated.sourceMap);
       // Identical raw text can produce different skill mechanics after a converter fix.
       // Compare effective opening templates, not the board after turns have been played.
       const restoreSaved = !resetDeleted && (snapshot?.started === true || battleHasProgress(snapshot)) && (!rehydrate || (unchangedOpening && !invalid &&
@@ -2264,59 +2290,83 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const current = liveState();
       if (!activeBattleKey || !current || typeof gameMount?.loadState !== 'function') throw new Error('当前没有已加载的沙盘战局，请先扫描或进入战局');
       if (undo && message.undoReceipt.battleKey !== activeBattleKey) throw new Error('请返回应用补丁时的战局');
-      const patch = undo ? chatInversePatch(current, message.undoReceipt.changes) : chatPatch(current, payload);
-      const next = applyPatch(current, patch, Array.isArray(patch));
-      if (!undo) {
-        syncEquipmentEffects(next);
-        refreshOutcome(next);
-        if (!chatUndoChanges(current, next).length) throw new Error('此补丁没有改变当前战局');
-      }
-      (options.validateState || defaultValidateState)(next);
-      const key = activeBattleKey;
-      const entries = chatOpeningPatches(key);
-      let nextEntries = entries;
-      let openingId = null;
-      let openingError;
-      const validateOpening = records => {
-        const savedSeed = storage?.getItem(battleStorageKey(key, 'fated-tactical/battle-v1/seed'));
-        const seed = savedSeed != null && /^\d+$/.test(savedSeed) ? Number(savedSeed) : sources.seed;
-        const source = hydrateBaseline(sources.input, { seed });
-        return replayChatPatches(applyNormalization(source, operations(key)), records);
-      };
-      if (undo && message.undoReceipt.openingId) {
-        nextEntries = entries.filter(entry => entry.id !== message.undoReceipt.openingId);
-        // Later patches may depend on a template or unit added by this one.
-        validateOpening(nextEntries);
-      } else if (!undo) {
-        try {
-          openingId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-          nextEntries = [...entries, { id: openingId, patch }];
-          validateOpening(nextEntries);
-        } catch (error) {
-          nextEntries = entries;
-          openingId = null;
-          openingError = error.message;
+      const key = activeBattleKey, validate = options.validateState || defaultValidateState;
+      const entries = chatOpeningPatches(key), liveEntries = chatLivePatches(key);
+      const seed = chatOpeningSeed(key);
+      const build = (records, inspect) => buildChatOpening(sources.input, seed, records,
+        raw => applyOpeningNormalization(raw, operations(key)), { inspect });
+      const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+      let nextEntries = entries, nextLiveEntries = liveEntries, openingId = null, liveId = null;
+      let next, report, permanentPatch = [];
+      if (undo) {
+        next = applyPatch(current, chatInversePatch(current, message.undoReceipt.changes), true);
+        validate(next);
+        if (message.undoReceipt.openingId) {
+          nextEntries = entries.filter(entry => entry.id !== message.undoReceipt.openingId);
+          if (nextEntries.length === entries.length) throw new Error('未找到此补丁的开场记录');
+          build(nextEntries);
+        }
+        if (message.chatLivePatchId) nextLiveEntries = liveEntries.filter(entry => entry.id !== message.chatLivePatchId);
+        report = message.patchReport && { ...message.patchReport, undone: true };
+      } else {
+        let opening;
+        build(entries, raw => { opening = structuredClone(raw); });
+        const proposal = prepareChatPatch(current, opening, payload, validate);
+        report = proposal.report;
+        if (!report.acceptedLive.length) {
+          aiSessions.update(sessionId, message, { patchReport: report, applyError: report.rejected[0]?.reason ?? '此补丁没有改变当前战局', applyNotice: null });
+          aiPage.feed(sessionId, message);
+          return;
+        }
+        next = proposal.live;
+        permanentPatch = proposal.openingPatch;
+        if (permanentPatch.length) {
+          openingId = makeId();
+          nextEntries = [...entries, { id: openingId, patch: permanentPatch }];
+        }
+        if (proposal.liveOnlyPatch.length) {
+          liveId = makeId();
+          nextLiveEntries = [...liveEntries, { id: liveId, patch: proposal.liveOnlyPatch }];
+        }
+        if (!current.tape?.length && !current.vm?.pendingAsk && permanentPatch.length) {
+          // Reapply this battle's prior ephemeral edits too. Refuse a template edit
+          // that would make an already accepted live adjustment disappear.
+          next = replayChatPatches(build(nextEntries), nextLiveEntries);
+          validate(next);
         }
       }
-      const storageKey = battleStorageKey(key, 'chat-opening-patches');
-      const persisted = nextEntries === entries || writeWithEvictionRetry(storageKey, nextEntries);
-      if (undo && !persisted) throw new Error('无法更新浏览器中的开场补丁，未撤销');
-      try { gameMount.loadState(next, { preserveStart: true }); }
-      catch (error) {
-        if (nextEntries !== entries && persisted && !writeWithEvictionRetry(storageKey, entries)) notifyStorageFailure();
-        throw error;
+      const written = [];
+      const rollback = () => {
+        for (const { storageKey, previous } of written.reverse()) if (!writeWithEvictionRetry(storageKey, previous)) notifyStorageFailure();
+        written.length = 0;
+      };
+      const write = (field, previous, value) => {
+        if (value === previous) return true;
+        const storageKey = battleStorageKey(key, field);
+        if (!writeWithEvictionRetry(storageKey, value)) return false;
+        written.push({ storageKey, previous });
+        return true;
+      };
+      const persisted = write('chat-opening-patches', entries, nextEntries) && write('chat-live-patches', liveEntries, nextLiveEntries);
+      if (!persisted) {
+        rollback();
+        if (undo) throw new Error('无法更新浏览器中的补丁记录，未撤销');
+        const existing = new Set(report.liveOnly.map(row => row.key));
+        for (const { key } of report.acceptedLive) if (!existing.has(key)) report.liveOnly.push({ key, reason: '浏览器存储失败' });
+        report.acceptedOpening = [];
+        openingId = null;
+        liveId = null;
       }
+      try { gameMount.loadState(next, { preserveStart: true }); }
+      catch (error) { rollback(); throw error; }
       currentState = liveState();
       if (!undo) persistCustomElements(currentState);
       updateChatInstances(currentState, current);
       renderInstances(); prepareMessages();
-      const undoReceipt = undo ? null : { battleKey: key, changes: chatUndoChanges(current, currentState), openingId };
-      const applyNotice = undo ? '✓ 已撤销' : openingError
-        ? `✓ 已应用至当前战局，重开时重置（${openingError}）`
-        : persisted
-          ? '✓ 已应用至当前战局，重开时保留'
-          : '✓ 已应用至当前战局，但浏览器存储失败，重载或重开后可能丢失';
-      aiSessions.update(sessionId, message, { undoReceipt, applyError: null, applyNotice });
+      const changes = chatUndoChanges(current, currentState);
+      const undoReceipt = undo || !changes.length ? null : { battleKey: key, changes, openingId };
+      const applyNotice = undo ? '✓ 已撤销' : `✓ 已应用 ${report.acceptedLive.length} 组，拒绝 ${report.rejected.length} 组，仅本局 ${report.liveOnly.length} 组`;
+      aiSessions.update(sessionId, message, { undoReceipt, chatLivePatchId: liveId, patchReport: report, applyError: null, applyNotice });
     } catch (error) {
       aiSessions.update(sessionId, message, { applyError: `${undo ? '撤销' : '应用'}失败：${error.message}` });
     }

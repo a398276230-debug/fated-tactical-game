@@ -454,6 +454,7 @@ function spawnUnits({ state, frame, host, context, op, select, push }, center) {
     unitPools: original?.unitPools || spec.unitPools ? { ...original?.unitPools, ...spec.unitPools } : undefined,
   }, actor.id, '', templateId, context, { allowUnitPools: true });
   if (spec.copyOf) fields.vars = { ...(original.vars ?? {}), ...fields.vars };
+  if (original?.creatureType != null) fields.creatureType = structuredClone(original.creatureType);
   Object.assign(fields, effectLifecycle(state, frame, context.event, requested, requested.templateId ? original : null));
   if (!canPlaceBoundEffect(state, fields)) return;
   const explicitAt = op.at !== undefined;
@@ -548,7 +549,9 @@ function continueSpawn({ state, frame, host, context }) {
     if (data.turnMode === 'independent') state.order.push(id);
     else host.initializeSummonTurn?.(state, unit);
     first ??= id;
-    host.log(state, actor, 'spawn', `${unit.name}登场`, { unitId: id, ...at(state, unit) });
+    const { name, team, x, y, altitude = 0, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses } = unit;
+    host.log(state, actor, 'spawn', `${name}登场`, { unitId: id, ...at(state, unit),
+      visualUnit: structuredClone({ id, name, team, x, y, altitude, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses }) });
   }
   publishOut(state, frame, data.out ?? undefined, first);
   state.vm.stack.pop();

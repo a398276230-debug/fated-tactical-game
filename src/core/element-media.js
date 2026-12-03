@@ -96,14 +96,18 @@ export function putMedium(state, host, zone, rank = mediumRank(zone)) {
   return incoming;
 }
 
+export function hasIceEntry(state, unit, to) {
+  return physicsEnabled(state) && !(unit.altitude > 0) && Object.values(state.zones ?? {})
+    .some(zone => isMedium(zone) && zone.medium === 'ice' && zoneContains(state, zone, { x: to.x, y: to.y }));
+}
+
 export function applyMediumEntry(state, host, frame, unit, to) {
   if (frame && Object.hasOwn(frame, 'mediumResult')) {
     const slipped = frame.mediumResult;
     delete frame.mediumResult;
     return slipped;
   }
-  if (!physicsEnabled(state) || unit.altitude > 0 || !Object.values(state.zones ?? {})
-    .some(zone => isMedium(zone) && zone.medium === 'ice' && zoneContains(state, zone, { x: to.x, y: to.y }))) return false;
+  if (!hasIceEntry(state, unit, to)) return false;
   // null suspends movement until the VM returns the actual status outcome.
   host.environmentalSave(state, null, unit, {
     statusId: 'prone', stat: 'agi', label: '冰面平衡', cell: { x: to.x, y: to.y }, resumeFrameId: frame?.frameId,

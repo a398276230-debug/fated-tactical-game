@@ -1,7 +1,7 @@
 import { evaluateExpr } from './formula.js';
 import { distance3D, hasLOS, unitAt } from './spatial.js';
 import { pointElevation, selectVM, selectorOwner, zoneContains } from './vm-select.js';
-import { carrierEffectiveTier, eventWeapon, skillCarrierVars, incomingDistanceOffset } from './vm-carriers.js';
+import { carrierEffectiveTier, eventOpponent, eventWeapon, skillCarrierVars, incomingDistanceOffset } from './vm-carriers.js';
 import { getPool } from './vm-pools.js';
 
 const maxSteps = 2000;
@@ -82,7 +82,7 @@ function contextFor(state, frame, host) {
   const carrier = resolveEntity(state, frame.carrier);
   const itemTemplate = frame.carrier?.type === 'item' ? own(state.equipment, carrier?.templateId) : undefined;
   return {
-    state, self, source, target, attacker, candidate: bound, vars, event: { ...event, ...(frame.reactive ? { reactive: true } : {}), actor: attacker, source, target },
+    state, self, source, target, attacker, opponent: eventOpponent(state, self, event, target), candidate: bound, vars, event: { ...event, ...(frame.reactive ? { reactive: true } : {}), actor: attacker, source, target },
     resolveEntity: (value, kind) => {
       const entity = typeof value === 'string' ? own(state.units, value) ?? own(state.zones, value) ?? own(state.items, value)
         : value?.type && (value.type === 'literal' ? Object.hasOwn(value, 'value') : Object.hasOwn(value, 'id'))

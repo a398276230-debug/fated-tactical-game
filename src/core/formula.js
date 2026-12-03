@@ -1,6 +1,7 @@
 // Expression identifiers and queries expose a bounded, read-only combat context.
 import { resolveEffectiveTier, scaleRatio } from './combat_protocol.js';
 import { ownDataValue } from './util.js';
+import { hasCreatureType } from './creature-types.js';
 import { facingArc, hasLOS } from './spatial.js';
 
 const variables = new Map();
@@ -8,7 +9,7 @@ const families = [];
 const queries = new Map();
 const register = (name, description, read) => variables.set(name, { description, read });
 const family = (name, pattern, description, read) => families.push({ name, pattern, description, read });
-const query = (name, args, signature, description, read) => queries.set(name, { args, signature, description, read });
+const query = (name, args, signature, description, read, acceptsMissing = false) => queries.set(name, { args, signature, description, read, acceptsMissing });
 const own = ownDataValue;
 const path = (record, ...keys) => keys.reduce(own, record);
 const scalar = value => Number.isFinite(value) || typeof value === 'boolean' || typeof value === 'string' ? value : null;
@@ -33,7 +34,7 @@ const vmUnitFields = {
   stance: '当前架势，无架势时为 null', fled: '是否已逃离战场', moraleState: '士气状态（steady/shaken/routed）',
   facing: '当前朝向 N/S/E/W', lastMoveDir: '最近一次水平位移主方向 N/S/E/W，无记录时为 null'
 };
-const unitScopes = { self: '效果主体', attacker: '事件攻击者', target: '当前目标', source: '效果来源', candidate: '当前筛选实体' };
+const unitScopes = { self: '效果主体', attacker: '事件攻击者', opponent: '事件对手', target: '当前目标', source: '效果来源', candidate: '当前筛选实体' };
 const entityScopes = new Set([...Object.keys(unitScopes), 'status', 'zone']);
 const tagScopes = new Set([...entityScopes, 'skill', 'item', 'event']);
 const statusFields = { id: '状态实例 ID', templateId: '状态模板 ID', category: '状态类别', originClass: '状态来源分类', tier: '状态层级', stacks: '状态层数', remainingTurns: '剩余回合',
@@ -264,6 +265,7 @@ function tagged(entity, tag) {
 const withId = read => ([entity, id], context) => typeof id === 'string' && safeKey(id) ? booleanQuery(read(context, entity, id)) : null;
 query('resource', ['unit', 'value'], 'resource(unit, poolId)', '读资源池当前余额，池 ID 可为字符串或 vars.<名称>', ([entity, id], context) =>
   typeof id === 'string' && safeKey(id) ? entityFamilies.resource[1](context, entity, id) : null);
+query('has_creature_type', ['unit', 'value'], "has_creature_type(opponent, '魔物')", '查询单位物种', ([unit, type]) => hasCreatureType(unit, type), true);
 query('has_status', ['unit', 'value'], "has_status(unit, 'statusId')", '查询单位是否持有状态', withId(statusPresent));
 query('has_tag', ['tagEntity', 'value'], "has_tag(entity, 'tag')", '查询单位、状态、区域、技能、装备或事件是否带有标签', withId((context, entity, tag) => callback(context, 'hasTag', entity, tag) ?? tagged(entity, tag)));
 query('in_zone', ['unit', 'value'], "in_zone(unit, 'tagOrTemplateId')", '查询单位是否在指定区域内', withId((context, entity, id) => callback(context, 'inZone', entity, id)));
@@ -384,7 +386,7 @@ function parse(text, dependencies) {
       if (name === 'min' || name === 'max') while (take(',')) args.push(expression());
       expect(')');
     }
-    return ['call', entry.read, args];
+    return ['call', entry.read, args, entry.acceptsMissing];
   }
 
   function readScope(scope, kind) {
@@ -471,8 +473,8 @@ function evaluate(tree, context) {
         const args = [];
         for (const arg of second) {
           const value = visit(arg, current);
-          if (unavailable(value)) return null;
-          args.push(value);
+          if (!third && unavailable(value)) return null;
+          args.push(value === explicitNull ? null : value);
         }
         return scalar(first(args, current, runtime));
       }

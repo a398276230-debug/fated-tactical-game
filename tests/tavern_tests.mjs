@@ -368,8 +368,8 @@ test('静态标签：MVU 面板与常驻修饰落盘，开场先攻、双向普�
   assert.deepEqual(sortedMods(passive.mods), [flatMod('dodge',10), flatMod('initiativeFlat',8)]);
   assert.equal(passive.initiativeBonus, undefined);
   assert.deepEqual([aimed.accuracy, aimed.initiativeBonus, aimed.power], [35,4,5]);
-  assert.deepEqual(unitStandingStats(state,p), {armor:295,dodge:25});
-  assert.equal(state.logs.find(l => l.type === 'initiative').detail.initiative.find(i => i.unitId === p.id).flatInit, 10);
+  assert.deepEqual(unitStandingStats(state,p), {armor:295,dodge:15});
+  assert.equal(state.logs.find(l => l.type === 'initiative').detail.initiative.find(i => i.unitId === p.id).flatInit, 8);
   for (const [actor,target] of [[p,e],[e,p]]) {
     const fight = structuredClone(state);
     fight.turn = fight.order.indexOf(actor.id);
@@ -378,7 +378,7 @@ test('静态标签：MVU 面板与常驻修饰落盘，开场先攻、双向普�
     assert.ok(plan.ok,plan.error);
     const profile = plan.targets.find(t => t.id === target.id);
     if (actor === p) assert.deepEqual([profile.accuracySources.explicit,profile.accuracySources.checkBonus], [8,6]);
-    const expectedDodge = target === p ? 25 : 0;
+    const expectedDodge = target === p ? 15 : 0;
     assert.equal(profile.dodgeBonus,expectedDodge);
     applyAction(fight,action);
     const roll = fight.logs.findLast(l => l.type === 'roll').detail;

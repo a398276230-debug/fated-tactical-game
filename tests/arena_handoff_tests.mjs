@@ -32,8 +32,8 @@ test('arena export: held skills contribute passive checks and damage rules witho
   const actor = { ...battle.units[battle.order[0]], id: 'a1', skills: Object.keys(fixture.skills) };
   const state = { ...battle, units: { a1: actor }, skills: fixture.skills };
   const active = { actorId: 'a1', targetId: 'a1', checkKind: 'attack' };
-  assert.equal(aggregateModifiers(state, 'a1', active).stats.checkBonus.flat, 32);
-  assert.equal(aggregateModifiers(state, 'a1').stats.initiativeFlat.flat, 16);
+  assert.equal(aggregateModifiers(state, 'a1', active).stats.checkBonus.flat, 10);
+  assert.equal(aggregateModifiers(state, 'a1').stats.initiativeFlat.flat, 8);
   const ids = hook => collectRules(state, hook, active).map(entry => entry.rule.id);
   assert.ok(ids('before_check').includes('veteran_instinct_dodge'));
   assert.ok(ids('before_commit').includes('winter_dominion_immune_amp'));

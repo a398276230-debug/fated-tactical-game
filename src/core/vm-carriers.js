@@ -111,6 +111,12 @@ export function eventWeapon(state, event, item, unit) {
   return !template?.boundTo || template.boundTo === unit?.id ? template : null;
 }
 
+export function eventOpponent(state, self, event, target = eventUnit(state, event.targetId ?? event.target)) {
+  if (!self) return undefined;
+  const attacker = eventUnit(state, event.attackerId ?? event.attacker ?? event.actorId ?? event.actor);
+  return attacker && attacker.id !== self.id ? attacker : target && target.id !== self.id ? target : undefined;
+}
+
 export function carrierScope(state, row, ownerId, event, queries = {}) {
   const self = own(state.units, ownerId);
   const immunity = queries.isImmune ?? ((currentState, unit, key, context) => isStatusImmune(
@@ -121,7 +127,7 @@ export function carrierScope(state, row, ownerId, event, queries = {}) {
   const attacker = eventUnit(state, event.actorId ?? event.actor ?? event.attackerId ?? event.attacker
     ?? event.sourceId ?? event.source ?? event.killerId ?? event.killer) ?? source;
   return {
-    self, source, target, attacker, event: { ...event, actor: attacker, source, target },
+    self, source, target, attacker, opponent: eventOpponent(state, self, event, target), event: { ...event, actor: attacker, source, target },
     vars: row.entity.vars,
     status: row.carrier.type === 'status' ? row.entity : undefined,
     zone: row.carrier.type === 'zone' ? row.entity : undefined,
@@ -321,6 +327,18 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
     }
   }
   if (state.ruleset === 'protocol') {
+    for (const statName of ['checkBonus', 'dodge', 'initiativeFlat', 'dcBonus', 'resistBonus']) {
+      const sources = statSources[statName];
+      if (!sources?.length) continue;
+      const flat = source => source.flat ?? 0;
+      const merge = list => maxOneWithMinNeg(list.map(flat));
+      const value = ['dcBonus', 'resistBonus'].includes(statName)
+        ? merge(sources.filter(source => source.statusId == null))
+          + merge(sources.filter(source => source.statusId != null && source.statusId === event.statusId))
+        : merge(sources.filter(source => !source.independent))
+          + sources.filter(source => source.independent).reduce((sum, source) => sum + flat(source), 0);
+      stats.set(statName, { ...stats.get(statName), flat: value });
+    }
     for (const statName of ['damageFlat', 'damageReductionFlat']) {
       const sources = statSources[statName] ?? [];
       if (sources.length) {

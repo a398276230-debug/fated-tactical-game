@@ -112,8 +112,7 @@ export function poolNumber(expr, context) {
   return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
-export function syncUnitPools(state, unit) {
-  if (!unit.pools?.hp) initializeUnitPools(state, unit.id);
+export function unitPoolDefinitions(state, unit) {
   const equipment = [unit.mainHand, unit.weapon, unit.offHand, unit.shield, ...(unit.gear ?? []), ...(unit.bagWeapons ?? [])]
     .map(id => own(state.items, id)).filter(Boolean).map(item => own(state.equipment, item.templateId));
   const skills = [...new Set([...(unit.skills ?? []), ...Object.keys(unit.inventory ?? {})])].map(id => own(state.skills, id));
@@ -126,10 +125,16 @@ export function syncUnitPools(state, unit) {
       definitions.set(key, {
         max: Math.max(previous?.max ?? 0, poolNumber(definition.cap, context)),
         current: Math.max(previous?.current ?? 0, poolNumber(definition.initial, context)),
+        declarations: [...(previous?.declarations ?? []), definition],
       });
     }
   }
-  for (const [key, { max, current }] of definitions) {
+  return definitions;
+}
+
+export function syncUnitPools(state, unit) {
+  if (!unit.pools?.hp) initializeUnitPools(state, unit.id);
+  for (const [key, { max, current }] of unitPoolDefinitions(state, unit)) {
     const pool = getPool(state, unit.id, key);
     if (!pool) {
       createPool(state, { ownerId: unit.id, key, max, current: Math.min(max, current) });
@@ -278,6 +283,14 @@ export function updatePoolMax(state, poolId, mode, amount, { minRemain = 0 } = {
   const next = { ...pool, initialMax: pool.initialMax ?? before, contributors: nextBase, max, current: clamp(pool.current, 0, max) };
   publish(state, [next]);
   return { ...change(next, pool.current), beforeMax: before, afterMax: max };
+}
+
+// GM baseline corrections are explicit. VM max changes must not call this.
+export function setPoolInitialShares(state, poolId, total, shares) {
+  const pool = requirePool(state, poolId);
+  if (shares.length !== pool.contributors.length || !shares.every(value => Number.isFinite(value) && value >= 0)
+      || shares.reduce((sum, value) => sum + value, 0) !== total) throw new RangeError('资源池初始份额不守恒');
+  publish(state, [{ ...pool, initialMax: total, contributors: pool.contributors.map((member, i) => ({ ...member, initialMaxBase: shares[i] })) }]);
 }
 
 export function updatePoolCurrent(state, poolId, mode, amount, { minRemain = 0, requireFull = false } = {}) {

@@ -9,7 +9,7 @@ import { validateCustomElements } from '../core/elements.js';
 import { INTENTS, MORALE, MORALE_STATES, QUALITY_TIER, STANCES, UNIT_STATS, moraleLabels } from '../core/combat_protocol.js';
 import { timeOfDay } from '../core/battle_time.js';
 import { validVmOpcode, vmRuleError, vmStatModError, validVmTag, validVmSourceSkillId, validVmExpiry, validVmPureSelector, carrierFields, validCarrierScalar } from '../core/vm-schema.js';
-import { validVmState } from '../core/vm-runtime.js';
+import { vmStateIssue } from '../core/vm-runtime.js';
 
 function validateRules(rules, state) {
   list(rules, 200, () => true, 'VM 规则');
@@ -287,7 +287,7 @@ export function unitValue(v, key, state) {
   for (const k of ['fled','corpseConsumed']) checkOptional(v, k, x => typeof x === 'boolean');
   checkOptional(v, 'corpseOf', id);
   checkOptional(v, 'diedAt', x => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
-  checkOptional(v, 'creatureType', x => text(x) || Array.isArray(x) && x.length <= 12 && Array.from(x).every(t => text(t)));
+  checkOptional(v, 'creatureType', creatureTypeValue);
   for (const k of ['resources','inventory']) if (own(v, k)) table(v[k], x => requireThat(int(x, 0, 1e9), k));
   checkOptional(v, 'reactionAvailable', x => typeof x === 'boolean');
   checkOptional(v, 'surprised', x => typeof x === 'boolean');
@@ -465,8 +465,10 @@ function validateSummonReferences(node, state) {
   for (const child of Object.values(node)) validateSummonReferences(child, state);
 }
 
+const creatureTypeValue = value => text(value) || Array.isArray(value) && value.length <= 12 && Array.from(value).every(token => text(token));
+
 function summonTemplateValue(v, state) {
-  fields(v, ['name'], [...new Set([...carrierFields, ...summonTemplatePanelFields]), 'ownerId', 'level', 'group', 'maxActive', 'stackPolicy', 'turnMode', 'durationUnit', 'remainingTurns', ...lifecycleInstanceFields]);
+  fields(v, ['name'], [...new Set([...carrierFields, ...summonTemplatePanelFields]), 'creatureType', 'ownerId', 'level', 'group', 'maxActive', 'stackPolicy', 'turnMode', 'durationUnit', 'remainingTurns', ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   requireThat(text(v.name), '召唤模板名称');
   checkOptional(v, 'ownerId', owner => id(owner) && has(state.units, owner));
@@ -475,6 +477,7 @@ function summonTemplateValue(v, state) {
   checkOptional(v, 'maxActive', x => int(x, 1, 50));
   checkOptional(v, 'stackPolicy', x => ['replace', 'fifo', 'cap'].includes(x));
   checkOptional(v, 'remainingTurns', x => int(x, 1, 100));
+  checkOptional(v, 'creatureType', creatureTypeValue);
   const spawnPanel = Object.fromEntries(summonTemplatePanelFields.filter(key => own(v, key)).map(key => [key, v[key]]));
   requireThat(validVmOpcode({ op: 'spawn', entityKind: 'unit', spec: { spawnPanel } }), '召唤模板面板');
   carrierFieldsValue(v, state);
@@ -577,7 +580,10 @@ export function validateState(s) {
     }
     requireThat(v.skills.every(i => has(s.skills, i)) && new Set(v.skills).size === v.skills.length, '技能引用');
   });
-  if (own(s, 'vm')) requireThat(validVmState(s), 'VM 运行状态');
+  if (own(s, 'vm')) {
+    const issue = vmStateIssue(s);
+    if (issue) error(`${issue.path}：${issue.reason}`);
+  }
   if (own(s, 'tape')) tapeValue(s.tape, s);
   validatePools(s);
   list(s.order, 200, x => has(s.units, x), '先攻队列');

@@ -2,6 +2,7 @@ import { id as validId, validateState } from '../api/validation.js';
 import { DISTANCE_TABLE, sizeClassFor, stanceFor, stanceRules, moraleTypeFor, TIER_CELL_M, QUALITY_TIER, resolveEffectiveTier, scaledCells, tierFromCellM, defaultMoveFromAgi, boardMoveCellsFromMoveM } from '../core/combat_protocol.js';
 import { validVmRule, validVmStatMod } from '../core/vm-schema.js';
 import { validExpr } from '../core/formula.js';
+import { creatureTokens } from '../core/creature-types.js';
 import { initializeVMWorld } from '../core/vm-runtime.js';
 import { getPool, updatePoolCurrent, updatePoolMax } from '../core/vm-pools.js';
 import { beginBattle, STATUSES } from '../core/combat.js';
@@ -206,6 +207,24 @@ export function mergeRecords(records) {
     result.set(id, { ...(result.get(id) ?? {}), ...record, stats: { ...(result.get(id)?.stats ?? {}), ...(record.stats ?? {}) } });
   }
   return result;
+}
+
+const speciesValues = record => [record?.种族, record?.creatureType];
+
+function speciesPeer(record, participant, records, participants) {
+  if (!record || record.归属) return undefined;
+  const sameOwner = candidate => !candidate.归属 && !markedSummon(candidate);
+  const path = record.__sourcePath;
+  const id = sourceId(record);
+  const explicit = records.filter(candidate => sameOwner(candidate) && (
+    path && candidate.__sourcePath && samePath(candidate.__sourcePath, path) || id && sourceId(candidate) === id));
+  if (explicit.length) return explicit.length === 1 ? explicit[0] : undefined;
+  const name = sourceName(record) || text(participant.name);
+  if (!name || Number(record.数量 ?? record.count ?? 1) > 1 || participants.filter(p => text(p.name) === name).length > 1) return undefined;
+  const matches = records.filter(candidate => sameOwner(candidate) && sourceName(candidate) === name);
+  const [match] = matches;
+  return matches.length === 1 && !(id && sourceId(match) && sourceId(match) !== id)
+    && !(Number(match.数量 ?? match.count ?? 1) > 1) ? match : undefined;
 }
 
 function participantList(battle) {
@@ -544,9 +563,8 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
     dynamicOverlay.inventory = inventoryPaths;
     if (Object.keys(inventory).length) unit.inventory = inventory;
   }
-  const creatureType = p.creatureType ?? record.creatureType;
-  if (Array.isArray(creatureType)) unit.creatureType = creatureType.map(text).filter(Boolean).slice(0, 12);
-  else if (text(creatureType)) unit.creatureType = text(creatureType).slice(0, 100);
+  const creatureType = creatureTokens(...speciesValues(sourceRecord ?? record), p.speciesSupplement, ...speciesValues(p));
+  if (creatureType.length) unit.creatureType = creatureType;
   const tags = p.tags ?? record.tags;
   if (Array.isArray(tags)) unit.tags = tags.map(text).filter(tag => /^[a-z0-9][a-z0-9_-]{0,31}$/.test(tag)).slice(0, 32);
   unit.rules = readRules(record.rules, sink('effect', `/units/${id}`));
@@ -723,7 +741,10 @@ function resolveRoster(battle, mvu, chars, protagonistName, useRecord) {
     const fallbackIndex = byPersona >= 0 ? byPersona : participants.findIndex((p, i) => eligible(p) && !resolved[i]);
     if (fallbackIndex >= 0) resolved[fallbackIndex] = protagonist;
   }
-  return { mvuRecords, protagonist, descriptor, participants, resolved };
+  const speciesPeers = resolved.map((record, index) => speciesPeer(record, participants[index],
+    record?.__sourceKind === 'MVU' ? chars : mvuRecords, participants));
+  for (const peer of speciesPeers) if (chars.includes(peer) && creatureTokens(...speciesValues(peer)).length) useRecord?.(peer);
+  return { mvuRecords, protagonist, descriptor, participants, resolved, speciesPeers };
 }
 
 export function openingCharInfo(battle, mvu, chars, protagonistName) {
@@ -757,12 +778,13 @@ export function hydrateFromSources(input = {}, options = {}) {
   const mvu = source.mvu ?? source.statData ?? source.stat_data ?? {};
   const battle = parseBattleInit(source.battleInit ?? source.battle_init ?? source.battle ?? {});
   const chars = parseCharInfo(source.charInfo ?? source.char_info ?? '').map(record => ({ ...record, __sourceKind: 'char_info' }));
-  const { mvuRecords, protagonist, descriptor, participants, resolved } = resolveRoster(battle, mvu, chars, protagonistName);
+  const { mvuRecords, protagonist, descriptor, participants, resolved, speciesPeers } = resolveRoster(battle, mvu, chars, protagonistName);
   const customElements = clone(source.customElements ?? options.customElements ?? {});
   // Do not preload the demo catalog: its rules intentionally reference demo-only
   // status templates. Hydrated Tavern battles contain only source-backed entries.
   const equipment = {}, skills = {}, items = [];
-  const units = {}, profiles = {}, sourceMap = {}, entrySources = {}, summonTemplates = {}, archetypes = new Map();
+  let units = {};
+  const profiles = {}, sourceMap = {}, entrySources = {}, summonTemplates = {}, archetypes = new Map();
   const add = (participant, record, index) => {
     const base = descriptor ? participant.id : deterministicId(participant.id || participant.uid || participant.source || `${participant.name}-${index}`, 'unit');
     let id = base;
@@ -771,7 +793,8 @@ export function hydrateFromSources(input = {}, options = {}) {
     const origin = record.__sourceKind?.toLowerCase() ?? 'battle_init';
     if (index < participants.length && !resolved[index] && participant.source) sink(id, 'battle_init', 'state').push(`未找到参战来源：${participant.source}（${participant.name ?? participant.id}）`);
     const merged = mergeBattleParticipant(record, participant, battle);
-    const placement = { moraleType:battle.moraleType, ...(battle.surprisedTeam && { surprised: battle.surprisedTeam === participant.team }), ...participant, ...persona, id };
+    const placement = { moraleType:battle.moraleType, ...(battle.surprisedTeam && { surprised: battle.surprisedTeam === participant.team }), ...participant, ...persona, id,
+      speciesSupplement: creatureTokens(...speciesValues(speciesPeers[index])) };
     const startWarnings = warnings.length;
     const made = unitFrom(merged, placement, index, equipment, skills, items, (scope, path) => sink(id, origin, scope, path), record === protagonist, battle, record, customElements);
     if (origin === 'char_info') {
@@ -870,6 +893,7 @@ export function hydrateFromSources(input = {}, options = {}) {
     }
     summonTemplates[templateId] = {
       name: row.name, ownerId: row.ownerId, ...panel,
+      ...(summonUnit.creatureType && { creatureType: [...summonUnit.creatureType] }),
       ...(Number.isFinite(number(findValue(sourceRecord, ['move', 'movement', '移动'], null), NaN)) && { move: summonUnit.rawMove }),
       ...(findValue(sourceRecord, ['level', '等级'], null) != null && { level: summonUnit.level }),
       bodyLengthM: summonUnit.bodyLengthM, size: summonUnit.size,
@@ -904,7 +928,7 @@ export function hydrateFromSources(input = {}, options = {}) {
   const blueCharacters = Object.values(units).filter(unit => unit.team === 'blue' && !unit.summoned).length;
   const heroicDowned = battle.heroicDowned === true || (battle.heroicDowned !== false
     && !['spar', 'arena', 'suppress'].includes(battleType) && blueCharacters >= 2);
-  const state = { ...(battle.suppressingTeam && {suppressingTeam:battle.suppressingTeam}), ...(heroicDowned && { heroicDowned: true }), ...(Object.keys(customElements).length ? { customElements } : {}), battleType, scenarioId: descriptor ? battle.battleId : deterministicId(battle.battleId ?? title, 'battle'), title, mode: 'split', ruleset: ['protocol','sandbox'].includes(options.ruleset) ? options.ruleset : 'protocol', scale: { cellM, width: battle.width ?? 10, height: battle.height ?? 10, anchorTier, explicit: explicitScale }, round: 1, turn: 0, order: Object.keys(units), units, summonTemplates, items: Object.fromEntries(items.map(({ id, templateId }) => [id, { id, templateId }])), equipment, skills, statusTemplates: {}, grid: [], covers: {}, interactives: {}, zones: {}, rng: seed, logs: [], outcome: null, tape: [] };
+  let state = { ...(battle.suppressingTeam && {suppressingTeam:battle.suppressingTeam}), ...(heroicDowned && { heroicDowned: true }), ...(Object.keys(customElements).length ? { customElements } : {}), battleType, scenarioId: descriptor ? battle.battleId : deterministicId(battle.battleId ?? title, 'battle'), title, mode: 'split', ruleset: ['protocol','sandbox'].includes(options.ruleset) ? options.ruleset : 'protocol', scale: { cellM, width: battle.width ?? 10, height: battle.height ?? 10, anchorTier, explicit: explicitScale }, round: 1, turn: 0, order: Object.keys(units), units, summonTemplates, items: Object.fromEntries(items.map(({ id, templateId }) => [id, { id, templateId }])), equipment, skills, statusTemplates: {}, grid: [], covers: {}, interactives: {}, zones: {}, rng: seed, logs: [], outcome: null, tape: [] };
   if (battle.elementalPhysics === 'off' || battle.elementalPhysics === 'standard') state.elementalPhysics = battle.elementalPhysics;
   initializeVMWorld(state);
   for (const binding of Object.values(sourceMap).flatMap(mapping => mapping.counterBindings ?? [])) {
@@ -935,8 +959,16 @@ export function hydrateFromSources(input = {}, options = {}) {
     if (options.throwOnValidation) throw error;
   }
   if (valid) {
+    if (options.prepareOpening) {
+      state = options.prepareOpening(state) ?? state;
+      units = state.units;
+      initializeVMWorld(state);
+      validateState(state);
+    }
     const ownerRules = new Map();
-    for (const { owner, templateId, opening } of openingSummons) {
+    for (const { owner: originalOwner, templateId, opening } of openingSummons) {
+      const owner = own(state.units, originalOwner.id) ? state.units[originalOwner.id] : null;
+      if (!owner || !own(state.summonTemplates, templateId)) continue;
       if (!ownerRules.has(owner)) ownerRules.set(owner, owner.rules);
       const at = opening === 'owner' ? { x: owner.x, y: owner.y, z: elevation(state, owner) }
         : { x: opening.x, y: opening.y, z: (opening.z ?? state.grid[opening.y][opening.x].z) + (opening.altitude ?? 0) };

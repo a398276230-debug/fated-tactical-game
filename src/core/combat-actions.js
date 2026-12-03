@@ -6,7 +6,7 @@ import { critChance as criticalOdds, rollD20, rollProtocolD20, rollDice, rollDie
 import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, ratingFor, sizeHitModifier, meleeMultiplier, intentCheck, INTENTS, RATING_TABLE, MORALE, moraleModifiers, moraleLabels, moraleResult, initiative as protocolInitiative, typedArmor, damageAttributeReduction, TIER_CELL_M, scaledCells, scaledTemplate, sizeFor, BL_SIZE_TABLE } from './combat_protocol.js';
 
 import { elementMitigationCategory, elementTraits } from './elements.js';
-import { applyMediumEntry, isMedium, mediumRank } from './element-media.js';
+import { applyMediumEntry, hasIceEntry, isMedium, mediumRank } from './element-media.js';
 import { previewSpatialImpulse, resolveSpatialImpulse } from './element-impulse.js';
 import { validVmExpiry as validExpiry } from './vm-schema.js';
 import { evaluateExpr } from './formula.js';
@@ -162,6 +162,19 @@ function retireFromContest(state, unit, source) {
   return true;
 }
 export function refreshOutcome(state) {
+  // A shared phase stays open while its VM continuation can still change the result.
+  if (state.vm?.sharedTurn && state.vm.pendingAsk) return state.outcome;
+  const outcome = evaluateOutcome(state);
+  if (outcome && state.vm?.sharedTurn) {
+    const owner = currentUnit(state);
+    if (owner) owner.ap = 0;
+    delete state.vm.sharedTurn;
+    delete state.vm.activePhaseId;
+  }
+  return outcome;
+}
+
+function evaluateOutcome(state) {
   if (state.battleConclusion) return state.outcome;
   if (['spar','arena'].includes(state.battleType)) for (const unit of living(state)) retireFromContest(state, unit);
   let blue = false, red = false;
@@ -910,11 +923,6 @@ export function resolveTauntState(state, actor, origin = actor) {
   return { liveVisibleTaunters, mandatoryTaunterIds };
 }
 
-function tauntFor(state, actor, template, ammo) {
-  const { liveVisibleTaunters } = resolveTauntState(state, actor);
-  return liveVisibleTaunters.find(source => validReach(state, actor, source, template, ammo)) ?? null;
-}
-
 // Threat is the limited melee reach around the reactor used for opportunity attacks.
 // Root does not prevent attacking; stun and freeze do. A missing charge means ready
 // for snapshots written before opportunity attacks existed.
@@ -925,25 +933,55 @@ function opportunitySources(state, mover) {
 }
 
 function canReact(state, { unit, weapon }, mover) {
-  if (!alive(unit) || unit.reactionAvailable === false || reactionBlocked(state, unit) || reactionPolicy(state, unit) === 'hold') return false;
-  const taunter = tauntFor(state, unit, weapon.template);
-  return !taunter || taunter.id === mover.id;
+  if (!alive(unit) || unit.fled || unit.reactionAvailable === false || reactionBlocked(state, unit) || reactionPolicy(state, unit) === 'hold') return false;
+  const { liveVisibleTaunters } = resolveTauntState(state, unit);
+  const reachableTaunters = liveVisibleTaunters.filter(source => validReach(state, unit, source, weapon.template, weapon.ammo));
+  return !reachableTaunters.length || reachableTaunters.some(taunter => taunter.id === mover.id);
 }
 
-function resolveOverwatch(state, mover, host) {
-  for (const unit of living(state)) {
-    const status = unit.statuses?.overwatch;
-    if (!status || unit.team === mover.team || unit.reactionAvailable === false || reactionBlocked(state, unit)
-      || near(unit, mover) > (status.vars?.watchRange ?? 0) || !clearSight(state, unit, mover)) continue;
-    const weapon = weaponInfo(state, unit);
-    if (!weapon.template) continue;
+function eligibleWatcher(state, unit, mover) {
+  const status = unit?.statuses?.overwatch;
+  if (!status || !alive(mover) || mover.fled || unit.team === mover.team
+      || near(unit, mover) > (status.vars?.watchRange ?? 0) || !visibleEnemy(state, unit, mover)) return null;
+  const weapon = weaponInfo(state, unit);
+  if (!weapon.instance || !weapon.template?.damage || weapon.ammo && !weapon.infiniteAmmo && weapon.ammoCount <= 0
+      || !canReact(state, { unit, weapon }, mover) || !validReach(state, unit, mover, weapon.template, weapon.ammo)) return null;
+  return { unit, weapon, status };
+}
+
+function armLandingWatches(state, mover, progress) {
+  const ids = living(state).filter(unit => eligibleWatcher(state, unit, mover)).sort(byId).map(unit => unit.id);
+  if (!ids.length) return false;
+  progress.watchIds = ids;
+  progress.watchIndex = 0;
+  progress.watchCell = pointAt(state, mover);
+  return true;
+}
+
+function continueLandingWatches(state, mover, progress, host, frame, options) {
+  while (progress.watchIndex < (progress.watchIds?.length ?? 0)) {
+    const current = pointAt(state, mover);
+    if (!sameCell(current, progress.watchCell) || current.z !== progress.watchCell.z) break;
+    const watcher = eligibleWatcher(state, tableEntry(state.units, progress.watchIds[progress.watchIndex]), mover);
+    if (!watcher) { progress.watchIndex++; delete frame.vars.__watchDecision; continue; }
+    const { unit, weapon, status } = watcher;
+    const decision = reactionDecision(state, unit, frame, options, '__watchDecision', 'react', '发动守望射击');
+    if (decision === null) return false;
+    progress.watchIndex++;
+    if (!decision) continue;
     unit.reactionAvailable = false;
+    if (weapon.ammo && !weapon.infiniteAmmo) spendAmmo(state, unit, weapon, weapon.ammo);
+    const center = pos(mover.x, mover.y);
+    record(state, unit, 'overwatch', `${unit.name}对${mover.name}发动守望射击`, { targetId: mover.id, ...center });
+    host.opportunity(state, unit, center, targetProfile(state, unit, mover, mover, weapon.template, { weapon }), weapon);
     removeVMStatus(state, unit, status, 'triggered', mover);
-    record(state, unit, 'overwatch', `${unit.name}对${mover.name}发动守望射击`, { targetId: mover.id });
-    host.opportunity(state, unit, pos(unit.x, unit.y), targetProfile(state, unit, mover, mover, weapon.template, { weapon }), weapon);
-    return true;
+    return false;
   }
-  return false;
+  delete progress.watchIds;
+  delete progress.watchIndex;
+  delete progress.watchCell;
+  delete frame.vars.__watchDecision;
+  return true;
 }
 
 function threatens(state, source, mover, at) {
@@ -1738,8 +1776,11 @@ function maneuverContest(state, actor, target, maneuver) {
   const attackerRoll = randomDie(state, 20), defenderRoll = randomDie(state, 20);
   const attackerSize = martialSize(actor);
   const targetSize = martialSize(target);
-  const attackerTotal = effectiveStat(state, actor, attackStat) + attackerSize.martial + attackerRoll;
-  const defenderTotal = effectiveStat(state, target, defenseStat) + targetSize.martial + defenderRoll;
+  const event = { actorId: actor.id, targetId: target.id, checkKind: 'contest' };
+  const attackerTotal = effectiveStat(state, actor, attackStat) + attackerSize.martial + attackerRoll
+    + modStat(state, actor, 'checkBonus', 0, { ...event, stat: attackStat });
+  const defenderTotal = effectiveStat(state, target, defenseStat) + targetSize.martial + defenderRoll
+    + modStat(state, target, 'checkBonus', 0, { ...event, stat: defenseStat });
   const sizeDelta = attackerSize.martial - targetSize.martial;
   const sizeBlocked = ['push', 'grapple', 'trip'].includes(maneuver) && sizeDelta <= -8;
   const success = !sizeBlocked && attackerTotal >= defenderTotal;
@@ -2134,6 +2175,25 @@ function movementDirection(from, to, previous) {
   return dy < 0 ? 'N' : 'S';
 }
 
+function flushMoveSegment(state, actor, type, progress, { final = false, interrupted = false, carryText, budget } = {}) {
+  const cursor = progress.loggedSteps ?? 0;
+  const path = progress.path.slice(cursor).map(point => ({ ...point }));
+  if (!path.length && !(final && (carryText || !progress.segmentFrom))) return;
+  const from = { ...(progress.segmentFrom ?? progress.from) };
+  const to = path.at(-1) ?? pointAt(state, actor);
+  const split = !final || Boolean(progress.segmentFrom);
+  if (path.length) {
+    progress.loggedSteps = cursor + path.length;
+    if (split) progress.segmentFrom = { ...to };
+  }
+  const text = type === 'jump' ? '纵跃' : movementNames[type];
+  record(state, actor, type, carryText ?? `${actor.name}${text}${interrupted ? '受阻，停在' : '至'} (${to.x}, ${to.y}, z=${to.z})`,
+    { from, to: { ...to }, path, steps: type === 'jump' ? progress.jumpSteps : path.length, interrupted,
+      ...(split && { segment: true }), facing: structuredClone(actor.facing), altitude: actor.altitude ?? 0,
+      ...(final && actor.moveCarryPermille != null && { moveCarryPermille: actor.moveCarryPermille }),
+      ...(carryText && { moveM: budget.effectiveMoveM, progressPermille: budget.remainingPermille }) });
+}
+
 function continueMovement(state, actor, type, plan, progress, host, frame, options) {
   if (type === 'sprint' && !progress.sprintCharged) {
     actor.moveBonusPermille = (actor.moveBonusPermille ?? 0) + movementBudget(state, actor).stepPermille;
@@ -2144,8 +2204,11 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
   progress.path ??= [];
   progress.initialCover ??= nearbyCovers(state, actor).map(c => c.id);
   const path = progress.path;
+  if (progress.watchIds && !continueLandingWatches(state, actor, progress, host, frame, options)) return false;
   const to = plan.path[path.length];
-  if (to && alive(actor) && !actor.fled && !aggregateModifiers(state, actor.id).locks.move) {
+  const at = pointAt(state, actor), expected = path.at(-1) ?? progress.from;
+  if (to && sameCell(at, expected) && at.z === expected.z && alive(actor) && !actor.fled && !actor.statuses?.downed
+      && !aggregateModifiers(state, actor.id).locks.move) {
     progress.reactors ??= type === 'disengage' ? [] : opportunitySources(state, actor).map(({ unit }) => unit.id);
     while (progress.reactors.length) {
       const unit = tableEntry(state.units, progress.reactors[0]);
@@ -2154,6 +2217,7 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
       const source = { unit, weapon };
       if (!canReact(state, source, actor) || !threatens(state, source, actor, actor)
         || (!sameCell(actor, unit) && threatens(state, source, actor, to))) { progress.reactors.shift(); continue; }
+      flushMoveSegment(state, actor, type, progress, { interrupted: true });
       const decision = reactionDecision(state, unit, frame, options, '__oaDecision', 'react', '发动借机攻击');
       if (decision === null) return false;
       progress.reactors.shift();
@@ -2164,6 +2228,7 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
     const stepCost = cellStepCost(state, actor, to) * 1000;
     const actualCost = progress.costPermille ?? path.length * 1000;
     if (canStep(state, actor, to) && actualCost + stepCost <= movementBudget(state, actor).remainingPermille) {
+      if (!Object.hasOwn(frame, 'mediumResult') && hasIceEntry(state, actor, to)) flushMoveSegment(state, actor, type, progress, { interrupted: true });
       const slipped = applyMediumEntry(state, host, frame, actor, to);
       if (slipped === null) return false;
       if (!slipped) {
@@ -2173,6 +2238,7 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
         path.push(pointAt(state, actor));
         if (actualCost + stepCost !== path.length * 1000) progress.costPermille = actualCost + stepCost;
         delete progress.reactors;
+        if (armLandingWatches(state, actor, progress)) flushMoveSegment(state, actor, type, progress, { interrupted: path.length < plan.path.length });
         return false;
       }
     }
@@ -2194,8 +2260,7 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
       fromX: progress.from.x, fromY: progress.from.y, toX: landing.x, toY: landing.y,
       steps: movedCells, moveKind: type, traversedCells: path };
   }
-  record(state, actor, type, carryText ?? `${actor.name}${movementNames[type]}${interrupted ? '受阻，停在' : '至'} (${landing.x}, ${landing.y}, z=${landing.z})`,
-    { from: progress.from, to: landing, path, steps: path.length, interrupted, ...(actor.moveCarryPermille != null && { moveCarryPermille: actor.moveCarryPermille }), ...(carryText ? { moveM: budget.effectiveMoveM, progressPermille: budget.remainingPermille } : {}) });
+  flushMoveSegment(state, actor, type, progress, { final: true, interrupted, carryText, budget });
   if (alive(actor)) {
     if (type === 'move' && movedBefore === 0 && movedCells > 0 && actor.stance === 'light_blade') actor.bonusDice = Math.min(2, (actor.bonusDice ?? 0) + 1);
     const coverIds = nearbyCovers(state, actor).filter(c => !progress.initialCover.includes(c.id)).map(c => c.id);
@@ -2205,8 +2270,14 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
 }
 
 function continueJump(state, actor, plan, progress, host, frame, options) {
-  if (progress.movementSettled) return true;
+  if (progress.phase === 'watch') return continueLandingWatches(state, actor, progress, host, frame, options);
+  if (progress.phase === 'after_move') {
+    progress.phase = 'watch';
+    if (sameCell(actor, progress.path[0]) && elevation(state, actor) === progress.path[0].z) armLandingWatches(state, actor, progress);
+    return continueLandingWatches(state, actor, progress, host, frame, options);
+  }
   const to = plan.center;
+  progress.from ??= pointAt(state, actor);
   progress.reactors ??= plan.opportunities.map(source => source.unitId);
   while (alive(actor) && !actor.fled && !aggregateModifiers(state, actor.id).locks.move && progress.reactors.length) {
     const unit = tableEntry(state.units, progress.reactors[0]);
@@ -2221,16 +2292,18 @@ function continueJump(state, actor, plan, progress, host, frame, options) {
     launchOpportunity(state, source, actor, to, host);
     return false;
   }
-  progress.movementSettled = true;
-  if (!alive(actor) || actor.fled || aggregateModifiers(state, actor.id).locks.move || !canOccupy(state, to.x, to.y, actor)) return true;
+  if (!alive(actor) || actor.fled || actor.statuses?.downed || !sameCell(actor, progress.from)
+      || aggregateModifiers(state, actor.id).locks.move || !canOccupy(state, to.x, to.y, actor)) return true;
   const from = pointAt(state, actor);
   actor.facing = signFacing(actor, to);
   actor.lastMoveDir = movementDirection(from, to, actor.lastMoveDir);
   Object.assign(actor, pos(to.x, to.y));
   refreshFollowingZones(state, vmHost);
   const landing = pointAt(state, actor);
-  record(state, actor, 'jump', `${actor.name}纵跃至 (${landing.x}, ${landing.y}, z=${landing.z})`,
-    { from, to: landing, path: [landing], steps: plan.steps });
+  progress.path = [landing];
+  progress.jumpSteps = plan.steps;
+  progress.phase = 'after_move';
+  flushMoveSegment(state, actor, 'jump', progress, { final: true });
   dispatchVMHook(state, 'after_move', { actorId: actor.id, targetId: actor.id, fromX: from.x, fromY: from.y,
     toX: landing.x, toY: landing.y, moveKind: 'jump', steps: plan.steps, traversedCells: [landing] });
   applyMediumEntry(state, host, null, actor, landing);
@@ -2297,8 +2370,9 @@ export function applyAction(state, action) {
       state.vm.activePhaseId = action.actorId;
       if (!state.vm.sharedTurn.started.includes(action.actorId)) {
         state.vm.sharedTurn.started.push(action.actorId);
+        const before = state.logs.length;
         beginUnitTurn(state, state.units[action.actorId]);
-        if (state.vm.pendingAsk) return state.logs.slice(-1);
+        if (state.vm.pendingAsk || refreshOutcome(state)) return state.logs.slice(before);
       }
     }
   }
@@ -2320,8 +2394,10 @@ export function applyAction(state, action) {
       const actor = actionActor(state, action) ?? currentUnit(state);
       const result = resolveVMAction(state, action);
       if (!result.pendingAsk && state.vm.endingTurn) {
+        const ending = state.units[state.vm.endingTurn];
         continueTurnEnd(state);
-        if (!state.vm.pendingAsk && !refreshOutcome(state)) { advanceCursor(state); settleTurn(state); }
+        if (state.vm.sharedTurn) finishSharedTurnEnd(state, ending);
+        else if (!state.vm.pendingAsk && !refreshOutcome(state)) { advanceCursor(state); settleTurn(state); }
       } else if (!result.pendingAsk && state.vm.startingTurn) {
         settleTurn(state);
       } else if (!result.pendingAsk && state.vm.settlingTurn) {
@@ -2371,7 +2447,6 @@ export function continueNativeAction({ state, frame, actor, plan, event, overrid
     progress.movementSettled = true;
     if (!progress.moveEvent) return true;
     dispatchVMHook(state, 'after_move', progress.moveEvent);
-    resolveOverwatch(state, actor, host);
     return false;
   }
   if (plan.interactiveId) return continueInteraction(state, actor, plan, frame.nativeProgress, frame.ammoBefore);
@@ -2505,8 +2580,35 @@ export function continueNativeAction({ state, frame, actor, plan, event, overrid
   return true;
 }
 
+function finishSharedTurnEnd(state, actor) {
+  if (state.vm.pendingAsk || refreshOutcome(state)) return;
+  const shared = state.vm.sharedTurn;
+  shared.ended.push(actor.id);
+  const next = manualSharedWindowIndices(state).find(index => {
+    const unit = state.units[state.order[index]];
+    return unit && !shared.ended.includes(unit.id) && alive(unit) && !isAiControlled(state, unit);
+  });
+  if (next === undefined) {
+    delete state.vm.sharedTurn;
+    state.turn = shared.end;
+    advanceCursor(state);
+    settleTurn(state);
+  } else {
+    state.turn = next;
+    const nextUnit = state.units[state.order[next]];
+    state.vm.activePhaseId = nextUnit.id;
+    if (!shared.started.includes(nextUnit.id)) {
+      shared.started.push(nextUnit.id);
+      beginUnitTurn(state, nextUnit);
+      if (!state.vm.pendingAsk) refreshOutcome(state);
+    }
+  }
+}
+
 function finishAction(state, actor, type) {
   if (state.vm?.pendingAsk) return;
+  if (type === 'reaction_policy' && !state.vm?.sharedTurn) return;
+  if (refreshOutcome(state)) { if (actor) actor.ap = 0; return; }
   if (type === 'reaction_policy') return;
   const shared = state.vm?.sharedTurn;
   if (shared && actor && shared.started.includes(actor.id)) {
@@ -2515,29 +2617,10 @@ function finishAction(state, actor, type) {
         || preview(state, { type: 'use_item' }, { actingUnit: actor }).ok);
     if (type === 'end' || !canAct(actor)) {
       endTurn(state, actor);
-      shared.ended.push(actor.id);
-      const next = manualSharedWindowIndices(state).find(index => {
-        const unit = state.units[state.order[index]];
-        return unit && !shared.ended.includes(unit.id) && alive(unit) && !isAiControlled(state, unit);
-      });
-      if (next === undefined) {
-        const end = shared.end;
-        delete state.vm.sharedTurn;
-        state.turn = end;
-        if (!state.vm.pendingAsk && !refreshOutcome(state)) { advanceCursor(state); settleTurn(state); }
-      } else {
-        state.turn = next;
-        const nextUnit = state.units[state.order[next]];
-        state.vm.activePhaseId = nextUnit.id;
-        if (!shared.started.includes(nextUnit.id)) {
-          shared.started.push(nextUnit.id);
-          beginUnitTurn(state, nextUnit);
-        }
-      }
+      finishSharedTurnEnd(state, actor);
     }
     return;
   }
-  if (refreshOutcome(state)) { if (actor) actor.ap = 0; return; }
   const turnOwner = currentUnit(state) ?? actor;
   if (!turnOwner) return;
   const linked = routedLinkedUnitsOf(state, turnOwner.id).filter(member => member.team === turnOwner.team);

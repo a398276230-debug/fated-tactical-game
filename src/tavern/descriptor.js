@@ -199,17 +199,22 @@ export function parseBattleDescriptor(value) {
       claimId(id, label);
       effects.push(parseEffect(parts, label, battle));
     } else if (kind === 'unit') {
-      if (parts.length < 6 || parts.length > 7) fail(`${row}需要 6 段字段（可选第 7 段受惊，当前为 ${parts.length} 段）`);
+      if (parts.length < 6 || parts.length > 8) fail(`${row}需要 6 段字段（可选受惊、种族，当前为 ${parts.length} 段）`);
       claimId(id, row);
-      const [, , team, source, name, point, surprise] = parts;
+      const [, , team, source, name, point, ...tails] = parts;
       if (!['blue', 'red'].includes(team)) fail(`${row}的阵营「${team}」无效，必须为 blue 或 red`);
       checkSource(source, row);
       if (!name || name.length > 100) fail(`${row}的显示名不能为空且不超过 100 字`);
       const position = parsePoint(point, row, battle, true);
       claimPosition(position, row, true);
-      const surprised = surprise === '受惊';
-      if (surprise !== undefined && !surprised) fail(`${row}的尾部标记只能写受惊`);
-      units.push({ id, team, source, name, ...position, ...(surprised && { surprised: true }) });
+      let surprised = false, creatureType;
+      for (const tail of tails) {
+        if (tail === '受惊' && !surprised) { surprised = true; continue; }
+        const species = tail.match(/^种族\s*=\s*(.+)$/u)?.[1].trim();
+        if (species && species.length <= 100 && creatureType === undefined) { creatureType = species; continue; }
+        fail(`${row}的尾部标记无效或重复：${tail}`);
+      }
+      units.push({ id, team, source, name, ...position, ...(surprised && { surprised: true }), ...(creatureType && { creatureType }) });
     } else if (kind === 'summon') {
       if (parts.length < 5) fail(`${row}需要 summon|ID|归属单位ID|来源|显示名`);
       if (summons.length >= 24) fail('最多 24 条 summon 记录');

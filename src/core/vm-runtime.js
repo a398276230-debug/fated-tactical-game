@@ -328,37 +328,53 @@ export const vmHost = {
   },
 };
 
-export function validVmState(state) {
+export function vmStateIssue(state) {
   const { vm, pools } = state;
   const plain = value => value && Object.getPrototypeOf(value) === Object.prototype;
-  if (!plain(vm) || !Array.isArray(vm.stack) || vm.stack.length > 64 || !plain(vm.events)
-      || !Number.isSafeInteger(vm.serial) || vm.serial < 0 || !Number.isInteger(vm.stepsRemaining)
-      || Boolean(vm.stack.length) !== Boolean(vm.pendingAsk) || !plain(pools)) return false;
-  if (vm.startingTurn !== undefined && (!vm.pendingAsk || vm.endingTurn !== undefined
-      || vm.startingTurn !== state.order?.[state.turn] || !own(state.units, vm.startingTurn))) return false;
-  if (vm.endingTurn !== undefined && (!vm.pendingAsk || typeof vm.endingTurn !== 'string'
-      || vm.endingTurn !== state.order?.[state.turn] || !own(state.units, vm.endingTurn))) return false;
-  const sharedTurn = vm.sharedTurn;
-  if (sharedTurn !== undefined && (!plain(sharedTurn) || !Number.isInteger(sharedTurn.start)
-      || !Number.isInteger(sharedTurn.end) || sharedTurn.start < 0 || sharedTurn.end < sharedTurn.start
-      || sharedTurn.end >= (state.order?.length ?? 0) || !Array.isArray(sharedTurn.started)
-      || !Array.isArray(sharedTurn.ended) || !sharedTurn.started.every(id => typeof id === 'string')
-      || !sharedTurn.ended.every(id => typeof id === 'string'))) return false;
+  const issue = (path, reason) => ({ path, reason });
+  if (!plain(vm)) return issue('/vm', 'VM 必须为对象');
+  if (!Array.isArray(vm.stack) || vm.stack.length > 64) return issue('/vm/stack', '栈必须为至多 64 帧的数组');
+  if (!plain(vm.events)) return issue('/vm/events', '事件表必须为对象');
+  if (!Number.isSafeInteger(vm.serial) || vm.serial < 0) return issue('/vm/serial', '序列必须为非负安全整数');
+  if (!Number.isInteger(vm.stepsRemaining)) return issue('/vm/stepsRemaining', '步数必须为整数');
+  if (Boolean(vm.stack.length) !== Boolean(vm.pendingAsk)) return issue('/vm/pendingAsk', '必须与非空 VM 栈成对存在');
+  if (!plain(pools)) return issue('/pools', '资源池表必须为对象');
+  for (const key of ['startingTurn', 'endingTurn']) if (vm[key] !== undefined && (!vm.pendingAsk
+      || typeof vm[key] !== 'string' || vm[key] !== state.order?.[state.turn] || !own(state.units, vm[key])
+      || key === 'startingTurn' && vm.endingTurn !== undefined)) return issue(`/vm/${key}`, '挂起回合与当前单位不一致');
+  const shared = vm.sharedTurn;
+  if (shared !== undefined) {
+    if (!plain(shared)) return issue('/vm/sharedTurn', '共享回合必须为对象');
+    if (!Number.isInteger(shared.start) || shared.start < 0) return issue('/vm/sharedTurn/start', '起点超出队列');
+    if (!Number.isInteger(shared.end) || shared.end < shared.start || shared.end >= (state.order?.length ?? 0)) return issue('/vm/sharedTurn/end', '终点超出共享窗口');
+    for (const key of ['started', 'ended']) if (!Array.isArray(shared[key]) || !shared[key].every(id => typeof id === 'string')) return issue(`/vm/sharedTurn/${key}`, '必须为单位 ID 数组');
+  }
   const remaining = vm.endingStatuses;
   if (remaining !== undefined && (!vm.endingTurn || !Array.isArray(remaining)
-      || !remaining.every(id => typeof id === 'string'))) return false;
-  for (const record of [...vm.stack, ...Object.values(vm.events)]) {
-    if (!plain(record) || (Object.hasOwn(record, 'sourceSkillId') && !validVmSourceSkillId(record.sourceSkillId))) return false;
+      || !remaining.every(id => typeof id === 'string'))) return issue('/vm/endingStatuses', '回合结束状态列表无效');
+  for (const key of ['stack', 'events']) for (const [id, record] of Object.entries(vm[key])) {
+    if (!plain(record)) return issue(`/vm/${key}/${id}`, '记录必须为对象');
+    if (Object.hasOwn(record, 'sourceSkillId') && !validVmSourceSkillId(record.sourceSkillId)) return issue(`/vm/${key}/${id}/sourceSkillId`, '技能 ID 无效');
+  }
+  for (const [id, pool] of Object.entries(pools)) {
+    if (!plain(pool) || !['hp', 'mp', 'sp', 'custom'].includes(pool.kind)) return issue(`/pools/${id}/kind`, '资源池种类无效');
+    if (!Number.isFinite(pool.max) || pool.max < (pool.kind === 'hp' ? 1 : 0)) return issue(`/pools/${id}/max`, '资源池上限无效');
+    if (!Number.isFinite(pool.current) || pool.current < 0 || pool.current > pool.max) return issue(`/pools/${id}/current`, '资源池余额超出上限');
   }
   for (const unit of Object.values(state.units ?? {})) {
     for (const [key, maximum] of [['hp', 'maxHp'], ['mp', 'maxMp'], ['sp', 'maxSp']]) {
-      const pool = own(pools, own(unit.pools, key));
-      if (!pool || pool.kind !== key || pool.current !== unit[key] || pool.max !== unit[maximum]
-          || !Array.isArray(pool.contributors) || !pool.contributors.some(c => c.ownerKind === 'unit' && c.ownerId === unit.id)) return false;
+      const id = own(unit.pools, key), pool = own(pools, id);
+      if (!pool || pool.kind !== key) return issue(`/units/${unit.id}/pools/${key}`, `缺失或不匹配的资源池 ${id}`);
+      if (!Array.isArray(pool.contributors) || !pool.contributors.some(c => c?.ownerKind === 'unit' && c.ownerId === unit.id)) return issue(`/pools/${id}/contributors`, `缺失单位 ${unit.id} 的贡献份额`);
+      for (const [field, ledger] of [[key, 'current'], [maximum, 'max']]) if (unit[field] !== pool[ledger]) {
+        return issue(`/units/${unit.id}/${field}`, `${unit[field]} 与 /pools/${id}/${ledger}=${pool[ledger]} 不一致`);
+      }
     }
   }
-  return state.tape === undefined || Array.isArray(state.tape);
+  return state.tape === undefined || Array.isArray(state.tape) ? null : issue('/tape', '磁带必须为数组');
 }
+
+export const validVmState = state => vmStateIssue(state) === null;
 
 export function resolveVMAction(state, action, { actor = actionActor(state, action), dryRun = false } = {}) {
   if (dryRun) {
