@@ -9,9 +9,9 @@ var FatedTactical = (() => {
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key5 of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key5) && key5 !== except)
-          __defProp(to, key5, { get: () => from[key5], enumerable: !(desc = __getOwnPropDesc(from, key5)) || desc.enumerable });
+      for (let key6 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key6) && key6 !== except)
+          __defProp(to, key6, { get: () => from[key6], enumerable: !(desc = __getOwnPropDesc(from, key6)) || desc.enumerable });
     }
     return to;
   };
@@ -383,12 +383,12 @@ var FatedTactical = (() => {
     if (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).length > 64) {
       throw new Error("\u81EA\u5B9A\u4E49\u5143\u7D20\u8868\u65E0\u6548");
     }
-    for (const [key5, entry2] of Object.entries(value)) {
-      if (reserved.has(key5) || !/^[a-z][a-z0-9_-]{0,31}$/.test(key5) || BUILTIN_DAMAGE_TYPES.includes(key5)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20 ID \u65E0\u6548\uFF1A${key5}`);
-      if (!entry2 || Object.getPrototypeOf(entry2) !== Object.prototype || entry2.id !== key5 || typeof entry2.name !== "string" || entry2.name.length < 1 || entry2.name.length > 24) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5B9A\u4E49\u65E0\u6548\uFF1A${key5}`);
-      if (entry2.aliases !== void 0 && (!Array.isArray(entry2.aliases) || entry2.aliases.length > 8 || entry2.aliases.some((alias) => typeof alias !== "string" || alias.length < 1 || alias.length > 24))) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u522B\u540D\u65E0\u6548\uFF1A${key5}`);
-      if (entry2.traits !== void 0 && (!Array.isArray(entry2.traits) || entry2.traits.length > 4 || !entry2.traits.length || new Set(entry2.traits).size !== entry2.traits.length || !Array.from(entry2.traits).every((trait) => PHYSICAL_TRAITS.includes(trait)))) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u7279\u8D28\u65E0\u6548\uFF1A${key5}`);
-      if (entry2.category !== void 0 && !["energy", "physical", "mental"].includes(entry2.category)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5F52\u7C7B\u65E0\u6548\uFF1A${key5}`);
+    for (const [key6, entry2] of Object.entries(value)) {
+      if (reserved.has(key6) || !/^[a-z][a-z0-9_-]{0,31}$/.test(key6) || BUILTIN_DAMAGE_TYPES.includes(key6)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20 ID \u65E0\u6548\uFF1A${key6}`);
+      if (!entry2 || Object.getPrototypeOf(entry2) !== Object.prototype || entry2.id !== key6 || typeof entry2.name !== "string" || entry2.name.length < 1 || entry2.name.length > 24) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5B9A\u4E49\u65E0\u6548\uFF1A${key6}`);
+      if (entry2.aliases !== void 0 && (!Array.isArray(entry2.aliases) || entry2.aliases.length > 8 || entry2.aliases.some((alias) => typeof alias !== "string" || alias.length < 1 || alias.length > 24))) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u522B\u540D\u65E0\u6548\uFF1A${key6}`);
+      if (entry2.traits !== void 0 && (!Array.isArray(entry2.traits) || entry2.traits.length > 4 || !entry2.traits.length || new Set(entry2.traits).size !== entry2.traits.length || !Array.from(entry2.traits).every((trait) => PHYSICAL_TRAITS.includes(trait)))) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u7279\u8D28\u65E0\u6548\uFF1A${key6}`);
+      if (entry2.category !== void 0 && !["energy", "physical", "mental"].includes(entry2.category)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5F52\u7C7B\u65E0\u6548\uFF1A${key6}`);
     }
   }
 
@@ -483,8 +483,8 @@ var FatedTactical = (() => {
     else if (template.rawRange != null) result.range = scaledCells(template.rawRange, tier, cellM, { max: 64, floor: true });
     const ratio3 = scaleRatio(tier, cellM);
     const radiusMax = ratio3 > 1 ? Math.max(template.rawRadius ?? 0, Math.ceil(Math.min(state.scale?.width ?? 10, state.scale?.height ?? 10) * 0.6)) : 30;
-    for (const [rawKey, key5] of [["rawRadius", "radius"], ["rawInnerRadius", "innerRadius"], ["rawWidth", "width"]]) {
-      if (template[rawKey] != null) result[key5] = scaledCells(template[rawKey], tier, cellM, { max: key5 === "radius" ? radiusMax : 30 });
+    for (const [rawKey, key6] of [["rawRadius", "radius"], ["rawInnerRadius", "innerRadius"], ["rawWidth", "width"]]) {
+      if (template[rawKey] != null) result[key6] = scaledCells(template[rawKey], tier, cellM, { max: key6 === "radius" ? radiusMax : 30 });
     }
     return result;
   }
@@ -703,7 +703,7 @@ var FatedTactical = (() => {
   function mediumZone(medium) {
     const layer = zoneMediumLayer(medium);
     if (!layer) return void 0;
-    const [name, remainingTurns, tags, fields3] = templates[medium];
+    const [name, remainingTurns, tags, fields4] = templates[medium];
     return {
       layer,
       medium,
@@ -711,7 +711,7 @@ var FatedTactical = (() => {
       remainingTurns,
       tags: [...tags, "elemental_medium"],
       ...layer === "cloud" && { blocksLOS: true },
-      ...structuredClone(fields3)
+      ...structuredClone(fields4)
     };
   }
   var isMedium = (zone) => !!zone?.layer && zoneMediumLayer(zone.medium) === zone.layer && (zone.persistent || !(zone.remainingTurns <= 0));
@@ -764,13 +764,16 @@ var FatedTactical = (() => {
     zones[incoming.id] = incoming;
     return incoming;
   }
+  function hasIceEntry(state, unit, to) {
+    return physicsEnabled(state) && !(unit.altitude > 0) && Object.values(state.zones ?? {}).some((zone) => isMedium(zone) && zone.medium === "ice" && zoneContains(state, zone, { x: to.x, y: to.y }));
+  }
   function applyMediumEntry(state, host, frame, unit, to) {
     if (frame && Object.hasOwn(frame, "mediumResult")) {
       const slipped = frame.mediumResult;
       delete frame.mediumResult;
       return slipped;
     }
-    if (!physicsEnabled(state) || unit.altitude > 0 || !Object.values(state.zones ?? {}).some((zone) => isMedium(zone) && zone.medium === "ice" && zoneContains(state, zone, { x: to.x, y: to.y }))) return false;
+    if (!hasIceEntry(state, unit, to)) return false;
     host.environmentalSave(state, null, unit, {
       statusId: "prone",
       stat: "agi",
@@ -782,9 +785,65 @@ var FatedTactical = (() => {
   }
 
   // src/core/util.js
-  var own = (record3, key5) => record3 != null && Object.hasOwn(record3, key5) ? record3[key5] : void 0;
-  var ownDataValue = (record3, key5) => record3 == null ? void 0 : Object.getOwnPropertyDescriptor(record3, key5)?.value;
+  var own = (record3, key6) => record3 != null && Object.hasOwn(record3, key6) ? record3[key6] : void 0;
+  var ownDataValue = (record3, key6) => record3 == null ? void 0 : Object.getOwnPropertyDescriptor(record3, key6)?.value;
   var clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  // src/core/creature-types.js
+  var types = [
+    ["\u9B54\u7269", "monster", "\u9B54\u517D", "\u602A\u517D", "\u5F02\u517D", "\u51F6\u517D"],
+    ["\u4E0D\u6B7B", "undead", "\u4EA1\u7075", "\u9AB7\u9AC5", "\u50F5\u5C38"],
+    ["\u9F99\u7C7B", "dragon", "\u5DE8\u9F99", "\u9F99\u88D4"],
+    ["\u6784\u88C5", "construct", "\u9B54\u50CF", "\u5080\u5121"],
+    ["\u6076\u9B54", "demon", "\u90AA\u9B54"],
+    ["\u7075\u4F53", "spirit", "\u5E7D\u7075", "\u7CBE\u7075\u4F53"],
+    ["\u91CE\u517D", "beast", "\u731B\u517D"],
+    ["\u4EBA\u5F62", "humanoid", "\u4EBA\u7C7B", "\u9B54\u65CF"],
+    ["\u795E\u660E", "divine", "\u795E\u7947", "\u795E\u7075"],
+    ["\u5F02\u602A", "aberration", "\u7578\u602A"]
+  ];
+  var exact = new Map(types.flatMap(([canonical2, ...aliases3]) => [canonical2, ...aliases3].map((alias) => [alias, canonical2])));
+  var split = (value) => value.split(/[-/／（）()、]/u).map((part) => part.trim()).filter(Boolean);
+  var key2 = (value) => value.toLowerCase();
+  var canonical = (token) => exact.get(key2(token)) ?? types.find(([name, , ...aliases3]) => [name, ...aliases3].some((root2) => token.includes(root2)))?.[0];
+  var strings = (values5) => values5.flat().filter((value) => typeof value === "string").map((value) => value.trim()).filter(Boolean);
+  function creatureTokens(...values5) {
+    const raw = strings(values5);
+    const parts = raw.flatMap(split);
+    const categories = parts.map(canonical).filter(Boolean);
+    const result = /* @__PURE__ */ new Map();
+    const add = (value, limit) => {
+      const token = value.slice(0, 100);
+      if (result.size < limit && !result.has(key2(token))) result.set(key2(token), token);
+    };
+    const required = new Set(categories);
+    for (const original of raw) {
+      const equivalent = exact.get(key2(original));
+      if (equivalent && original !== "\u9B54\u65CF" && original !== equivalent && /^[a-z]+$/iu.test(original)) {
+        if ([...result.values()].some((value) => exact.get(key2(value)) === equivalent && value !== "\u9B54\u65CF")) continue;
+        required.delete(equivalent);
+      } else required.delete(original);
+      add(original, Math.max(1, 12 - required.size));
+    }
+    for (const category of categories) {
+      if (![...result.values()].some((value) => value === category || /^[a-z]+$/iu.test(value) && exact.get(key2(value)) === category)) add(category, 12);
+    }
+    for (const part of parts) {
+      if (/^[a-z]+$/iu.test(part) && exact.has(key2(part))) continue;
+      add(part, 12);
+    }
+    return [...result.values()];
+  }
+  function hasCreatureType(unit, query2) {
+    if (!unit || typeof unit.id !== "string" || typeof unit.team !== "string" || typeof query2 !== "string" || !query2.trim()) return false;
+    const token = key2(query2.trim());
+    const category = exact.get(token);
+    const candidates = strings([unit.creatureType]);
+    if (candidates.some((value) => key2(value) === token || split(value).some((part) => key2(part) === token))) return true;
+    const isCategory = category === token || types.some(([name, english]) => name === category && english === token);
+    if (isCategory && candidates.flatMap(split).some((part) => canonical(part) === category)) return true;
+    return strings([unit.tags]).some((tag2) => key2(tag2) === token || isCategory && exact.get(key2(tag2)) === category);
+  }
 
   // src/core/formula.js
   var variables = /* @__PURE__ */ new Map();
@@ -792,15 +851,15 @@ var FatedTactical = (() => {
   var queries = /* @__PURE__ */ new Map();
   var register = (name, description, read2) => variables.set(name, { description, read: read2 });
   var family = (name, pattern, description, read2) => families.push({ name, pattern, description, read: read2 });
-  var query = (name, args, signature, description, read2) => queries.set(name, { args, signature, description, read: read2 });
+  var query = (name, args, signature, description, read2, acceptsMissing = false) => queries.set(name, { args, signature, description, read: read2, acceptsMissing });
   var own2 = ownDataValue;
   var path = (record3, ...keys) => keys.reduce(own2, record3);
   var scalar = (value) => Number.isFinite(value) || typeof value === "boolean" || typeof value === "string" ? value : null;
   var idPattern = "[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}";
   var blockedKeys = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
-  var safeKey = (key5) => !blockedKeys.has(key5);
-  var callback = (context, key5, ...args) => {
-    const read2 = own2(context, key5);
+  var safeKey = (key6) => !blockedKeys.has(key6);
+  var callback = (context, key6, ...args) => {
+    const read2 = own2(context, key6);
     return typeof read2 === "function" ? read2(...args, context) : void 0;
   };
   var unitFields = {
@@ -847,7 +906,7 @@ var FatedTactical = (() => {
     facing: "\u5F53\u524D\u671D\u5411 N/S/E/W",
     lastMoveDir: "\u6700\u8FD1\u4E00\u6B21\u6C34\u5E73\u4F4D\u79FB\u4E3B\u65B9\u5411 N/S/E/W\uFF0C\u65E0\u8BB0\u5F55\u65F6\u4E3A null"
   };
-  var unitScopes = { self: "\u6548\u679C\u4E3B\u4F53", attacker: "\u4E8B\u4EF6\u653B\u51FB\u8005", target: "\u5F53\u524D\u76EE\u6807", source: "\u6548\u679C\u6765\u6E90", candidate: "\u5F53\u524D\u7B5B\u9009\u5B9E\u4F53" };
+  var unitScopes = { self: "\u6548\u679C\u4E3B\u4F53", attacker: "\u4E8B\u4EF6\u653B\u51FB\u8005", opponent: "\u4E8B\u4EF6\u5BF9\u624B", target: "\u5F53\u524D\u76EE\u6807", source: "\u6548\u679C\u6765\u6E90", candidate: "\u5F53\u524D\u7B5B\u9009\u5B9E\u4F53" };
   var entityScopes = /* @__PURE__ */ new Set([...Object.keys(unitScopes), "status", "zone"]);
   var tagScopes = /* @__PURE__ */ new Set([...entityScopes, "skill", "item", "event"]);
   var statusFields = {
@@ -896,7 +955,7 @@ var FatedTactical = (() => {
     return path(unit, "stats", field2) ?? value;
   }
   function* records(collection) {
-    for (const key5 of Object.keys(collection ?? {})) yield own2(collection, key5);
+    for (const key6 of Object.keys(collection ?? {})) yield own2(collection, key6);
   }
   function statusOf(unit, id3) {
     const statuses = own2(unit, "statuses");
@@ -917,8 +976,8 @@ var FatedTactical = (() => {
   var entityFamilies = {
     resource: ["\u8D44\u6E90\u4F59\u989D\uFF0C\u4F7F\u7528\u8D44\u6E90 ID\uFF0C\u7F3A\u7701\u4E3A 0", (context, entity, id3) => callback(context, "resource", entity, id3) ?? path(own2(context, "state"), "pools", path(entity, "pools", id3), "current") ?? path(entity, "resources", id3) ?? own2(entity, id3) ?? 0],
     stacks: ["\u72B6\u6001\u5C42\u6570\uFF0C\u4F7F\u7528\u72B6\u6001 ID\uFF1B\u6A21\u677F ID \u6C47\u603B\u6240\u6709\u5B9E\u4F8B", (_context, entity, id3) => (() => {
-      const exact = own2(path(entity, "statuses"), id3);
-      if (exact && own2(exact, "templateId") !== id3) return own2(exact, "stacks") ?? 0;
+      const exact2 = own2(path(entity, "statuses"), id3);
+      if (exact2 && own2(exact2, "templateId") !== id3) return own2(exact2, "stacks") ?? 0;
       return [...records(path(entity, "statuses"))].filter((status) => own2(status, "templateId") === id3 || own2(status, "id") === id3).reduce((sum, status) => sum + (Number(own2(status, "stacks")) || 0), 0);
     })()],
     vars: ["\u53D8\u91CF", (context, entity, id3) => path(entity, "vars", id3)]
@@ -949,9 +1008,9 @@ var FatedTactical = (() => {
     });
   }
   for (const [field2, [meaning, read2]] of Object.entries(entityFamilies)) {
-    family(`vars.<id>.${field2}.<id>`, new RegExp(`^vars\\.(${idPattern})\\.${field2}\\.(${idPattern})$`), `\u5C40\u90E8\u5B9E\u4F53\u7684${meaning}`, (context, id3, key5) => {
+    family(`vars.<id>.${field2}.<id>`, new RegExp(`^vars\\.(${idPattern})\\.${field2}\\.(${idPattern})$`), `\u5C40\u90E8\u5B9E\u4F53\u7684${meaning}`, (context, id3, key6) => {
       const entity = frameEntity(context, id3);
-      return entity == null ? void 0 : read2(context, entity, key5);
+      return entity == null ? void 0 : read2(context, entity, key6);
     });
   }
   for (const [scope, label] of Object.entries({ status: "\u72B6\u6001", zone: "\u533A\u57DF", skill: "\u6301\u6709\u6280\u80FD", item: "\u88C5\u5907" })) {
@@ -974,8 +1033,8 @@ var FatedTactical = (() => {
   register("zone.persistent", "\u533A\u57DF\u662F\u5426\u5E38\u9A7B", (context) => path(context, "zone", "persistent"));
   register("zone.team", "\u533A\u57DF\u521B\u5EFA\u65F6\u7684\u9635\u8425\uFF1B\u65E0\u9635\u8425\u65F6\u4E3A null", (context) => path(context, "zone", "team"));
   register("zone.sourceId", "\u533A\u57DF\u521B\u5EFA\u8005 ID", (context) => path(context, "zone", "sourceId"));
-  for (const [scope, fields3] of Object.entries({ status: statusFields, tape: tapeFields })) {
-    for (const [field2, description] of Object.entries(fields3)) {
+  for (const [scope, fields4] of Object.entries({ status: statusFields, tape: tapeFields })) {
+    for (const [field2, description] of Object.entries(fields4)) {
       register(`${scope}.${field2}`, description, (context) => path(context, scope, field2));
       if (!variables.has(`candidate.${field2}`)) {
         register(`candidate.${field2}`, `\u5F53\u524D\u7B5B\u9009\u5B9E\u4F53\u7684${description}`, (context) => own2(context.candidate, field2));
@@ -1052,7 +1111,7 @@ var FatedTactical = (() => {
   register("event.naturalRoll", "\u672A\u7ECF\u66FF\u6362\u7684\u81EA\u7136\u9AB0\u9762\uFF0C\u9002\u7528\u4E8E after_natural_roll", (context) => path(context, "event", "naturalRoll"));
   register("event.sourceTier", "\u63D0\u4EA4\u6548\u679C\u7684\u6765\u6E90\u89D2\u8272\u5C42\u7EA7", (context) => path(context, "event", "sourceTier"));
   register("event.sourceSkillId", "\u4EC5\u9650 on_summon_evict \u4E2D\u65E7\u53EC\u5524\u7269\u7684\u6765\u6E90\u6280\u80FD ID\uFF08\u666E\u901A\u4F24\u5BB3\uFF0F\u547D\u4E2D\u4E8B\u4EF6\u4E0D\u7528\u6B64\u5B57\u6BB5\uFF0C\u7528 event.skillId\uFF09", (context) => path(context, "event", "sourceSkillId"));
-  family("event.<field>", /^event\.([A-Za-z_][A-Za-z0-9_]{0,63})$/, "\u6D3B\u8DC3\u4E8B\u4EF6\u7684\u81EA\u6709\u6807\u91CF\u5B57\u6BB5", (context, key5) => path(context, "event", key5));
+  family("event.<field>", /^event\.([A-Za-z_][A-Za-z0-9_]{0,63})$/, "\u6D3B\u8DC3\u4E8B\u4EF6\u7684\u81EA\u6709\u6807\u91CF\u5B57\u6BB5", (context, key6) => path(context, "event", key6));
   function readDistance(context, from, to) {
     if (typeof own2(context, "distance") === "function") return callback(context, "distance", from, to);
     if (from == null || to == null) return null;
@@ -1088,6 +1147,7 @@ var FatedTactical = (() => {
   }
   var withId = (read2) => ([entity, id3], context) => typeof id3 === "string" && safeKey(id3) ? booleanQuery(read2(context, entity, id3)) : null;
   query("resource", ["unit", "value"], "resource(unit, poolId)", "\u8BFB\u8D44\u6E90\u6C60\u5F53\u524D\u4F59\u989D\uFF0C\u6C60 ID \u53EF\u4E3A\u5B57\u7B26\u4E32\u6216 vars.<\u540D\u79F0>", ([entity, id3], context) => typeof id3 === "string" && safeKey(id3) ? entityFamilies.resource[1](context, entity, id3) : null);
+  query("has_creature_type", ["unit", "value"], "has_creature_type(opponent, '\u9B54\u7269')", "\u67E5\u8BE2\u5355\u4F4D\u7269\u79CD", ([unit, type]) => hasCreatureType(unit, type), true);
   query("has_status", ["unit", "value"], "has_status(unit, 'statusId')", "\u67E5\u8BE2\u5355\u4F4D\u662F\u5426\u6301\u6709\u72B6\u6001", withId(statusPresent));
   query("has_tag", ["tagEntity", "value"], "has_tag(entity, 'tag')", "\u67E5\u8BE2\u5355\u4F4D\u3001\u72B6\u6001\u3001\u533A\u57DF\u3001\u6280\u80FD\u3001\u88C5\u5907\u6216\u4E8B\u4EF6\u662F\u5426\u5E26\u6709\u6807\u7B7E", withId((context, entity, tag2) => callback(context, "hasTag", entity, tag2) ?? tagged(entity, tag2)));
   query("in_zone", ["unit", "value"], "in_zone(unit, 'tagOrTemplateId')", "\u67E5\u8BE2\u5355\u4F4D\u662F\u5426\u5728\u6307\u5B9A\u533A\u57DF\u5185", withId((context, entity, id3) => callback(context, "inZone", entity, id3)));
@@ -1108,24 +1168,24 @@ var FatedTactical = (() => {
     const units = own2(context, "units");
     return units == null ? null : aggregate(units, expr2, context, runtime, false);
   });
-  query("count", ["value"], "count('selector')", "\u8BFB\u53D6\u7EAF\u9009\u62E9\u5668\u56DE\u8C03\u8FD4\u56DE\u7684\u5B9E\u4F53\u6570\u91CF", ([key5], context) => selected(context, key5)?.length);
-  query("sum", ["value", "expr"], "sum('selector', expr)", "\u9010\u4E2A\u7ED1\u5B9A candidate \u5E76\u6C42\u548C\uFF0C\u5982 sum('selector', candidate.hp)", ([key5, expr2], context, runtime) => {
-    const candidates = selected(context, key5);
+  query("count", ["value"], "count('selector')", "\u8BFB\u53D6\u7EAF\u9009\u62E9\u5668\u56DE\u8C03\u8FD4\u56DE\u7684\u5B9E\u4F53\u6570\u91CF", ([key6], context) => selected(context, key6)?.length);
+  query("sum", ["value", "expr"], "sum('selector', expr)", "\u9010\u4E2A\u7ED1\u5B9A candidate \u5E76\u6C42\u548C\uFF0C\u5982 sum('selector', candidate.hp)", ([key6, expr2], context, runtime) => {
+    const candidates = selected(context, key6);
     return candidates == null ? null : aggregate(candidates, expr2, context, runtime, true);
   });
-  function selected(context, key5) {
-    if (typeof key5 !== "string" || !safeKey(key5)) return null;
-    const candidates = callback(context, "select", key5);
+  function selected(context, key6) {
+    if (typeof key6 !== "string" || !safeKey(key6)) return null;
+    const candidates = callback(context, "select", key6);
     return Array.isArray(candidates) ? candidates : null;
   }
   function aggregate(collection, expr2, context, runtime, sum) {
     let total2 = 0;
-    const fields3 = Object.getOwnPropertyDescriptors(context);
+    const fields4 = Object.getOwnPropertyDescriptors(context);
     for (const candidate of records(collection)) {
       if (!runtime.step()) return null;
       if (candidate == null) continue;
-      fields3.candidate = { value: candidate, enumerable: true };
-      const value = runtime.visit(expr2, Object.create(null, fields3));
+      fields4.candidate = { value: candidate, enumerable: true };
+      const value = runtime.visit(expr2, Object.create(null, fields4));
       if (sum ? !Number.isFinite(value) : typeof value !== "boolean") return null;
       total2 += sum ? value : Number(value);
       if (!Number.isFinite(total2)) return null;
@@ -1135,8 +1195,8 @@ var FatedTactical = (() => {
   var formulaReference = [...variables].map(([name, { description }]) => `${name}\uFF08${description}\uFF09`).concat(families.map(({ name, description }) => `${name}\uFF08${description}\uFF09`)).join("\uFF0C");
   var formulaFunctionReference = [...queries.values()].map(({ signature, description }) => `${signature}\uFF08${description}\uFF09`).join("\uFF0C");
   function resolveVariable(name) {
-    const exact = variables.get(name);
-    if (exact) return exact.read;
+    const exact2 = variables.get(name);
+    if (exact2) return exact2.read;
     for (const { pattern, read: read2 } of families) {
       const match = pattern.exec(name);
       const keys = match?.slice(1);
@@ -1206,7 +1266,7 @@ var FatedTactical = (() => {
         if (name === "min" || name === "max") while (take(",")) args.push(expression());
         expect(")");
       }
-      return ["call", entry2.read, args];
+      return ["call", entry2.read, args, entry2.acceptsMissing];
     }
     function readScope(scope, kind) {
       const frameId = frameVariable.exec(scope)?.[1];
@@ -1295,8 +1355,8 @@ var FatedTactical = (() => {
           const args = [];
           for (const arg of second) {
             const value = visit(arg, current);
-            if (unavailable(value)) return null;
-            args.push(value);
+            if (!third && unavailable(value)) return null;
+            args.push(value === explicitNull ? null : value);
           }
           return scalar(first(args, current, runtime));
         }
@@ -1321,8 +1381,8 @@ var FatedTactical = (() => {
           if (b === null) return null;
           if (equality) {
             if ((a === void 0 || b === void 0) && a !== explicitNull && b !== explicitNull) return null;
-            const equal3 = (a ?? explicitNull) === (b ?? explicitNull);
-            return first === "==" ? equal3 : !equal3;
+            const equal4 = (a ?? explicitNull) === (b ?? explicitNull);
+            return first === "==" ? equal4 : !equal4;
           }
           if (unavailable(b)) return null;
           if (first === "&&" || first === "||") return Boolean(b);
@@ -1363,11 +1423,11 @@ var FatedTactical = (() => {
   // src/core/vm-select.js
   var coordinate = (value) => Number.isFinite(value?.x) && Number.isFinite(value?.y);
   var pointElevation = (state, point4) => coordinate(point4) ? Number.isFinite(point4.z) ? point4.z : elevation(state, point4) : void 0;
-  var sortedValues = (table4) => Object.keys(table4 ?? {}).sort().map((key5) => table4[key5]);
+  var sortedValues = (table4) => Object.keys(table4 ?? {}).sort().map((key6) => table4[key6]);
   var cellKey2 = ({ x, y }) => `${x},${y}`;
-  var readRegister = (context, key5) => Object.hasOwn(context.vars ?? {}, key5) ? context.vars[key5] : void 0;
-  var resolveRegister = (context, key5) => {
-    const value = readRegister(context, key5);
+  var readRegister = (context, key6) => Object.hasOwn(context.vars ?? {}, key6) ? context.vars[key6] : void 0;
+  var resolveRegister = (context, key6) => {
+    const value = readRegister(context, key6);
     return context.resolveEntity ? context.resolveEntity(value) : value;
   };
   function resolvePoint(value, context) {
@@ -1593,14 +1653,14 @@ var FatedTactical = (() => {
   });
 
   // src/core/vm-rule-limits.js
-  function ruleAvailability(state, rule2, key5) {
+  function ruleAvailability(state, rule2, key6) {
     const vm = state.vm;
-    const stamp = vm?.ruleTurns?.[key5];
+    const stamp = vm?.ruleTurns?.[key6];
     const sameRound = Boolean(stamp && stamp.round === state.round);
     const sameTurn = sameRound && stamp.turn === state.turn;
     const roundUsed = sameRound ? stamp.roundCount ?? stamp.count ?? 0 : 0;
     const usesLeft = Math.min(
-      rule2.usesPerBattle === void 0 ? Infinity : Math.max(0, rule2.usesPerBattle - (vm?.uses?.[key5] ?? 0)),
+      rule2.usesPerBattle === void 0 ? Infinity : Math.max(0, rule2.usesPerBattle - (vm?.uses?.[key6] ?? 0)),
       rule2.usesPerTurn === void 0 ? Infinity : Math.max(0, rule2.usesPerTurn - (sameTurn ? stamp.count : 0)),
       rule2.usesPerRound === void 0 ? Infinity : Math.max(0, rule2.usesPerRound - roundUsed)
     );
@@ -1609,7 +1669,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/vm-immunity.js
-  var own3 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own3 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   function carrierEntity(state, carrier4) {
     if (!carrier4) return void 0;
     if (carrier4.type === "status") return own3(own3(state.units, carrier4.ownerId)?.statuses, carrier4.id);
@@ -1637,7 +1697,7 @@ var FatedTactical = (() => {
         const condition = evaluateExpr(op.cond, context);
         if (typeof condition !== "boolean") return false;
         if (!cancelProgram(condition ? op.then : op.else, context)) return false;
-      } else if (op.op === "mutate_event" && Object.keys(op.patch).every((key5) => key5 === "cancel")) {
+      } else if (op.op === "mutate_event" && Object.keys(op.patch).every((key6) => key6 === "cancel")) {
         const cancel = evaluateExpr(op.patch.cancel, context);
         if (typeof cancel !== "boolean") return false;
         context.event.cancel = cancel;
@@ -1718,29 +1778,29 @@ var FatedTactical = (() => {
     if (pools.length === 0) return;
     state.pools ??= {};
     for (const pool of pools) state.pools[pool.id] = pool;
-    for (const { owner, key: key5, poolId } of bindings) owner.pools = { ...owner.pools, [key5]: poolId };
+    for (const { owner, key: key6, poolId } of bindings) owner.pools = { ...owner.pools, [key6]: poolId };
     for (const poolId of removed) delete state.pools[poolId];
     for (const pool of pools) syncMirrors(state, pool);
   }
-  function getPool(state, ownerId, key5, ownerKind = "unit") {
+  function getPool(state, ownerId, key6, ownerKind = "unit") {
     const table4 = own(carrierTables, ownerKind);
     const owner = table4 && own(state[table4], ownerId);
-    return own(state.pools, own(owner?.pools, key5));
+    return own(state.pools, own(owner?.pools, key6));
   }
   function deleteOwnedPools(state, owner) {
     for (const poolId of Object.values(owner?.pools ?? {})) delete state.pools[poolId];
     if (owner?.pools) owner.pools = {};
   }
-  function planPool(state, reserved3, { ownerKind = "unit", ownerId, key: key5, max, current = max, initialMax = max, reloadable = false }) {
+  function planPool(state, reserved3, { ownerKind = "unit", ownerId, key: key6, max, current = max, initialMax = max, reloadable = false }) {
     const owner = carrier(state, ownerKind, ownerId);
-    if (typeof key5 !== "string" || key5.length === 0) throw new TypeError("Pool key must be a nonempty string");
-    if (own(owner.pools, key5) !== void 0) throw new RangeError(`Pool already bound: ${ownerId}.${key5}`);
+    if (typeof key6 !== "string" || key6.length === 0) throw new TypeError("Pool key must be a nonempty string");
+    if (own(owner.pools, key6) !== void 0) throw new RangeError(`Pool already bound: ${ownerId}.${key6}`);
     nonnegative(max, "Pool max");
     nonnegative(initialMax, "Pool initial max");
     if (!Number.isFinite(current)) throw new RangeError("Pool current must be finite");
     if (typeof reloadable !== "boolean") throw new TypeError("Pool reloadable must be boolean");
-    const id3 = nextId(state, reserved3, `pool_${ownerKind === "unit" ? "" : `${ownerKind}_`}${ownerId}_${key5}`);
-    const kind = ownerKind === "unit" && Object.hasOwn(mirrors, key5) ? key5 : "custom";
+    const id3 = nextId(state, reserved3, `pool_${ownerKind === "unit" ? "" : `${ownerKind}_`}${ownerId}_${key6}`);
+    const kind = ownerKind === "unit" && Object.hasOwn(mirrors, key6) ? key6 : "custom";
     const pool = {
       id: id3,
       kind,
@@ -1750,7 +1810,7 @@ var FatedTactical = (() => {
       initialMax,
       reloadable
     };
-    return { pool, binding: { owner, key: key5, poolId: id3 } };
+    return { pool, binding: { owner, key: key6, poolId: id3 } };
   }
   function createPool(state, spec) {
     const { pool, binding } = planPool(state, /* @__PURE__ */ new Set(), spec);
@@ -1760,12 +1820,12 @@ var FatedTactical = (() => {
   function initializeUnitPools(state, unitId, resources) {
     const unit = carrier(state, "unit", unitId);
     const reserved3 = /* @__PURE__ */ new Set();
-    const plans = Object.entries(mirrors).map(([key5, maxField]) => planPool(state, reserved3, {
-      max: resources ? own(resources, key5)?.max : unit[maxField],
-      initialMax: resources ? own(resources, key5)?.initialMax ?? own(resources, key5)?.max : unit[initialMirrors[key5]] ?? unit[maxField],
-      current: resources ? own(resources, key5)?.current : unit[key5],
+    const plans = Object.entries(mirrors).map(([key6, maxField]) => planPool(state, reserved3, {
+      max: resources ? own(resources, key6)?.max : unit[maxField],
+      initialMax: resources ? own(resources, key6)?.initialMax ?? own(resources, key6)?.max : unit[initialMirrors[key6]] ?? unit[maxField],
+      current: resources ? own(resources, key6)?.current : unit[key6],
       ownerId: unitId,
-      key: key5
+      key: key6
     }));
     publish(state, plans.map((p) => p.pool), plans.map((p) => p.binding));
     return Object.fromEntries(plans.map(({ pool }) => [pool.kind, pool.id]));
@@ -1774,29 +1834,33 @@ var FatedTactical = (() => {
     const number3 = evaluateExpr(expr2, context);
     return Number.isFinite(number3) ? Math.max(0, number3) : 0;
   }
-  function syncUnitPools(state, unit) {
-    if (!unit.pools?.hp) initializeUnitPools(state, unit.id);
+  function unitPoolDefinitions(state, unit) {
     const equipment = [unit.mainHand, unit.weapon, unit.offHand, unit.shield, ...unit.gear ?? [], ...unit.bagWeapons ?? []].map((id3) => own(state.items, id3)).filter(Boolean).map((item) => own(state.equipment, item.templateId));
     const skills = [.../* @__PURE__ */ new Set([...unit.skills ?? [], ...Object.keys(unit.inventory ?? {})])].map((id3) => own(state.skills, id3));
     const definitions2 = /* @__PURE__ */ new Map();
     const context = { state, self: unit };
     for (const declaration of [unit, ...skills, ...equipment]) {
-      for (const [key5, definition] of Object.entries(declaration?.unitPools ?? {})) {
-        if (Object.hasOwn(mirrors, key5)) continue;
-        const previous = definitions2.get(key5);
-        definitions2.set(key5, {
+      for (const [key6, definition] of Object.entries(declaration?.unitPools ?? {})) {
+        if (Object.hasOwn(mirrors, key6)) continue;
+        const previous = definitions2.get(key6);
+        definitions2.set(key6, {
           max: Math.max(previous?.max ?? 0, poolNumber(definition.cap, context)),
-          current: Math.max(previous?.current ?? 0, poolNumber(definition.initial, context))
+          current: Math.max(previous?.current ?? 0, poolNumber(definition.initial, context)),
+          declarations: [...previous?.declarations ?? [], definition]
         });
       }
     }
-    for (const [key5, { max, current }] of definitions2) {
-      const pool = getPool(state, unit.id, key5);
+    return definitions2;
+  }
+  function syncUnitPools(state, unit) {
+    if (!unit.pools?.hp) initializeUnitPools(state, unit.id);
+    for (const [key6, { max, current }] of unitPoolDefinitions(state, unit)) {
+      const pool = getPool(state, unit.id, key6);
       if (!pool) {
-        createPool(state, { ownerId: unit.id, key: key5, max, current: Math.min(max, current) });
+        createPool(state, { ownerId: unit.id, key: key6, max, current: Math.min(max, current) });
       } else if (max > pool.initialMax) {
         if (max > pool.max) updatePoolMax(state, pool.id, "set_max", max);
-        const updated = getPool(state, unit.id, key5);
+        const updated = getPool(state, unit.id, key6);
         updated.initialMax = max;
         updated.contributors[0].initialMaxBase = max;
       }
@@ -1913,6 +1977,11 @@ var FatedTactical = (() => {
     publish(state, [next]);
     return { ...change(next, pool.current), beforeMax: before, afterMax: max };
   }
+  function setPoolInitialShares(state, poolId, total2, shares) {
+    const pool = requirePool(state, poolId);
+    if (shares.length !== pool.contributors.length || !shares.every((value) => Number.isFinite(value) && value >= 0) || shares.reduce((sum, value) => sum + value, 0) !== total2) throw new RangeError("\u8D44\u6E90\u6C60\u521D\u59CB\u4EFD\u989D\u4E0D\u5B88\u6052");
+    publish(state, [{ ...pool, initialMax: total2, contributors: pool.contributors.map((member, i) => ({ ...member, initialMaxBase: shares[i] })) }]);
+  }
   function updatePoolCurrent(state, poolId, mode, amount, { minRemain = 0, requireFull = false } = {}) {
     const pool = requirePool(state, poolId);
     if (!Number.isFinite(amount)) throw new RangeError("Pool amount must be finite");
@@ -1952,8 +2021,8 @@ var FatedTactical = (() => {
   }
 
   // src/core/vm-carriers.js
-  var own4 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
-  var entries = (table4) => Object.keys(table4 ?? {}).sort().map((key5) => [key5, table4[key5]]);
+  var own4 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
+  var entries = (table4) => Object.keys(table4 ?? {}).sort().map((key6) => [key6, table4[key6]]);
   var compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   var alive = (unit) => Boolean(unit && !unit.fled && (unit.alive ?? unit.hp > 0));
   var active = (entity) => entity.persistent || entity.durationType === "persistent" || entity.durationType === "until_removed" || !(entity.remainingTurns <= 0);
@@ -2044,12 +2113,17 @@ var FatedTactical = (() => {
     const template = own4(state.equipment, main?.templateId);
     return !template?.boundTo || template.boundTo === unit?.id ? template : null;
   }
+  function eventOpponent(state, self, event, target2 = eventUnit(state, event.targetId ?? event.target)) {
+    if (!self) return void 0;
+    const attacker = eventUnit(state, event.attackerId ?? event.attacker ?? event.actorId ?? event.actor);
+    return attacker && attacker.id !== self.id ? attacker : target2 && target2.id !== self.id ? target2 : void 0;
+  }
   function carrierScope(state, row2, ownerId, event, queries2 = {}) {
     const self = own4(state.units, ownerId);
-    const immunity = queries2.isImmune ?? ((currentState, unit, key5, context) => isStatusImmune(
+    const immunity = queries2.isImmune ?? ((currentState, unit, key6, context) => isStatusImmune(
       currentState,
       unit,
-      key5,
+      key6,
       context?.source ?? own4(currentState.units, event.sourceId ?? event.actorId),
       { collectRules, carrierScope }
     ));
@@ -2061,6 +2135,7 @@ var FatedTactical = (() => {
       source,
       target: target2,
       attacker,
+      opponent: eventOpponent(state, self, event, target2),
       event: { ...event, actor: attacker, source, target: target2 },
       vars: row2.entity.vars,
       status: row2.carrier.type === "status" ? row2.entity : void 0,
@@ -2082,12 +2157,12 @@ var FatedTactical = (() => {
         hasLOS: (a = self, b = target2) => Number.isFinite(a?.x) && Number.isFinite(a?.y) && Number.isFinite(b?.x) && Number.isFinite(b?.y) ? hasLOS(state, a, b) : false
       },
       elevation: (entity) => pointElevation(state, entity),
-      resource: (unit, key5) => key5 === "move" ? unit ? movementBudget(state, unit).remainingCells : 0 : key5 === "attack" || key5 === "action" ? Math.max(0, 1 - (unit?.used?.[key5] ?? 0)) : key5 === "reaction" && unit ? unit.reactionAvailable === false ? 0 : 1 : getPool(state, unit?.id, key5, "unit")?.current ?? own4(unit, key5),
-      itemResource: (item, key5) => getPool(state, item?.id, key5, "item")?.current ?? 0,
-      inZone: (unit, key5) => entries(state.zones).some(([, zone]) => active(zone) && (zone.id === key5 || zone.templateId === key5 || zone.tags?.includes(key5)) && zoneContains(state, zone, unit)),
-      isImmune: (unit, key5, context) => immunity(state, unit, key5, context ?? { source }),
+      resource: (unit, key6) => key6 === "move" ? unit ? movementBudget(state, unit).remainingCells : 0 : key6 === "attack" || key6 === "action" ? Math.max(0, 1 - (unit?.used?.[key6] ?? 0)) : key6 === "reaction" && unit ? unit.reactionAvailable === false ? 0 : 1 : getPool(state, unit?.id, key6, "unit")?.current ?? own4(unit, key6),
+      itemResource: (item, key6) => getPool(state, item?.id, key6, "item")?.current ?? 0,
+      inZone: (unit, key6) => entries(state.zones).some(([, zone]) => active(zone) && (zone.id === key6 || zone.templateId === key6 || zone.tags?.includes(key6)) && zoneContains(state, zone, unit)),
+      isImmune: (unit, key6, context) => immunity(state, unit, key6, context ?? { source }),
       weapon: () => eventWeapon(state, event, row2.carrier.type === "item" ? row2.entity : void 0, attacker ?? self),
-      select: (key5, context) => selectVM(state, own4(queries2.selectors, key5) ?? key5, context, { pure: true })
+      select: (key6, context) => selectVM(state, own4(queries2.selectors, key6) ?? key6, context, { pure: true })
     };
   }
   function recipients(state, row2, unitIds, event, queries2, hook2) {
@@ -2156,9 +2231,9 @@ var FatedTactical = (() => {
     candidates.sort(({ entry: a }, { entry: b }) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.carrierOrder - b.carrierOrder || compare(a.rule.id, b.rule.id) || compare(a.ownerId, b.ownerId));
     const seen = /* @__PURE__ */ new Set();
     return candidates.flatMap(({ dedupeKey, entry: entry2 }) => {
-      const key5 = pooled ? dedupeKey : entry2.useKey;
-      if (seen.has(key5)) return [];
-      seen.add(key5);
+      const key6 = pooled ? dedupeKey : entry2.useKey;
+      if (seen.has(key6)) return [];
+      seen.add(key6);
       return [entry2];
     });
   }
@@ -2185,8 +2260,8 @@ var FatedTactical = (() => {
         if (!row2.entity.mods?.length || !recipients(state, row2, [unitId], event, queries2).length) continue;
         const context = carrierScope(state, row2, unitId, event, queries2);
         for (const [index, mod2] of row2.entity.mods.entries()) {
-          const key5 = JSON.stringify([carrierDedupePrefix(row2, unitId), index]);
-          if (seen.has(key5) || !matchesModifier(mod2, event) || mod2.when !== void 0 && evaluateExpr(mod2.when, context) !== true) continue;
+          const key6 = JSON.stringify([carrierDedupePrefix(row2, unitId), index]);
+          if (seen.has(key6) || !matchesModifier(mod2, event) || mod2.when !== void 0 && evaluateExpr(mod2.when, context) !== true) continue;
           const values5 = {};
           for (const field2 of ["flat", "mult", "additivePercent"]) {
             if (mod2[field2] === void 0) continue;
@@ -2194,7 +2269,7 @@ var FatedTactical = (() => {
             if (Number.isFinite(value)) values5[field2] = value;
           }
           if (!Object.keys(values5).length && !mod2.locks?.length && !mod2.flags?.length && !Object.keys(mod2.controlPolicy ?? {}).length && mod2.forbidAction !== true && !mod2.costRedirect) continue;
-          seen.add(key5);
+          seen.add(key6);
           if (mod2.forbidAction === true && !forbid) {
             forbid = true;
             forbidReason = mod2.forbidReason || (row2.entity.name ? `\u53D7\u3010${row2.entity.name}\u3011\u9650\u5236\uFF0C\u65E0\u6CD5\u6267\u884C\u8BE5\u884C\u52A8` : "\u5F53\u524D\u89C4\u5219\u7981\u6B62\u6267\u884C\u8BE5\u884C\u52A8");
@@ -2230,6 +2305,14 @@ var FatedTactical = (() => {
       }
     }
     if (state.ruleset === "protocol") {
+      for (const statName of ["checkBonus", "dodge", "initiativeFlat", "dcBonus", "resistBonus"]) {
+        const sources = statSources[statName];
+        if (!sources?.length) continue;
+        const flat = (source) => source.flat ?? 0;
+        const merge = (list4) => maxOneWithMinNeg(list4.map(flat));
+        const value = ["dcBonus", "resistBonus"].includes(statName) ? merge(sources.filter((source) => source.statusId == null)) + merge(sources.filter((source) => source.statusId != null && source.statusId === event.statusId)) : merge(sources.filter((source) => !source.independent)) + sources.filter((source) => source.independent).reduce((sum, source) => sum + flat(source), 0);
+        stats.set(statName, { ...stats.get(statName), flat: value });
+      }
       for (const statName of ["damageFlat", "damageReductionFlat"]) {
         const sources = statSources[statName] ?? [];
         if (sources.length) {
@@ -2279,8 +2362,8 @@ var FatedTactical = (() => {
   // src/core/tactical-vm.js
   var maxSteps = 2e3;
   var maxDepth = 64;
-  var own5 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
-  var readRegister2 = (context, key5) => own5(context.vars, key5);
+  var own5 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
+  var readRegister2 = (context, key6) => own5(context.vars, key6);
   var compareId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   var coordinate2 = (value) => Number.isInteger(value?.x) && Number.isInteger(value?.y);
   var samePoint = (a, b) => a.x === b.x && a.y === b.y;
@@ -2299,7 +2382,7 @@ var FatedTactical = (() => {
       if (own5(state.zones, value.id) === value) return { type: "zone", id: value.id };
       if (own5(state.items, value.id) === value) return { type: "item", id: value.id };
     }
-    if (from === "statuses") return { type: "status", ownerId: owner.id, id: Object.keys(owner.statuses).find((key5) => owner.statuses[key5] === value) };
+    if (from === "statuses") return { type: "status", ownerId: owner.id, id: Object.keys(owner.statuses).find((key6) => owner.statuses[key6] === value) };
     if (from === "tape" || from === "cells") return { type: "literal", value };
     if (from === "zones") return { type: "zone", id: value.id };
     if (own5(state.units, value.id) === value) return { type: "unit", id: value.id };
@@ -2363,6 +2446,7 @@ var FatedTactical = (() => {
       source,
       target: target2,
       attacker,
+      opponent: eventOpponent(state, self, event, target2),
       candidate: bound2,
       vars,
       event: { ...event, ...frame.reactive ? { reactive: true } : {}, actor: attacker, source, target: target2 },
@@ -2391,11 +2475,11 @@ var FatedTactical = (() => {
       distance: (a = self, b = target2) => coordinate2(a) && coordinate2(b) ? distance3D(state, a, b) : null,
       hasLOS: (a = self, b = target2) => coordinate2(a) && coordinate2(b) ? hasLOS(state, a, b) : false,
       elevation: (entity) => pointElevation(state, entity),
-      resource: (entity, key5) => host.resource?.(state, entity, key5) ?? own5(entity, key5),
-      itemResource: (item, key5) => getPool(state, item?.id, key5, "item")?.current ?? 0,
+      resource: (entity, key6) => host.resource?.(state, entity, key6) ?? own5(entity, key6),
+      itemResource: (item, key6) => getPool(state, item?.id, key6, "item")?.current ?? 0,
       weapon: () => eventWeapon(state, event, frame.carrier?.type === "item" ? carrier4 : void 0, attacker ?? self),
-      inZone: (entity, key5) => Object.values(state.zones ?? {}).some((zone) => (zone.id === key5 || zone.templateId === key5 || zone.tags?.includes(key5)) && zoneContains(state, zone, entity)),
-      isImmune: (unit, key5) => host.isImmune?.(state, unit, key5, frame) ?? false,
+      inZone: (entity, key6) => Object.values(state.zones ?? {}).some((zone) => (zone.id === key6 || zone.templateId === key6 || zone.tags?.includes(key6)) && zoneContains(state, zone, entity)),
+      isImmune: (unit, key6) => host.isImmune?.(state, unit, key6, frame) ?? false,
       select: (selector2) => selectVM(state, selector2, contextFor(state, frame, host), { pure: true })
     };
   }
@@ -2530,7 +2614,7 @@ var FatedTactical = (() => {
     const ask = state.vm?.pendingAsk;
     const frame = state.vm?.stack.at(-1);
     if (!ask || !frame || action.askId !== ask.askId) throw new Error("\u8BE5\u6218\u6597\u9009\u62E9\u5DF2\u5931\u6548");
-    if (Object.keys(action).some((key5) => !["type", "askId", "value", "x", "y"].includes(key5))) throw new Error("\u56DE\u7B54\u542B\u672A\u77E5\u5B57\u6BB5");
+    if (Object.keys(action).some((key6) => !["type", "askId", "value", "x", "y"].includes(key6))) throw new Error("\u56DE\u7B54\u542B\u672A\u77E5\u5B57\u6BB5");
     let value;
     if (ask.kind === "cell") {
       if (Object.hasOwn(action, "value") || !coordinate2(action) || !ask.options.some((cell) => samePoint(cell, action))) throw new Error("\u8BF7\u9009\u62E9\u6709\u6548\u683C\u5B50");
@@ -2674,7 +2758,7 @@ var FatedTactical = (() => {
   var idPattern2 = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
   var id = { type: "string", pattern: `^${idPattern2}$`, not: enumOf(...reserved2) };
   var sourceSkillId = either(id, { type: "string", pattern: `^equip:${idPattern2}:${idPattern2}$` });
-  var variable = { type: "string", pattern: `^vars\\.${idPattern2}$`, not: enumOf(...reserved2.map((key5) => `vars.${key5}`)) };
+  var variable = { type: "string", pattern: `^vars\\.${idPattern2}$`, not: enumOf(...reserved2.map((key6) => `vars.${key6}`)) };
   var tag = { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,31}$" };
   var statusId = { ...id, format: "tactical-status-id" };
   var dynamicStatusId = either(statusId, variable);
@@ -2814,7 +2898,7 @@ var FatedTactical = (() => {
   var target = ref("targetRef");
   var program = ref("program");
   var chooseOptions = list(object({ id, label: text }, ["id", "label"]), 1);
-  var mapOf = (key5, value) => ({ type: "object", propertyNames: key5, additionalProperties: value });
+  var mapOf = (key6, value) => ({ type: "object", propertyNames: key6, additionalProperties: value });
   var eventPatchFields = {
     before_action: { cancel: booleanExpr, consumeCostOnCancel: booleanExpr, costScale: numericExpr, origin: pointRef, ignoreLOS: booleanExpr },
     before_target: { cancel: booleanExpr, redirectTarget: redirectRef, replaceTarget: object({ from: redirectRef, to: redirectRef }, ["from", "to"]), damageScale: numericExpr },
@@ -2853,9 +2937,9 @@ var FatedTactical = (() => {
     "round_end"
   ]);
   var hook = enumOf(...vmHooks);
-  var patchSchemas = Object.fromEntries(Object.entries(eventPatchFields).map(([name, fields3]) => [
+  var patchSchemas = Object.fromEntries(Object.entries(eventPatchFields).map(([name, fields4]) => [
     name,
-    { ...object(fields3), minProperties: 1 }
+    { ...object(fields4), minProperties: 1 }
   ]));
   var opNotes = Object.freeze({
     let: "name \u5199\u88F8\u540D\u79F0\uFF08\u5982 bonus\uFF09\uFF0C\u5E27\u5185\u8BFB\u53D6\u5199 vars.bonus\u3002\u9ED8\u8BA4\u5199\u5F53\u524D\u5E27\uFF0Cscope:owner \u5199\u5165\u5F53\u524D\u89C4\u5219\u8F7D\u4F53\uFF08\u88C5\u5907\u8BFB item.vars.<\u540D>\u3001\u6280\u80FD\u8BFB skill.vars.<\u540D>\u3001\u72B6\u6001\u8BFB status.vars.<\u540D>\u3001\u533A\u57DF\u8BFB zone.vars.<\u540D>\u3001\u4EC5\u5355\u4F4D\u81EA\u8EAB\u89C4\u5219\u8BFB self.vars.<\u540D>\uFF09\u3002",
@@ -3024,7 +3108,7 @@ var FatedTactical = (() => {
   var ascensionTier = enumOf("faint_element", "full_element", "faint_authority", "full_authority", "faint_law", "full_law", "divine_seat", "divine_kingdom");
   var baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), ascensionTier, vars: mapOf(id, scalarOrExpr), flags: list(enumOf("undispellable", "concept_immune"), 1), mods: list(ref("statMod")), rules: list(ref("rule")), shareRulesTo: ref("pureSelector"), sourceScoped: bool };
   var carrier2 = { ...baseCarrier, unitPools };
-  var carrierFields = Object.freeze(Object.keys(carrier2).filter((key5) => key5 !== "name"));
+  var carrierFields = Object.freeze(Object.keys(carrier2).filter((key6) => key6 !== "name"));
   var statusPatchFields = Object.freeze(["remainingTurns", "durationType", "stackMode", "stacks", "expireOn", ...carrierFields]);
   var validCarrierScalar = (value) => Number.isFinite(value) || typeof value === "boolean" || typeof value === "string" && value.length <= scalarOrExpr.anyOf[2].maxLength;
   var lifecycleFlags = { bindToSource: bool, concentration: bool };
@@ -3215,7 +3299,7 @@ var FatedTactical = (() => {
     of: either(enumOf(...scopes), variable),
     area,
     where: booleanExpr,
-    pick: variants(literal("all"), ...picks.map((key5) => object({ [key5]: integer(1) }, [key5])))
+    pick: variants(literal("all"), ...picks.map((key6) => object({ [key6]: integer(1) }, [key6])))
   }), either(needs("from"), needs("options")), when("of", {}, { properties: { from: literal("statuses") } }));
   var defs = {
     expr: either(number, bool, formula),
@@ -3289,12 +3373,12 @@ var FatedTactical = (() => {
     const plainObject = value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
     if (schema.type === "object" && !plainObject) return false;
     if (plainObject) {
-      if (schema.required?.some((key5) => !Object.hasOwn(value, key5))) return false;
+      if (schema.required?.some((key6) => !Object.hasOwn(value, key6))) return false;
       const entries3 = Object.entries(value);
       if (entries3.length < (schema.minProperties ?? 0)) return false;
-      return entries3.every(([key5, item]) => {
-        if (schema.propertyNames && !next(key5, schema.propertyNames)) return false;
-        if (Object.hasOwn(schema.properties ?? {}, key5)) return next(item, schema.properties[key5]);
+      return entries3.every(([key6, item]) => {
+        if (schema.propertyNames && !next(key6, schema.propertyNames)) return false;
+        if (Object.hasOwn(schema.properties ?? {}, key6)) return next(item, schema.properties[key6]);
         if (schema.additionalProperties === false) return false;
         return !schema.additionalProperties || next(item, schema.additionalProperties);
       });
@@ -3318,7 +3402,7 @@ var FatedTactical = (() => {
   var validVmRule = (value, options = {}) => valid(value, "rule", options);
   function vmRuleError(rule2, options = {}) {
     if (validVmRule(rule2, options)) return void 0;
-    const unknownEvent = typeof rule2 === "object" && rule2 ? [...JSON.stringify(rule2).matchAll(/\bevent\.([A-Za-z_][A-Za-z0-9_]*)/g)].find(([, key5]) => !EVENT_SCALAR_KEYS.includes(key5) && !(options.extraEventKeys ?? []).includes(key5)) : null;
+    const unknownEvent = typeof rule2 === "object" && rule2 ? [...JSON.stringify(rule2).matchAll(/\bevent\.([A-Za-z_][A-Za-z0-9_]*)/g)].find(([, key6]) => !EVENT_SCALAR_KEYS.includes(key6) && !(options.extraEventKeys ?? []).includes(key6)) : null;
     if (unknownEvent) return `\u672A\u77E5\u4E8B\u4EF6\u5B57\u6BB5 event.${unknownEvent[1]}`;
     const settings = { ...options, hook: rule2?.hook };
     function invalidInstruction(program2, path2, depth = 0) {
@@ -3365,15 +3449,15 @@ var FatedTactical = (() => {
       return `VM \u4FEE\u9970 ${mod2.stat} \u53EA\u63A5\u53D7 flat \u52A0\u503C`;
     }
     if (!mod2 || typeof mod2 !== "object" || Array.isArray(mod2)) return "VM \u4FEE\u9970\u5FC5\u987B\u662F\u5BF9\u8C61";
-    for (const [key5, value] of Object.entries(mod2)) {
-      if (!Object.hasOwn(statMod.properties, key5)) return `VM \u4FEE\u9970 ${key5}\uFF1A\u672A\u77E5\u5B57\u6BB5`;
-      const field2 = statMod.properties[key5];
+    for (const [key6, value] of Object.entries(mod2)) {
+      if (!Object.hasOwn(statMod.properties, key6)) return `VM \u4FEE\u9970 ${key6}\uFF1A\u672A\u77E5\u5B57\u6BB5`;
+      const field2 = statMod.properties[key6];
       if (!matches(value, field2, options) || !exprCheck(value, options)) {
         const choices = field2.enum ?? field2.items?.enum;
-        return `VM \u4FEE\u9970 ${key5}=${JSON.stringify(value)} \u65E0\u6548\uFF1B${choices ? `\u53EF\u9009\u503C\uFF1A${choices.join("\u3001")}` : "\u8BF7\u68C0\u67E5\u5B57\u6BB5\u7C7B\u578B\u3001\u7ED3\u6784\u6216\u8868\u8FBE\u5F0F"}`;
+        return `VM \u4FEE\u9970 ${key6}=${JSON.stringify(value)} \u65E0\u6548\uFF1B${choices ? `\u53EF\u9009\u503C\uFF1A${choices.join("\u3001")}` : "\u8BF7\u68C0\u67E5\u5B57\u6BB5\u7C7B\u578B\u3001\u7ED3\u6784\u6216\u8868\u8FBE\u5F0F"}`;
       }
     }
-    const numeric2 = ["flat", "mult", "additivePercent"].find((key5) => Object.hasOwn(mod2, key5));
+    const numeric2 = ["flat", "mult", "additivePercent"].find((key6) => Object.hasOwn(mod2, key6));
     if (numeric2 && !Object.hasOwn(mod2, "stat")) return `VM \u4FEE\u9970 ${numeric2} \u7F3A\u5C11 stat`;
     if (mod2.forbidReason !== void 0 && mod2.forbidAction !== true) return "forbidReason \u9700\u8981\u914D\u5408 forbidAction: true";
     if (mod2.costRedirect && mod2.costRedirect.from === mod2.costRedirect.to) return "costRedirect \u7684 from \u4E0E to \u4E0D\u80FD\u76F8\u540C";
@@ -3383,7 +3467,7 @@ var FatedTactical = (() => {
   var validVmSourceSkillId = (value) => matches(value, sourceSkillId, {});
 
   // src/core/vm-authority.js
-  var own6 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own6 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   function authorityProse(contest) {
     if (contest.contested && contest.attack && contest.defense) {
       const { attack: a, defense: d } = contest;
@@ -3453,7 +3537,7 @@ var FatedTactical = (() => {
     if (!roll) state.rng = ar.rng;
     const dr = roll ? { value: roll(20) } : rollDie(state.rng, 20);
     if (!roll) state.rng = dr.rng;
-    const statValue = (unit, key5) => Array.isArray(key5) ? Math.max(...key5.map((name) => unit?.stats?.[name] ?? 0)) : unit?.stats?.[key5] ?? 0;
+    const statValue = (unit, key6) => Array.isArray(key6) ? Math.max(...key6.map((name) => unit?.stats?.[name] ?? 0)) : unit?.stats?.[key6] ?? 0;
     const ab = statValue(a, attackStat), db = statValue(d, defenseStat);
     const aCheckBonus = checkBonus?.(a, "attacker") ?? a?.checkBonus ?? 0;
     const dCheckBonus = checkBonus?.(d, "defender") ?? d?.checkBonus ?? 0;
@@ -3500,13 +3584,13 @@ var FatedTactical = (() => {
       sp: (str + agi) * 50 * baseMultipliers.sp
     };
     const resources = {};
-    for (const [key5, total2] of Object.entries(batch)) {
+    for (const [key6, total2] of Object.entries(batch)) {
       const value = total2 / summonCount * count;
-      const old = previous[key5];
-      if (Object.hasOwn(previous, key5) && (!old || !finite(old.max, 0, Number.MAX_SAFE_INTEGER) || !finite(old.current, 0, old.max))) fail(`\u65E7 ${key5.toUpperCase()} `);
+      const old = previous[key6];
+      if (Object.hasOwn(previous, key6) && (!old || !finite(old.max, 0, Number.MAX_SAFE_INTEGER) || !finite(old.current, 0, old.max))) fail(`\u65E7 ${key6.toUpperCase()} `);
       const ratio3 = old ? old.max ? old.current / old.max : 0 : 1;
-      const max = key5 === "hp" ? Math.max(1, Math.round(value)) : Math.round(value);
-      resources[key5] = { rawMax: value, max, current: ratio3 === 1 ? max : Math.round(value * ratio3), ratio: ratio3 };
+      const max = key6 === "hp" ? Math.max(1, Math.round(value)) : Math.round(value);
+      resources[key6] = { rawMax: value, max, current: ratio3 === 1 ? max : Math.round(value * ratio3), ratio: ratio3 };
     }
     return { tier, statSum, mc, count, summonCount, baseMultipliers, multipliers: { hp, mp, sp: mp }, resources };
   }
@@ -3524,7 +3608,7 @@ var FatedTactical = (() => {
   }
   function fitSpawnStats(actor, spec) {
     const { cap, sum } = budget(actor, spec);
-    const values5 = attrs.map((key5) => Math.max(0, Math.min(cap, spec.stats[key5])));
+    const values5 = attrs.map((key6) => Math.max(0, Math.min(cap, spec.stats[key6])));
     const total2 = values5.reduce((a, b) => a + b, 0);
     const scaled = values5.map((value) => total2 > sum ? value * sum / total2 : value);
     const rounded = scaled.map(Math.floor);
@@ -3535,14 +3619,14 @@ var FatedTactical = (() => {
         spare--;
       }
     }
-    return Object.fromEntries(attrs.map((key5, i) => [key5, rounded[i]]));
+    return Object.fromEntries(attrs.map((key6, i) => [key6, rounded[i]]));
   }
   function spawnBudgetIssue(actor, spec) {
     if (!spec.stats) return null;
     const { cap, sum } = budget(actor, spec);
     const { stats } = spec;
-    const actualSum = attrs.reduce((total2, key5) => total2 + stats[key5], 0);
-    return attrs.every((key5) => Number.isSafeInteger(stats[key5]) && stats[key5] >= 0 && stats[key5] <= cap) && actualSum <= sum ? null : { cap, sum, actualSum, stats };
+    const actualSum = attrs.reduce((total2, key6) => total2 + stats[key6], 0);
+    return attrs.every((key6) => Number.isSafeInteger(stats[key6]) && stats[key6] >= 0 && stats[key6] <= cap) && actualSum <= sum ? null : { cap, sum, actualSum, stats };
   }
   var spawnStatsAllowed = (actor, spec) => !spawnBudgetIssue(actor, spec);
   function spawnPanel(actor, spec) {
@@ -3570,7 +3654,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/vm-spatial-ops.js
-  var own7 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own7 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var values = (table4) => Object.values(table4 ?? {});
   var live = (unit) => unit && unit.hp > 0 && !unit.fled;
   var point3 = (value) => Number.isSafeInteger(value?.x) && Number.isSafeInteger(value?.y);
@@ -3582,7 +3666,7 @@ var FatedTactical = (() => {
   var blocked = (state, p, ignored = /* @__PURE__ */ new Set(), occupants = []) => !isGround(state, p) || (state.scale?.cellM ?? 2) < 10 && coverAt(state, p.x, p.y) || occupants.some((unit) => !canOccupy(state, p.x, p.y, unit, ignored.has(unit.id) ? unit.id : void 0)) || !occupants.length && unitsAt(state, p.x, p.y).some((unit) => live(unit) && !ignored.has(unit.id));
   var fixture = (state, p) => values(state.interactives).some((item) => same2(item, p));
   var clamp2 = (value, min, max) => Math.max(min, Math.min(value, max));
-  var capitalize = (key5) => key5[0].toUpperCase() + key5.slice(1);
+  var capitalize = (key6) => key6[0].toUpperCase() + key6.slice(1);
   function nextId3(state, table4, prefix) {
     state.spatialSerial ??= {};
     let serial = state.spatialSerial[prefix] ?? 0;
@@ -3602,36 +3686,36 @@ var FatedTactical = (() => {
   function resolveSpawnSpec(spec, context, kind) {
     const resolved = { ...spec };
     const bounds = { tier: [1, 7], count: [1, kind === "unit" ? 10 : Infinity], maxActive: [1, kind === "unit" ? 50 : Infinity], remainingTurns: [1, 100] };
-    for (const [key5, [min, max]] of Object.entries(bounds)) {
-      if (spec[key5] === void 0) continue;
-      resolved[key5] = spawnNumber(spec[key5], context, min, max);
-      if (resolved[key5] === void 0) return;
+    for (const [key6, [min, max]] of Object.entries(bounds)) {
+      if (spec[key6] === void 0) continue;
+      resolved[key6] = spawnNumber(spec[key6], context, min, max);
+      if (resolved[key6] === void 0) return;
     }
     if (spec.spawnPanel) {
       resolved.spawnPanel = { ...spec.spawnPanel };
       if (spec.spawnPanel.stats) {
         resolved.spawnPanel.stats = {};
-        for (const [key5, expr2] of Object.entries(spec.spawnPanel.stats)) {
+        for (const [key6, expr2] of Object.entries(spec.spawnPanel.stats)) {
           const value = evaluateExpr(expr2, context);
           if (!Number.isFinite(value) || !Number.isSafeInteger(Math.floor(value))) return;
-          resolved.spawnPanel.stats[key5] = Math.floor(value);
+          resolved.spawnPanel.stats[key6] = Math.floor(value);
         }
       }
-      for (const key5 of ["tier", "maxHp", "maxMp", "maxSp", "armor", "move"]) {
-        if (spec.spawnPanel[key5] === void 0) continue;
-        const value = evaluateExpr(spec.spawnPanel[key5], context);
-        const max = ["armor", "move"].includes(key5) ? 1e6 : 1e9;
-        if (!Number.isFinite(value) || key5 !== "tier" && (value < 0 || value > max)) return;
-        resolved.spawnPanel[key5] = key5 === "tier" ? clamp2(Math.floor(value), 1, 7) : Math.floor(value);
+      for (const key6 of ["tier", "maxHp", "maxMp", "maxSp", "armor", "move"]) {
+        if (spec.spawnPanel[key6] === void 0) continue;
+        const value = evaluateExpr(spec.spawnPanel[key6], context);
+        const max = ["armor", "move"].includes(key6) ? 1e6 : 1e9;
+        if (!Number.isFinite(value) || key6 !== "tier" && (value < 0 || value > max)) return;
+        resolved.spawnPanel[key6] = key6 === "tier" ? clamp2(Math.floor(value), 1, 7) : Math.floor(value);
       }
     }
     if (spec.area) {
       resolved.area = { ...spec.area };
-      for (const key5 of ["radius", "innerRadius", "width"]) {
-        if (spec.area[key5] === void 0) continue;
-        const value = spawnNumber(spec.area[key5], context, 0, Infinity, false);
+      for (const key6 of ["radius", "innerRadius", "width"]) {
+        if (spec.area[key6] === void 0) continue;
+        const value = spawnNumber(spec.area[key6], context, 0, Infinity, false);
         if (value === void 0) return;
-        resolved.area[key5] = value;
+        resolved.area[key6] = value;
       }
     }
     return resolved;
@@ -3650,12 +3734,12 @@ var FatedTactical = (() => {
     };
   }
   function logMove(state, host, unit, mode, from, path2, collision) {
-    const types = { teleport: "teleport", step: "move", approach: "move", push: "knockback", pull: "knockback", altitude: "altitude" };
+    const types2 = { teleport: "teleport", step: "move", approach: "move", push: "knockback", pull: "knockback", altitude: "altitude" };
     const verbs2 = { teleport: "\u77AC\u79FB", step: "\u79FB\u52A8", approach: "\u903C\u8FD1", push: "\u88AB\u63A8\u79BB", pull: "\u88AB\u62C9\u8FD1", altitude: "\u6539\u53D8\u9AD8\u5EA6" };
     const to = at(state, unit);
     const destination = `(${to.x}, ${to.y}, z=${to.z})`;
     const text8 = `${unit.name}${verbs2[mode]}\u81F3 ${destination}${collision ? "\uFF0C\u9047\u5230\u963B\u6321" : ""}`;
-    host.log(state, unit, types[mode], text8, { targetId: unit.id, from, to, path: path2, ...collision ? { collision } : {} });
+    host.log(state, unit, types2[mode], text8, { targetId: unit.id, from, to, path: path2, ...collision ? { collision } : {} });
   }
   function moveDistance(state, frame, context, op) {
     const distance2 = op.distance === void 0 ? 1 : evaluateExpr(op.distance, context);
@@ -3685,11 +3769,11 @@ var FatedTactical = (() => {
         if (!Number.isFinite(limit) || distance3D(state, unit, { ...unit, ...to }) > limit + 1e-9) return;
       }
       if (!isGround(state, to) || (state.scale?.cellM ?? 2) < 10 && coverAt(state, to.x, to.y)) return;
-      const key5 = cellKey3(to);
+      const key6 = cellKey3(to);
       const residentCost = () => unitsAt(state, to.x, to.y).filter((other) => !ignored.has(other.id)).reduce((sum, other) => sum + unitCellCost(state, other), 0);
-      const cost = (arrivals.get(key5) ?? residentCost()) + unitCellCost(state, unit);
+      const cost = (arrivals.get(key6) ?? residentCost()) + unitCellCost(state, unit);
       if (cost > MAX_CELL_CAPACITY) return;
-      arrivals.set(key5, cost);
+      arrivals.set(key6, cost);
     }
     for (const { unit, to } of landings) Object.assign(unit, to);
     refreshFollowingZones(state, host);
@@ -3872,9 +3956,9 @@ var FatedTactical = (() => {
     }
   }
   function carrier3(spec, sourceId2, id3, templateId, context, { allowUnitPools = false } = {}) {
-    const vars = Object.fromEntries(Object.entries(spec.vars ?? {}).flatMap(([key5, expression]) => {
+    const vars = Object.fromEntries(Object.entries(spec.vars ?? {}).flatMap(([key6, expression]) => {
       const value = evaluateExpr(expression, context);
-      return value === null ? [] : [[key5, value]];
+      return value === null ? [] : [[key6, value]];
     }));
     return {
       id: id3,
@@ -3899,10 +3983,10 @@ var FatedTactical = (() => {
   function itemPlan(state, templateId, context) {
     const template = own7(state.equipment, templateId);
     if (!template) return void 0;
-    const pools = Object.entries(template.pools ?? {}).map(([key5, definition]) => {
+    const pools = Object.entries(template.pools ?? {}).map(([key6, definition]) => {
       const max = evaluateExpr(definition.cap, context);
       const current = definition.initial === void 0 ? max : evaluateExpr(definition.initial, context);
-      return { key: key5, max, current, reloadable: definition.reloadable === true };
+      return { key: key6, max, current, reloadable: definition.reloadable === true };
     });
     if (pools.some(({ max, current }) => !Number.isFinite(max) || max < 0 || !Number.isFinite(current))) return void 0;
     return { template, templateId, pools };
@@ -3953,9 +4037,9 @@ var FatedTactical = (() => {
     if (items.some((id3) => !itemPlan(state, id3, context))) return void 0;
     const bodyLengthM = panel.bodyLengthM ?? 1.7;
     const stats = { ...panel.stats };
-    const maxima = Object.fromEntries(["hp", "mp", "sp"].map((key5) => {
-      const pool = own7(state.pools, own7(panel.pools, key5));
-      const field2 = `max${capitalize(key5)}`;
+    const maxima = Object.fromEntries(["hp", "mp", "sp"].map((key6) => {
+      const pool = own7(state.pools, own7(panel.pools, key6));
+      const field2 = `max${capitalize(key6)}`;
       const contributor = pool?.contributors.find((entry2) => entry2.ownerKind === "unit" && entry2.ownerId === panel.id);
       return [field2, contributor?.maxBase ?? panel[field2]];
     }));
@@ -3983,7 +4067,7 @@ var FatedTactical = (() => {
     cleanupSourceBoundEntities(state, unit.id, "\u6765\u6E90\u79BB\u573A", host, frame, seen);
     for (const zone of values(state.zones)) if (zone.area?.anchorUnitId === unit.id) removeZone(state, host, zone.id, "\u951A\u70B9\u79BB\u573A");
     if (reason) host.log(state, unit, "despawn", `${unit.name}\u56E0${reason}\u79BB\u573A`, { unitId: unit.id, summoned: true, reason });
-    const shared = ["hp", "mp", "sp"].filter((key5) => own7(state.pools, own7(unit.pools, key5))?.contributors.length > 1);
+    const shared = ["hp", "mp", "sp"].filter((key6) => own7(state.pools, own7(unit.pools, key6))?.contributors.length > 1);
     if (shared.length) unlinkPools(state, [unit.id], shared);
     const ownedItems = values(state.items).filter((item) => item.ownerId === unit.id);
     for (const carrier4 of [unit, ...ownedItems, ...values(unit.statuses)]) {
@@ -4031,8 +4115,8 @@ var FatedTactical = (() => {
     if (!actor || !point3(center) || requested.copyOf && !original) return fail5("invalid_panel");
     const form = requested.copyOf ? "copy" : requested.spawnPanel ? "panel" : requested.templateId ? "template" : "panel";
     const defaults = {};
-    if (requested.templateId) for (const key5 of ["group", "maxActive", "stackPolicy", "remainingTurns"]) {
-      if (original[key5] !== void 0) defaults[key5] = original[key5];
+    if (requested.templateId) for (const key6 of ["group", "maxActive", "stackPolicy", "remainingTurns"]) {
+      if (original[key6] !== void 0) defaults[key6] = original[key6];
     }
     const spec = resolveSpawnSpec({ ...defaults, ...requested, ...requested.copyOf ? {} : { spawnPanel: { ...original, ...requested.spawnPanel } } }, context, "unit");
     if (!spec) return fail5("invalid_panel");
@@ -4061,16 +4145,17 @@ var FatedTactical = (() => {
     if (!plan || plan.error) return fail5(plan?.error ?? "invalid_panel", plan?.detail);
     const evictCount = stackPolicy === "replace" ? livingGroup.length : stackPolicy === "fifo" ? Math.max(0, livingGroup.length + count - maxActive) : 0;
     const evictIds = livingGroup.slice(0, evictCount).map((unit) => unit.id);
-    const fields3 = carrier3({
+    const fields4 = carrier3({
       ...original,
       ...spec,
       tier: plan.panel.tier,
       vars: { ...spec.copyOf ? {} : original?.vars, ...spec.vars },
       unitPools: original?.unitPools || spec.unitPools ? { ...original?.unitPools, ...spec.unitPools } : void 0
     }, actor.id, "", templateId, context, { allowUnitPools: true });
-    if (spec.copyOf) fields3.vars = { ...original.vars ?? {}, ...fields3.vars };
-    Object.assign(fields3, effectLifecycle(state, frame, context.event, requested, requested.templateId ? original : null));
-    if (!canPlaceBoundEffect(state, fields3)) return;
+    if (spec.copyOf) fields4.vars = { ...original.vars ?? {}, ...fields4.vars };
+    if (original?.creatureType != null) fields4.creatureType = structuredClone(original.creatureType);
+    Object.assign(fields4, effectLifecycle(state, frame, context.event, requested, requested.templateId ? original : null));
+    if (!canPlaceBoundEffect(state, fields4)) return;
     const explicitAt = op.at !== void 0;
     const z = explicitAt ? center.z : void 0;
     const data = {
@@ -4078,7 +4163,7 @@ var FatedTactical = (() => {
       center: { ...xy(center), ...Number.isFinite(z) && { z } },
       explicitAt,
       out: op.out ?? null,
-      fields: fields3,
+      fields: fields4,
       group,
       evictIds,
       pendingId: null,
@@ -4190,7 +4275,12 @@ var FatedTactical = (() => {
       if (data.turnMode === "independent") state.order.push(id3);
       else host.initializeSummonTurn?.(state, unit);
       first ??= id3;
-      host.log(state, actor, "spawn", `${unit.name}\u767B\u573A`, { unitId: id3, ...at(state, unit) });
+      const { name, team: team2, x, y, altitude = 0, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses } = unit;
+      host.log(state, actor, "spawn", `${name}\u767B\u573A`, {
+        unitId: id3,
+        ...at(state, unit),
+        visualUnit: structuredClone({ id: id3, name, team: team2, x, y, altitude, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses })
+      });
     }
     publishOut(state, frame, data.out ?? void 0, first);
     state.vm.stack.pop();
@@ -4226,9 +4316,9 @@ var FatedTactical = (() => {
       follow: spec.follow === true,
       persistent: spec.persistent === true,
       remainingTurns: spec.remainingTurns ?? defaults?.remainingTurns ?? 1,
-      ...Object.fromEntries(zoneMediumFields.flatMap((key5) => {
-        const value = spec[key5] ?? defaults?.[key5];
-        return value === void 0 ? [] : [[key5, value]];
+      ...Object.fromEntries(zoneMediumFields.flatMap((key6) => {
+        const value = spec[key6] ?? defaults?.[key6];
+        return value === void 0 ? [] : [[key6, value]];
       })),
       ...spec.follow ? { anchorPosition: xy(anchor) } : {}
     };
@@ -4406,12 +4496,12 @@ var FatedTactical = (() => {
     const changes = /* @__PURE__ */ new Map();
     for (const layer of layers) {
       for (const patch of layer.cells) {
-        const key5 = cellKey3(patch);
-        if (!affected.has(key5)) continue;
-        let change2 = changes.get(key5);
+        const key6 = cellKey3(patch);
+        if (!affected.has(key6)) continue;
+        let change2 = changes.get(key6);
         if (!change2) {
           change2 = { ...xy(patch), before: state.grid[patch.y][patch.x], after: patch.before };
-          changes.set(key5, change2);
+          changes.set(key6, change2);
         }
         if (!ids.has(layer.id)) {
           if (!change2.firstSurvivor) {
@@ -4529,7 +4619,7 @@ var FatedTactical = (() => {
 
   // src/core/vm-lifecycle.js
   var alive2 = (unit) => unit?.hp > 0 && !unit.fled;
-  var own8 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own8 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var sourceBound = (entity) => entity.bindToSource === true || entity.concentration === true;
   function lifecycleFields(declaration, template, event, ref2 = "init") {
     return {
@@ -4591,7 +4681,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/status-application.js
-  var own9 = (record3, key5) => record3 != null && Object.hasOwn(record3, key5) ? record3[key5] : void 0;
+  var own9 = (record3, key6) => record3 != null && Object.hasOwn(record3, key6) ? record3[key6] : void 0;
   var bounded = (value, min, max) => Math.min(max, Math.max(min, Math.floor(value)));
   var sourceValue = (raw, context) => {
     if (typeof raw === "string" && !validExpr(raw)) return raw;
@@ -4640,11 +4730,11 @@ var FatedTactical = (() => {
     const extension = finite2(extensionValue, NaN, strict, "\u5EF6\u957F\u56DE\u5408");
     if (!Number.isFinite(duration2) || !Number.isFinite(extension)) return null;
     const vars = {};
-    for (const [key5, raw] of Object.entries(template.vars ?? {})) {
+    for (const [key6, raw] of Object.entries(template.vars ?? {})) {
       const value = sourceValue(raw, context);
-      if (value !== null && value !== void 0) vars[key5] = value;
+      if (value !== null && value !== void 0) vars[key6] = value;
     }
-    for (const [key5, value] of Object.entries(input.vars ?? {})) if (value !== null) vars[key5] = structuredClone(value);
+    for (const [key6, value] of Object.entries(input.vars ?? {})) if (value !== null) vars[key6] = structuredClone(value);
     const sourceCarrier = replace ? input.sourceCarrier ?? null : input.sourceCarrier ?? previous?.sourceCarrier ?? null;
     const authority = authorityFor(state, sourceCarrier, effectiveSourceId ?? target2.id);
     const { bindToSource, concentration, ...definition } = structuredClone(template);
@@ -4693,7 +4783,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/vm-rules.js
-  var own10 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own10 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var CHECK_TIERS = ["miss", "hit", "crit"];
   var ratingFloor = /* @__PURE__ */ new Map([["miss", 0], ["\u5931\u624B", 0], ["hit", 1], ["\u64E6\u4F24", 1], ["\u52C9\u5F3A", 1], ["\u6709\u6548", 1], ["crit", 2], ["\u5E73\u66B4\u51FB", 2], ["\u5F3A\u66B4\u51FB", 2], ["\u8D85\u66B4\u51FB", 2]]);
   var bounded2 = (value, min, max) => Math.min(max, Math.max(min, Math.floor(value)));
@@ -4719,10 +4809,10 @@ var FatedTactical = (() => {
       });
     }
   }
-  function output(state, frame, key5, value) {
-    if (key5 === void 0) return;
+  function output(state, frame, key6, value) {
+    if (key6 === void 0) return;
     const caller = state.vm.stack.find((entry2) => entry2.frameId === frame.callerId);
-    if (caller) caller.vars[key5] = value;
+    if (caller) caller.vars[key6] = value;
   }
   function dice(state, sides) {
     const result = rollDie(state.rng, sides);
@@ -4744,10 +4834,10 @@ var FatedTactical = (() => {
         const hp = getPool(state, target2.id, "hp");
         if (!hp || live2(target2) || target2.fled || target2.corpseConsumed || host.flag?.(state, target2, "blockRevive")) continue;
         if (hp.contributors.length !== 1) continue;
-        const values5 = ["hp", "mp", "sp"].map((key5) => {
-          const pool = getPool(state, target2.id, key5);
-          const fraction = evaluate2(op[`${key5}Percent`], { ...context, target: target2 }, key5 === "hp" ? 1 : 0);
-          const flat = key5 === "hp" && op.hpFlat !== void 0 ? evaluateExpr(op.hpFlat, { ...context, target: target2 }) : fraction * pool.max;
+        const values5 = ["hp", "mp", "sp"].map((key6) => {
+          const pool = getPool(state, target2.id, key6);
+          const fraction = evaluate2(op[`${key6}Percent`], { ...context, target: target2 }, key6 === "hp" ? 1 : 0);
+          const flat = key6 === "hp" && op.hpFlat !== void 0 ? evaluateExpr(op.hpFlat, { ...context, target: target2 }) : fraction * pool.max;
           return { pool, flat };
         });
         if (values5.some(({ flat }) => !Number.isFinite(flat))) continue;
@@ -4760,7 +4850,7 @@ var FatedTactical = (() => {
     mutate_event({ state, frame, op, context, host }) {
       const event = own10(state.vm.events, frame.eventRef);
       if (!event || !frame.hook || !validVmOpcode(op, { hook: frame.hook })) throw new Error("\u4E8B\u4EF6\u6539\u5199\u4E0D\u7B26\u5408\u5F53\u524D\u62E6\u622A\u94A9\u5B50");
-      for (const [key5, expression] of Object.entries(op.patch)) {
+      for (const [key6, expression] of Object.entries(op.patch)) {
         const resolveId = (id3) => {
           if (["self", "source", "target", "attacker"].includes(id3)) return context[id3]?.id;
           if (id3.startsWith("vars.")) {
@@ -4770,25 +4860,25 @@ var FatedTactical = (() => {
           return own10(state.units, id3)?.id ?? evaluateExpr(id3, context);
         };
         let value;
-        if (key5 === "redirectTarget" || key5 === "shareTo") value = resolveId(expression);
-        else if (key5 === "replaceTarget") value = { from: resolveId(expression.from), to: resolveId(expression.to) };
-        else if (key5 === "origin") {
+        if (key6 === "redirectTarget" || key6 === "shareTo") value = resolveId(expression);
+        else if (key6 === "replaceTarget") value = { from: resolveId(expression.from), to: resolveId(expression.to) };
+        else if (key6 === "origin") {
           const point4 = resolvePoint(expression, context);
           if (point4) value = { x: point4.x, y: point4.y, ...Number.isFinite(point4.z) && { z: point4.z } };
-        } else if (typeof expression === "object" || ["minRating", "forceOutcome", "damageType"].includes(key5)) value = expression;
+        } else if (typeof expression === "object" || ["minRating", "forceOutcome", "damageType"].includes(key6)) value = expression;
         else value = evaluateExpr(expression, context);
-        if (value == null || key5 === "replaceTarget" && (!value.from || !value.to)) continue;
-        event[key5] = value;
-        if (key5 === "cancel" && ["before_action", "before_target"].includes(frame.hook)) {
+        if (value == null || key6 === "replaceTarget" && (!value.from || !value.to)) continue;
+        event[key6] = value;
+        if (key6 === "cancel" && ["before_action", "before_target"].includes(frame.hook)) {
           if (value) event.cancelReason = `${context.self.name}\u62E6\u622A\u4E86\u672C\u6B21\u7ED3\u7B97`;
           else delete event.cancelReason;
         }
-        if (frame.hook === "before_commit" && key5 === "damageType" && event.commitKind === "damage" && !Object.hasOwn(op.patch, "finalAmount") && typeof host.prepareDamage === "function") {
+        if (frame.hook === "before_commit" && key6 === "damageType" && event.commitKind === "damage" && !Object.hasOwn(op.patch, "finalAmount") && typeof host.prepareDamage === "function") {
           const target2 = state.units?.[event.targetId];
           const source = state.units?.[event.actorId];
           if (source && target2) event.finalAmount = host.prepareDamage(state, source, target2, { ...frame.data, damageType: value });
         }
-        if (frame.hook === "before_status" && key5 === "cancel") {
+        if (frame.hook === "before_status" && key6 === "cancel") {
           if (!value) {
             delete event.immunityCarrier;
             delete event.immunityOwnerId;
@@ -4803,8 +4893,8 @@ var FatedTactical = (() => {
             }
           }
         }
-        if (key5 === "redirectTarget") host.log(state, context.self, "redirect", `${context.self.name}\u91CD\u5B9A\u5411\u4E86\u76EE\u6807`, { targetId: value });
-        else if (key5 === "cancel" && value) host.log(state, context.self, "intercept", `${context.self.name}\u62E6\u622A\u4E86\u672C\u6B21\u7ED3\u7B97`, { targetId: event.targetId });
+        if (key6 === "redirectTarget") host.log(state, context.self, "redirect", `${context.self.name}\u91CD\u5B9A\u5411\u4E86\u76EE\u6807`, { targetId: value });
+        else if (key6 === "cancel" && value) host.log(state, context.self, "intercept", `${context.self.name}\u62E6\u622A\u4E86\u672C\u6B21\u7ED3\u7B97`, { targetId: event.targetId });
       }
     }
   };
@@ -4890,22 +4980,22 @@ var FatedTactical = (() => {
         frame.pc++;
         return;
       }
-      const key5 = stats[outcomes.length];
+      const key6 = stats[outcomes.length];
       const sides = op.kind === "chance" ? 100 : 20;
       const rollWith = (delta2) => {
         const first = dice(state, sides);
         return delta2 > 0 ? Math.max(first, dice(state, sides)) : delta2 < 0 ? Math.min(first, dice(state, sides)) : first;
       };
       const subject2 = op.kind === "save" ? context.target : context.self;
-      const checkEvent = { ...event, stat: key5 ?? null };
-      const defenderEvent = { ...event, stat: op.defenderStat ?? key5 ?? null };
-      event.stat = key5 ?? null;
+      const checkEvent = { ...event, stat: key6 ?? null };
+      const defenderEvent = { ...event, stat: op.defenderStat ?? key6 ?? null };
+      event.stat = key6 ?? null;
       const roll = rollWith((event.advantageDelta ?? 0) + (sides === 20 ? host.advantage?.(state, subject2, checkEvent) ?? 0 : 0));
       const defenderRoll = op.kind === "contest" ? rollWith(host.advantage?.(state, context.target, defenderEvent) ?? 0) : null;
       event.naturalRoll = roll;
-      if (op.rawNatural || sides !== 20) outcomes.push({ key: key5, roll, defenderRoll });
+      if (op.rawNatural || sides !== 20) outcomes.push({ key: key6, roll, defenderRoll });
       else {
-        frame.pendingNatural = { key: key5, defenderRoll };
+        frame.pendingNatural = { key: key6, defenderRoll };
         scheduleHooks(state, frame, "after_natural_roll", frame.eventRef, host);
       }
       return;
@@ -4914,14 +5004,14 @@ var FatedTactical = (() => {
       frame.pc++;
       const kind = op.kind;
       const subject2 = kind === "save" ? context.target : context.self;
-      const stat3 = (unit, key5) => host.stat?.(state, unit, key5) ?? unit.stats?.[key5] ?? 0;
+      const stat3 = (unit, key6) => host.stat?.(state, unit, key6) ?? unit.stats?.[key6] ?? 0;
       const stats = [op.stat ?? null].flat();
-      const outcomes = frame.naturalOutcomes.map(({ key: key5, roll: roll2, defenderRoll }) => {
-        const checkEvent = { ...event, stat: key5 ?? null };
-        const defenderStat = op.defenderStat ?? key5;
+      const outcomes = frame.naturalOutcomes.map(({ key: key6, roll: roll2, defenderRoll }) => {
+        const checkEvent = { ...event, stat: key6 ?? null };
+        const defenderStat = op.defenderStat ?? key6;
         const defenderEvent = { ...event, stat: defenderStat ?? null };
         const checkBonus = host.checkBonus?.(state, subject2, checkEvent) ?? 0;
-        const attribute2 = key5 ? stat3(subject2, key5) : 0;
+        const attribute2 = key6 ? stat3(subject2, key6) : 0;
         const total3 = roll2 + (frame.halfAttribute ? Math.floor(attribute2 / 2) : attribute2) + checkBonus + (event.bonusDelta ?? 0);
         const difficulty = kind === "contest" ? defenderRoll + stat3(context.target, defenderStat) + (host.checkBonus?.(state, context.target, defenderEvent) ?? 0) + (host.resistBonus?.(state, context.target, defenderEvent) ?? 0) - (host.dcBonus?.(state, context.self, checkEvent) ?? 0) : event.dc + (event.dcDelta ?? 0) + (event.actorId ? host.dcBonus?.(state, context.self, checkEvent) ?? 0 : 0);
         const passed2 = kind === "chance" ? roll2 <= difficulty : total3 >= difficulty;
@@ -5032,7 +5122,7 @@ var FatedTactical = (() => {
         return;
       }
       if (!live2(target2)) return;
-      const evaluatedVars = Object.fromEntries(Object.entries(op.vars ?? {}).map(([key5, value]) => [key5, typeof value === "string" && !validExpr(value) ? value : evaluateExpr(value, context)]).filter(([, value]) => value !== null));
+      const evaluatedVars = Object.fromEntries(Object.entries(op.vars ?? {}).map(([key6, value]) => [key6, typeof value === "string" && !validExpr(value) ? value : evaluateExpr(value, context)]).filter(([, value]) => value !== null));
       const lifecycle = effectLifecycle(state, frame, context.event, op, template);
       const sourceId2 = Object.hasOwn(frame, "statusSourceId") ? frame.statusSourceId : lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
       const result = resolveStatusApplication(state, target2, op.statusId, {
@@ -5086,7 +5176,7 @@ var FatedTactical = (() => {
   }
   function removeStatus(state, target2, status, reason, actor, host, parent, detail = {}) {
     const statusId3 = status.id;
-    const slotKey = Object.keys(target2.statuses ?? {}).find((key5) => target2.statuses[key5] === status);
+    const slotKey = Object.keys(target2.statuses ?? {}).find((key6) => target2.statuses[key6] === status);
     if (slotKey == null) return false;
     const eventRef = newEvent(state, {
       actorId: actor?.id ?? null,
@@ -5160,24 +5250,24 @@ var FatedTactical = (() => {
 
   // src/core/vm-commit.js
   var alive3 = (unit) => unit?.hp > 0 && !unit.fled;
-  var entry = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var entry = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var pseudoPool = /* @__PURE__ */ new Set(["attack", "action", "move", "reaction"]);
-  function pseudoState(state, unit, key5) {
-    if (key5 === "move") {
+  function pseudoState(state, unit, key6) {
+    if (key6 === "move") {
       const b = movementBudget(state, unit);
       return { current: b.remainingCells, max: b.maxBoardSteps };
     }
-    if (key5 === "reaction") return { current: unit.reactionAvailable === false ? 0 : 1, max: 1 };
-    return { current: Math.max(0, 1 - (unit.used?.[key5] ?? 0)), max: 1 };
+    if (key6 === "reaction") return { current: unit.reactionAvailable === false ? 0 : 1, max: 1 };
+    return { current: Math.max(0, 1 - (unit.used?.[key6] ?? 0)), max: 1 };
   }
-  function applyPseudo(state, unit, key5, mode, amount) {
+  function applyPseudo(state, unit, key6, mode, amount) {
     if (!Number.isInteger(amount)) return false;
-    const before = pseudoState(state, unit, key5).current;
+    const before = pseudoState(state, unit, key6).current;
     let current = mode === "set" ? amount : mode === "add" ? before + amount : mode === "sub" ? before - amount : NaN;
     if (mode === "add_max" || mode === "sub_max" || mode === "set_max") return false;
     if (!Number.isFinite(current)) return false;
-    current = Math.max(0, Math.min(pseudoState(state, unit, key5).max, current));
-    if (key5 === "move") {
+    current = Math.max(0, Math.min(pseudoState(state, unit, key6).max, current));
+    if (key6 === "move") {
       const delta2 = (current - before) * 1e3;
       if (delta2 < 0) unit.moveSpentPermille = (unit.moveSpentPermille ?? 0) - delta2;
       else if (delta2 > 0) {
@@ -5187,10 +5277,10 @@ var FatedTactical = (() => {
         if (!unit.moveSpentPermille) delete unit.moveSpentPermille;
         if (!unit.moveBonusPermille) delete unit.moveBonusPermille;
       }
-    } else if (key5 === "reaction") {
+    } else if (key6 === "reaction") {
       unit.reactionAvailable = current > 0;
     } else {
-      unit.used[key5] = 1 - current;
+      unit.used[key6] = 1 - current;
       unit.ap = Math.max(0, Math.min(unit.apMax ?? 2, unit.ap + current - before));
     }
     return true;
@@ -5219,7 +5309,7 @@ var FatedTactical = (() => {
     }
     const sourceId2 = context.self?.id ?? frame.sourceId;
     const poolId = (ref2) => ref2?.startsWith("vars.") ? entry(context.vars, ref2.slice(5)) : ref2;
-    const validPoolId2 = (key5) => typeof key5 === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key5);
+    const validPoolId2 = (key6) => typeof key6 === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key6);
     const pools = op.op === "resource" ? [op.pool].flat().map(poolId).reverse() : ["hp"];
     const otherPool = poolId(op.otherPool);
     if (op.mode === "swap" && !validPoolId2(otherPool)) return;
@@ -5296,15 +5386,15 @@ var FatedTactical = (() => {
   }
   function continueCommit({ state, frame, host, options }) {
     const { data } = frame;
-    const { op, pool: key5 } = data;
+    const { op, pool: key6 } = data;
     const target2 = entry(state.units, data.targetId), source = entry(state.units, data.sourceId);
     if (!target2) {
       state.vm.stack.pop();
       return;
     }
     const localOwner = data.local && frame.data.carrierId;
-    const pseudo = !localOwner && pseudoPool.has(key5);
-    const pool = pseudo ? pseudoState(state, target2, key5) : getPool(state, localOwner || data.targetId, key5, localOwner ? "item" : "unit");
+    const pseudo = !localOwner && pseudoPool.has(key6);
+    const pool = pseudo ? pseudoState(state, target2, key6) : getPool(state, localOwner || data.targetId, key6, localOwner ? "item" : "unit");
     const other = op === "resource" && data.mode === "swap" ? getPool(state, localOwner || data.targetId, data.otherPool, localOwner ? "item" : "unit") : null;
     const otherBefore = other?.current ?? 0;
     if (!pool) {
@@ -5324,7 +5414,7 @@ var FatedTactical = (() => {
         commitKind: op,
         actorId: data.sourceId,
         targetId: target2.id,
-        pool: key5,
+        pool: key6,
         authorityRank: authority.authorityRank,
         sourceTier: authority.unitTier,
         ...data.instantDeath === true && { instantDeath: true },
@@ -5411,7 +5501,7 @@ var FatedTactical = (() => {
           if (!status.vars.shieldAmount) removeStatus(state, target2, status, "shield_depleted", source, host, frame);
         }
         updatePoolCurrent(state, pool.id, "sub", pending, { minRemain: event.preserveLife ? 1 : 0 });
-        event.dealt = before - getPool(state, target2.id, key5).current;
+        event.dealt = before - getPool(state, target2.id, key6).current;
         event.absorbed = absorbed;
         host.log(state, source, "damage", `${target2.name}\u53D7\u5230${event.dealt}\u70B9${data.label ?? ""}\u4F24\u5BB3`, { ...data.details, targetId: target2.id, damageType: event.damageType, amount: event.dealt, absorbed, hpBefore: before, hpAfter: target2.hp });
       } else if (op === "heal") {
@@ -5428,7 +5518,7 @@ var FatedTactical = (() => {
         if (pseudo) {
           const amount = event.finalAmount;
           if (data.mode === "sub" && data.requireFull && before < amount) applied = false;
-          else if (!applyPseudo(state, target2, key5, data.mode, Math.floor(amount))) {
+          else if (!applyPseudo(state, target2, key6, data.mode, Math.floor(amount))) {
             state.vm.stack.pop();
             return;
           }
@@ -5439,7 +5529,7 @@ var FatedTactical = (() => {
             else if (before < otherBefore) updatePoolCurrent(state, other.id, "set", before);
           }
         } else {
-          if (["add_max", "sub_max", "set_max"].includes(data.mode) && !["hp", "mp", "sp"].includes(key5)) {
+          if (["add_max", "sub_max", "set_max"].includes(data.mode) && !["hp", "mp", "sp"].includes(key6)) {
             state.vm.stack.pop();
             return;
           }
@@ -5478,17 +5568,17 @@ var FatedTactical = (() => {
           state.vm.stack.pop();
           return;
         }
-        const after = pseudo ? pseudoState(state, target2, key5).current : entry(state.pools, pool.id).current;
+        const after = pseudo ? pseudoState(state, target2, key6).current : entry(state.pools, pool.id).current;
         const maxChange = data.mode.endsWith("_max");
         const from = maxChange ? beforeMax : before, to = maxChange ? entry(state.pools, pool.id).max : after;
-        const label = { attack: "\u653B\u51FB\u69FD", action: "\u52A8\u4F5C\u69FD", move: "\u5269\u4F59\u79FB\u52A8\u683C", reaction: "\u53CD\u5E94" }[key5] ?? key5.toUpperCase();
+        const label = { attack: "\u653B\u51FB\u69FD", action: "\u52A8\u4F5C\u69FD", move: "\u5269\u4F59\u79FB\u52A8\u683C", reaction: "\u53CD\u5E94" }[key6] ?? key6.toUpperCase();
         const field2 = label + (maxChange ? "\u4E0A\u9650" : "");
         event.change = to - from;
-        host.log(state, source, "resource", `${target2.name}${data.label ? `\u56E0${data.label}` : ""}${maxChange ? to >= from ? "\u63D0\u9AD8" : "\u964D\u4F4E" : to >= from ? "\u6062\u590D" : "\u6D88\u8017"}${Math.abs(event.change)}\u70B9 ${field2}`, { targetId: target2.id, resource: key5, resourceLabel: field2, before: from, after: to });
+        host.log(state, source, "resource", `${target2.name}${data.label ? `\u56E0${data.label}` : ""}${maxChange ? to >= from ? "\u63D0\u9AD8" : "\u964D\u4F4E" : to >= from ? "\u6062\u590D" : "\u6D88\u8017"}${Math.abs(event.change)}\u70B9 ${field2}`, { targetId: target2.id, resource: key6, resourceLabel: field2, before: from, after: to });
       }
       const result = entry(state.vm.events, data.resultEventRef);
       if (result) {
-        for (const key6 of ["dealt", "absorbed", "healing"]) if (event[key6] !== void 0) result[key6] = event[key6];
+        for (const key7 of ["dealt", "absorbed", "healing"]) if (event[key7] !== void 0) result[key7] = event[key7];
       }
       if (data.out) {
         const caller = state.vm.stack.find((parent) => parent.frameId === frame.callerId);
@@ -5624,19 +5714,19 @@ var FatedTactical = (() => {
   var MAX_DEPTH = 3;
   var byCell = (a, b) => a.y - b.y || a.x - b.x;
   var byId2 = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  var key2 = ({ x, y }) => `${x},${y}`;
+  var key3 = ({ x, y }) => `${x},${y}`;
   var xy2 = ({ x, y }) => ({ x, y });
   var alive4 = (unit) => unit?.hp > 0 && !unit.fled;
   var ground2 = (unit) => (unit.altitude ?? 0) === 0;
   var get = (table4, id3) => Object.hasOwn(table4 ?? {}, id3) ? table4[id3] : void 0;
   var neighbors = ({ x, y }) => CARDINAL2.map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
   var delta = (at3, dx, dy) => ({ x: at3.x + dx, y: at3.y + dy });
-  var sortedCells = (cells2) => [...new Map(cells2.map((at3) => [key2(at3), xy2(at3)])).values()].sort(byCell);
+  var sortedCells = (cells2) => [...new Map(cells2.map((at3) => [key3(at3), xy2(at3)])).values()].sort(byCell);
   var water = (medium) => medium === "water" || medium === "electrified_water";
   function groupByCell(values5) {
     const groups = /* @__PURE__ */ new Map();
     for (const entity of values5.sort(byId2)) {
-      const id3 = key2(entity);
+      const id3 = key3(entity);
       if (!groups.has(id3)) groups.set(id3, []);
       groups.get(id3).push(entity);
     }
@@ -5649,7 +5739,7 @@ var FatedTactical = (() => {
       const rank = mediumRank(zone);
       const map = original[zone.layer];
       for (const at3 of mediaCells(state, zone)) {
-        const id3 = key2(at3);
+        const id3 = key3(at3);
         if (!map.has(id3) || map.get(id3).rank <= rank) map.set(id3, { zone, rank });
       }
     }
@@ -5657,11 +5747,11 @@ var FatedTactical = (() => {
       changes,
       original,
       read(layer, at3) {
-        const id3 = key2(at3);
+        const id3 = key3(at3);
         return changes[layer].has(id3) ? changes[layer].get(id3).record : original[layer].get(id3);
       },
       set(layer, at3, record3) {
-        changes[layer].set(key2(at3), { at: at3, record: record3 });
+        changes[layer].set(key3(at3), { at: at3, record: record3 });
       }
     };
   }
@@ -5680,7 +5770,7 @@ var FatedTactical = (() => {
     const team2 = get(state.units, sourceId2)?.team ?? null;
     const queue = [{ ...impulse, depth: 0 }];
     const claim = (at3, kind) => {
-      const id3 = `${key2(at3)}:${kind}`;
+      const id3 = `${key3(at3)}:${kind}`;
       if (visited.has(id3)) return false;
       visited.add(id3);
       return true;
@@ -5753,7 +5843,7 @@ var FatedTactical = (() => {
       };
       const floodCounts = /* @__PURE__ */ new Map();
       for (const at3 of cells2) {
-        for (const unit of units.get(key2(at3)) ?? []) {
+        for (const unit of units.get(key3(at3)) ?? []) {
           const wasWet = hasStatus(unit, "wet");
           const dryOff = wasWet && (heat || ignite) && claim(at3, `dry_${unit.id}`);
           if (dryOff) {
@@ -5810,16 +5900,16 @@ var FatedTactical = (() => {
           for (const cell of found) {
             if (layer === "cloud") view.set(layer, cell, void 0);
             put(cell, phaseMedium("fire", turns));
-            for (const unit of units.get(key2(cell)) ?? []) {
+            for (const unit of units.get(key3(cell)) ?? []) {
               if ((unit.altitude ?? 0) > altitude) continue;
               if (layer === "surface") burn(unit);
               damage2(unit, "combust", Math.max(min, Math.floor(unit.maxHp * ratio3)), "fire", label);
             }
           }
           reaction("combust", label, found);
-          const inside = new Set(found.map(key2));
+          const inside = new Set(found.map(key3));
           enqueue(
-            sortedCells(found.flatMap(neighbors).filter((cell) => !inside.has(key2(cell)))),
+            sortedCells(found.flatMap(neighbors).filter((cell) => !inside.has(key3(cell)))),
             layer === "cloud" ? ["heat", "ignite", "gust"] : ["heat", "ignite"]
           );
         };
@@ -5837,7 +5927,7 @@ var FatedTactical = (() => {
             if (found.length) {
               for (const cell of found) {
                 put(cell, phaseMedium("electrified_water"));
-                for (const unit of units.get(key2(cell)) ?? []) {
+                for (const unit of units.get(key3(cell)) ?? []) {
                   if (!ground2(unit)) continue;
                   shockOnce(unit, true);
                   if (!direct.has(unit.id)) damage2(unit, "conduct", Math.max(6, Math.floor(unit.maxHp * 0.05)), "lightning", "\u6C34\u4F53\u5BFC\u7535");
@@ -5868,7 +5958,7 @@ var FatedTactical = (() => {
           } else if (gust) moveCloud.push({ at: at3, cloud });
         }
         if (ignite || shock) {
-          for (const item of barrels.get(key2(at3)) ?? []) {
+          for (const item of barrels.get(key3(at3)) ?? []) {
             if (spent.has(item.id) || !claim(at3, "barrel")) break;
             spent.add(item.id);
             const radius = item.radius ?? 2, amount = item.damage ?? 12;
@@ -5876,16 +5966,16 @@ var FatedTactical = (() => {
             const details = { interactiveId: item.id };
             effects.push({ op: "barrel", id: item.id });
             for (const cell of blast) {
-              for (const unit of units.get(key2(cell)) ?? []) {
+              for (const unit of units.get(key3(cell)) ?? []) {
                 if (distance3D(state, item, unit) <= radius + 1e-9) damage2(unit, "barrel", amount, "fire", item.name, details);
               }
-              for (const cover of covers.get(key2(cell)) ?? []) hitCover(cover, amount, details);
+              for (const cover of covers.get(key3(cell)) ?? []) hitCover(cover, amount, details);
             }
             reaction("barrel", `\u5F15\u7206${item.name}`, blast);
             enqueue(blast, ["heat", "ignite", "gust"], item);
           }
         }
-        for (const cover of covers.get(key2(at3)) ?? []) {
+        for (const cover of covers.get(key3(at3)) ?? []) {
           const material = `${cover.material ?? ""}${cover.name ?? ""}`;
           const corrode = traits.has("corrode");
           if (!corrode && !(ignite && /木|藤|草|竹|布|栅/u.test(material)) && !(heat && /冰|霜|雪/u.test(material))) continue;
@@ -5997,7 +6087,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/vm-action.js
-  var own11 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own11 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var MAX_ACTION_CHAIN_DEPTH = 3;
   var clamp3 = (value, min, max) => Math.max(min, Math.min(max, value));
   var aggregateIntentLock = (state, unitId) => aggregateModifiers(state, unitId).controlPolicy.intentLock;
@@ -6206,7 +6296,7 @@ var FatedTactical = (() => {
       return;
     }
     if (record3 && isTapeAction(action.type)) {
-      const parameters = Object.fromEntries(["itemId", "maneuver", "intent", "nonLethal", "bonusDice"].filter((key5) => Object.hasOwn(action, key5)).map((key5) => [key5, action[key5]]));
+      const parameters = Object.fromEntries(["itemId", "maneuver", "intent", "nonLethal", "bonusDice"].filter((key6) => Object.hasOwn(action, key6)).map((key6) => [key6, action[key6]]));
       state.tape ??= [];
       state.tape.push({
         seq: (state.tape.at(-1)?.seq ?? 0) + 1,
@@ -6227,7 +6317,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/log-attribution.js
-  var own12 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own12 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   function movementProgressText(progressPermille) {
     const approximate = Math.round(progressPermille / 100) * 10;
     return approximate === 0 ? "\u4E0D\u5230 10%" : approximate === 100 ? "\u63A5\u8FD1 100%" : `\u7EA6 ${approximate}%`;
@@ -6281,9 +6371,9 @@ var FatedTactical = (() => {
       const kind = { damage: "\u4F24\u5BB3", heal: "\u6CBB\u7597", resource: "\u8D44\u6E90\u53D8\u52A8" }[commit.kind];
       if (kind) {
         const target2 = commit.targetId && targetName(commit.targetId);
-        const resource2 = commit.kind === "resource" && commit.pool ? ` \xB7 ${commit.pool.toUpperCase()}` : "";
+        const resource3 = commit.kind === "resource" && commit.pool ? ` \xB7 ${commit.pool.toUpperCase()}` : "";
         const amount = Number.isFinite(commit.amount) ? `\uFF0C\u5F85\u7ED3\u7B97 ${proseNumber(commit.amount)}` : "";
-        lines.push(`${target2 ? `\u5BF9${target2}\u7684` : ""}${kind}${resource2}${amount}`);
+        lines.push(`${target2 ? `\u5BF9${target2}\u7684` : ""}${kind}${resource3}${amount}`);
       }
     }
     if (choice.kind === "number") lines.push(`\u53EF\u9009\u8303\u56F4 ${proseNumber(choice.min)} \u81F3 ${proseNumber(choice.max)}`);
@@ -6361,14 +6451,14 @@ var FatedTactical = (() => {
     return canRouteActor(state, actorId) ? state.units[actorId] : void 0;
   }
   function syncLinkedGroupSlots(state, actor, slot2, used) {
-    const key5 = linkedGroupKey(actor);
-    if (!key5 || !["attack", "action"].includes(slot2)) return;
+    const key6 = linkedGroupKey(actor);
+    if (!key6 || !["attack", "action"].includes(slot2)) return;
     state.vm ??= {};
     state.vm.linkedGroupUsed ??= {};
-    state.vm.linkedGroupUsed[key5] ??= { attack: 0, action: 0 };
-    state.vm.linkedGroupUsed[key5][slot2] = used;
+    state.vm.linkedGroupUsed[key6] ??= { attack: 0, action: 0 };
+    state.vm.linkedGroupUsed[key6][slot2] = used;
     for (const unit of linkedUnitsOf(state, actor.turnAnchorId)) {
-      if (linkedGroupKey(unit) !== key5) continue;
+      if (linkedGroupKey(unit) !== key6) continue;
       unit.used ??= { attack: 0, action: 0 };
       unit.used[slot2] = used;
       unit.ap = Math.max(0, (unit.apMax ?? 2) - (unit.used.attack ?? 0) - (unit.used.action ?? 0));
@@ -6376,7 +6466,7 @@ var FatedTactical = (() => {
   }
 
   // src/core/vm-runtime.js
-  var own13 = (table4, key5) => table4 && Object.hasOwn(table4, key5) ? table4[key5] : void 0;
+  var own13 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var values2 = (table4) => Object.values(table4 ?? {});
   var lookUp = (state, event, ownerId, name) => aggregateModifiers(state, ownerId, event).stats[name];
   var mod = (state, event, ownerId, name, base) => applyStatMod(base, lookUp(state, event, ownerId, name));
@@ -6414,11 +6504,11 @@ var FatedTactical = (() => {
     }
     for (const item of values2(state.items)) {
       const context = { state, self: holders.get(item.id) ?? own13(state.units, item.ownerId), item };
-      for (const [key5, definition] of Object.entries(own13(state.equipment, item.templateId)?.pools ?? {})) {
-        if (!getPool(state, item.id, key5, "item")) createPool(state, {
+      for (const [key6, definition] of Object.entries(own13(state.equipment, item.templateId)?.pools ?? {})) {
+        if (!getPool(state, item.id, key6, "item")) createPool(state, {
           ownerKind: "item",
           ownerId: item.id,
-          key: key5,
+          key: key6,
           max: poolNumber(definition.cap, context),
           current: poolNumber(definition.initial, context),
           reloadable: definition.reloadable ?? false
@@ -6557,13 +6647,13 @@ var FatedTactical = (() => {
         useKey: JSON.stringify([event.actorId, usedItem ?? event.skillId, rule2.id])
       }))];
     },
-    enterRule(state, frame, key5) {
+    enterRule(state, frame, key6) {
       const { rule: rule2 } = frame;
-      const { usesLeft, cooldownRemaining, sameTurn, roundUsed, stamp } = ruleAvailability(state, rule2, key5);
+      const { usesLeft, cooldownRemaining, sameTurn, roundUsed, stamp } = ruleAvailability(state, rule2, key6);
       if (usesLeft <= 0 || cooldownRemaining > 0) return false;
-      if (rule2.usesPerBattle !== void 0) (state.vm.uses ??= {})[key5] = (own13(state.vm.uses, key5) ?? 0) + 1;
+      if (rule2.usesPerBattle !== void 0) (state.vm.uses ??= {})[key6] = (own13(state.vm.uses, key6) ?? 0) + 1;
       if (rule2.usesPerTurn !== void 0 || rule2.usesPerRound !== void 0 || rule2.cooldownTurns !== void 0) {
-        (state.vm.ruleTurns ??= {})[key5] = {
+        (state.vm.ruleTurns ??= {})[key6] = {
           round: state.round,
           turn: state.turn,
           count: sameTurn ? stamp.count + 1 : 1,
@@ -6577,25 +6667,25 @@ var FatedTactical = (() => {
       if (!handler) throw new Error(`\u672A\u77E5\u7ED3\u7B97\u9636\u6BB5 ${env.frame.native}`);
       handler(env);
     },
-    resource: (state, unit, key5) => {
+    resource: (state, unit, key6) => {
       if (!unit) return void 0;
-      if (key5 === "move") return movementBudget(state, unit).remainingCells;
-      if (key5 === "attack" || key5 === "action") return Math.max(0, 1 - (unit.used?.[key5] ?? 0));
-      if (key5 === "reaction") return unit.reactionAvailable === false ? 0 : 1;
-      return getPool(state, unit.id, key5)?.current;
+      if (key6 === "move") return movementBudget(state, unit).remainingCells;
+      if (key6 === "attack" || key6 === "action") return Math.max(0, 1 - (unit.used?.[key6] ?? 0));
+      if (key6 === "reaction") return unit.reactionAvailable === false ? 0 : 1;
+      return getPool(state, unit.id, key6)?.current;
     },
     statusTemplate: getStatusTemplate,
     statusLogDetail,
     flag: (state, unit, flag) => aggregateModifiers(state, unit.id).flags[flag] === true,
-    stat: (state, unit, key5) => mod(state, {}, unit.id, key5, unit.stats?.[key5] ?? 0),
+    stat: (state, unit, key6) => mod(state, {}, unit.id, key6, unit.stats?.[key6] ?? 0),
     checkBonus: (state, unit, event) => mod(state, event, unit.id, "checkBonus", 0) + (event.checkKind === "save" ? mod(state, event, unit.id, "resistBonus", 0) : 0),
     advantage: (state, unit, event) => mod(state, event, unit.id, "advantage", 0),
     resistBonus: (state, unit, event) => mod(state, event, unit.id, "resistBonus", 0),
     dcBonus: (state, unit, event) => mod(state, event, unit.id, "dcBonus", 0),
-    isImmune: (state, unit, key5, frame) => {
+    isImmune: (state, unit, key6, frame) => {
       const event = frame?.eventRef ? state.vm?.events?.[frame.eventRef] : void 0;
       const source = own13(state.units, event?.actorId ?? event?.sourceId ?? frame?.sourceId);
-      return isStatusImmune(state, unit, key5, source, { collectRules, carrierScope });
+      return isStatusImmune(state, unit, key6, source, { collectRules, carrierScope });
     },
     prepareDamage(state, source, target2, data) {
       const { damageType: damageType2 } = data;
@@ -6701,30 +6791,30 @@ var FatedTactical = (() => {
       if (overrides2.free) return;
       const scaledPoolCost = (amount) => Math.max(0, Math.floor(amount * (event.costScale ?? 1)));
       paySkillEquipmentCost(state, actor, plan.costTemplate, scaledPoolCost(event.poolCost ?? 0));
-      for (const [resource2, amount] of plan.extraPoolCosts ?? []) {
+      for (const [resource3, amount] of plan.extraPoolCosts ?? []) {
         const cost = scaledPoolCost(amount);
-        const pool = getPool(state, actor.id, resource2);
+        const pool = getPool(state, actor.id, resource3);
         if (!cost || !pool) continue;
         const { before, after } = updatePoolCurrent(state, pool.id, "sub", cost);
         recordVM(
           state,
           actor,
           "resource",
-          `${actor.name} \xB7 ${resource2} ${before} \u2192 ${after}`,
-          { targetId: actor.id, resource: resource2, amount: before - after, before, after }
+          `${actor.name} \xB7 ${resource3} ${before} \u2192 ${after}`,
+          { targetId: actor.id, resource: resource3, amount: before - after, before, after }
         );
       }
-      for (const key5 of ["hp", "mp", "sp"]) {
-        const cost = Math.max(0, Math.floor((event[`${key5}Cost`] ?? 0) * (event.costScale ?? 1)));
+      for (const key6 of ["hp", "mp", "sp"]) {
+        const cost = Math.max(0, Math.floor((event[`${key6}Cost`] ?? 0) * (event.costScale ?? 1)));
         if (!cost) continue;
-        const pool = getPool(state, actor.id, key5);
-        const { before, after } = updatePoolCurrent(state, pool.id, "sub", cost, { minRemain: key5 === "hp" ? 1 : 0 });
+        const pool = getPool(state, actor.id, key6);
+        const { before, after } = updatePoolCurrent(state, pool.id, "sub", cost, { minRemain: key6 === "hp" ? 1 : 0 });
         recordVM(
           state,
           actor,
           "resource",
-          `${actor.name}\u56E0${plan.name}\u6D88\u8017${before - after}\u70B9 ${key5.toUpperCase()}`,
-          { targetId: actor.id, resource: key5, amount: before - after, before, after }
+          `${actor.name}\u56E0${plan.name}\u6D88\u8017${before - after}\u70B9 ${key6.toUpperCase()}`,
+          { targetId: actor.id, resource: key6, amount: before - after, before, after }
         );
       }
     },
@@ -6772,26 +6862,47 @@ var FatedTactical = (() => {
       scheduleHooks(state, frame, "active", frame.eventRef, vmHost);
     }
   };
-  function validVmState(state) {
+  function vmStateIssue(state) {
     const { vm, pools } = state;
     const plain2 = (value) => value && Object.getPrototypeOf(value) === Object.prototype;
-    if (!plain2(vm) || !Array.isArray(vm.stack) || vm.stack.length > 64 || !plain2(vm.events) || !Number.isSafeInteger(vm.serial) || vm.serial < 0 || !Number.isInteger(vm.stepsRemaining) || Boolean(vm.stack.length) !== Boolean(vm.pendingAsk) || !plain2(pools)) return false;
-    if (vm.startingTurn !== void 0 && (!vm.pendingAsk || vm.endingTurn !== void 0 || vm.startingTurn !== state.order?.[state.turn] || !own13(state.units, vm.startingTurn))) return false;
-    if (vm.endingTurn !== void 0 && (!vm.pendingAsk || typeof vm.endingTurn !== "string" || vm.endingTurn !== state.order?.[state.turn] || !own13(state.units, vm.endingTurn))) return false;
-    const sharedTurn = vm.sharedTurn;
-    if (sharedTurn !== void 0 && (!plain2(sharedTurn) || !Number.isInteger(sharedTurn.start) || !Number.isInteger(sharedTurn.end) || sharedTurn.start < 0 || sharedTurn.end < sharedTurn.start || sharedTurn.end >= (state.order?.length ?? 0) || !Array.isArray(sharedTurn.started) || !Array.isArray(sharedTurn.ended) || !sharedTurn.started.every((id3) => typeof id3 === "string") || !sharedTurn.ended.every((id3) => typeof id3 === "string"))) return false;
+    const issue = (path2, reason) => ({ path: path2, reason });
+    if (!plain2(vm)) return issue("/vm", "VM \u5FC5\u987B\u4E3A\u5BF9\u8C61");
+    if (!Array.isArray(vm.stack) || vm.stack.length > 64) return issue("/vm/stack", "\u6808\u5FC5\u987B\u4E3A\u81F3\u591A 64 \u5E27\u7684\u6570\u7EC4");
+    if (!plain2(vm.events)) return issue("/vm/events", "\u4E8B\u4EF6\u8868\u5FC5\u987B\u4E3A\u5BF9\u8C61");
+    if (!Number.isSafeInteger(vm.serial) || vm.serial < 0) return issue("/vm/serial", "\u5E8F\u5217\u5FC5\u987B\u4E3A\u975E\u8D1F\u5B89\u5168\u6574\u6570");
+    if (!Number.isInteger(vm.stepsRemaining)) return issue("/vm/stepsRemaining", "\u6B65\u6570\u5FC5\u987B\u4E3A\u6574\u6570");
+    if (Boolean(vm.stack.length) !== Boolean(vm.pendingAsk)) return issue("/vm/pendingAsk", "\u5FC5\u987B\u4E0E\u975E\u7A7A VM \u6808\u6210\u5BF9\u5B58\u5728");
+    if (!plain2(pools)) return issue("/pools", "\u8D44\u6E90\u6C60\u8868\u5FC5\u987B\u4E3A\u5BF9\u8C61");
+    for (const key6 of ["startingTurn", "endingTurn"]) if (vm[key6] !== void 0 && (!vm.pendingAsk || typeof vm[key6] !== "string" || vm[key6] !== state.order?.[state.turn] || !own13(state.units, vm[key6]) || key6 === "startingTurn" && vm.endingTurn !== void 0)) return issue(`/vm/${key6}`, "\u6302\u8D77\u56DE\u5408\u4E0E\u5F53\u524D\u5355\u4F4D\u4E0D\u4E00\u81F4");
+    const shared = vm.sharedTurn;
+    if (shared !== void 0) {
+      if (!plain2(shared)) return issue("/vm/sharedTurn", "\u5171\u4EAB\u56DE\u5408\u5FC5\u987B\u4E3A\u5BF9\u8C61");
+      if (!Number.isInteger(shared.start) || shared.start < 0) return issue("/vm/sharedTurn/start", "\u8D77\u70B9\u8D85\u51FA\u961F\u5217");
+      if (!Number.isInteger(shared.end) || shared.end < shared.start || shared.end >= (state.order?.length ?? 0)) return issue("/vm/sharedTurn/end", "\u7EC8\u70B9\u8D85\u51FA\u5171\u4EAB\u7A97\u53E3");
+      for (const key6 of ["started", "ended"]) if (!Array.isArray(shared[key6]) || !shared[key6].every((id3) => typeof id3 === "string")) return issue(`/vm/sharedTurn/${key6}`, "\u5FC5\u987B\u4E3A\u5355\u4F4D ID \u6570\u7EC4");
+    }
     const remaining = vm.endingStatuses;
-    if (remaining !== void 0 && (!vm.endingTurn || !Array.isArray(remaining) || !remaining.every((id3) => typeof id3 === "string"))) return false;
-    for (const record3 of [...vm.stack, ...Object.values(vm.events)]) {
-      if (!plain2(record3) || Object.hasOwn(record3, "sourceSkillId") && !validVmSourceSkillId(record3.sourceSkillId)) return false;
+    if (remaining !== void 0 && (!vm.endingTurn || !Array.isArray(remaining) || !remaining.every((id3) => typeof id3 === "string"))) return issue("/vm/endingStatuses", "\u56DE\u5408\u7ED3\u675F\u72B6\u6001\u5217\u8868\u65E0\u6548");
+    for (const key6 of ["stack", "events"]) for (const [id3, record3] of Object.entries(vm[key6])) {
+      if (!plain2(record3)) return issue(`/vm/${key6}/${id3}`, "\u8BB0\u5F55\u5FC5\u987B\u4E3A\u5BF9\u8C61");
+      if (Object.hasOwn(record3, "sourceSkillId") && !validVmSourceSkillId(record3.sourceSkillId)) return issue(`/vm/${key6}/${id3}/sourceSkillId`, "\u6280\u80FD ID \u65E0\u6548");
+    }
+    for (const [id3, pool] of Object.entries(pools)) {
+      if (!plain2(pool) || !["hp", "mp", "sp", "custom"].includes(pool.kind)) return issue(`/pools/${id3}/kind`, "\u8D44\u6E90\u6C60\u79CD\u7C7B\u65E0\u6548");
+      if (!Number.isFinite(pool.max) || pool.max < (pool.kind === "hp" ? 1 : 0)) return issue(`/pools/${id3}/max`, "\u8D44\u6E90\u6C60\u4E0A\u9650\u65E0\u6548");
+      if (!Number.isFinite(pool.current) || pool.current < 0 || pool.current > pool.max) return issue(`/pools/${id3}/current`, "\u8D44\u6E90\u6C60\u4F59\u989D\u8D85\u51FA\u4E0A\u9650");
     }
     for (const unit of Object.values(state.units ?? {})) {
-      for (const [key5, maximum] of [["hp", "maxHp"], ["mp", "maxMp"], ["sp", "maxSp"]]) {
-        const pool = own13(pools, own13(unit.pools, key5));
-        if (!pool || pool.kind !== key5 || pool.current !== unit[key5] || pool.max !== unit[maximum] || !Array.isArray(pool.contributors) || !pool.contributors.some((c) => c.ownerKind === "unit" && c.ownerId === unit.id)) return false;
+      for (const [key6, maximum] of [["hp", "maxHp"], ["mp", "maxMp"], ["sp", "maxSp"]]) {
+        const id3 = own13(unit.pools, key6), pool = own13(pools, id3);
+        if (!pool || pool.kind !== key6) return issue(`/units/${unit.id}/pools/${key6}`, `\u7F3A\u5931\u6216\u4E0D\u5339\u914D\u7684\u8D44\u6E90\u6C60 ${id3}`);
+        if (!Array.isArray(pool.contributors) || !pool.contributors.some((c) => c?.ownerKind === "unit" && c.ownerId === unit.id)) return issue(`/pools/${id3}/contributors`, `\u7F3A\u5931\u5355\u4F4D ${unit.id} \u7684\u8D21\u732E\u4EFD\u989D`);
+        for (const [field2, ledger] of [[key6, "current"], [maximum, "max"]]) if (unit[field2] !== pool[ledger]) {
+          return issue(`/units/${unit.id}/${field2}`, `${unit[field2]} \u4E0E /pools/${id3}/${ledger}=${pool[ledger]} \u4E0D\u4E00\u81F4`);
+        }
       }
     }
-    return state.tape === void 0 || Array.isArray(state.tape);
+    return state.tape === void 0 || Array.isArray(state.tape) ? null : issue("/tape", "\u78C1\u5E26\u5FC5\u987B\u4E3A\u6570\u7EC4");
   }
   function resolveVMAction(state, action, { actor = actionActor(state, action), dryRun = false } = {}) {
     if (dryRun) {
@@ -6834,7 +6945,7 @@ var FatedTactical = (() => {
   var sameCell = (a, b) => a.x === b.x && a.y === b.y;
   var pos = (x, y) => ({ x, y });
   var pointAt = (state, at3) => ({ x: at3.x, y: at3.y, z: elevation(state, at3) });
-  var key3 = (x, y) => `${x},${y}`;
+  var key4 = (x, y) => `${x},${y}`;
   var stat2 = (unit, id3) => Number(unit.stats?.[id3] ?? 0);
   var clamp4 = (number3, min, max) => Math.max(min, Math.min(max, number3));
   var vmFlag = (state, unit, name, context = {}) => aggregateModifiers(state, unit.id, modifierEvent(unit, context)).flags[name] === true;
@@ -6884,13 +6995,13 @@ var FatedTactical = (() => {
     });
   }
   var equipped = (state, unit) => [...new Set([unit.mainHand ?? unit.weapon, unit.offHand, unit.shield, ...gearFor(state, unit).map((g) => g.instance?.id)].filter(Boolean))].map((id3) => equipmentFor(state, id3)).filter(({ template }) => !template?.boundTo || template.boundTo === unit.id);
-  var effectiveStat = (state, unit, key5) => modStat(state, unit, key5, stat2(unit, key5));
+  var effectiveStat = (state, unit, key6) => modStat(state, unit, key6, stat2(unit, key6));
   var resolveDC = (state, actor, dc) => evaluateExpr(dc, { self: actor, source: actor, round: state.round, turn: state.turn }) ?? 12;
-  var resourcePool = (state, unit, resource2, instance) => {
+  var resourcePool = (state, unit, resource3, instance) => {
     for (const item of equipped(state, unit)) {
       if (instance && item.instance !== instance) continue;
-      const effect = tableEntry(item.template?.pools, resource2);
-      const pool = effect && getPool(state, item.instance.id, resource2, "item");
+      const effect = tableEntry(item.template?.pools, resource3);
+      const pool = effect && getPool(state, item.instance.id, resource3, "item");
       if (pool) return { item, effect, amount: pool.current };
     }
     return null;
@@ -6960,6 +7071,17 @@ var FatedTactical = (() => {
     return true;
   }
   function refreshOutcome(state) {
+    if (state.vm?.sharedTurn && state.vm.pendingAsk) return state.outcome;
+    const outcome = evaluateOutcome(state);
+    if (outcome && state.vm?.sharedTurn) {
+      const owner = currentUnit(state);
+      if (owner) owner.ap = 0;
+      delete state.vm.sharedTurn;
+      delete state.vm.activePhaseId;
+    }
+    return outcome;
+  }
+  function evaluateOutcome(state) {
     if (state.battleConclusion) return state.outcome;
     if (["spar", "arena"].includes(state.battleType)) for (const unit of living(state)) retireFromContest(state, unit);
     let blue = false, red = false;
@@ -7011,22 +7133,22 @@ var FatedTactical = (() => {
   function restoreHP(state, target2, amount, sourceId2, label, details = {}) {
     commitVMEffect(state, { op: "heal", targetId: target2.id, amount, sourceId: sourceId2, label, details });
   }
-  function writePoolMirror(state, target2, key5, current) {
-    const pool = target2.pools && getPool(state, target2.id, key5);
+  function writePoolMirror(state, target2, key6, current) {
+    const pool = target2.pools && getPool(state, target2.id, key6);
     if (pool) updatePoolCurrent(state, pool.id, "set", current);
-    else target2[key5] = current;
+    else target2[key6] = current;
   }
-  function setResourceTotal(state, target2, resource2, after, sourceUnitId, label) {
-    const before = target2[resource2];
+  function setResourceTotal(state, target2, resource3, after, sourceUnitId, label) {
+    const before = target2[resource3];
     if (before === after) return;
-    writePoolMirror(state, target2, resource2, after);
+    writePoolMirror(state, target2, resource3, after);
     const amount = Math.abs(after - before);
     record(
       state,
       sourceUnitId,
       "resource",
-      `${target2.name}\u56E0${label}${after > before ? "\u6062\u590D" : "\u6D88\u8017"}${amount}\u70B9 ${resource2.toUpperCase()}`,
-      { targetId: target2.id, resource: resource2, amount, before, after }
+      `${target2.name}\u56E0${label}${after > before ? "\u6062\u590D" : "\u6D88\u8017"}${amount}\u70B9 ${resource3.toUpperCase()}`,
+      { targetId: target2.id, resource: resource3, amount, before, after }
     );
   }
   function baseArmor(state, unit) {
@@ -7078,7 +7200,7 @@ var FatedTactical = (() => {
     const category = elementMitigationCategory(type, state.customElements);
     const defense = ctx.ignoreArmor || category === "true" || category === "mental" ? 0 : armorOf(state, unit, type, pierce, ctx);
     const armorMultiplier = 2e3 / (defense + 2e3);
-    const attributeReduction = state.ruleset === "protocol" && type !== "true" ? damageAttributeReduction(type, Object.fromEntries(Object.keys(unit.stats ?? {}).map((key5) => [key5, effectiveStat(state, unit, key5)])), state.customElements) : 0;
+    const attributeReduction = state.ruleset === "protocol" && type !== "true" ? damageAttributeReduction(type, Object.fromEntries(Object.keys(unit.stats ?? {}).map((key6) => [key6, effectiveStat(state, unit, key6)])), state.customElements) : 0;
     return {
       shatter,
       vulnerability,
@@ -7096,16 +7218,16 @@ var FatedTactical = (() => {
     return living(state).filter((u) => reactionPolicy(state, u) !== "hold" && u !== target2 && u.team === target2.team && vmFlag(state, u, "intercept", { target: target2 }) && u.reactionAvailable !== false && !reactionBlocked(state, u) && gridDistance(u, target2) <= 1 && Math.abs(elevation(state, u) - elevation(state, target2)) <= 1 && clearSight(state, u, target2));
   }
   var guardFor = (state, target2) => guardsFor(state, target2)[0];
-  function reactionDecision(state, unit, frame, options, key5, id3, label) {
+  function reactionDecision(state, unit, frame, options, key6, id3, label) {
     const policy = reactionPolicy(state, unit);
     if (policy === "hold") return false;
     if (policy === "auto" || options?.dryRun) return true;
-    if (frame.vars[key5] === void 0) {
-      askReaction(state, unit, key5, label, id3, label);
+    if (frame.vars[key6] === void 0) {
+      askReaction(state, unit, key6, label, id3, label);
       return null;
     }
-    const accepted = frame.vars[key5] === id3;
-    delete frame.vars[key5];
+    const accepted = frame.vars[key6] === id3;
+    delete frame.vars[key6];
     return accepted;
   }
   function resetUnitTurn(state, unit) {
@@ -7139,8 +7261,8 @@ var FatedTactical = (() => {
       member.ap = 0;
       if (member.surprised) delete member.surprised;
     }
-    for (const key5 of Object.keys(state.vm.linkedGroupUsed ?? {})) {
-      if (key5.startsWith(`${unit.id}:`)) delete state.vm.linkedGroupUsed[key5];
+    for (const key6 of Object.keys(state.vm.linkedGroupUsed ?? {})) {
+      if (key6.startsWith(`${unit.id}:`)) delete state.vm.linkedGroupUsed[key6];
     }
     state.vm.endingTurn = unit.id;
     state.vm.endingPhase = { members: members.map((member) => member.id), stage: 0 };
@@ -7479,7 +7601,7 @@ var FatedTactical = (() => {
           target: "self",
           rules: [rule2],
           itemId: id3,
-          ...Object.fromEntries(["usesPerBattle", "usesPerTurn", "cooldownTurns"].filter((key5) => rule2[key5] !== void 0).map((key5) => [key5, rule2[key5]]))
+          ...Object.fromEntries(["usesPerBattle", "usesPerTurn", "cooldownTurns"].filter((key6) => rule2[key6] !== void 0).map((key6) => [key6, rule2[key6]]))
         });
       }
     }
@@ -7547,16 +7669,16 @@ var FatedTactical = (() => {
     if (!sources.length || !routes.length) return routes.map((route) => routeCell(route));
     const threatCache = /* @__PURE__ */ new Map();
     const threatAt = (at3) => {
-      const id3 = key3(at3.x, at3.y);
+      const id3 = key4(at3.x, at3.y);
       if (!threatCache.has(id3)) threatCache.set(id3, sources.filter((source) => threatens(state, source, unit, at3)));
       return threatCache.get(id3);
     };
     const exits = (from, to) => threatAt(from).filter((source) => sameCell(from, source.unit) || !threatAt(to).includes(source));
     const safe = new Map(movementOptions(state, unit, limit, {
       allowsStep: (from, to) => !exits(from, to).length
-    }).map((route) => [key3(route.x, route.y), route]));
+    }).map((route) => [key4(route.x, route.y), route]));
     return routes.map((route) => {
-      const alternate = safe.get(key3(route.x, route.y));
+      const alternate = safe.get(key4(route.x, route.y));
       if (alternate) return routeCell(alternate);
       const spent = /* @__PURE__ */ new Set(), opportunities = [];
       let from = unit;
@@ -7610,13 +7732,13 @@ var FatedTactical = (() => {
     };
   }
   function actorCost(state, unit, base, context) {
-    const scale = (key5, amount) => {
-      const { stats, pooledCostFlat } = aggregateModifiers(state, unit.id, modifierEvent(unit, { ...context, pool: key5 }));
+    const scale = (key6, amount) => {
+      const { stats, pooledCostFlat } = aggregateModifiers(state, unit.id, modifierEvent(unit, { ...context, pool: key6 }));
       const flat = amount > 0 ? stats.costFlat?.flat ?? 0 : pooledCostFlat;
       return Math.max(0, Math.floor((amount + flat) * Math.max(0, applyStatMod(1, stats.costMult))));
     };
     const { poolCostId } = base;
-    const bills = new Map(vitalPools.map((key5) => [key5, scale(key5, base[key5])]));
+    const bills = new Map(vitalPools.map((key6) => [key6, scale(key6, base[key6])]));
     const poolCost = poolCostId ? scale(poolCostId, base.poolCost) : 0;
     if (poolCostId) bills.set(poolCostId, (bills.get(poolCostId) ?? 0) + poolCost);
     const snapshot = new Map(bills);
@@ -7632,7 +7754,7 @@ var FatedTactical = (() => {
       bills.set(from, bills.get(from) - amount);
       bills.set(to, (bills.get(to) ?? 0) + Math.ceil(amount * ratio3));
     }
-    const extraPoolCosts = [...bills].filter(([key5, amount]) => amount > 0 && key5 !== poolCostId && !vitalPools.includes(key5));
+    const extraPoolCosts = [...bills].filter(([key6, amount]) => amount > 0 && key6 !== poolCostId && !vitalPools.includes(key6));
     return {
       hp: bills.get("hp"),
       mp: bills.get("mp"),
@@ -7659,7 +7781,7 @@ var FatedTactical = (() => {
       const pool = !item && !template.itemInstance && getPool(state, unit.id, poolCostId);
       if ((item?.amount ?? pool?.current ?? 0) < poolCost) return item || template.itemInstance ? "\u88C5\u5907\u8D44\u6E90\u4E0D\u8DB3" : "\u81EA\u5B9A\u4E49\u8D44\u6E90\u4E0D\u8DB3";
     }
-    for (const [key5, amount] of extraPoolCosts ?? []) if ((getPool(state, unit.id, key5)?.current ?? 0) < amount) return "\u81EA\u5B9A\u4E49\u8D44\u6E90\u4E0D\u8DB3";
+    for (const [key6, amount] of extraPoolCosts ?? []) if ((getPool(state, unit.id, key6)?.current ?? 0) < amount) return "\u81EA\u5B9A\u4E49\u8D44\u6E90\u4E0D\u8DB3";
     return null;
   }
   var normalAttack = Object.freeze({ name: "\u5F92\u624B", range: 1.5, rawRange: 1.5, accuracy: 0, damage: { count: 1, sides: 4, stat: "str", type: "physical" } });
@@ -7670,7 +7792,7 @@ var FatedTactical = (() => {
   var shieldBashTemplate = { name: "\u76FE\u51FB", range: 1, accuracy: 0, damage: { count: 1, sides: 4, stat: "str", type: "physical" }, rules: shieldBashRules };
   var isMelee = (template) => template.rangeType !== "ranged" && !isRangedMain(template) && (template.rawRange ?? template.range ?? 1.5) <= 2;
   var weaponAmmo = (template) => {
-    const pools = Object.entries(template?.pools ?? {}).map(([resource2, pool]) => ({ resource: resource2, ...pool }));
+    const pools = Object.entries(template?.pools ?? {}).map(([resource3, pool]) => ({ resource: resource3, ...pool }));
     return pools.find((pool) => pool.resource === "ammo") ?? pools.find((pool) => pool.reloadable);
   };
   var emptyAmmoMessage = (ammo) => ammo.reloadable ? "\u5F39\u4ED3\u5DF2\u7A7A\uFF0C\u8BF7\u88C5\u586B" : "\u5F39\u836F\u5DF2\u8017\u5C3D";
@@ -7727,31 +7849,58 @@ var FatedTactical = (() => {
     }
     return { liveVisibleTaunters, mandatoryTaunterIds };
   }
-  function tauntFor(state, actor, template, ammo) {
-    const { liveVisibleTaunters } = resolveTauntState(state, actor);
-    return liveVisibleTaunters.find((source) => validReach(state, actor, source, template, ammo)) ?? null;
-  }
   function opportunitySources(state, mover) {
     return living(state).filter((unit) => unit.team !== mover.team && unit.reactionAvailable !== false && !reactionBlocked(state, unit)).map((unit) => ({ unit, weapon: weaponInfo(state, unit) })).filter(({ weapon: weapon2 }) => !weapon2.ammo && isMelee(weapon2.template) && weapon2.template.damage != null);
   }
   function canReact(state, { unit, weapon: weapon2 }, mover) {
-    if (!alive5(unit) || unit.reactionAvailable === false || reactionBlocked(state, unit) || reactionPolicy(state, unit) === "hold") return false;
-    const taunter = tauntFor(state, unit, weapon2.template);
-    return !taunter || taunter.id === mover.id;
+    if (!alive5(unit) || unit.fled || unit.reactionAvailable === false || reactionBlocked(state, unit) || reactionPolicy(state, unit) === "hold") return false;
+    const { liveVisibleTaunters } = resolveTauntState(state, unit);
+    const reachableTaunters = liveVisibleTaunters.filter((source) => validReach(state, unit, source, weapon2.template, weapon2.ammo));
+    return !reachableTaunters.length || reachableTaunters.some((taunter) => taunter.id === mover.id);
   }
-  function resolveOverwatch(state, mover, host) {
-    for (const unit of living(state)) {
-      const status = unit.statuses?.overwatch;
-      if (!status || unit.team === mover.team || unit.reactionAvailable === false || reactionBlocked(state, unit) || gridDistance(unit, mover) > (status.vars?.watchRange ?? 0) || !clearSight(state, unit, mover)) continue;
-      const weapon2 = weaponInfo(state, unit);
-      if (!weapon2.template) continue;
+  function eligibleWatcher(state, unit, mover) {
+    const status = unit?.statuses?.overwatch;
+    if (!status || !alive5(mover) || mover.fled || unit.team === mover.team || gridDistance(unit, mover) > (status.vars?.watchRange ?? 0) || !visibleEnemy(state, unit, mover)) return null;
+    const weapon2 = weaponInfo(state, unit);
+    if (!weapon2.instance || !weapon2.template?.damage || weapon2.ammo && !weapon2.infiniteAmmo && weapon2.ammoCount <= 0 || !canReact(state, { unit, weapon: weapon2 }, mover) || !validReach(state, unit, mover, weapon2.template, weapon2.ammo)) return null;
+    return { unit, weapon: weapon2, status };
+  }
+  function armLandingWatches(state, mover, progress) {
+    const ids = living(state).filter((unit) => eligibleWatcher(state, unit, mover)).sort(byId3).map((unit) => unit.id);
+    if (!ids.length) return false;
+    progress.watchIds = ids;
+    progress.watchIndex = 0;
+    progress.watchCell = pointAt(state, mover);
+    return true;
+  }
+  function continueLandingWatches(state, mover, progress, host, frame, options) {
+    while (progress.watchIndex < (progress.watchIds?.length ?? 0)) {
+      const current = pointAt(state, mover);
+      if (!sameCell(current, progress.watchCell) || current.z !== progress.watchCell.z) break;
+      const watcher = eligibleWatcher(state, tableEntry(state.units, progress.watchIds[progress.watchIndex]), mover);
+      if (!watcher) {
+        progress.watchIndex++;
+        delete frame.vars.__watchDecision;
+        continue;
+      }
+      const { unit, weapon: weapon2, status } = watcher;
+      const decision = reactionDecision(state, unit, frame, options, "__watchDecision", "react", "\u53D1\u52A8\u5B88\u671B\u5C04\u51FB");
+      if (decision === null) return false;
+      progress.watchIndex++;
+      if (!decision) continue;
       unit.reactionAvailable = false;
+      if (weapon2.ammo && !weapon2.infiniteAmmo) spendAmmo(state, unit, weapon2, weapon2.ammo);
+      const center = pos(mover.x, mover.y);
+      record(state, unit, "overwatch", `${unit.name}\u5BF9${mover.name}\u53D1\u52A8\u5B88\u671B\u5C04\u51FB`, { targetId: mover.id, ...center });
+      host.opportunity(state, unit, center, targetProfile(state, unit, mover, mover, weapon2.template, { weapon: weapon2 }), weapon2);
       removeVMStatus(state, unit, status, "triggered", mover);
-      record(state, unit, "overwatch", `${unit.name}\u5BF9${mover.name}\u53D1\u52A8\u5B88\u671B\u5C04\u51FB`, { targetId: mover.id });
-      host.opportunity(state, unit, pos(unit.x, unit.y), targetProfile(state, unit, mover, mover, weapon2.template, { weapon: weapon2 }), weapon2);
-      return true;
+      return false;
     }
-    return false;
+    delete progress.watchIds;
+    delete progress.watchIndex;
+    delete progress.watchCell;
+    delete frame.vars.__watchDecision;
+    return true;
   }
   function threatens(state, source, mover, at3) {
     const template = source.weapon.template;
@@ -7810,8 +7959,8 @@ var FatedTactical = (() => {
   var oddsCache = /* @__PURE__ */ new Map();
   function diceAverage(dice4, map, critical = false) {
     const count = critical ? dice4.count * 2 : dice4.count;
-    const key5 = `${count}d${dice4.sides}`;
-    let probabilities = oddsCache.get(key5);
+    const key6 = `${count}d${dice4.sides}`;
+    let probabilities = oddsCache.get(key6);
     if (!probabilities) {
       probabilities = [1];
       for (let die = 0; die < count; die++) {
@@ -7824,7 +7973,7 @@ var FatedTactical = (() => {
         probabilities = next;
       }
       if (oddsCache.size >= 64) oddsCache.delete(oddsCache.keys().next().value);
-      oddsCache.set(key5, probabilities);
+      oddsCache.set(key6, probabilities);
     }
     return probabilities.reduce((sum, probability2, raw) => sum + probability2 * map(Math.max(0, raw + dice4.bonus)), 0);
   }
@@ -8242,7 +8391,7 @@ var FatedTactical = (() => {
     });
   }
   function shapeTargets(state, actor, cells2, template, aim, origin, ammo, ignoreRange, ignoreLOS, targeting, targetId) {
-    const keys = new Set(cells2.map((at3) => key3(at3.x, at3.y)));
+    const keys = new Set(cells2.map((at3) => key4(at3.x, at3.y)));
     if (template.target === "cell") return [];
     return living(state).filter((unit) => {
       if (!shapeSelectionAllows(state, template, actor, unit, targeting)) return false;
@@ -8253,7 +8402,7 @@ var FatedTactical = (() => {
       }
       const radius = template.radius ?? (template.range === 0 ? 1.5 : null);
       const geometry = reaches(state, origin, unit, template, ammo);
-      return keys.has(key3(unit.x, unit.y)) && (ignoreLOS || clearSight(state, origin, unit)) && (radius == null ? ignoreRange || geometry.distance <= geometry.range + 1e-9 : geometry.distance <= radius + 1e-9);
+      return keys.has(key4(unit.x, unit.y)) && (ignoreLOS || clearSight(state, origin, unit)) && (radius == null ? ignoreRange || geometry.distance <= geometry.range + 1e-9 : geometry.distance <= radius + 1e-9);
     });
   }
   function preview(state, action, options = {}) {
@@ -8485,7 +8634,7 @@ var FatedTactical = (() => {
         radius: item.radius ?? 1.5,
         ...sightOptions(state, unit, item)
       }) : [center];
-      const keyset = new Set(cells3.map((at3) => key3(at3.x, at3.y)));
+      const keyset = new Set(cells3.map((at3) => key4(at3.x, at3.y)));
       const targets3 = item.kind === "altar" ? [{
         id: unit.id,
         targetId: unit.id,
@@ -8493,7 +8642,7 @@ var FatedTactical = (() => {
         x: unit.x,
         y: unit.y,
         heal: item.effect === "shield" && item.healAmount ? [item.healAmount, item.healAmount] : [0, 0]
-      }] : living(state).filter((u) => keyset.has(key3(u.x, u.y)) && distance3D(state, center, u) + incomingDistanceOffset(state, unit, u, { checkKind: "attack" }) <= (item.radius ?? 1.5) + 1e-9).map((u) => {
+      }] : living(state).filter((u) => keyset.has(key4(u.x, u.y)) && distance3D(state, center, u) + incomingDistanceOffset(state, unit, u, { checkKind: "attack" }) <= (item.radius ?? 1.5) + 1e-9).map((u) => {
         const guard = guardFor(state, u) ?? u;
         const context = { attacker: unit, targetId: guard.id, damageType: "energy", intercepting: guard !== u };
         const formula2 = mitigation(state, guard, "energy", true, 0, context);
@@ -8655,16 +8804,16 @@ var FatedTactical = (() => {
       for (const [id3, before] of Object.entries(state.units)) {
         const after = result.state.units[id3];
         if (!after) continue;
-        const categoryCount = (category) => Object.entries(after.statuses ?? {}).filter(([key5, status]) => {
-          const template2 = getStatusTemplate(state, key5);
-          return !before.statuses?.[key5] && (status.category ?? template2?.category) === category;
+        const categoryCount = (category) => Object.entries(after.statuses ?? {}).filter(([key6, status]) => {
+          const template2 = getStatusTemplate(state, key6);
+          return !before.statuses?.[key6] && (status.category ?? template2?.category) === category;
         }).length;
         const control = categoryCount("control");
         const buff = categoryCount("buff");
         const debuff = categoryCount("debuff");
         const dot2 = categoryCount("dot");
         const hot = categoryCount("hot");
-        const cleared = Object.entries(before.statuses ?? {}).filter(([key5, status]) => !after.statuses?.[key5] && ["control", "buff", "debuff", "dot", "hot"].includes(status.category ?? getStatusTemplate(state, key5)?.category)).length;
+        const cleared = Object.entries(before.statuses ?? {}).filter(([key6, status]) => !after.statuses?.[key6] && ["control", "buff", "debuff", "dot", "hot"].includes(status.category ?? getStatusTemplate(state, key6)?.category)).length;
         const hp = after.hp - before.hp, shield = shieldTotal(after) - shieldTotal(before);
         const preserveLife = Boolean(after.nonLethal || vmFlag(state, after, "preserveLife") || encounterNonlethal(state, unit));
         const downed = !before.statuses?.downed && Boolean(after.statuses?.downed);
@@ -8742,8 +8891,9 @@ var FatedTactical = (() => {
     const attackerRoll = randomDie(state, 20), defenderRoll = randomDie(state, 20);
     const attackerSize = martialSize(actor);
     const targetSize = martialSize(target2);
-    const attackerTotal = effectiveStat(state, actor, attackStat) + attackerSize.martial + attackerRoll;
-    const defenderTotal = effectiveStat(state, target2, defenseStat) + targetSize.martial + defenderRoll;
+    const event = { actorId: actor.id, targetId: target2.id, checkKind: "contest" };
+    const attackerTotal = effectiveStat(state, actor, attackStat) + attackerSize.martial + attackerRoll + modStat(state, actor, "checkBonus", 0, { ...event, stat: attackStat });
+    const defenderTotal = effectiveStat(state, target2, defenseStat) + targetSize.martial + defenderRoll + modStat(state, target2, "checkBonus", 0, { ...event, stat: defenseStat });
     const sizeDelta = attackerSize.martial - targetSize.martial;
     const sizeBlocked = ["push", "grapple", "trip"].includes(maneuver) && sizeDelta <= -8;
     const success = !sizeBlocked && attackerTotal >= defenderTotal;
@@ -8760,8 +8910,8 @@ var FatedTactical = (() => {
     });
     return success;
   }
-  function changeCounter(state, actor, weapon2, effect, resource2, after) {
-    const pool = getPool(state, weapon2.instance.id, resource2, "item");
+  function changeCounter(state, actor, weapon2, effect, resource3, after) {
+    const pool = getPool(state, weapon2.instance.id, resource3, "item");
     if (!pool) return;
     const before = pool.current;
     after = updatePoolCurrent(state, pool.id, "set", after).after;
@@ -8769,26 +8919,26 @@ var FatedTactical = (() => {
       state,
       actor,
       "counter",
-      `${weapon2.template.name} \xB7 ${resource2} ${before} \u2192 ${after}`,
-      { instanceId: weapon2.instance.id, counterKey: resource2, before, after }
+      `${weapon2.template.name} \xB7 ${resource3} ${before} \u2192 ${after}`,
+      { instanceId: weapon2.instance.id, counterKey: resource3, before, after }
     );
   }
   function paySkillEquipmentCost(state, actor, template, cost) {
-    const resource2 = template?.resourceCost?.resource;
-    if (!resource2 || !cost) return;
-    const item = resourcePool(state, actor, resource2, template.itemInstance);
+    const resource3 = template?.resourceCost?.resource;
+    if (!resource3 || !cost) return;
+    const item = resourcePool(state, actor, resource3, template.itemInstance);
     if (item) {
-      changeCounter(state, actor, item.item, item.effect, resource2, item.amount - cost);
+      changeCounter(state, actor, item.item, item.effect, resource3, item.amount - cost);
     } else if (!template.itemInstance) {
-      const pool = getPool(state, actor.id, resource2);
+      const pool = getPool(state, actor.id, resource3);
       if (!pool) return;
       const { before, after } = updatePoolCurrent(state, pool.id, "sub", cost);
       record(
         state,
         actor,
         "resource",
-        `${actor.name} \xB7 ${resource2} ${before} \u2192 ${after}`,
-        { targetId: actor.id, resource: resource2, amount: before - after, before, after }
+        `${actor.name} \xB7 ${resource3} ${before} \u2192 ${after}`,
+        { targetId: actor.id, resource: resource3, amount: before - after, before, after }
       );
     }
   }
@@ -9316,6 +9466,37 @@ var FatedTactical = (() => {
     if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? "W" : "E";
     return dy < 0 ? "N" : "S";
   }
+  function flushMoveSegment(state, actor, type, progress, { final = false, interrupted = false, carryText, budget: budget2 } = {}) {
+    const cursor = progress.loggedSteps ?? 0;
+    const path2 = progress.path.slice(cursor).map((point4) => ({ ...point4 }));
+    if (!path2.length && !(final && (carryText || !progress.segmentFrom))) return;
+    const from = { ...progress.segmentFrom ?? progress.from };
+    const to = path2.at(-1) ?? pointAt(state, actor);
+    const split2 = !final || Boolean(progress.segmentFrom);
+    if (path2.length) {
+      progress.loggedSteps = cursor + path2.length;
+      if (split2) progress.segmentFrom = { ...to };
+    }
+    const text8 = type === "jump" ? "\u7EB5\u8DC3" : movementNames[type];
+    record(
+      state,
+      actor,
+      type,
+      carryText ?? `${actor.name}${text8}${interrupted ? "\u53D7\u963B\uFF0C\u505C\u5728" : "\u81F3"} (${to.x}, ${to.y}, z=${to.z})`,
+      {
+        from,
+        to: { ...to },
+        path: path2,
+        steps: type === "jump" ? progress.jumpSteps : path2.length,
+        interrupted,
+        ...split2 && { segment: true },
+        facing: structuredClone(actor.facing),
+        altitude: actor.altitude ?? 0,
+        ...final && actor.moveCarryPermille != null && { moveCarryPermille: actor.moveCarryPermille },
+        ...carryText && { moveM: budget2.effectiveMoveM, progressPermille: budget2.remainingPermille }
+      }
+    );
+  }
   function continueMovement(state, actor, type, plan, progress, host, frame, options) {
     if (type === "sprint" && !progress.sprintCharged) {
       actor.moveBonusPermille = (actor.moveBonusPermille ?? 0) + movementBudget(state, actor).stepPermille;
@@ -9326,8 +9507,10 @@ var FatedTactical = (() => {
     progress.path ??= [];
     progress.initialCover ??= nearbyCovers(state, actor).map((c) => c.id);
     const path2 = progress.path;
+    if (progress.watchIds && !continueLandingWatches(state, actor, progress, host, frame, options)) return false;
     const to = plan.path[path2.length];
-    if (to && alive5(actor) && !actor.fled && !aggregateModifiers(state, actor.id).locks.move) {
+    const at3 = pointAt(state, actor), expected = path2.at(-1) ?? progress.from;
+    if (to && sameCell(at3, expected) && at3.z === expected.z && alive5(actor) && !actor.fled && !actor.statuses?.downed && !aggregateModifiers(state, actor.id).locks.move) {
       progress.reactors ??= type === "disengage" ? [] : opportunitySources(state, actor).map(({ unit }) => unit.id);
       while (progress.reactors.length) {
         const unit = tableEntry(state.units, progress.reactors[0]);
@@ -9341,6 +9524,7 @@ var FatedTactical = (() => {
           progress.reactors.shift();
           continue;
         }
+        flushMoveSegment(state, actor, type, progress, { interrupted: true });
         const decision = reactionDecision(state, unit, frame, options, "__oaDecision", "react", "\u53D1\u52A8\u501F\u673A\u653B\u51FB");
         if (decision === null) return false;
         progress.reactors.shift();
@@ -9351,6 +9535,7 @@ var FatedTactical = (() => {
       const stepCost = cellStepCost(state, actor, to) * 1e3;
       const actualCost = progress.costPermille ?? path2.length * 1e3;
       if (canStep(state, actor, to) && actualCost + stepCost <= movementBudget(state, actor).remainingPermille) {
+        if (!Object.hasOwn(frame, "mediumResult") && hasIceEntry(state, actor, to)) flushMoveSegment(state, actor, type, progress, { interrupted: true });
         const slipped = applyMediumEntry(state, host, frame, actor, to);
         if (slipped === null) return false;
         if (!slipped) {
@@ -9360,6 +9545,7 @@ var FatedTactical = (() => {
           path2.push(pointAt(state, actor));
           if (actualCost + stepCost !== path2.length * 1e3) progress.costPermille = actualCost + stepCost;
           delete progress.reactors;
+          if (armLandingWatches(state, actor, progress)) flushMoveSegment(state, actor, type, progress, { interrupted: path2.length < plan.path.length });
           return false;
         }
       }
@@ -9389,13 +9575,7 @@ var FatedTactical = (() => {
         traversedCells: path2
       };
     }
-    record(
-      state,
-      actor,
-      type,
-      carryText ?? `${actor.name}${movementNames[type]}${interrupted ? "\u53D7\u963B\uFF0C\u505C\u5728" : "\u81F3"} (${landing.x}, ${landing.y}, z=${landing.z})`,
-      { from: progress.from, to: landing, path: path2, steps: path2.length, interrupted, ...actor.moveCarryPermille != null && { moveCarryPermille: actor.moveCarryPermille }, ...carryText ? { moveM: budget2.effectiveMoveM, progressPermille: budget2.remainingPermille } : {} }
-    );
+    flushMoveSegment(state, actor, type, progress, { final: true, interrupted, carryText, budget: budget2 });
     if (alive5(actor)) {
       if (type === "move" && movedBefore === 0 && movedCells > 0 && actor.stance === "light_blade") actor.bonusDice = Math.min(2, (actor.bonusDice ?? 0) + 1);
       const coverIds = nearbyCovers(state, actor).filter((c) => !progress.initialCover.includes(c.id)).map((c) => c.id);
@@ -9404,8 +9584,14 @@ var FatedTactical = (() => {
     return true;
   }
   function continueJump(state, actor, plan, progress, host, frame, options) {
-    if (progress.movementSettled) return true;
+    if (progress.phase === "watch") return continueLandingWatches(state, actor, progress, host, frame, options);
+    if (progress.phase === "after_move") {
+      progress.phase = "watch";
+      if (sameCell(actor, progress.path[0]) && elevation(state, actor) === progress.path[0].z) armLandingWatches(state, actor, progress);
+      return continueLandingWatches(state, actor, progress, host, frame, options);
+    }
     const to = plan.center;
+    progress.from ??= pointAt(state, actor);
     progress.reactors ??= plan.opportunities.map((source) => source.unitId);
     while (alive5(actor) && !actor.fled && !aggregateModifiers(state, actor.id).locks.move && progress.reactors.length) {
       const unit = tableEntry(state.units, progress.reactors[0]);
@@ -9426,21 +9612,17 @@ var FatedTactical = (() => {
       launchOpportunity(state, source, actor, to, host);
       return false;
     }
-    progress.movementSettled = true;
-    if (!alive5(actor) || actor.fled || aggregateModifiers(state, actor.id).locks.move || !canOccupy(state, to.x, to.y, actor)) return true;
+    if (!alive5(actor) || actor.fled || actor.statuses?.downed || !sameCell(actor, progress.from) || aggregateModifiers(state, actor.id).locks.move || !canOccupy(state, to.x, to.y, actor)) return true;
     const from = pointAt(state, actor);
     actor.facing = facingToward(actor, to);
     actor.lastMoveDir = movementDirection(from, to, actor.lastMoveDir);
     Object.assign(actor, pos(to.x, to.y));
     refreshFollowingZones(state, vmHost);
     const landing = pointAt(state, actor);
-    record(
-      state,
-      actor,
-      "jump",
-      `${actor.name}\u7EB5\u8DC3\u81F3 (${landing.x}, ${landing.y}, z=${landing.z})`,
-      { from, to: landing, path: [landing], steps: plan.steps }
-    );
+    progress.path = [landing];
+    progress.jumpSteps = plan.steps;
+    progress.phase = "after_move";
+    flushMoveSegment(state, actor, "jump", progress, { final: true });
     dispatchVMHook(state, "after_move", {
       actorId: actor.id,
       targetId: actor.id,
@@ -9518,8 +9700,9 @@ var FatedTactical = (() => {
         state.vm.activePhaseId = action.actorId;
         if (!state.vm.sharedTurn.started.includes(action.actorId)) {
           state.vm.sharedTurn.started.push(action.actorId);
+          const before2 = state.logs.length;
           beginUnitTurn(state, state.units[action.actorId]);
-          if (state.vm.pendingAsk) return state.logs.slice(-1);
+          if (state.vm.pendingAsk || refreshOutcome(state)) return state.logs.slice(before2);
         }
       }
     }
@@ -9541,8 +9724,10 @@ var FatedTactical = (() => {
         const actor2 = actionActor(state, action) ?? currentUnit(state);
         const result = resolveVMAction(state, action);
         if (!result.pendingAsk && state.vm.endingTurn) {
+          const ending = state.units[state.vm.endingTurn];
           continueTurnEnd(state);
-          if (!state.vm.pendingAsk && !refreshOutcome(state)) {
+          if (state.vm.sharedTurn) finishSharedTurnEnd(state, ending);
+          else if (!state.vm.pendingAsk && !refreshOutcome(state)) {
             advanceCursor(state);
             settleTurn(state);
           }
@@ -9610,7 +9795,6 @@ var FatedTactical = (() => {
       progress.movementSettled = true;
       if (!progress.moveEvent) return true;
       dispatchVMHook(state, "after_move", progress.moveEvent);
-      resolveOverwatch(state, actor, host);
       return false;
     }
     if (plan.interactiveId) return continueInteraction(state, actor, plan, frame.nativeProgress, frame.ammoBefore);
@@ -9768,41 +9952,45 @@ var FatedTactical = (() => {
     }
     return true;
   }
+  function finishSharedTurnEnd(state, actor) {
+    if (state.vm.pendingAsk || refreshOutcome(state)) return;
+    const shared = state.vm.sharedTurn;
+    shared.ended.push(actor.id);
+    const next = manualSharedWindowIndices(state).find((index) => {
+      const unit = state.units[state.order[index]];
+      return unit && !shared.ended.includes(unit.id) && alive5(unit) && !isAiControlled(state, unit);
+    });
+    if (next === void 0) {
+      delete state.vm.sharedTurn;
+      state.turn = shared.end;
+      advanceCursor(state);
+      settleTurn(state);
+    } else {
+      state.turn = next;
+      const nextUnit = state.units[state.order[next]];
+      state.vm.activePhaseId = nextUnit.id;
+      if (!shared.started.includes(nextUnit.id)) {
+        shared.started.push(nextUnit.id);
+        beginUnitTurn(state, nextUnit);
+        if (!state.vm.pendingAsk) refreshOutcome(state);
+      }
+    }
+  }
   function finishAction(state, actor, type) {
     if (state.vm?.pendingAsk) return;
+    if (type === "reaction_policy" && !state.vm?.sharedTurn) return;
+    if (refreshOutcome(state)) {
+      if (actor) actor.ap = 0;
+      return;
+    }
     if (type === "reaction_policy") return;
     const shared = state.vm?.sharedTurn;
     if (shared && actor && shared.started.includes(actor.id)) {
       const canAct = (actor2) => alive5(actor2) && !actor2.fled && !unitSkipped(state, actor2) && (actor2.ap > 0 || preview(state, { type: "move" }, { actingUnit: actor2 }).ok || preview(state, { type: "use_item" }, { actingUnit: actor2 }).ok);
       if (type === "end" || !canAct(actor)) {
         endTurn(state, actor);
-        shared.ended.push(actor.id);
-        const next = manualSharedWindowIndices(state).find((index) => {
-          const unit = state.units[state.order[index]];
-          return unit && !shared.ended.includes(unit.id) && alive5(unit) && !isAiControlled(state, unit);
-        });
-        if (next === void 0) {
-          const end = shared.end;
-          delete state.vm.sharedTurn;
-          state.turn = end;
-          if (!state.vm.pendingAsk && !refreshOutcome(state)) {
-            advanceCursor(state);
-            settleTurn(state);
-          }
-        } else {
-          state.turn = next;
-          const nextUnit = state.units[state.order[next]];
-          state.vm.activePhaseId = nextUnit.id;
-          if (!shared.started.includes(nextUnit.id)) {
-            shared.started.push(nextUnit.id);
-            beginUnitTurn(state, nextUnit);
-          }
-        }
+        finishSharedTurnEnd(state, actor);
       }
-      return;
-    }
-    if (refreshOutcome(state)) {
-      if (actor) actor.ap = 0;
       return;
     }
     const turnOwner = currentUnit(state) ?? actor;
@@ -10196,16 +10384,16 @@ var FatedTactical = (() => {
   var statusDurations = durationTypes;
   var maxStatusStacks = 999999;
   var maxStatusTemplates = 64;
-  var has = (record3, key5) => id2(key5) && own14(record3 ?? {}, key5);
+  var has = (record3, key6) => id2(key6) && own14(record3 ?? {}, key6);
   function fields(v, required, optional = [], entityLabel = "\u5BF9\u8C61") {
     requireThat(plain(v), entityLabel);
-    const missing = required.filter((key5) => !own14(v, key5));
-    const unsupported = Object.keys(v).filter((key5) => !required.includes(key5) && !optional.includes(key5));
+    const missing = required.filter((key6) => !own14(v, key6));
+    const unsupported = Object.keys(v).filter((key6) => !required.includes(key6) && !optional.includes(key6));
     if (missing.length) error(`${entityLabel}\u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5\uFF1A${missing.join("\u3001")}`);
     if (unsupported.length) error(`${entityLabel}\u5305\u542B\u4E0D\u652F\u6301\u7684\u5B57\u6BB5\uFF1A${unsupported.join("\u3001")}`);
   }
-  function checkOptional(o, key5, check) {
-    if (own14(o, key5)) requireThat(check(o[key5]), key5);
+  function checkOptional(o, key6, check) {
+    if (own14(o, key6)) requireThat(check(o[key6]), key6);
   }
   function table2(v, test, max = 200) {
     requireThat(plain(v) && Object.keys(v).length <= max, "\u5B9E\u4F53\u8868");
@@ -10214,8 +10402,8 @@ var FatedTactical = (() => {
       test(value, k);
     }
   }
-  function list2(v, max, check, key5) {
-    requireThat(Array.isArray(v) && v.length <= max && Array.from(v).every(check), key5);
+  function list2(v, max, check, key6) {
+    requireThat(Array.isArray(v) && v.length <= max && Array.from(v).every(check), key6);
   }
   function dice3(v, state) {
     fields(v, ["count", "sides"], ["bonus", "stat", "multiplier", "type"]);
@@ -10239,9 +10427,9 @@ var FatedTactical = (() => {
     }, "VM \u4FEE\u9970");
     if (own14(value, "rules")) validateRules(value.rules, state);
     checkOptional(value, "shareRulesTo", validVmPureSelector);
-    if (own14(value, "unitPools")) unitPoolDefinitions(value.unitPools);
+    if (own14(value, "unitPools")) unitPoolDefinitions2(value.unitPools);
   }
-  function unitPoolDefinitions(value) {
+  function unitPoolDefinitions2(value) {
     poolDefinitions(value, true);
   }
   function poolDefinitions(value, unit = false) {
@@ -10262,14 +10450,14 @@ var FatedTactical = (() => {
   var lifecycleFlags2 = ["bindToSource", "concentration"];
   var lifecycleInstanceFields = [...lifecycleFlags2, "concentrationRef"];
   function validateLifecycle(value, instance = false) {
-    for (const key5 of lifecycleFlags2) checkOptional(value, key5, (flag) => typeof flag === "boolean");
+    for (const key6 of lifecycleFlags2) checkOptional(value, key6, (flag) => typeof flag === "boolean");
     if (instance) checkOptional(value, "concentrationRef", (ref2) => text2(ref2, 128));
   }
-  function statusTemplate(value, key5 = value?.id, state) {
+  function statusTemplate(value, key6 = value?.id, state) {
     fields(value, ["id", "name"], ["icon", "category", "description", "remainingTurns", "durationType", "stackMode", "maxStacks", "expireOn", "originClass", "sourceScoped", ...carrierFields, ...lifecycleFlags2]);
     validateLifecycle(value);
     requireThat(!own14(value, "unitPools"), "\u72B6\u6001\u6A21\u677F\u4E0D\u80FD\u58F0\u660E\u5355\u4F4D\u6C60");
-    requireThat(id2(key5) && key5 === value.id && text2(value.name), "VM \u72B6\u6001 ID/\u540D\u79F0");
+    requireThat(id2(key6) && key6 === value.id && text2(value.name), "VM \u72B6\u6001 ID/\u540D\u79F0");
     checkOptional(value, "icon", (icon) => text2(icon, 24));
     checkOptional(value, "description", (description) => text2(description, 300));
     checkOptional(value, "category", (category) => text2(category, 32));
@@ -10285,29 +10473,29 @@ var FatedTactical = (() => {
   }
   function statusTemplateTable(v, options = {}) {
     const state = { ...options, statusTemplates: v };
-    table2(v, (template, key5) => {
-      requireThat(key5 !== "suppressed", "\u4FDD\u7559\u72B6\u6001 ID\uFF1Asuppressed");
-      statusTemplate(template, key5, state);
+    table2(v, (template, key6) => {
+      requireThat(key6 !== "suppressed", "\u4FDD\u7559\u72B6\u6001 ID\uFF1Asuppressed");
+      statusTemplate(template, key6, state);
     }, maxStatusTemplates);
   }
-  function defineStatus(state, key5, template) {
-    requireThat(plain(template) && (!own14(template, "id") || template.id === key5), "\u81EA\u5B9A\u4E49\u72B6\u6001 ID");
-    const definition = { ...template, id: key5 };
-    statusTemplate(definition, key5, { statusTemplates: { ...state.statusTemplates, [key5]: definition } });
-    requireThat(key5 !== "suppressed" && !own14(state.statusTemplates ?? {}, key5), "\u81EA\u5B9A\u4E49\u72B6\u6001 ID \u5DF2\u5B58\u5728");
+  function defineStatus(state, key6, template) {
+    requireThat(plain(template) && (!own14(template, "id") || template.id === key6), "\u81EA\u5B9A\u4E49\u72B6\u6001 ID");
+    const definition = { ...template, id: key6 };
+    statusTemplate(definition, key6, { statusTemplates: { ...state.statusTemplates, [key6]: definition } });
+    requireThat(key6 !== "suppressed" && !own14(state.statusTemplates ?? {}, key6), "\u81EA\u5B9A\u4E49\u72B6\u6001 ID \u5DF2\u5B58\u5728");
     requireThat(Object.keys(state.statusTemplates ?? {}).length < maxStatusTemplates, "\u81EA\u5B9A\u4E49\u72B6\u6001\u6A21\u677F\u6570\u91CF");
-    (state.statusTemplates ??= {})[key5] = structuredClone(definition);
+    (state.statusTemplates ??= {})[key6] = structuredClone(definition);
     return structuredClone(definition);
   }
-  var resourceCost = (x) => plain(x) && Object.keys(x).length > 0 && Object.entries(x).every(([key5, amount]) => key5 === "resource" ? id2(amount) : key5 === "amount" ? int(amount, 1, 1e6) : ["hp", "mp", "sp"].includes(key5) ? int(amount, 0, 25e3) : ["mpMaxPercent", "spMaxPercent"].includes(key5) ? num(amount, 0, 1) : false) && (!own14(x, "resource") || own14(x, "amount") && Object.keys(x).every((key5) => ["resource", "amount"].includes(key5)));
+  var resourceCost = (x) => plain(x) && Object.keys(x).length > 0 && Object.entries(x).every(([key6, amount]) => key6 === "resource" ? id2(amount) : key6 === "amount" ? int(amount, 1, 1e6) : ["hp", "mp", "sp"].includes(key6) ? int(amount, 0, 25e3) : ["mpMaxPercent", "spMaxPercent"].includes(key6) ? num(amount, 0, 1) : false) && (!own14(x, "resource") || own14(x, "amount") && Object.keys(x).every((key6) => ["resource", "amount"].includes(key6)));
   function validSaveDC(value) {
     if (int(value, 1, 50)) return true;
-    return plain(value) && own14(value, "base") && own14(value, "scaleBy") && Object.keys(value).every((key5) => ["base", "scaleBy", "min", "max"].includes(key5)) && num(value.base, -1e9, 1e9) && plain(value.scaleBy) && Object.keys(value.scaleBy).length === 2 && own14(value.scaleBy, "stat") && own14(value.scaleBy, "perUnit") && attrs2.includes(value.scaleBy.stat) && num(value.scaleBy.perUnit, -1e9, 1e9) && (!own14(value, "min") || num(value.min, 1, 1e9)) && (!own14(value, "max") || num(value.max, 1, 1e9)) && (value.min ?? 1) <= (value.max ?? 50);
+    return plain(value) && own14(value, "base") && own14(value, "scaleBy") && Object.keys(value).every((key6) => ["base", "scaleBy", "min", "max"].includes(key6)) && num(value.base, -1e9, 1e9) && plain(value.scaleBy) && Object.keys(value.scaleBy).length === 2 && own14(value.scaleBy, "stat") && own14(value.scaleBy, "perUnit") && attrs2.includes(value.scaleBy.stat) && num(value.scaleBy.perUnit, -1e9, 1e9) && (!own14(value, "min") || num(value.min, 1, 1e9)) && (!own14(value, "max") || num(value.max, 1, 1e9)) && (value.min ?? 1) <= (value.max ?? 50);
   }
   var rawDistanceFields = ["rawRange", "rawRadius", "rawInnerRadius", "rawWidth", "rawMoveDistance"];
   function validateAreaDimensions(v) {
-    for (const key5 of rawDistanceFields) checkOptional(v, key5, (x) => num(x, 0, 1e6));
-    for (const key5 of ["radius", "innerRadius", "width"]) checkOptional(v, key5, (x) => Number.isFinite(x) && x >= 0 && x <= 30);
+    for (const key6 of rawDistanceFields) checkOptional(v, key6, (x) => num(x, 0, 1e6));
+    for (const key6 of ["radius", "innerRadius", "width"]) checkOptional(v, key6, (x) => Number.isFinite(x) && x >= 0 && x <= 30);
     checkOptional(v, "angle", (x) => int(x, 1, 360));
   }
   function equipmentTemplate(v, state) {
@@ -10363,7 +10551,7 @@ var FatedTactical = (() => {
     requireThat(own14(v, "save") === own14(v, "saveDC"), "save/saveDC");
     for (const k of ["damage", "heal"]) if (own14(v, k)) dice3(v[k], state);
   }
-  function statusValue(v, key5, state, ownerId) {
+  function statusValue(v, key6, state, ownerId) {
     if (own14(v ?? {}, "templateId")) {
       fields(v, ["id", "name", "templateId", "ownerId", "sourceId", "stacks", "remainingTurns", "durationType", "stackMode"], ["maxStacks", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "pools", "appliedRound", "appliedTurn", "concentrationRef", "originClass", "vars", "icon", "category", "description", "expireOn", "flags", "tags", "tier", "mods", "rules", "bindToSource", "concentration", "sourceScoped"]);
       const { templateId, ownerId: owner, sourceId: sourceId2, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, originClass, ...rest } = v;
@@ -10381,22 +10569,22 @@ var FatedTactical = (() => {
       if (own14(v, "authorityRank") || own14(v, "sourceTier")) requireThat(num(authorityRank, 1, 8) && int(sourceTier, 1, 7), "\u72B6\u6001\u6765\u6E90\u4F4D\u683C");
       statusTemplate(definition, templateId, state);
       const maxStacks = v.maxStacks ?? template?.maxStacks ?? 1;
-      const validSlotKey = key5 === templateId || sourceId2 != null && key5 === `${templateId}__${sourceId2}`;
+      const validSlotKey = key6 === templateId || sourceId2 != null && key6 === `${templateId}__${sourceId2}`;
       if (originClass !== void 0) requireThat(["physical", "magic", "mental", "environment", "mechanism", "other"].includes(originClass), "\u72B6\u6001\u6765\u6E90\u5206\u7C7B");
-      requireThat(v.id === key5 && validSlotKey && template && id2(owner) && (ownerId === void 0 || owner === ownerId) && (sourceId2 === null || id2(sourceId2)) && int(maxStacks, 1, stackCapLimit(template)) && int(stacks, 1, maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode), "VM \u72B6\u6001\u5B9E\u4F8B");
+      requireThat(v.id === key6 && validSlotKey && template && id2(owner) && (ownerId === void 0 || owner === ownerId) && (sourceId2 === null || id2(sourceId2)) && int(maxStacks, 1, stackCapLimit(template)) && int(stacks, 1, maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode), "VM \u72B6\u6001\u5B9E\u4F8B");
       if (own14(v, "vars")) table2(vars, (entry2) => requireThat(jsonTree(entry2), "VM \u72B6\u6001\u53D8\u91CF"));
       if (own14(v, "pools")) poolBindings(pools);
       return;
     }
-    const t = getStatusTemplate(state, key5);
-    requireThat(id2(key5) && t, "\u72B6\u6001 ID");
+    const t = getStatusTemplate(state, key6);
+    requireThat(id2(key6) && t, "\u72B6\u6001 ID");
     fields(v, ["id", "templateId", "ownerId", "name", "remainingTurns", "durationType", "stackMode", "maxStacks", "stacks"], ["icon", "category", "description", "sourceId", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "appliedRound", "appliedTurn", "expireOn", ...carrierFields, ...lifecycleInstanceFields]);
     validateLifecycle(v, true);
     carrierFieldsValue(v, state, true);
     checkOptional(v, "expireOn", (x) => x === null || validVmExpiry(x));
     checkOptional(v, "authorityRank", (x) => num(x, 1, 8));
     checkOptional(v, "sourceTier", (x) => int(x, 1, 7));
-    requireThat(v.id === key5 && v.templateId === key5 && v.name === t.name && int(v.maxStacks, 1, stackCapLimit(t)) && int(v.stacks, 1, v.maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode) && id2(v.ownerId) && (ownerId === void 0 || v.ownerId === ownerId) && (v.sourceId === null || v.sourceId === void 0 || id2(v.sourceId)), "VM \u72B6\u6001\u5B9E\u4F8B");
+    requireThat(v.id === key6 && v.templateId === key6 && v.name === t.name && int(v.maxStacks, 1, stackCapLimit(t)) && int(v.stacks, 1, v.maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode) && id2(v.ownerId) && (ownerId === void 0 || v.ownerId === ownerId) && (v.sourceId === null || v.sourceId === void 0 || id2(v.sourceId)), "VM \u72B6\u6001\u5B9E\u4F8B");
     if (own14(v, "vars")) table2(v.vars, (entry2) => requireThat(jsonTree(entry2), "VM \u72B6\u6001\u53D8\u91CF"));
   }
   function validateCell(v) {
@@ -10405,7 +10593,7 @@ var FatedTactical = (() => {
   }
   var unitKeys = ["id", "name", "team", "x", "y", "facing", "hp", "maxHp", "mp", "maxMp", "sp", "maxSp", "ap", "used", "stats", "armor", "size", "move", "weapon", "gear", "skills", "statuses"];
   var protocolUnitKeys = ["followupUsed", "level", "mainHand", "offHand", "shield", "bodyLengthM", "tier", "mc", "nonLethal", "intent", "bonusDice", "penaltyDice", "stance", "protagonist", "moraleType", "moraleState", "greatswordMode", "attunementCharges", "initiativePercent", "attackInit", "actionInit", "flatInitiative", "lockedTargetId", "moraleCheckedRound"];
-  function unitValue(v, key5, state) {
+  function unitValue(v, key6, state) {
     fields(v, unitKeys, ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields.filter((field2) => field2 !== "ascensionTier"), "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
     validateLifecycle(v, true);
     carrierFieldsValue(v, state, true);
@@ -10419,7 +10607,7 @@ var FatedTactical = (() => {
     checkOptional(v, "durationAnchorId", id2);
     if (own14(v, "altitude")) requireThat(int(v.altitude, 0, 12), "\u79BB\u5730\u9AD8\u5EA6");
     checkOptional(v, "summoned", (x) => x === true);
-    for (const key6 of ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax"]) checkOptional(v, key6, (x) => int(x, 0, 1e9));
+    for (const key7 of ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax"]) checkOptional(v, key7, (x) => int(x, 0, 1e9));
     checkOptional(v, "moved", (x) => int(x, 0, 1e9));
     checkOptional(v, "rawMove", (x) => num(x, 0, 1e3));
     checkOptional(v, "moveM", (x) => num(x, 0, 1e6));
@@ -10435,12 +10623,12 @@ var FatedTactical = (() => {
     for (const k of ["fled", "corpseConsumed"]) checkOptional(v, k, (x) => typeof x === "boolean");
     checkOptional(v, "corpseOf", id2);
     checkOptional(v, "diedAt", (x) => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
-    checkOptional(v, "creatureType", (x) => text2(x) || Array.isArray(x) && x.length <= 12 && Array.from(x).every((t) => text2(t)));
+    checkOptional(v, "creatureType", creatureTypeValue);
     for (const k of ["resources", "inventory"]) if (own14(v, k)) table2(v[k], (x) => requireThat(int(x, 0, 1e9), k));
     checkOptional(v, "reactionAvailable", (x) => typeof x === "boolean");
     checkOptional(v, "surprised", (x) => typeof x === "boolean");
     checkOptional(v, "reactionPolicy", (x) => ["ask", "hold"].includes(x));
-    requireThat(v.id === key5 && text2(v.name) && team(v.team) && inGrid(state, v.x, v.y), "\u68CB\u5B50");
+    requireThat(v.id === key6 && text2(v.name) && team(v.team) && inGrid(state, v.x, v.y), "\u68CB\u5B50");
     list2(v.facing, 2, (x) => int(x, -1, 1), "\u671D\u5411");
     requireThat(v.facing.length === 2 && v.facing.some(Boolean), "\u671D\u5411");
     for (const [r, max] of [["hp", "maxHp"], ["mp", "maxMp"], ["sp", "maxSp"]]) requireThat((v.pools ? num : int)(v[max], r === "hp" ? 1 : 0, 1e9) && (v.pools ? num : int)(v[r], 0, v[max]), r);
@@ -10472,18 +10660,18 @@ var FatedTactical = (() => {
     if (own14(v, "bagWeapons")) list2(v.bagWeapons, 200, id2, "\u80CC\u5305\u6B66\u5668");
     list2(v.gear, 12, id2, "gear");
     list2(v.skills, 32, id2, "skills");
-    table2(v.statuses, (status, statusId3) => statusValue(status, statusId3, state, key5), maxStatusTemplates + Object.keys(STATUSES).length + Object.keys(PHYSICAL_STATUSES).length + Object.keys(TACTICAL_STATUSES).length);
+    table2(v.statuses, (status, statusId3) => statusValue(status, statusId3, state, key6), maxStatusTemplates + Object.keys(STATUSES).length + Object.keys(PHYSICAL_STATUSES).length + Object.keys(TACTICAL_STATUSES).length);
   }
   function jsonTree(v, depth = 0) {
     if (depth > 12) return false;
     if (v === null || ["string", "boolean"].includes(typeof v) || Number.isFinite(v)) return true;
     if (Array.isArray(v)) return v.length <= 500 && Array.from(v).every((x) => jsonTree(x, depth + 1));
-    return plain(v) && Object.keys(v).length <= 250 && Object.entries(v).every(([key5, x]) => !own14(Object.prototype, key5) && jsonTree(x, depth + 1));
+    return plain(v) && Object.keys(v).length <= 250 && Object.entries(v).every(([key6, x]) => !own14(Object.prototype, key6) && jsonTree(x, depth + 1));
   }
   function pointValue(state, value) {
     return plain(value) && Object.keys(value).length === 2 && inGrid(state, value.x, value.y);
   }
-  function zoneValue(value, key5, state) {
+  function zoneValue(value, key6, state) {
     fields(value, ["id", "name", "area", "follow", "persistent", "remainingTurns"], ["templateId", "sourceId", "team", "anchorPosition", "pools", ...zoneMediumFields, ...carrierFields, ...lifecycleInstanceFields]);
     validateLifecycle(value, true);
     checkOptional(value, "layer", (layer) => ZONE_LAYERS.includes(layer));
@@ -10491,7 +10679,7 @@ var FatedTactical = (() => {
     checkOptional(value, "blocksLOS", (blocks) => typeof blocks === "boolean");
     checkOptional(value, "moveCost", (cost) => int(cost, 1, 4));
     checkOptional(value, "team", (value2) => value2 === null || team(value2));
-    requireThat(id2(key5) && value.id === key5 && text2(value.name), "VM \u533A\u57DF ID/\u540D\u79F0");
+    requireThat(id2(key6) && value.id === key6 && text2(value.name), "VM \u533A\u57DF ID/\u540D\u79F0");
     checkOptional(value, "templateId", id2);
     checkOptional(value, "sourceId", (source) => source === null || id2(source));
     requireThat(!own14(value, "unitPools"), "\u533A\u57DF\u4E0D\u80FD\u58F0\u660E\u5355\u4F4D\u6C60");
@@ -10507,7 +10695,7 @@ var FatedTactical = (() => {
       follow,
       persistent,
       remainingTurns,
-      ...Object.fromEntries(zoneMediumFields.filter((key6) => own14(value, key6)).map((key6) => [key6, value[key6]]))
+      ...Object.fromEntries(zoneMediumFields.filter((key7) => own14(value, key7)).map((key7) => [key7, value[key7]]))
     } }), "VM \u533A\u57DF");
     requireThat(int(remainingTurns, 1, 100), "VM \u533A\u57DF\u6301\u7EED\u56DE\u5408");
     const validPoint = (point4) => pointValue(state, point4);
@@ -10554,8 +10742,8 @@ var FatedTactical = (() => {
   function validatePools(state) {
     const bindings = /* @__PURE__ */ new Map();
     const add = (ownerKind, owner) => {
-      for (const [key5, poolId] of Object.entries(owner.pools ?? {})) {
-        const kind = ownerKind === "unit" && ["hp", "mp", "sp"].includes(key5) ? key5 : "custom";
+      for (const [key6, poolId] of Object.entries(owner.pools ?? {})) {
+        const kind = ownerKind === "unit" && ["hp", "mp", "sp"].includes(key6) ? key6 : "custom";
         const owners = bindings.get(poolId) ?? /* @__PURE__ */ new Map();
         const ownerKey = `${ownerKind}/${owner.id}`;
         requireThat(!owners.has(ownerKey), "\u8D44\u6E90\u6C60\u91CD\u590D\u7ED1\u5B9A");
@@ -10572,25 +10760,25 @@ var FatedTactical = (() => {
     }
     const pools = own14(state, "pools") ? state.pools : {};
     requireThat(plain(pools) && Object.keys(pools).length <= 1e4, "\u8D44\u6E90\u6C60\u8868");
-    for (const [key5, pool] of Object.entries(pools)) {
+    for (const [key6, pool] of Object.entries(pools)) {
       fields(pool, ["id", "kind", "contributors", "current", "max", "reloadable"], ["initialMax"]);
-      requireThat(validPoolId(key5) && pool.id === key5 && ["hp", "mp", "sp", "custom"].includes(pool.kind) && num(pool.max, 0, Number.MAX_VALUE) && (!own14(pool, "initialMax") || num(pool.initialMax, 0, Number.MAX_VALUE)) && num(pool.current, 0, pool.max) && typeof pool.reloadable === "boolean", "\u8D44\u6E90\u6C60");
-      const owners = bindings.get(key5);
-      if (!owners?.size) error(`\u8D44\u6E90\u6C60 ${key5} \u662F\u65E0\u4EBA\u5F15\u7528\u7684\u5B64\u513F\u6C60`);
+      requireThat(validPoolId(key6) && pool.id === key6 && ["hp", "mp", "sp", "custom"].includes(pool.kind) && num(pool.max, 0, Number.MAX_VALUE) && (!own14(pool, "initialMax") || num(pool.initialMax, 0, Number.MAX_VALUE)) && num(pool.current, 0, pool.max) && typeof pool.reloadable === "boolean", "\u8D44\u6E90\u6C60");
+      const owners = bindings.get(key6);
+      if (!owners?.size) error(`\u8D44\u6E90\u6C60 ${key6} \u662F\u65E0\u4EBA\u5F15\u7528\u7684\u5B64\u513F\u6C60`);
       if (pool.kind === "custom" && owners.size > 1) {
-        error(`\u81EA\u5B9A\u4E49\u8D44\u6E90\u6C60 ${key5} \u88AB\u591A\u4E2A\u5B9E\u4F53\u91CD\u590D\u7ED1\u5B9A\uFF08${[...owners.keys()].join("\u3001")}\uFF09\u3002\u8BF7\u5728\u6A21\u677F /equipment/<id>/pools \u6216 /skills/<id>/pools \u58F0\u660E\u81EA\u5B9A\u4E49\u6C60\uFF0C\u5B9E\u4F8B /units/.../pools \u6216 /items/.../pools \u53EA\u4FDD\u5B58\u7ED1\u5B9A\u3002`);
+        error(`\u81EA\u5B9A\u4E49\u8D44\u6E90\u6C60 ${key6} \u88AB\u591A\u4E2A\u5B9E\u4F53\u91CD\u590D\u7ED1\u5B9A\uFF08${[...owners.keys()].join("\u3001")}\uFF09\u3002\u8BF7\u5728\u6A21\u677F /equipment/<id>/pools \u6216 /skills/<id>/pools \u58F0\u660E\u81EA\u5B9A\u4E49\u6C60\uFF0C\u5B9E\u4F8B /units/.../pools \u6216 /items/.../pools \u53EA\u4FDD\u5B58\u7ED1\u5B9A\u3002`);
       }
       list2(pool.contributors, 200, (contribution) => {
         fields(contribution, ["ownerKind", "ownerId", "maxBase"], ["initialMaxBase"]);
         const ownerKey = `${contribution.ownerKind}/${contribution.ownerId}`;
         return id2(contribution.ownerId) && owners.get(ownerKey) === pool.kind && num(contribution.maxBase, 0, Number.MAX_VALUE) && (!own14(contribution, "initialMaxBase") || num(contribution.initialMaxBase, 0, Number.MAX_VALUE)) && owners.delete(ownerKey);
       }, "\u8D44\u6E90\u6C60\u8D21\u732E\u8005");
-      if (owners.size) error(`\u8D44\u6E90\u6C60 ${key5} \u7684\u8D21\u732E\u8005\u672A\u5B8C\u6574\u5339\u914D\uFF1A${[...owners.keys()].join("\u3001")}`);
+      if (owners.size) error(`\u8D44\u6E90\u6C60 ${key6} \u7684\u8D21\u732E\u8005\u672A\u5B8C\u6574\u5339\u914D\uFF1A${[...owners.keys()].join("\u3001")}`);
       if (own14(pool, "initialMax")) {
         const initialTotal = pool.contributors.reduce((sum, contribution) => sum + (contribution.initialMaxBase ?? contribution.maxBase), 0);
         requireThat(pool.initialMax === initialTotal, "\u8D44\u6E90\u6C60\u521D\u59CB\u4E0A\u9650");
       }
-      bindings.delete(key5);
+      bindings.delete(key6);
     }
     if (bindings.size) error(`\u8D44\u6E90\u6C60\u5F15\u7528\u9519\u8BEF\uFF1A${[...bindings.keys()].join("\u3001")} \u672A\u5728\u8D44\u6E90\u6C60\u8868\u4E2D\u58F0\u660E\uFF08\u6216\u5B58\u5728\u65E0\u6548 poolId\uFF09`);
     for (const unit of Object.values(state.units)) {
@@ -10619,8 +10807,9 @@ var FatedTactical = (() => {
     }
     for (const child of Object.values(node)) validateSummonReferences(child, state);
   }
+  var creatureTypeValue = (value) => text2(value) || Array.isArray(value) && value.length <= 12 && Array.from(value).every((token) => text2(token));
   function summonTemplateValue(v, state) {
-    fields(v, ["name"], [.../* @__PURE__ */ new Set([...carrierFields, ...summonTemplatePanelFields]), "ownerId", "level", "group", "maxActive", "stackPolicy", "turnMode", "durationUnit", "remainingTurns", ...lifecycleInstanceFields]);
+    fields(v, ["name"], [.../* @__PURE__ */ new Set([...carrierFields, ...summonTemplatePanelFields]), "creatureType", "ownerId", "level", "group", "maxActive", "stackPolicy", "turnMode", "durationUnit", "remainingTurns", ...lifecycleInstanceFields]);
     validateLifecycle(v, true);
     requireThat(text2(v.name), "\u53EC\u5524\u6A21\u677F\u540D\u79F0");
     checkOptional(v, "ownerId", (owner) => id2(owner) && has(state.units, owner));
@@ -10629,7 +10818,8 @@ var FatedTactical = (() => {
     checkOptional(v, "maxActive", (x) => int(x, 1, 50));
     checkOptional(v, "stackPolicy", (x) => ["replace", "fifo", "cap"].includes(x));
     checkOptional(v, "remainingTurns", (x) => int(x, 1, 100));
-    const spawnPanel2 = Object.fromEntries(summonTemplatePanelFields.filter((key5) => own14(v, key5)).map((key5) => [key5, v[key5]]));
+    checkOptional(v, "creatureType", creatureTypeValue);
+    const spawnPanel2 = Object.fromEntries(summonTemplatePanelFields.filter((key6) => own14(v, key6)).map((key6) => [key6, v[key6]]));
     requireThat(validVmOpcode({ op: "spawn", entityKind: "unit", spec: { spawnPanel: spawnPanel2 } }), "\u53EC\u5524\u6A21\u677F\u9762\u677F");
     carrierFieldsValue(v, state);
     checkOptional(v, "turnMode", (x) => ["independent", "linked_group", "linked_each", "none"].includes(x));
@@ -10723,7 +10913,10 @@ var FatedTactical = (() => {
       }
       requireThat(v.skills.every((i) => has(s.skills, i)) && new Set(v.skills).size === v.skills.length, "\u6280\u80FD\u5F15\u7528");
     });
-    if (own14(s, "vm")) requireThat(validVmState(s), "VM \u8FD0\u884C\u72B6\u6001");
+    if (own14(s, "vm")) {
+      const issue = vmStateIssue(s);
+      if (issue) error(`${issue.path}\uFF1A${issue.reason}`);
+    }
     if (own14(s, "tape")) tapeValue(s.tape, s);
     validatePools(s);
     list2(s.order, 200, (x) => has(s.units, x), "\u5148\u653B\u961F\u5217");
@@ -10742,7 +10935,7 @@ var FatedTactical = (() => {
     altar: { title: "\u9AD8\u53F0\u796D\u575B\u593A\u53D6\u6218", description: "\u5761\u9053\u662F\u4E0A\u53F0\u7684\u6377\u5F84\uFF1B\u6FC0\u6D3B\u796D\u575B\u53EF\u83B7\u5F97\u62A4\u76FE\u4E0E\u75BE\u8D70\uFF0C\u9AD8\u53F0\u8FDC\u5C04\u6709\u989D\u5916\u5C04\u7A0B\u3002", seed: 43 },
     boss: { title: "BOSS \u4E0E\u6742\u5175\u6DF7\u7F16\u6218", description: "\u5B88\u95E8\u5DE8\u50CF\u62A4\u7532\u539A\u3001\u4F53\u578B\u5927\u3002\u5148\u62C6\u63F4\u519B\uFF0C\u518D\u7528\u51C0\u5316\u3001\u7A7F\u7532\u548C\u51FB\u9000\u5206\u644A\u538B\u529B\u3002", seed: 83 }
   });
-  var own15 = (obj, key5) => Object.hasOwn(obj, key5);
+  var own15 = (obj, key6) => Object.hasOwn(obj, key6);
   var object2 = (value) => value && Object.getPrototypeOf(value) === Object.prototype;
   var safeId = (id3) => typeof id3 === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id3) && !own15(Object.prototype, id3) && id3 !== "prototype";
   var entries2 = (record3) => {
@@ -10775,8 +10968,8 @@ var FatedTactical = (() => {
     for (const poolId of Object.values(state.items[id3]?.pools ?? {})) delete state.pools[poolId];
     const { name, tags = [], tier = 1, vars = {}, mods = [], rules = [], pools = {} } = state.equipment[templateId];
     state.items[id3] = { id: id3, templateId, sourceId: sourceId2, ...structuredClone({ name, tags, tier, vars, mods, rules }), pools: {} };
-    for (const [key5, { cap, initial = cap, reloadable = false }] of Object.entries(pools)) {
-      createPool(state, { key: key5, ownerKind: "item", ownerId: id3, max: cap, current: carriedAmounts[key5] ?? initial, reloadable });
+    for (const [key6, { cap, initial = cap, reloadable = false }] of Object.entries(pools)) {
+      createPool(state, { key: key6, ownerKind: "item", ownerId: id3, max: cap, current: carriedAmounts[key6] ?? initial, reloadable });
     }
     return id3;
   }
@@ -10797,20 +10990,20 @@ var FatedTactical = (() => {
       if (!object2(item) || item.id !== id3 || !own15(state.equipment, item.templateId)) throw new Error(`\u65E0\u6548\u7684\u8DE8\u6218\u88C5\u5907\uFF1A${id3}`);
       if (own15(state.items, id3) && state.items[id3].templateId !== item.templateId) throw new Error(`\u8DE8\u6218\u88C5\u5907\u6A21\u677F\u51B2\u7A81\uFF1A${id3}`);
       const amounts = { ...item.counters };
-      for (const [key5, poolId] of Object.entries(item.pools ?? {})) {
+      for (const [key6, poolId] of Object.entries(item.pools ?? {})) {
         const amount = carry.pools?.[poolId]?.current;
-        if (Number.isFinite(amount)) amounts[key5] = amount;
+        if (Number.isFinite(amount)) amounts[key6] = amount;
       }
       equipItem(state, id3, item.templateId, item.sourceId ?? null, amounts);
     }
     const assigned = /* @__PURE__ */ new Set();
     const imported = [];
     for (const [id3, unit] of entries2(carry.units)) {
-      if (!object2(unit) || !["weapon", "gear", "statuses"].every((slot2) => own15(unit, slot2)) || !Array.isArray(unit.gear) || Object.keys(unit).some((key5) => !["weapon", "gear", "statuses", "mainHand", "offHand", "shield"].includes(key5))) throw new Error(`\u65E0\u6548\u7684\u8DE8\u6218\u5355\u4F4D\uFF1A${id3}`);
-      const statuses = Object.fromEntries(entries2(unit.statuses).map(([key5, status]) => {
-        if (!object2(status) || status.durationType !== "persistent") throw new Error(`\u8DE8\u6218\u72B6\u6001\u5FC5\u987B\u5E38\u9A7B\uFF1A${key5}`);
-        statusValue(status, key5, state);
-        return [key5, status];
+      if (!object2(unit) || !["weapon", "gear", "statuses"].every((slot2) => own15(unit, slot2)) || !Array.isArray(unit.gear) || Object.keys(unit).some((key6) => !["weapon", "gear", "statuses", "mainHand", "offHand", "shield"].includes(key6))) throw new Error(`\u65E0\u6548\u7684\u8DE8\u6218\u5355\u4F4D\uFF1A${id3}`);
+      const statuses = Object.fromEntries(entries2(unit.statuses).map(([key6, status]) => {
+        if (!object2(status) || status.durationType !== "persistent") throw new Error(`\u8DE8\u6218\u72B6\u6001\u5FC5\u987B\u5E38\u9A7B\uFF1A${key6}`);
+        statusValue(status, key6, state);
+        return [key6, status];
       }));
       const mainHand = unit.mainHand ?? unit.weapon;
       const slots3 = [
@@ -10838,7 +11031,7 @@ var FatedTactical = (() => {
   function buildScenario(request = "ruins") {
     if (request?.kind === "custom_state" && object2(request.state)) return structuredClone(request.state);
     if (typeof request === "string") request = { scenarioId: request };
-    if (!object2(request) || !Object.keys(request).every((key5) => ["scenarioId", "seed", "mode", "ruleset", "persistentSnapshot"].includes(key5))) throw new Error("\u65E0\u6548\u7684\u5F00\u5C40\u53C2\u6570");
+    if (!object2(request) || !Object.keys(request).every((key6) => ["scenarioId", "seed", "mode", "ruleset", "persistentSnapshot"].includes(key6))) throw new Error("\u65E0\u6548\u7684\u5F00\u5C40\u53C2\u6570");
     const { scenarioId = "ruins", ruleset = "protocol", persistentSnapshot } = request;
     if (typeof scenarioId !== "string" || !own15(SCENARIOS, scenarioId)) throw new Error("\u672A\u77E5\u9884\u8BBE\u5173\u5361");
     const { title, seed: defaultSeed } = SCENARIOS[scenarioId];
@@ -11243,9 +11436,9 @@ var FatedTactical = (() => {
       } else if (attacksOnly) {
         const seen = /* @__PURE__ */ new Set();
         candidates = (range3 === 0 ? [...query2.cells, ...enemies] : enemies).filter((candidate) => {
-          const key5 = `${candidate.x},${candidate.y},${candidate.id ?? ""}`;
-          if (seen.has(key5)) return false;
-          seen.add(key5);
+          const key6 = `${candidate.x},${candidate.y},${candidate.id ?? ""}`;
+          if (seen.has(key6)) return false;
+          seen.add(key6);
           return true;
         });
       } else {
@@ -11735,9 +11928,9 @@ var FatedTactical = (() => {
   }
 
   // src/api/commands.js
-  var get2 = (table4, key5, label) => {
-    requireThat(has(table4, key5), label);
-    return table4[key5];
+  var get2 = (table4, key6, label) => {
+    requireThat(has(table4, key6), label);
+    return table4[key6];
   };
   var nonempty = (patch) => requireThat(plain(patch) && Object.keys(patch).length > 0, "patch");
   var builtins = ["hp", "mp", "sp"];
@@ -11759,7 +11952,7 @@ var FatedTactical = (() => {
       if (own14(c.patch, "bonusDice")) u.bonusDice = Math.min(2, Math.max(0, c.patch.bonusDice));
       if (own14(c.patch, "penaltyDice")) u.penaltyDice = Math.min(1, Math.max(0, c.patch.penaltyDice));
       unitValue(u, u.id, s);
-      for (const key5 of builtins) if (own14(c.patch, key5) && u.pools?.[key5]) updatePoolCurrent(s, u.pools[key5], "set", u[key5]);
+      for (const key6 of builtins) if (own14(c.patch, key6) && u.pools?.[key6]) updatePoolCurrent(s, u.pools[key6], "set", u[key6]);
     },
     define_status_template(s, c) {
       fields(c, ["type", "template"]);
@@ -11802,7 +11995,7 @@ var FatedTactical = (() => {
       fields(c, ["type", "unitId", "statusId"]);
       const template = getStatusTemplate(s, c.statusId);
       const unit = get2(s.units, c.unitId, "unitId");
-      const slotKey = own14(unit.statuses, c.statusId) ? c.statusId : Object.keys(unit.statuses).find((key5) => unit.statuses[key5].id === c.statusId && unit.statuses[key5].templateId === template?.id);
+      const slotKey = own14(unit.statuses, c.statusId) ? c.statusId : Object.keys(unit.statuses).find((key6) => unit.statuses[key6].id === c.statusId && unit.statuses[key6].templateId === template?.id);
       const status = slotKey == null ? void 0 : unit.statuses[slotKey];
       requireThat(!status?.flags?.includes("undispellable"), "\u8BE5\u72B6\u6001\u4E0D\u53EF\u9A71\u6563");
       if (status) removeVMStatus(s, unit, status, "dispelled", unit);
@@ -11826,7 +12019,7 @@ var FatedTactical = (() => {
       if (instances.length) requireThat(sameSlot && !own14(c.patch, "pools"), "\u4E0D\u80FD\u70ED\u6539\u5DF2\u5B9E\u4F8B\u5316\u88C5\u5907\u7684\u69FD\u7C7B\u578B\u6216\u8D44\u6E90\u6C60\u5B9A\u4E49");
       s.equipment[c.templateId] = next;
       for (const item of instances) {
-        for (const key5 of ["name", "tags", "tier", "rules", "mods"]) if (own14(c.patch, key5) && own14(item, key5)) item[key5] = structuredClone(next[key5]);
+        for (const key6 of ["name", "tags", "tier", "rules", "mods"]) if (own14(c.patch, key6) && own14(item, key6)) item[key6] = structuredClone(next[key6]);
       }
     },
     patch_skill_template(s, c) {
@@ -11853,7 +12046,7 @@ var FatedTactical = (() => {
     remove_unit(s, c) {
       fields(c, ["type", "unitId"]);
       const unit = get2(s.units, c.unitId, "unitId");
-      const linked = builtins.filter((key5) => (getPool(s, unit.id, key5)?.contributors.length ?? 0) > 1);
+      const linked = builtins.filter((key6) => (getPool(s, unit.id, key6)?.contributors.length ?? 0) > 1);
       if (linked.length) unlinkPools(s, [unit.id], linked);
       deleteOwnedPools(s, unit);
       for (const status of Object.values(unit.statuses)) deleteOwnedPools(s, status);
@@ -12190,7 +12383,7 @@ var FatedTactical = (() => {
       });
     };
     const checkTarget = (event, detail) => detail.targetKind === "cover" ? detail.targetName ?? detail.targetId : name(event, detail.targetId);
-    const change2 = (resource2, before, after) => Number.isFinite(before) && Number.isFinite(after) ? `\uFF08${resource2} ${proseNumber(before)} \u2192 ${proseNumber(after)}\uFF09` : "";
+    const change2 = (resource3, before, after) => Number.isFinite(before) && Number.isFinite(after) ? `\uFF08${resource3} ${proseNumber(before)} \u2192 ${proseNumber(after)}\uFF09` : "";
     const cleanProse = (text8) => typeof text8 === "string" ? text8.replace(/-?\d+\.\d{3,}/g, (value) => proseNumber(Number(value))) : text8;
     for (const { round, events } of report.rounds) {
       const rows2 = [];
@@ -12396,16 +12589,16 @@ var FatedTactical = (() => {
   var maxHistory = 2e3;
   var maxBatch = 32;
   var waitingForStart = () => ({ ok: false, error: "\u8BF7\u5148\u70B9\u51FB\u300C\u5F00\u59CB\u6218\u6597\u300D" });
-  var own16 = (obj, key5) => Object.hasOwn(obj, key5);
-  var shape = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).length === keys.length && keys.every((key5) => own16(value, key5));
+  var own16 = (obj, key6) => Object.hasOwn(obj, key6);
+  var shape = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).length === keys.length && keys.every((key6) => own16(value, key6));
   function diff(before, after, path2 = [], changes = []) {
     if (before === after) return changes;
     if (before && after && typeof before === "object" && typeof after === "object" && Array.isArray(before) === Array.isArray(after) && (!Array.isArray(before) || before.length === after.length)) {
-      for (const key5 of /* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after)])) {
+      for (const key6 of /* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after)])) {
         diff(
-          own16(before, key5) ? before[key5] : void 0,
-          own16(after, key5) ? after[key5] : void 0,
-          [...path2, Array.isArray(before) ? Number(key5) : key5],
+          own16(before, key6) ? before[key6] : void 0,
+          own16(after, key6) ? after[key6] : void 0,
+          [...path2, Array.isArray(before) ? Number(key6) : key6],
           changes
         );
       }
@@ -12451,7 +12644,7 @@ var FatedTactical = (() => {
     const next = copy2(base);
     if (transaction.kind === "actions") {
       for (const action of transaction.entries) {
-        if (!action || Object.getPrototypeOf(action) !== Object.prototype || Object.entries(action).some(([key5, value]) => typeof value !== "string" && typeof value !== "boolean" && !(action.type === "answer" && key5 === "value" ? Number.isFinite(value) || Array.isArray(value) && value.length <= 200 && [...value].every((id3) => typeof id3 === "string") : Number.isInteger(value)))) fail3("\u52A8\u4F5C\u5FC5\u987B\u7531 JSON \u5B57\u6BB5\u7EC4\u6210");
+        if (!action || Object.getPrototypeOf(action) !== Object.prototype || Object.entries(action).some(([key6, value]) => typeof value !== "string" && typeof value !== "boolean" && !(action.type === "answer" && key6 === "value" ? Number.isFinite(value) || Array.isArray(value) && value.length <= 200 && [...value].every((id3) => typeof id3 === "string") : Number.isInteger(value)))) fail3("\u52A8\u4F5C\u5FC5\u987B\u7531 JSON \u5B57\u6BB5\u7EC4\u6210");
         applyAction(next, action);
       }
     } else if (transaction.kind === "commands") {
@@ -13423,6 +13616,8 @@ var FatedTactical = (() => {
       }
       case "opportunity":
         return out({ tone: "crit", icon: "\u26A1", title: `\u501F\u673A\u653B\u51FB\uFF01${log.text}` });
+      case "overwatch":
+        return d.targetId ? out({ tone: "crit", icon: "\u26A1", title: `\u5B88\u671B\u5C04\u51FB\uFF01${log.text}` }) : out({ tone: "status", icon: "\u2316", lines: Number.isFinite(d.watchRange) ? [`\u5B88\u671B\u5C04\u7A0B ${d.watchRange} \u683C`] : [] });
       case "counter": {
         const item = log.text.split(" \xB7 ")[0];
         return out({ icon: "\u25C8", quiet: true, title: `${item} \u7684${resourceLabel(d.counterKey)} ${d.before} \u2192 ${d.after}` });
@@ -13598,7 +13793,7 @@ var FatedTactical = (() => {
   var has2 = (table4, id3) => table4 && id3 != null && Object.hasOwn(table4, id3);
   var get3 = (table4, id3) => has2(table4, id3) ? table4[id3] : void 0;
   var values4 = (table4) => Object.values(table4 ?? {});
-  var key4 = (x, y) => `${x},${y}`;
+  var key5 = (x, y) => `${x},${y}`;
   var hasTauntFlag = (state, s) => {
     if (!s) return false;
     const tpl = get3(state?.statusTemplates, s.templateId ?? s.id);
@@ -13643,8 +13838,8 @@ var FatedTactical = (() => {
     let dims = "", last = null, baseline = { move: /* @__PURE__ */ new Set(), attack: /* @__PURE__ */ new Set(), interact: /* @__PURE__ */ new Set() }, logCount = -1;
     function initBoard(state) {
       const h = state.grid.length, w = state.grid[0].length;
-      if (dims === key4(w, h)) return;
-      dims = key4(w, h);
+      if (dims === key5(w, h)) return;
+      dims = key5(w, h);
       const board = $("board"), frame = $("board-frame");
       frame.style.setProperty("--cols", w);
       frame.style.setProperty("--rows", h);
@@ -13654,10 +13849,10 @@ var FatedTactical = (() => {
         const cell = el2("button", "tactical-cell");
         cell.type = "button";
         Object.assign(cell.dataset, { x, y });
-        const coord = el2("span", "tactical-cell-coord", key4(x, y)), z = el2("span", "tactical-cell-tz");
+        const coord = el2("span", "tactical-cell-coord", key5(x, y)), z = el2("span", "tactical-cell-tz");
         const units = el2("span", "tactical-cell-units"), features = el2("span", "tactical-cell-features");
         cell.append(coord, z, units, features);
-        cells2.set(key4(x, y), { cell, z, units, features });
+        cells2.set(key5(x, y), { cell, z, units, features });
         board.append(cell);
       }
     }
@@ -13740,7 +13935,7 @@ var FatedTactical = (() => {
     function group(list4) {
       const map = /* @__PURE__ */ new Map();
       for (const item of list4) {
-        const k = key4(item.x, item.y);
+        const k = key5(item.x, item.y);
         if (!map.has(k)) map.set(k, []);
         map.get(k).push(item);
       }
@@ -13753,13 +13948,13 @@ var FatedTactical = (() => {
       const bodiesAt = group(corpses(state)), coversAt = group(values4(state.covers)), itemsAt = group(values4(state.interactives));
       const tauntBlockedCells = !moving && preview2?.ok === false && preview2?.tauntBlocked && Array.isArray(preview2.cells) ? preview2.cells : [];
       const isTauntBlockedAoe = tauntBlockedCells.length > 0;
-      const affected = new Set((!moving && (preview2?.ok ? preview2.cells : tauntBlockedCells) || []).map((p) => key4(p.x, p.y)));
+      const affected = new Set((!moving && (preview2?.ok ? preview2.cells : tauntBlockedCells) || []).map((p) => key5(p.x, p.y)));
       const reactions = preview2?.ok ? preview2.surfaceImpact?.reactions ?? [] : [];
       const reactionsAt = group(reactions.flatMap(({ label, cells: cells3 }) => cells3.map((cell) => ({ ...cell, label }))));
       const mediaAt = group(values4(state.zones).filter(isMedium).flatMap((zone) => mediaCells(state, zone).map((at3) => ({ ...at3, medium: zone.medium, name: zone.name }))));
-      const path2 = new Set((moving && preview2?.ok && preview2.path || []).map((p) => key4(p.x, p.y)));
-      const risks = new Set((moving && preview2?.opportunities || []).map((o) => key4(o.from.x, o.from.y)));
-      const hoverKey = hover ? key4(hover.x, hover.y) : null;
+      const path2 = new Set((moving && preview2?.ok && preview2.path || []).map((p) => key5(p.x, p.y)));
+      const risks = new Set((moving && preview2?.opportunities || []).map((o) => key5(o.from.x, o.from.y)));
+      const hoverKey = hover ? key5(hover.x, hover.y) : null;
       const origin = state.units[selected2] ?? current;
       const originZ = origin ? elevation(state, origin) : 0;
       let inspection = "";
@@ -13994,7 +14189,18 @@ var FatedTactical = (() => {
       const weaponTemplate = get3(state.equipment, get3(state.items, u.mainHand ?? u.weapon)?.templateId);
       const weaponType = weaponTemplate?.damage?.type ?? weaponTemplate?.damageType;
       const defenseTypes = typedDefenseText(u, state.customElements);
+      const creatureRaw = [u.creatureType].flat().filter((v) => typeof v === "string").map((v) => v.trim()).filter(Boolean);
+      const creatureSeen = /* @__PURE__ */ new Set();
+      const creatureUnique = creatureRaw.filter((v) => {
+        const k = v.toLowerCase();
+        if (creatureSeen.has(k)) return false;
+        creatureSeen.add(k);
+        return true;
+      });
+      const [creaturePrimary, ...creatureRest] = creatureUnique;
+      const creatureFact = creaturePrimary ? `\u79CD\u65CF\uFF1A${creaturePrimary}${creatureRest.length ? `\uFF08${creatureRest.join(" / ")}\uFF09` : ""}` : "";
       const facts = el2("p", "muted", [
+        creatureFact,
         `\u62A4\u7532 ${standing.armor}`,
         `\u95EA\u907F ${sign2(standing.dodge)}`,
         `\u79FB\u52A8 ${u.move} \u683C`,
@@ -14006,6 +14212,10 @@ var FatedTactical = (() => {
         `\u5956\u52B1\u9AB0 ${u.bonusDice ?? 0}/2`,
         u.hp && melee ? u.reactionAvailable === false ? "\u672C\u8F6E\u501F\u673A\u653B\u51FB\u5DF2\u7528" : "\u53EF\u4EE5\u501F\u673A\u653B\u51FB" : ""
       ].filter(Boolean).join(" \xB7 "));
+      if (creaturePrimary) {
+        facts.dataset.creatureType = creaturePrimary;
+        if (creatureRest.length) facts.title = `\u79CD\u65CF\uFF1A${creatureUnique.join(" \xB7 ")}`;
+      }
       const statusList = el2("ul", "ft-list");
       for (const s of values4(u.statuses)) {
         const li = el2("li");
@@ -14210,7 +14420,7 @@ var FatedTactical = (() => {
       const fresh = last?.state !== state;
       const actorChanged = last?.actorId !== actor?.id;
       if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {
-        const cells3 = (p) => new Set((p?.ok ? p.cells : []).map((c) => key4(c.x, c.y)));
+        const cells3 = (p) => new Set((p?.ok ? p.cells : []).map((c) => key5(c.x, c.y)));
         const atkPreview = run({ type: "attack" });
         baseline = {
           move: cells3(run({ type: ui.sprint ? "sprint" : "move" })),
@@ -14353,14 +14563,53 @@ var FatedTactical = (() => {
       const home = homes.get(id3), a = home && center(home.x, home.y, id3), b = center(to.x, to.y);
       return a && b ? `translate(${b.x - a.x}px, ${b.y - a.y}px)` : "none";
     }
-    async function walk(state, id3, path2) {
+    const validPoint = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+    const MOVE_TYPES = /* @__PURE__ */ new Set(["move", "sprint", "disengage", "jump", "knockback", "teleport"]);
+    const moverIdFor = (log, d = log?.detail ?? {}) => log?.type === "knockback" ? d.targetId : log?.type === "teleport" ? d.targetId ?? log.actor : log?.actor;
+    function clearMovingToken(id3) {
       const token = tokenOf(id3);
-      if (!token || !path2?.length) return;
-      if (!homes.has(id3)) homes.set(id3, { ...state.units[id3] });
+      if (!token) return;
+      const cell = token.closest(".tactical-cell");
+      token.classList.remove("is-moving");
+      token.style.transform = "";
+      if (cell) cell.style.zIndex = "";
+    }
+    function inferSegmentFacing(detail, currentFacing) {
+      if (Array.isArray(detail?.facing) && detail.facing.length === 2 && Number.isFinite(detail.facing[0]) && Number.isFinite(detail.facing[1])) {
+        return [detail.facing[0], detail.facing[1]];
+      }
+      const pts = [detail?.from, ...Array.isArray(detail?.path) ? detail.path : [], detail?.to].filter(validPoint);
+      for (let i = pts.length - 1; i >= 1; i--) {
+        const dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
+        if (dx || dy) return [Math.sign(dx), Math.sign(dy)];
+      }
+      return currentFacing;
+    }
+    function commitVisualLanding(visible, id3, detail) {
+      const unit = id3 ? visible?.units?.[id3] : null;
+      if (!unit) return false;
+      const pathEnd = Array.isArray(detail?.path) && detail.path.length ? detail.path.at(-1) : null;
+      const to = validPoint(detail?.to) ? detail.to : validPoint(pathEnd) ? pathEnd : null;
+      if (!to) return false;
+      unit.x = to.x;
+      unit.y = to.y;
+      const nextFacing = inferSegmentFacing(detail, unit.facing);
+      if (nextFacing) unit.facing = [...nextFacing];
+      if (Number.isFinite(detail?.altitude)) unit.altitude = detail.altitude;
+      homes.set(id3, { x: unit.x, y: unit.y });
+      positions.set(id3, { x: unit.x, y: unit.y });
+      return true;
+    }
+    async function walk(state, id3, path2) {
+      const token = tokenOf(id3), steps = (path2 ?? []).filter(validPoint);
+      const unit = state.units?.[id3];
+      if (!token || !unit || !steps.length) return;
+      if (steps.length === 1 && steps[0].x === unit.x && steps[0].y === unit.y && !homes.has(id3)) return;
+      if (!homes.has(id3)) homes.set(id3, { x: unit.x, y: unit.y });
       token.classList.add("is-moving");
       const cell = token.closest(".tactical-cell");
       if (cell) cell.style.zIndex = "25";
-      for (const step of path2) {
+      for (const step of steps) {
         const from = token.style.transform || "none", to = offset(id3, step);
         token.style.transform = to;
         positions.set(id3, { x: step.x, y: step.y });
@@ -14368,9 +14617,9 @@ var FatedTactical = (() => {
       }
     }
     async function blink(state, id3, to) {
-      const token = tokenOf(id3);
-      if (!token) return;
-      if (!homes.has(id3)) homes.set(id3, { ...state.units[id3] });
+      const token = tokenOf(id3), unit = state.units?.[id3];
+      if (!token || !unit || !validPoint(to)) return;
+      if (!homes.has(id3)) homes.set(id3, { x: unit.x, y: unit.y });
       await play(token, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 });
       token.style.transform = offset(id3, to);
       positions.set(id3, { x: to.x, y: to.y });
@@ -14620,20 +14869,22 @@ var FatedTactical = (() => {
         case "move":
         case "sprint":
         case "disengage":
-        case "jump":
+        case "jump": {
           caption(entry2);
-          await walk(state, log.actor, d.path ?? (d.to ? [d.to] : []));
+          const steps = Array.isArray(d.path) ? d.path : validPoint(d.to) ? [d.to] : [];
+          if (steps.length) await walk(state, log.actor, steps);
           return;
+        }
         case "knockback":
           caption(entry2);
-          if (d.to) {
+          if (validPoint(d.to)) {
             await shake(d.targetId, true);
             await walk(state, d.targetId, [d.to]);
           }
           return;
         case "teleport":
           caption(entry2);
-          if (d.to) await blink(state, d.targetId ?? log.actor, d.to);
+          if (validPoint(d.to)) await blink(state, d.targetId ?? log.actor, d.to);
           return;
         case "roll":
           ctx.crit = !!d.critical;
@@ -14691,6 +14942,18 @@ var FatedTactical = (() => {
           ribbon(entry2.title, state.units?.[log.actor]?.team);
           await wait(500);
           return;
+        case "overwatch":
+          if (d.targetId) {
+            caption(entry2);
+            ribbon(entry2.title, state.units?.[log.actor]?.team);
+            await wait(450);
+            return;
+          }
+          if (!entry2.quiet && entry2.title) {
+            caption(entry2);
+            await wait(280);
+          }
+          return;
         default:
           if (entry2.roll) {
             await diceCard(entry2.roll);
@@ -14704,6 +14967,14 @@ var FatedTactical = (() => {
       }
     }
     const kept1 = (d) => (d.selected ?? d.dice?.[0]) === 1;
+    function stageState(visible, after) {
+      const mergedUnits = {};
+      for (const [id3, unit] of Object.entries(after?.units ?? {})) {
+        if (!Object.hasOwn(visible.units ?? {}, id3)) mergedUnits[id3] = { id: unit.id, name: unit.name, team: unit.team };
+      }
+      Object.assign(mergedUnits, visible.units ?? {});
+      return { ...after, ...visible, units: mergedUnits, grid: visible.grid, covers: visible.covers, interactives: visible.interactives };
+    }
     async function run() {
       if (running) return;
       running = true;
@@ -14720,13 +14991,26 @@ var FatedTactical = (() => {
         show(visible, { busy: true });
         const ctx = { crit: false };
         for (const log of logs) {
-          if (mine !== generation) break;
-          applyVisualLog(visible, log);
-          show(visible, { busy: true });
-          await stage(log, { ...after, units: { ...after.units, ...before.units }, grid: before.grid, covers: before.covers, interactives: before.interactives }, ctx);
+          if (mine !== generation || skipping) break;
+          const isMove = MOVE_TYPES.has(log.type);
+          if (!isMove) {
+            applyVisualLog(visible, log, after);
+            show(visible, { busy: true });
+          } else {
+            show(visible, { busy: true });
+          }
+          await stage(log, stageState(visible, after), ctx);
+          if (mine !== generation || skipping) break;
+          if (isMove) {
+            const d = log.detail ?? {};
+            const moverId = moverIdFor(log, d);
+            commitVisualLanding(visible, moverId, d);
+            if (moverId) clearMovingToken(moverId);
+            show(visible, { busy: true });
+          }
           if (log.type === "turn") ctx.crit = false;
         }
-        if (mine !== generation) break;
+        if (mine !== generation || skipping) break;
         positions.clear();
         homes.clear();
         settleTokens();
@@ -14735,8 +15019,88 @@ var FatedTactical = (() => {
       }
       if (mine === generation) finish();
     }
-    function applyVisualLog(state, log) {
+    function statusSlotKey(statuses, statusId3, sourceId2) {
+      if (!statuses || !statusId3) return statusId3;
+      if (Object.hasOwn(statuses, statusId3) && (!sourceId2 || !statuses[statusId3]?.sourceId || statuses[statusId3].sourceId === sourceId2)) {
+        return statusId3;
+      }
+      const existing = Object.entries(statuses).find(([, s]) => (s?.id === statusId3 || s?.templateId === statusId3) && (!sourceId2 || s?.sourceId === sourceId2));
+      if (existing) return existing[0];
+      return sourceId2 && Object.hasOwn(statuses, statusId3) && statuses[statusId3]?.sourceId && statuses[statusId3].sourceId !== sourceId2 ? `${statusId3}@${sourceId2}` : statusId3;
+    }
+    function applyVisualLog(state, log, after) {
       const detail = log.detail ?? {};
+      if (log.type === "spawn") {
+        if (detail.itemId != null || detail.reason) return;
+        if (detail.evicted && detail.unitId) {
+          delete state.units?.[detail.unitId];
+          positions.delete(detail.unitId);
+          homes.delete(detail.unitId);
+          if (Array.isArray(state.order)) {
+            const idx = state.order.indexOf(detail.unitId);
+            if (idx !== -1) state.order.splice(idx, 1);
+          }
+          return;
+        }
+        const unitId = detail.unitId ?? detail.visualUnit?.id;
+        if (!unitId) return;
+        if (detail.visualUnit && typeof detail.visualUnit === "object") {
+          const spawned = structuredClone(detail.visualUnit);
+          if (validPoint(detail)) {
+            spawned.x = detail.x;
+            spawned.y = detail.y;
+          }
+          state.units[unitId] = spawned;
+        } else if (validPoint(detail) && after?.units?.[unitId]) {
+          const ref2 = after.units[unitId];
+          const maxHp = Number.isFinite(ref2.maxHp) ? ref2.maxHp : 1;
+          const maxMp = Number.isFinite(ref2.maxMp) ? ref2.maxMp : 0;
+          const maxSp = Number.isFinite(ref2.maxSp) ? ref2.maxSp : 0;
+          state.units[unitId] = {
+            id: unitId,
+            name: ref2.name ?? unitId,
+            team: ref2.team ?? "blue",
+            x: detail.x,
+            y: detail.y,
+            altitude: Number.isFinite(detail.altitude) ? detail.altitude : ref2.altitude ?? 0,
+            facing: Array.isArray(ref2.facing) ? [...ref2.facing] : [1, 0],
+            hp: maxHp,
+            maxHp,
+            mp: maxMp,
+            maxMp,
+            sp: maxSp,
+            maxSp,
+            stats: ref2.stats ? structuredClone(ref2.stats) : { str: 1, agi: 1, con: 1, int: 1, spi: 1 },
+            move: ref2.move ?? 4,
+            statuses: {},
+            ...ref2.creatureType !== void 0 && { creatureType: structuredClone(ref2.creatureType) }
+          };
+        } else {
+          return;
+        }
+        const spawnedUnit = state.units[unitId];
+        if (spawnedUnit) {
+          homes.set(unitId, { x: spawnedUnit.x, y: spawnedUnit.y });
+          positions.set(unitId, { x: spawnedUnit.x, y: spawnedUnit.y });
+          if (Array.isArray(state.order) && !state.order.includes(unitId) && after?.order?.includes(unitId)) {
+            state.order.push(unitId);
+          }
+        }
+        return;
+      }
+      if (log.type === "despawn") {
+        const unitId = detail.unitId;
+        if (unitId && state.units?.[unitId]) {
+          delete state.units[unitId];
+          positions.delete(unitId);
+          homes.delete(unitId);
+          if (Array.isArray(state.order)) {
+            const idx = state.order.indexOf(unitId);
+            if (idx !== -1) state.order.splice(idx, 1);
+          }
+        }
+        return;
+      }
       const target2 = detail.coverId != null || detail.targetKind === "cover" ? null : state.units?.[detail.targetId ?? log.actor];
       if (target2) {
         if (Number.isFinite(detail.hpAfter)) target2.hp = detail.hpAfter;
@@ -14750,6 +15114,43 @@ var FatedTactical = (() => {
         if (owner && detail.resource in owner) owner[detail.resource] = detail.after;
       }
       if (log.type === "defeat" && target2) target2.hp = 0;
+      if (log.type === "status" && target2 && detail.statusId) {
+        target2.statuses ??= {};
+        const sourceId2 = detail.sourceId ?? log.actor ?? void 0;
+        const slot2 = statusSlotKey(target2.statuses, detail.statusId, sourceId2);
+        const prev = target2.statuses[slot2] ?? {};
+        const tpl = state.statusTemplates?.[detail.templateId ?? detail.statusId] ?? after?.statusTemplates?.[detail.templateId ?? detail.statusId];
+        target2.statuses[slot2] = {
+          ...prev,
+          id: detail.statusId,
+          templateId: detail.templateId ?? prev.templateId ?? detail.statusId,
+          name: detail.name ?? prev.name ?? tpl?.name ?? detail.statusId,
+          ...detail.category && { category: detail.category },
+          stacks: Number.isFinite(detail.stacks) ? detail.stacks : prev.stacks ?? 1,
+          ...detail.remainingTurns !== void 0 && { remainingTurns: detail.remainingTurns },
+          ...detail.durationType && { durationType: detail.durationType },
+          ...sourceId2 && { sourceId: sourceId2 },
+          ...detail.originClass && { originClass: detail.originClass },
+          ...detail.amount !== void 0 && { amount: detail.amount },
+          ...detail.vars && { vars: structuredClone(detail.vars) },
+          ...detail.mods && { mods: structuredClone(detail.mods) },
+          ...detail.flags && { flags: [...detail.flags] }
+        };
+      } else if (log.type === "status_patch" && target2 && detail.statusId && Number.isFinite(detail.stacksRemoved)) {
+        if (target2.statuses) {
+          const sourceId2 = detail.sourceId;
+          const slot2 = statusSlotKey(target2.statuses, detail.statusId, sourceId2);
+          const entry2 = target2.statuses[slot2];
+          if (entry2) {
+            const nextStacks = Number.isFinite(detail.stacksAfter) ? detail.stacksAfter : (entry2.stacks ?? 1) - detail.stacksRemoved;
+            if (nextStacks > 0) entry2.stacks = nextStacks;
+            else delete target2.statuses[slot2];
+          }
+        }
+      } else if ((log.type === "expire" || log.type === "cleanse") && target2 && detail.statusId && target2.statuses) {
+        const slot2 = statusSlotKey(target2.statuses, detail.statusId, detail.sourceId);
+        delete target2.statuses[slot2];
+      }
     }
     function settleTokens() {
       for (const t of root2.querySelectorAll("#board .axis-unit:not(.tactical-corpse)")) {
@@ -14839,24 +15240,24 @@ var FatedTactical = (() => {
     const view = createRenderer(root2, (id3) => Object.hasOwn(portraits, id3) ? portraits[id3] : []);
     const scenario = $("scenario-select"), seed = $("seed-input");
     const storage = {
-      getItem: (key5) => {
+      getItem: (key6) => {
         try {
-          return rawStorage?.getItem(key5) ?? null;
+          return rawStorage?.getItem(key6) ?? null;
         } catch {
           return null;
         }
       },
-      setItem: (key5, value) => {
+      setItem: (key6, value) => {
         try {
           if (!rawStorage) throw new Error("\u6D4F\u89C8\u5668\u5B58\u50A8\u4E0D\u53EF\u7528");
-          rawStorage.setItem(key5, value);
+          rawStorage.setItem(key6, value);
         } catch (error3) {
-          if (key5 === storageKey || key5 === crossedKey) throw error3;
+          if (key6 === storageKey || key6 === crossedKey) throw error3;
         }
       },
-      removeItem: (key5) => {
+      removeItem: (key6) => {
         try {
-          rawStorage?.removeItem(key5);
+          rawStorage?.removeItem(key6);
         } catch {
         }
       }
@@ -15079,9 +15480,9 @@ var FatedTactical = (() => {
       $("target-submenu-nav").hidden = true;
       card.hidden = true;
     }
-    function answer(ask, fields3) {
+    function answer(ask, fields4) {
       if (visibleAsk === ask && pendingAsk() === ask && !busy) {
-        execute2({ type: "answer", askId: ask.askId, ...fields3 });
+        execute2({ type: "answer", askId: ask.askId, ...fields4 });
       }
     }
     function renderAsk(ask) {
@@ -15789,8 +16190,8 @@ ${height2}\uFF0C${sight}`;
         const name = event.detail?.drawer || "settings";
         if (openDrawer !== name) setDrawer(name);
       }, { signal });
-      const dispatchPref = (key5, value) => {
-        document2.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key5, value, source: "sandbox" } }));
+      const dispatchPref = (key6, value) => {
+        document2.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key6, value, source: "sandbox" } }));
       };
       on("auto-ai", "change", () => {
         storage.setItem("fated-tactical/auto", String($("auto-ai").checked));
@@ -15811,19 +16212,19 @@ ${height2}\uFF0C${sight}`;
         schedule();
       });
       document2.addEventListener("fated-tactical:prefs-change", (event) => {
-        const { key: key5, value, source } = event.detail || {};
+        const { key: key6, value, source } = event.detail || {};
         if (source === "sandbox") return;
-        if (key5 === "auto-ai") {
+        if (key6 === "auto-ai") {
           $("auto-ai").checked = Boolean(value);
           storage.setItem("fated-tactical/auto", String($("auto-ai").checked));
           mirrorControls();
           schedule();
-        } else if (key5 === "llm-enemy-ai") {
+        } else if (key6 === "llm-enemy-ai") {
           $("llm-enemy-ai").checked = Boolean(value);
           storage.setItem("fated-tactical/llm-enemy-ai", String($("llm-enemy-ai").checked));
           mirrorControls();
           schedule();
-        } else if (key5 === "ai-speed" && [...$("ai-speed").options].some((o) => o.value === String(value))) {
+        } else if (key6 === "ai-speed" && [...$("ai-speed").options].some((o) => o.value === String(value))) {
           $("ai-speed").value = String(value);
           storage.setItem("fated-tactical/ai-speed", $("ai-speed").value);
           mirrorControls();
@@ -16115,8 +16516,8 @@ ${height2}\uFF0C${sight}`;
       root2.dataset.dlcTheme = theme;
       $("theme-select").value = theme;
     } else if (THEMES.includes(root2.dataset.dlcTheme)) $("theme-select").value = root2.dataset.dlcTheme;
-    for (const [id3, key5] of [["anim-speed", "fated-tactical/anim"], ["ai-speed", "fated-tactical/ai-speed"]]) {
-      const value = storage.getItem(key5);
+    for (const [id3, key6] of [["anim-speed", "fated-tactical/anim"], ["ai-speed", "fated-tactical/ai-speed"]]) {
+      const value = storage.getItem(key6);
       if (value != null && [...$(id3).options].some((o) => o.value === value)) $(id3).value = value;
     }
     playback.setSpeed(Number($("anim-speed").value));
@@ -17838,16 +18239,16 @@ body { margin: 0; background: var(--ink-2); }
     if (typeof container === "string") return document.querySelector(container);
     return container;
   }
-  var GLOBAL_UI_PREF_KEYS = new Set(["zoom", "theme", "anim", "auto", "llm-enemy-ai", "ai-speed"].map((key5) => `fated-tactical/${key5}`));
+  var GLOBAL_UI_PREF_KEYS = new Set(["zoom", "theme", "anim", "auto", "llm-enemy-ai", "ai-speed"].map((key6) => `fated-tactical/${key6}`));
   function storageAdapter(source, prefix, onQuotaExceeded) {
-    const resolveKey = (key5) => GLOBAL_UI_PREF_KEYS.has(key5) ? key5 : `${prefix}/${key5}`;
+    const resolveKey = (key6) => GLOBAL_UI_PREF_KEYS.has(key6) ? key6 : `${prefix}/${key6}`;
     return {
-      getItem(key5) {
-        return source?.getItem(resolveKey(key5)) ?? null;
+      getItem(key6) {
+        return source?.getItem(resolveKey(key6)) ?? null;
       },
-      setItem(key5, value) {
+      setItem(key6, value) {
         if (!source) throw new Error("\u6D4F\u89C8\u5668\u5B58\u50A8\u4E0D\u53EF\u7528");
-        const resolvedKey = resolveKey(key5);
+        const resolvedKey = resolveKey(key6);
         try {
           source.setItem(resolvedKey, value);
         } catch (error2) {
@@ -17855,8 +18256,8 @@ body { margin: 0; background: var(--ink-2); }
           source.setItem(resolvedKey, value);
         }
       },
-      removeItem(key5) {
-        source?.removeItem(resolveKey(key5));
+      removeItem(key6) {
+        source?.removeItem(resolveKey(key6));
       }
     };
   }
@@ -17928,7 +18329,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
 
   // src/tavern/descriptor.js
   var identifier2 = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-  var unsafeKey = (key5) => Object.hasOwn(Object.prototype, key5) || key5 === "prototype";
+  var unsafeKey = (key6) => Object.hasOwn(Object.prototype, key6) || key6 === "prototype";
   var fail4 = (message) => {
     throw new Error(`battle_init \u63CF\u8FF0\u7B26\uFF1A${message}`);
   };
@@ -18074,7 +18475,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   function checkSource(source, row2, allowMvu = false) {
     const path2 = source.startsWith("mvu:") ? source.slice(4).split("/") : [];
     if (source === "char_info" || allowMvu && source === "mvu") return;
-    if (!path2.length || path2.some((key5) => !key5 || key5 !== key5.trim() || unsafeKey(key5) || key5 === "." || key5 === "..")) {
+    if (!path2.length || path2.some((key6) => !key6 || key6 !== key6.trim() || unsafeKey(key6) || key6 === "." || key6 === "..")) {
       fail4(`${row2}\u7684\u6765\u6E90\u300C${source}\u300D\u65E0\u6548\uFF0C\u5E94\u4E3A char_info \u6216 mvu:\u7CBE\u786E/\u8DEF\u5F84`);
     }
   }
@@ -18088,15 +18489,15 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const summon = { id: id3, ownerId, source, name, group: id3 };
     const seen = /* @__PURE__ */ new Set();
     for (const option of options) {
-      const [, key5, value] = option.match(/^([^=]+?)\s*=\s*(.+)$/u) ?? [];
-      if (!key5 || seen.has(key5)) fail4(`${row2}\u542B\u65E0\u6548\u6216\u91CD\u590D\u9009\u9879\u300C${option}\u300D`);
-      seen.add(key5);
-      if (key5 === "\u5206\u7EC4" && identifier2.test(value) && !unsafeKey(value)) summon.group = value;
-      else if (key5 === "\u6A21\u5F0F" && Object.values(summonModes).includes(summonModes[value] ?? value)) summon.turnMode = summonModes[value] ?? value;
-      else if (key5 === "\u7B56\u7565" && Object.values(summonPolicies).includes(summonPolicies[value] ?? value)) summon.stackPolicy = summonPolicies[value] ?? value;
-      else if (key5 === "\u4E0A\u9650" && /^(?:[1-9]|1\d|20)$/.test(value)) summon.maxActive = Number(value);
-      else if (key5 === "\u7C7B\u578B" && value.length <= 100) summon.archetypeHint = value;
-      else if (key5 === "\u5F00\u573A") summon.opening = value === "\u968F\u4E3B" ? "owner" : parsePoint(value, row2, battle, true);
+      const [, key6, value] = option.match(/^([^=]+?)\s*=\s*(.+)$/u) ?? [];
+      if (!key6 || seen.has(key6)) fail4(`${row2}\u542B\u65E0\u6548\u6216\u91CD\u590D\u9009\u9879\u300C${option}\u300D`);
+      seen.add(key6);
+      if (key6 === "\u5206\u7EC4" && identifier2.test(value) && !unsafeKey(value)) summon.group = value;
+      else if (key6 === "\u6A21\u5F0F" && Object.values(summonModes).includes(summonModes[value] ?? value)) summon.turnMode = summonModes[value] ?? value;
+      else if (key6 === "\u7B56\u7565" && Object.values(summonPolicies).includes(summonPolicies[value] ?? value)) summon.stackPolicy = summonPolicies[value] ?? value;
+      else if (key6 === "\u4E0A\u9650" && /^(?:[1-9]|1\d|20)$/.test(value)) summon.maxActive = Number(value);
+      else if (key6 === "\u7C7B\u578B" && value.length <= 100) summon.archetypeHint = value;
+      else if (key6 === "\u5F00\u573A") summon.opening = value === "\u968F\u4E3B" ? "owner" : parsePoint(value, row2, battle, true);
       else fail4(`${row2}\u542B\u65E0\u6548\u9009\u9879\u300C${option}\u300D`);
     }
     return summon;
@@ -18110,19 +18511,19 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const units = [], covers = [], interactives = [], effects = [], summons = [];
     const claimId = (id3, row2) => {
       if (!identifier2.test(id3 ?? "") || unsafeKey(id3)) fail4(`${row2}\u7684 ID\u300C${id3 ?? ""}\u300D\u683C\u5F0F\u65E0\u6548\uFF08\u987B\u4EE5\u5B57\u6BCD\u6216\u6570\u5B57\u5F00\u5934\uFF0C\u4EC5\u542B ASCII \u5B57\u6BCD\u3001\u6570\u5B57\u3001_\u3001-\uFF0C\u957F\u5EA6 \u226464\uFF09`);
-      const key5 = id3.toLowerCase();
-      if (ids.has(key5)) fail4(`${row2}\u9700\u8981\u552F\u4E00 ID\uFF08\u300C${id3}\u300D\u4E0E\u524D\u5E8F\u8BB0\u5F55\u91CD\u590D\uFF09`);
-      ids.add(key5);
+      const key6 = id3.toLowerCase();
+      if (ids.has(key6)) fail4(`${row2}\u9700\u8981\u552F\u4E00 ID\uFF08\u300C${id3}\u300D\u4E0E\u524D\u5E8F\u8BB0\u5F55\u91CD\u590D\uFF09`);
+      ids.add(key6);
     };
     const claimPosition = ({ x, y }, row2, unit = false) => {
-      const key5 = `${x},${y}`;
-      if (!unit && occupied.has(key5)) fail4(`${row2}\u7684\u4F4D\u7F6E\u91CD\u590D`);
+      const key6 = `${x},${y}`;
+      if (!unit && occupied.has(key6)) fail4(`${row2}\u7684\u4F4D\u7F6E\u91CD\u590D`);
       if (unit) {
-        const count = unitCounts.get(key5) ?? 0;
+        const count = unitCounts.get(key6) ?? 0;
         if (count >= 4) fail4(`${row2}\u7684\u540C\u683C\u5355\u4F4D\u8D85\u8FC7\u5BB9\u91CF 4`);
-        unitCounts.set(key5, count + 1);
+        unitCounts.set(key6, count + 1);
       }
-      occupied.add(key5);
+      occupied.add(key6);
     };
     for (const [i, line] of lines.slice(1).entries()) {
       const parts = line.split("|").map((x) => x.trim());
@@ -18135,17 +18536,28 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         claimId(id3, label);
         effects.push(parseEffect(parts, label, battle));
       } else if (kind === "unit") {
-        if (parts.length < 6 || parts.length > 7) fail4(`${row2}\u9700\u8981 6 \u6BB5\u5B57\u6BB5\uFF08\u53EF\u9009\u7B2C 7 \u6BB5\u53D7\u60CA\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
+        if (parts.length < 6 || parts.length > 8) fail4(`${row2}\u9700\u8981 6 \u6BB5\u5B57\u6BB5\uFF08\u53EF\u9009\u53D7\u60CA\u3001\u79CD\u65CF\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
         claimId(id3, row2);
-        const [, , team2, source, name, point4, surprise] = parts;
+        const [, , team2, source, name, point4, ...tails] = parts;
         if (!["blue", "red"].includes(team2)) fail4(`${row2}\u7684\u9635\u8425\u300C${team2}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A blue \u6216 red`);
         checkSource(source, row2);
         if (!name || name.length > 100) fail4(`${row2}\u7684\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57`);
         const position = parsePoint(point4, row2, battle, true);
         claimPosition(position, row2, true);
-        const surprised = surprise === "\u53D7\u60CA";
-        if (surprise !== void 0 && !surprised) fail4(`${row2}\u7684\u5C3E\u90E8\u6807\u8BB0\u53EA\u80FD\u5199\u53D7\u60CA`);
-        units.push({ id: id3, team: team2, source, name, ...position, ...surprised && { surprised: true } });
+        let surprised = false, creatureType;
+        for (const tail of tails) {
+          if (tail === "\u53D7\u60CA" && !surprised) {
+            surprised = true;
+            continue;
+          }
+          const species = tail.match(/^种族\s*=\s*(.+)$/u)?.[1].trim();
+          if (species && species.length <= 100 && creatureType === void 0) {
+            creatureType = species;
+            continue;
+          }
+          fail4(`${row2}\u7684\u5C3E\u90E8\u6807\u8BB0\u65E0\u6548\u6216\u91CD\u590D\uFF1A${tail}`);
+        }
+        units.push({ id: id3, team: team2, source, name, ...position, ...surprised && { surprised: true }, ...creatureType && { creatureType } });
       } else if (kind === "summon") {
         if (parts.length < 5) fail4(`${row2}\u9700\u8981 summon|ID|\u5F52\u5C5E\u5355\u4F4DID|\u6765\u6E90|\u663E\u793A\u540D`);
         if (summons.length >= 24) fail4("\u6700\u591A 24 \u6761 summon \u8BB0\u5F55");
@@ -18348,7 +18760,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const value = /^品质\s*(?:\([^()]*\)|（[^（）]*）)?\s*[:：]\s*(.+)$/u.exec(tag2)?.[1];
       if (!value) continue;
       if (QUALITY_NAMES.has(value)) return value;
-      const quality = Object.keys(QUALITY_TIER).find((key5) => String(QUALITY_TIER[key5]) === value);
+      const quality = Object.keys(QUALITY_TIER).find((key6) => String(QUALITY_TIER[key6]) === value);
       if (quality) return quality;
     }
   }
@@ -18375,52 +18787,52 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     }
     if (!object3(value)) return value;
     const result = {};
-    for (const [key5, child] of Object.entries(value)) {
-      if (context.resource && (typeof child === "number" || typeof child === "string") && !["\u4E0A\u9650", "max", "maximum"].includes(key5)) {
-        result[key5] = "<DYNAMIC>";
+    for (const [key6, child] of Object.entries(value)) {
+      if (context.resource && (typeof child === "number" || typeof child === "string") && !["\u4E0A\u9650", "max", "maximum"].includes(key6)) {
+        result[key6] = "<DYNAMIC>";
         continue;
       }
-      if (DYNAMIC_FIELD_KEYS.has(key5)) {
-        result[key5] = "<DYNAMIC>";
+      if (DYNAMIC_FIELD_KEYS.has(key6)) {
+        result[key6] = "<DYNAMIC>";
         continue;
       }
-      if (context.pool && ["initial", "current", "\u5F53\u524D", "now", "value"].includes(key5)) {
-        result[key5] = "<DYNAMIC>";
+      if (context.pool && ["initial", "current", "\u5F53\u524D", "now", "value"].includes(key6)) {
+        result[key6] = "<DYNAMIC>";
         continue;
       }
-      if (context.resource && ["current", "\u5F53\u524D", "now", "value"].includes(key5)) {
-        result[key5] = "<DYNAMIC>";
+      if (context.resource && ["current", "\u5F53\u524D", "now", "value"].includes(key6)) {
+        result[key6] = "<DYNAMIC>";
         continue;
       }
-      if (context.status && RUNTIME_STATUS_KEYS.has(key5)) continue;
-      if (key5 === "\u6807\u7B7E" || key5 === "tags") {
-        result[key5] = [].concat(child).map((item) => dynamicTag(item)?.normalized ?? item);
+      if (context.status && RUNTIME_STATUS_KEYS.has(key6)) continue;
+      if (key6 === "\u6807\u7B7E" || key6 === "tags") {
+        result[key6] = [].concat(child).map((item) => dynamicTag(item)?.normalized ?? item);
         continue;
       }
-      if (key5 === "pools" || key5 === "unitPools" || key5 === "\u8D44\u6E90\u6C60") {
-        result[key5] = Object.fromEntries(Object.entries(asObject(child)).map(([poolKey, pool]) => [
+      if (key6 === "pools" || key6 === "unitPools" || key6 === "\u8D44\u6E90\u6C60") {
+        result[key6] = Object.fromEntries(Object.entries(asObject(child)).map(([poolKey, pool]) => [
           poolKey,
           staticProjection(pool, { pool: true })
         ]));
         continue;
       }
-      if (key5 === "resources" || key5 === "resource" || key5 === "\u8D44\u6E90" || key5 === "\u8BA1\u6570\u5668" || key5 === "counters") {
-        result[key5] = staticProjection(child, { resource: true });
+      if (key6 === "resources" || key6 === "resource" || key6 === "\u8D44\u6E90" || key6 === "\u8BA1\u6570\u5668" || key6 === "counters") {
+        result[key6] = staticProjection(child, { resource: true });
         continue;
       }
-      if (UNIT_COUNTER_KEY_RE.test(key5) && !STATIC_UNIT_COUNTER_KEYS.has(key5) || key5 === "\u5F53\u524D") {
-        result[key5] = typeof child === "number" || typeof child === "string" ? "<DYNAMIC>" : staticProjection(child, context);
+      if (UNIT_COUNTER_KEY_RE.test(key6) && !STATIC_UNIT_COUNTER_KEYS.has(key6) || key6 === "\u5F53\u524D") {
+        result[key6] = typeof child === "number" || typeof child === "string" ? "<DYNAMIC>" : staticProjection(child, context);
         continue;
       }
-      if (["\u751F\u547D\u503C", "\u6CD5\u529B\u503C", "\u4F53\u529B\u503C", "hp", "mp", "sp"].includes(key5)) {
-        result[key5] = object3(child) ? staticProjection(child, { resource: true }) : "<DYNAMIC>";
+      if (["\u751F\u547D\u503C", "\u6CD5\u529B\u503C", "\u4F53\u529B\u503C", "hp", "mp", "sp"].includes(key6)) {
+        result[key6] = object3(child) ? staticProjection(child, { resource: true }) : "<DYNAMIC>";
         continue;
       }
-      if (key5 === "\u72B6\u6001\u6548\u679C" || key5 === "statuses" || key5 === "\u72B6\u6001") {
-        result[key5] = staticProjection(child, { status: true });
+      if (key6 === "\u72B6\u6001\u6548\u679C" || key6 === "statuses" || key6 === "\u72B6\u6001") {
+        result[key6] = staticProjection(child, { status: true });
         continue;
       }
-      result[key5] = staticProjection(child, context);
+      result[key6] = staticProjection(child, context);
     }
     return result;
   }
@@ -18463,24 +18875,24 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     };
   }
   function resourceEntry(rawKey, label, value, subPath) {
-    const currentKey = CURRENT_KEYS.find((key5) => own17(value, key5));
+    const currentKey = CURRENT_KEYS.find((key6) => own17(value, key6));
     const current = object3(value) ? value[currentKey] : value;
-    const maxRaw = object3(value) ? MAX_KEYS.find((key5) => own17(value, key5)) && value[MAX_KEYS.find((key5) => own17(value, key5))] : void 0;
+    const maxRaw = object3(value) ? MAX_KEYS.find((key6) => own17(value, key6)) && value[MAX_KEYS.find((key6) => own17(value, key6))] : void 0;
     const explicitMax = object3(maxRaw) ? finiteCounter(number2(maxRaw._\u57FA\u7840, 0) + number2(maxRaw.\u989D\u5916, 0)) : finiteCounter(maxRaw);
     return poolEntry(rawKey, label, current, explicitMax, [...subPath, ...currentKey ? [currentKey] : []]);
   }
   function extractUnitPoolEntries(record3) {
     const source = asObject(record3), entries3 = [], seen = /* @__PURE__ */ new Set();
     const add = (entry2) => {
-      const key5 = JSON.stringify(entry2.subPath);
-      if (!seen.has(key5)) {
-        seen.add(key5);
+      const key6 = JSON.stringify(entry2.subPath);
+      if (!seen.has(key6)) {
+        seen.add(key6);
         entries3.push(entry2);
       }
     };
     for (const [rawKey, value] of Object.entries(asObject(source.unitPools ?? source.\u8D44\u6E90\u6C60))) {
       if (!object3(value)) continue;
-      const currentKey = CURRENT_KEYS.find((key5) => own17(value, key5));
+      const currentKey = CURRENT_KEYS.find((key6) => own17(value, key6));
       add(poolEntry(
         rawKey,
         value.name ?? value.\u540D\u79F0 ?? rawKey,
@@ -18495,18 +18907,18 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       for (const [rawKey, value] of Object.entries(asObject(source[containerKey]))) {
         if (RESOURCE_ALIASES.hp.includes(rawKey) || RESOURCE_ALIASES.mp.includes(rawKey) || RESOURCE_ALIASES.sp.includes(rawKey) || RESOURCE_MAX_ALIASES.hp.includes(rawKey) || RESOURCE_MAX_ALIASES.mp.includes(rawKey) || RESOURCE_MAX_ALIASES.sp.includes(rawKey)) continue;
         const sibling = asObject(source[containerKey]);
-        const maxKey = [`${rawKey}\u4E0A\u9650`, `${rawKey}Max`].find((key5) => own17(sibling, key5));
+        const maxKey = [`${rawKey}\u4E0A\u9650`, `${rawKey}Max`].find((key6) => own17(sibling, key6));
         add(resourceEntry(rawKey, rawKey, object3(value) ? value : { current: value, ...maxKey ? { max: sibling[maxKey] } : {} }, [containerKey, rawKey]));
       }
     }
     for (const [rawKey, value] of Object.entries(source)) {
       if (RESERVED_UNIT_KEYS.has(rawKey)) continue;
-      if (object3(value) && CURRENT_KEYS.some((key5) => own17(value, key5)) && !["\u6548\u679C", "\u7C7B\u578B", "\u54C1\u8D28", "\u5C42\u6570", "stacks", "\u5269\u4F59\u56DE\u5408", "remainingTurns", "\u5269\u4F59\u65F6\u95F4"].some((key5) => own17(value, key5))) {
+      if (object3(value) && CURRENT_KEYS.some((key6) => own17(value, key6)) && !["\u6548\u679C", "\u7C7B\u578B", "\u54C1\u8D28", "\u5C42\u6570", "stacks", "\u5269\u4F59\u56DE\u5408", "remainingTurns", "\u5269\u4F59\u65F6\u95F4"].some((key6) => own17(value, key6))) {
         add(resourceEntry(rawKey, rawKey, value, [rawKey]));
         continue;
       }
       if (finiteCounter(value) != null && (DYNAMIC_FIELD_KEYS.has(rawKey) || UNIT_COUNTER_KEY_RE.test(rawKey)) && !STATIC_UNIT_COUNTER_KEYS.has(rawKey)) {
-        const maxKey = [`${rawKey}\u4E0A\u9650`, `${rawKey}Max`].find((key5) => own17(source, key5));
+        const maxKey = [`${rawKey}\u4E0A\u9650`, `${rawKey}Max`].find((key6) => own17(source, key6));
         add(poolEntry(rawKey, rawKey, value, maxKey ? source[maxKey] : null, [rawKey]));
       }
     }
@@ -18611,7 +19023,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       }
       const colon = line.value.search(/[:：]/);
       if (colon < 1 || !object3(parent)) continue;
-      const key5 = line.value.slice(0, colon).trim();
+      const key6 = line.value.slice(0, colon).trim();
       const tail = line.value.slice(colon + 1).trim();
       if (blockHeaders.has(tail)) {
         const chunks = [];
@@ -18619,16 +19031,16 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
           chunks.push(lines[j].value);
           i = j;
         }
-        parent[key5] = chunks.join(tail.startsWith(">") ? " " : "\n");
+        parent[key6] = chunks.join(tail.startsWith(">") ? " " : "\n");
         continue;
       }
       if (tail) {
-        parent[key5] = scalar2(tail);
+        parent[key6] = scalar2(tail);
         continue;
       }
       const next = lines[i + 1];
       const child = next && next.indent > line.indent && next.value.startsWith("- ") ? [] : {};
-      parent[key5] = child;
+      parent[key6] = child;
       stack.push({ indent: line.indent, value: child });
     }
     return root2;
@@ -18704,9 +19116,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   function statsOf(record3) {
     const r = asObject(record3), nested = asObject(r.stats && Object.keys(r.stats).length ? r.stats : r.attributes && Object.keys(r.attributes).length ? r.attributes : r.\u5C5E\u6027);
     const result = {};
-    for (const key5 of attrNames) {
-      const aliases3 = [key5, ...Object.entries(statAliases).filter(([, v]) => v === key5).map(([k]) => k)];
-      result[key5] = Math.max(-20, Math.min(50, integer3(
+    for (const key6 of attrNames) {
+      const aliases3 = [key6, ...Object.entries(statAliases).filter(([, v]) => v === key6).map(([k]) => k)];
+      result[key6] = Math.max(-20, Math.min(50, integer3(
         aliases3.find((alias) => own17(nested, alias)) !== void 0 ? nested[aliases3.find((alias) => own17(nested, alias))] : findValue(r, aliases3, 0),
         0
       )));
@@ -18723,20 +19135,20 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     mp: ["maxMp", "mpMax", "\u6CD5\u529B\u503C\u4E0A\u9650"],
     sp: ["maxSp", "spMax", "\u4F53\u529B\u503C\u4E0A\u9650"]
   });
-  function resourceValue(record3, key5) {
+  function resourceValue(record3, key6) {
     const r = asObject(record3), nested = asObject(r.resources ?? r.resource ?? r.\u8D44\u6E90);
-    const aliases3 = RESOURCE_ALIASES[key5] ?? [];
+    const aliases3 = RESOURCE_ALIASES[key6] ?? [];
     for (const name of aliases3) if (own17(r, name)) return { value: r[name], key: name };
     for (const name of aliases3) if (own17(nested, name)) return { value: nested[name], key: name };
     return { value: void 0, key: null };
   }
-  function resource(record3, key5, fallback, warnings) {
-    const r = asObject(record3), aliases3 = RESOURCE_ALIASES[key5] ?? [], { value } = resourceValue(r, key5);
+  function resource(record3, key6, fallback, warnings) {
+    const r = asObject(record3), aliases3 = RESOURCE_ALIASES[key6] ?? [], { value } = resourceValue(r, key6);
     const numeric2 = (raw) => {
       const parsed = number2(raw, NaN);
       return Number.isFinite(parsed) ? Math.round(parsed) : null;
     };
-    const warn = (kind, raw) => warnings?.push(`${aliases3[2]}${kind}${raw === void 0 ? "\u7F3A\u5931" : `\u300C${text3(raw)}\u300D\u65E0\u6CD5\u89E3\u6790`}\uFF0C\u5DF2\u6309\u4E94\u7EF4\u516C\u5F0F\u515C\u5E95`, { kind: "unmapped_field", field: `${key5}.${kind}` });
+    const warn = (kind, raw) => warnings?.push(`${aliases3[2]}${kind}${raw === void 0 ? "\u7F3A\u5931" : `\u300C${text3(raw)}\u300D\u65E0\u6CD5\u89E3\u6790`}\uFF0C\u5DF2\u6309\u4E94\u7EF4\u516C\u5F0F\u515C\u5E95`, { kind: "unmapped_field", field: `${key6}.${kind}` });
     if (object3(value)) {
       const currentKey = ["current", "\u5F53\u524D", "now", "value"].find((name) => own17(value, name));
       const currentRaw = currentKey === void 0 ? void 0 : value[currentKey];
@@ -18745,7 +19157,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const current2 = currentValue2 ?? fallback;
       const upperKey = ["max", "maximum", "\u4E0A\u9650"].find((name) => own17(value, name));
       if (upperKey === void 0) {
-        const outerMaxKey = (RESOURCE_MAX_ALIASES[key5] ?? []).find((name) => own17(r, name));
+        const outerMaxKey = (RESOURCE_MAX_ALIASES[key6] ?? []).find((name) => own17(r, name));
         if (outerMaxKey !== void 0) {
           const outerMax = numeric2(r[outerMaxKey]);
           if (outerMax !== null) return { current: current2, max: outerMax };
@@ -18773,31 +19185,31 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const currentValue = value === void 0 ? null : numeric2(value);
     if (value !== void 0 && currentValue === null) warn("\u5F53\u524D", value);
     const current = currentValue ?? fallback;
-    const maxName = (RESOURCE_MAX_ALIASES[key5] ?? []).find((name) => own17(r, name));
+    const maxName = (RESOURCE_MAX_ALIASES[key6] ?? []).find((name) => own17(r, name));
     const maxRaw = maxName === void 0 ? void 0 : r[maxName];
     const maxValue = maxName === void 0 ? current : numeric2(maxRaw);
     if (maxName !== void 0 && maxValue === null) warn("\u4E0A\u9650", maxRaw);
     return { current, max: maxValue ?? current };
   }
-  function safeResource(pair, key5, warnings) {
-    let max = Math.max(key5 === "hp" ? 1 : 0, pair.max), current = Math.max(0, Math.min(max, pair.current));
+  function safeResource(pair, key6, warnings) {
+    let max = Math.max(key6 === "hp" ? 1 : 0, pair.max), current = Math.max(0, Math.min(max, pair.current));
     if (max > 1e9 || pair.current > 1e9) {
-      warnings.push(`${key5} \u8D85\u51FA\u5F15\u64CE\u4E0A\u9650\uFF0C\u5DF2\u622A\u5230 1e9`, { kind: "auto_adjusted" });
+      warnings.push(`${key6} \u8D85\u51FA\u5F15\u64CE\u4E0A\u9650\uFF0C\u5DF2\u622A\u5230 1e9`, { kind: "auto_adjusted" });
       max = Math.min(max, 1e9);
       current = Math.min(current, max);
     }
     return { current, max };
   }
-  function sourceName(record3, key5 = "") {
-    return text3(findValue(record3, ["name", "displayName", "characterName", "\u89D2\u8272\u540D", "\u59D3\u540D", "\u540D\u79F0"], key5));
+  function sourceName(record3, key6 = "") {
+    return text3(findValue(record3, ["name", "displayName", "characterName", "\u89D2\u8272\u540D", "\u59D3\u540D", "\u540D\u79F0"], key6));
   }
   function tierNumber(value, fallback = 1) {
     if (Number.isFinite(Number(value))) return Number(value);
     const match = text3(value).match(/[一二三四五六七]层级?/);
     return match ? "\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03".indexOf(match[0][0]) + 1 : fallback;
   }
-  function sourceId(record3, key5 = "") {
-    return text3(findValue(record3, ["id", "uid", "characterId", "instanceId", "ID"], key5));
+  function sourceId(record3, key6 = "") {
+    return text3(findValue(record3, ["id", "uid", "characterId", "instanceId", "ID"], key6));
   }
   var protagonistAliases = ["\u4E3B\u89D2", "\u73A9\u5BB6", "\u4E3B\u63A7", "protagonist", "player", "mvu_protagonist"];
   var charSources = ["char_info", "narrative_char_info"];
@@ -18819,12 +19231,12 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   ];
   var present = (value) => !emptyEntry(value) && (!Array.isArray(value) || value.length > 0);
   function mergePanelFields(base, newer, groups = []) {
-    for (const [key5, value] of Object.entries(newer)) {
-      if (!present(value) || ["__proto__", "constructor", "prototype"].includes(key5)) continue;
-      for (const alias of groups.find((group) => group.includes(key5)) ?? []) {
-        if (alias !== key5) delete base[alias];
+    for (const [key6, value] of Object.entries(newer)) {
+      if (!present(value) || ["__proto__", "constructor", "prototype"].includes(key6)) continue;
+      for (const alias of groups.find((group) => group.includes(key6)) ?? []) {
+        if (alias !== key6) delete base[alias];
       }
-      base[key5] = value;
+      base[key6] = value;
     }
     return base;
   }
@@ -18841,16 +19253,16 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     records2.forEach((record3) => useRecord?.(record3));
     if (records2.length === 1) return anchor;
     const merged = {}, stats = {}, resources = {};
-    const statKeys = attrNames.map((key5) => [key5, ...Object.keys(statAliases).filter((alias) => statAliases[alias] === key5)]);
+    const statKeys = attrNames.map((key6) => [key6, ...Object.keys(statAliases).filter((alias) => statAliases[alias] === key6)]);
     const resourceKeys = Object.values(RESOURCE_ALIASES);
     const scalarAliases = [...panelAliases, ...Object.values(RESOURCE_MAX_ALIASES)];
     for (const record3 of records2.toReversed()) {
       const flat = { ...record3 };
       const mergeGroup = (target2, containers, keys, flatWins) => {
-        const nested = asObject(containers.map((key5) => flat[key5]).find(present));
-        const direct = Object.fromEntries(keys.flat().filter((key5) => own17(flat, key5)).map((key5) => [key5, flat[key5]]));
-        for (const fields3 of flatWins ? [nested, direct] : [direct, nested]) mergePanelFields(target2, fields3, keys);
-        for (const key5 of [...containers, ...keys.flat()]) delete flat[key5];
+        const nested = asObject(containers.map((key6) => flat[key6]).find(present));
+        const direct = Object.fromEntries(keys.flat().filter((key6) => own17(flat, key6)).map((key6) => [key6, flat[key6]]));
+        for (const fields4 of flatWins ? [nested, direct] : [direct, nested]) mergePanelFields(target2, fields4, keys);
+        for (const key6 of [...containers, ...keys.flat()]) delete flat[key6];
       };
       mergeGroup(stats, statContainers, statKeys, false);
       mergeGroup(resources, resourceContainers, resourceKeys, true);
@@ -18872,11 +19284,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       return id3 && resolveCharPanel(chars, (record3) => sourceId(record3) === id3, useRecord) || resolveCharPanel(chars, (record3) => name && sourceName(record3) === name, useRecord);
     };
     if (charSources.includes(source.toLowerCase())) return char();
-    const matches2 = (record3, key5) => [sourceId(record3), sourceName(record3), record3.__sourceKey].includes(key5);
+    const matches2 = (record3, key6) => [sourceId(record3), sourceName(record3), record3.__sourceKey].includes(key6);
     if (source) return mvuRecords.find((record3) => matches2(record3, source)) ?? resolveCharPanel(chars, (record3) => matches2(record3, source), useRecord);
-    const exact = [text3(participant.id ?? participant.uid), name].filter(Boolean);
-    for (const key5 of exact) {
-      const record3 = mvuRecords.find((record4) => matches2(record4, key5));
+    const exact2 = [text3(participant.id ?? participant.uid), name].filter(Boolean);
+    for (const key6 of exact2) {
+      const record3 = mvuRecords.find((record4) => matches2(record4, key6));
       if (record3) return record3;
     }
     return char();
@@ -18906,18 +19318,18 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const summons = asObject(root2.\u4E8B\u4EF6?.\u6218\u672F\u6269\u5C55?.\u53EC\u5524\u7269);
     const companionSummons = asObject(summons.\u4F19\u4F34);
     const found = [];
-    const visit = (node, key5 = "", path2 = []) => {
+    const visit = (node, key6 = "", path2 = []) => {
       if (Array.isArray(node)) return node.forEach((v, i) => visit(v, String(i), [...path2, i]));
       if (!object3(node)) return;
-      const name = sourceName(node, key5), hasStats = node.stats || node.attributes || node.\u5C5E\u6027 || ["\u529B\u91CF", "\u654F\u6377", "\u4F53\u8D28", "\u667A\u529B", "\u7CBE\u795E"].some((k) => own17(node, k));
+      const name = sourceName(node, key6), hasStats = node.stats || node.attributes || node.\u5C5E\u6027 || ["\u529B\u91CF", "\u654F\u6377", "\u4F53\u8D28", "\u667A\u529B", "\u7CBE\u795E"].some((k) => own17(node, k));
       const hasResource = ["hp", "maxHp", "mp", "sp", "tier", "level", "equipment", "skills", "\u751F\u547D\u503C", "\u6CD5\u529B\u503C", "\u4F53\u529B\u503C", "\u88C5\u5907", "\u6280\u80FD", "\u8D44\u6E90"].some((k) => own17(node, k));
       if (name && (hasStats || hasResource)) {
-        const length = path2.length === 1 && protagonistAliases.includes(path2[0]) ? lengths.\u4E3B\u89D2 : path2.length === 2 && path2[0] === "\u5173\u7CFB\u5217\u8868" && own17(companionLengths, key5) ? companionLengths[key5] : void 0;
+        const length = path2.length === 1 && protagonistAliases.includes(path2[0]) ? lengths.\u4E3B\u89D2 : path2.length === 2 && path2[0] === "\u5173\u7CFB\u5217\u8868" && own17(companionLengths, key6) ? companionLengths[key6] : void 0;
         const record3 = clone(node);
-        const notes2 = path2.length === 1 && protagonistAliases.includes(path2[0]) ? own17(summons, "\u4E3B\u89D2") : path2.length === 2 && path2[0] === "\u5173\u7CFB\u5217\u8868" ? own17(companionSummons, key5) : void 0;
+        const notes2 = path2.length === 1 && protagonistAliases.includes(path2[0]) ? own17(summons, "\u4E3B\u89D2") : path2.length === 2 && path2[0] === "\u5173\u7CFB\u5217\u8868" ? own17(companionSummons, key6) : void 0;
         if (object3(notes2)) record3.tacticalSummons = clone(notes2);
         if (Number.isFinite(length) && length > 0) record3.bodyLengthM = length;
-        found.push({ ...record3, __sourceKey: key5, __sourcePath: path2, __sourceKind: "MVU" });
+        found.push({ ...record3, __sourceKey: key6, __sourcePath: path2, __sourceKind: "MVU" });
       }
       for (const [k, v] of Object.entries(node)) if (!["stats", "attributes", "\u5C5E\u6027", "resources", "\u8D44\u6E90", "equipment", "\u88C5\u5907", "skills", "\u6280\u80FD", "statuses", "\u72B6\u6001\u6548\u679C", "\u6218\u672F\u6269\u5C55", "tacticalSummons"].includes(k)) visit(v, k, [...path2, k]);
     };
@@ -18932,8 +19344,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return found;
   }
   function statusId2(value) {
-    const key5 = text3(value);
-    return key5 === "suppressed" || key5 === STATUSES.suppressed.name ? "suppressed" : null;
+    const key6 = text3(value);
+    return key6 === "suppressed" || key6 === STATUSES.suppressed.name ? "suppressed" : null;
   }
   var bound = (value, min, max, fallback = min) => Math.max(min, Math.min(max, integer3(value, fallback)));
   function statusTurns(value, fallback) {
@@ -18962,7 +19374,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       }
       return emptyEntry(body) ? [] : [["", body]];
     }
-    if (object3(value) && Object.values(value).every((entry2) => typeof entry2 === "string" || object3(entry2) || emptyEntry(entry2)) && !["id", "hook", "program", "op", "target", "effects"].some((key5) => own17(value, key5))) {
+    if (object3(value) && Object.values(value).every((entry2) => typeof entry2 === "string" || object3(entry2) || emptyEntry(entry2)) && !["id", "hook", "program", "op", "target", "effects"].some((key6) => own17(value, key6))) {
       return Object.entries(value).filter(([, entry2]) => !emptyEntry(entry2));
     }
     return [["", value]];
@@ -19074,16 +19486,16 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return [...tags.slice(0, 31), type];
   }
   function readCombatTags(raw, kind, name, warnings, { customElements = {} } = {}) {
-    const fields3 = {}, summary = [], groups = /* @__PURE__ */ new Map();
+    const fields4 = {}, summary = [], groups = /* @__PURE__ */ new Map();
     const weapon2 = kind === "weapon", active3 = kind === "active", passive = kind === "passive";
     const entries3 = tagEntries(raw.tags ?? raw.\u6807\u7B7E);
     const warn = (tag2, advice = "") => warnings.push(`\u300C${name}\u300D\u6807\u7B7E\u300C${tag2}\u300D\u5F85\u6807\u51C6\u5316\uFF1A\u8BF7\u7ED3\u5408\u8BCD\u6761\u8BED\u4E49\u6620\u5C04\u4E3A\u5408\u6CD5 VM mods / rules \u6216\u6807\u660E engine_limit${advice && `\uFF1B${advice}`}`);
     for (const tag2 of entries3) {
       const match = combatTag.exec(tag2) ?? /^(先手)\s*([+-]?\d.*)$/u.exec(tag2);
       if (!match) continue;
-      const key5 = canonicalKey[match[1]] ?? match[1];
-      if (!groups.has(key5)) groups.set(key5, []);
-      groups.get(key5).push({ tag: tag2, value: match[2] });
+      const key6 = canonicalKey[match[1]] ?? match[1];
+      if (!groups.has(key6)) groups.set(key6, []);
+      groups.get(key6).push({ tag: tag2, value: match[2] });
     }
     let powerType;
     const equipmentPower = [], activeAttack = [];
@@ -19094,34 +19506,34 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       if (mods.length === 200) break;
       if (!mods.some((mod2) => mod2.stat === modifier.stat && mod2.damageType === modifier.damageType && mod2.when === void 0 && mod2.checkKind === void 0 && mod2.statusId === void 0)) mods.push(modifier);
     }
-    for (const [key5, group] of groups) {
+    for (const [key6, group] of groups) {
       const values5 = [];
       for (const { tag: tag2, value } of group) {
-        if (key5 === "\u66B4\u51FB") {
+        if (key6 === "\u66B4\u51FB") {
           warn(tag2, "\u533A\u5206\u66B4\u51FB\u6863\u4F4D\u4E0E\u66B4\u51FB\u4F24\u5BB3");
           continue;
         }
-        if (key5 === "\u5A01\u529B" && !active3) {
+        if (key6 === "\u5A01\u529B" && !active3) {
           if (passive) warn(tag2, "\u7EAF\u88AB\u52A8\u6280\u80FD\u4E0D\u7ED3\u7B97\u4E3B\u51FB\u5A01\u529B");
           else equipmentPower.push(tag2);
           continue;
         }
-        if (key5 === "\u653B\u51FB" && active3) {
+        if (key6 === "\u653B\u51FB" && active3) {
           activeAttack.push(tag2);
           continue;
         }
-        if (key5 === "\u653B\u51FB" && !weapon2) {
+        if (key6 === "\u653B\u51FB" && !weapon2) {
           warn(tag2, "\u8BF7\u7ED3\u5408\u63CF\u8FF0\u88C1\u5B9A\u4F24\u5BB3\u52A0\u503C\u6216\u89E6\u53D1\u6548\u679C");
           continue;
         }
-        if (active3 && (key5 === "\u9632\u5FA1" || key5 === "\u95EA\u907F")) {
+        if (active3 && (key6 === "\u9632\u5FA1" || key6 === "\u95EA\u907F")) {
           warn(tag2, "\u4E3B\u52A8\u6280\u80FD\u4E0D\u80FD\u76F4\u63A5\u63D0\u4F9B\u5E38\u9A7B\u52A0\u6210\uFF0C\u8BF7\u88C1\u5B9A\u662F\u5426\u65BD\u52A0\u72B6\u6001");
           continue;
         }
-        const power = key5 === "\u5A01\u529B" ? powerTag.exec(value) : null;
+        const power = key6 === "\u5A01\u529B" ? powerTag.exec(value) : null;
         const type = resolveDamageType(power?.[2], customElements);
         const n = power && (!power[2] || type) ? Number(power[1]) : numberTag.test(value) ? Number(value) : NaN;
-        if (!Number.isSafeInteger(n) || key5 === "\u5A01\u529B" && n < 0) {
+        if (!Number.isSafeInteger(n) || key6 === "\u5A01\u529B" && n < 0) {
           warn(tag2);
           continue;
         }
@@ -19130,27 +19542,27 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       }
       if (!values5.length) continue;
       const total2 = values5.reduce((sum, n) => sum + n, 0);
-      const field2 = key5 === "\u653B\u51FB" ? "attack" : key5 === "\u9632\u5FA1" && !weapon2 && !passive ? "defense" : key5 === "\u547D\u4E2D" && (weapon2 || active3) ? "accuracy" : key5 === "\u5148\u624B" && active3 ? "initiativeBonus" : key5 === "\u5A01\u529B" ? "power" : null;
+      const field2 = key6 === "\u653B\u51FB" ? "attack" : key6 === "\u9632\u5FA1" && !weapon2 && !passive ? "defense" : key6 === "\u547D\u4E2D" && (weapon2 || active3) ? "accuracy" : key6 === "\u5148\u624B" && active3 ? "initiativeBonus" : key6 === "\u5A01\u529B" ? "power" : null;
       if (field2) {
-        if ((raw[field2] ?? raw[key5]) != null) continue;
+        if ((raw[field2] ?? raw[key6]) != null) continue;
         const n = field2 === "power" ? values5[0] : total2;
         const panel = field2 === "attack" || field2 === "power" ? bound(n, 0, 1e9) : field2 === "defense" ? bound(n, 0, 1e6) : bound(n, -100, 100);
-        fields3[field2] = panel;
-        summary.push([key5, panel]);
+        fields4[field2] = panel;
+        summary.push([key6, panel]);
       } else {
-        const stat3 = { \u9632\u5FA1: "armor", \u547D\u4E2D: "checkBonus", \u95EA\u907F: "dodge", \u5148\u624B: "initiativeFlat" }[key5];
-        const checkKind = key5 === "\u547D\u4E2D" ? "attack" : void 0;
+        const stat3 = { \u9632\u5FA1: "armor", \u547D\u4E2D: "checkBonus", \u95EA\u907F: "dodge", \u5148\u624B: "initiativeFlat" }[key6];
+        const checkKind = key6 === "\u547D\u4E2D" ? "attack" : void 0;
         if (!total2 || weapon2 && stat3 === "armor" && total2 < 0 || mods.some((mod2) => mod2.stat === stat3 && mod2.checkKind === checkKind && mod2.when === void 0 && mod2.damageType === void 0 && mod2.statusId === void 0)) continue;
         if (mods.length >= 200 || !Number.isSafeInteger(total2)) {
           for (const { tag: tag2 } of group) warn(tag2, "\u5408\u8BA1\u6570\u503C\u6216 mods \u6570\u91CF\u8D85\u9650");
           continue;
         }
         mods.push({ stat: stat3, flat: total2, ...checkKind && { checkKind } });
-        summary.push([key5, total2]);
+        summary.push([key6, total2]);
       }
     }
     const suffix = summary.length ? `\u3002\u5DF2\u7531\u9759\u6001\u6807\u7B7E\u89E3\u6790\u843D\u76D8\uFF1A${summary.map(([label, n]) => `${label} ${n >= 0 ? "+" : ""}${n}`).join("\u3001")}\uFF1B\u8865\u4E01\u6539\u5199 mods \u65F6\u987B\u4FDD\u7559\u65E2\u6709\u9879\uFF08\u6216\u7528 /mods/- \u8FFD\u52A0\uFF09\u4E14\u5207\u52FF\u91CD\u590D\u53E0\u52A0\u540C\u4E00\u6570\u503C\uFF1B\u82E5\u672C\u6761\u4EC5\u91CD\u7533\u8BE5\u9759\u6001\u52A0\u6210\u800C\u65E0\u989D\u5916\u5C40\u5185\u673A\u5236\uFF0C\u76F4\u63A5\u5F52\u5165 narrative \u8BF4\u660E\u5373\u53EF\u3002` : "";
-    return { entries: entries3, fields: fields3, mods, suffix, powerType, equipmentPower, activeAttack, damageType: explicitTypes.find(Boolean) };
+    return { entries: entries3, fields: fields4, mods, suffix, powerType, equipmentPower, activeAttack, damageType: explicitTypes.find(Boolean) };
   }
   function readPools(value, warnings) {
     if (value == null) return {};
@@ -19158,11 +19570,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       warnings.push("pools \u5FC5\u987B\u662F\u8D44\u6E90\u6C60\u58F0\u660E\u5BF9\u8C61");
       return {};
     }
-    return Object.fromEntries(Object.entries(value).filter(([key5, pool]) => {
-      const allowed = id2(key5) && object3(pool) && Object.keys(pool).every((k) => ["cap", "initial", "reloadable"].includes(k)) && Number.isInteger(pool.cap) && pool.cap >= 0 && pool.cap <= 1e9 && (!own17(pool, "initial") || Number.isInteger(pool.initial) && pool.initial >= 0 && pool.initial <= pool.cap) && (!own17(pool, "reloadable") || typeof pool.reloadable === "boolean");
-      if (!allowed) warnings.push(`pools.${key5} \u9700\u8981\u6709\u6548\u7684\u8D44\u6E90 ID\u3001\u6574\u6570 cap (0 \u5230 1e9)\u3001\u53EF\u9009\u6574\u6570 initial (0 \u5230 cap) \u548C\u53EF\u9009\u5E03\u5C14 reloadable`);
+    return Object.fromEntries(Object.entries(value).filter(([key6, pool]) => {
+      const allowed = id2(key6) && object3(pool) && Object.keys(pool).every((k) => ["cap", "initial", "reloadable"].includes(k)) && Number.isInteger(pool.cap) && pool.cap >= 0 && pool.cap <= 1e9 && (!own17(pool, "initial") || Number.isInteger(pool.initial) && pool.initial >= 0 && pool.initial <= pool.cap) && (!own17(pool, "reloadable") || typeof pool.reloadable === "boolean");
+      if (!allowed) warnings.push(`pools.${key6} \u9700\u8981\u6709\u6548\u7684\u8D44\u6E90 ID\u3001\u6574\u6570 cap (0 \u5230 1e9)\u3001\u53EF\u9009\u6574\u6570 initial (0 \u5230 cap) \u548C\u53EF\u9009\u5E03\u5C14 reloadable`);
       return allowed;
-    }).map(([key5, pool]) => [key5, { initial: pool.cap, ...pool }]));
+    }).map(([key6, pool]) => [key6, { initial: pool.cap, ...pool }]));
   }
   function mapEffects(effects, context = "skill", warnings = [], prefix = "imported") {
     const sink = warningSink(warnings, null, null, "effect");
@@ -19204,17 +19616,17 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const slots3 = [...cost.matchAll(/(攻击|动作)(?:\s*[:：]?\s*\d+)?/g)];
     const resources = {};
     const aliases3 = { hp: ["hp", "HP", "\u751F\u547D", "\u751F\u547D\u503C"], mp: ["mp", "MP", "\u6CD5\u529B", "\u6CD5\u529B\u503C"], sp: ["sp", "SP", "\u4F53\u529B", "\u4F53\u529B\u503C"] };
-    for (const [key5, names] of Object.entries(aliases3)) {
+    for (const [key6, names] of Object.entries(aliases3)) {
       const direct = names.find((name) => supplied && own17(supplied, name));
-      if (direct) resources[key5] = finite3(Number(supplied[direct])) ? Number(supplied[direct]) : 0;
+      if (direct) resources[key6] = finite3(Number(supplied[direct])) ? Number(supplied[direct]) : 0;
       else {
         const directMatch = [...cost.matchAll(new RegExp(`(?:^|[\\s,\uFF0C;\uFF1B])(?:${names.join("|")})\\s*[:\uFF1A]?\\s*(-?\\d+(?:\\.\\d+)?)`, "giu"))][0];
         const trailingMatch = [...cost.matchAll(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:${names.join("|")})(?=$|[\\s,\uFF0C;\uFF1B\\]\u3011])`, "giu"))][0];
-        if (directMatch) resources[key5] = Number(directMatch[1]);
-        else if (trailingMatch) resources[key5] = Number(trailingMatch[1]);
+        if (directMatch) resources[key6] = Number(directMatch[1]);
+        else if (trailingMatch) resources[key6] = Number(trailingMatch[1]);
         else {
           const bracketMatch = [...cost.matchAll(new RegExp(`(?:^|[\\[\\s,\uFF0C;\uFF1B])(?:${names.join("|")})\\s*[:\uFF1A]?\\s*(-?\\d+(?:\\.\\d+)?)`, "giu"))][0];
-          if (bracketMatch) resources[key5] = Number(bracketMatch[1]);
+          if (bracketMatch) resources[key6] = Number(bracketMatch[1]);
         }
       }
     }
@@ -19317,21 +19729,21 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   var isAreaDamage = (area3) => area3.shape != null && area3.shape !== "single" || area3.target === "cell";
   function geometryFields(area3) {
     const result = {};
-    for (const key5 of ["shape", "target"]) if (area3[key5] != null) result[key5] = area3[key5];
-    for (const key5 of ["radius", "innerRadius", "width", "angle"]) {
-      if (area3[key5] != null && Number.isFinite(Number(area3[key5]))) {
-        result[key5] = key5 === "angle" ? bound(area3[key5], 1, 360) : Math.max(0, Math.min(30, Number(area3[key5])));
-        if (key5 !== "angle") result[`raw${key5[0].toUpperCase()}${key5.slice(1)}`] = Math.max(0, Number(area3[key5]));
+    for (const key6 of ["shape", "target"]) if (area3[key6] != null) result[key6] = area3[key6];
+    for (const key6 of ["radius", "innerRadius", "width", "angle"]) {
+      if (area3[key6] != null && Number.isFinite(Number(area3[key6]))) {
+        result[key6] = key6 === "angle" ? bound(area3[key6], 1, 360) : Math.max(0, Math.min(30, Number(area3[key6])));
+        if (key6 !== "angle") result[`raw${key6[0].toUpperCase()}${key6.slice(1)}`] = Math.max(0, Number(area3[key6]));
       }
     }
     if (area3.moveDistance != null) result.rawMoveDistance = area3.moveDistance;
     return result;
   }
   function ammoCounter(raw) {
-    const field2 = ["currentAmmo", "\u5F53\u524D\u5F39\u836F"].find((key6) => Number.isInteger(raw[key6]) && raw[key6] >= 0);
+    const field2 = ["currentAmmo", "\u5F53\u524D\u5F39\u836F"].find((key7) => Number.isInteger(raw[key7]) && raw[key7] >= 0);
     if (field2) return { current: bound(raw[field2], 0, 1e9), initialRawValue: raw[field2], path: [field2], format: { kind: "field_number" } };
-    const key5 = raw.tags != null ? "tags" : "\u6807\u7B7E";
-    const tags = raw[key5];
+    const key6 = raw.tags != null ? "tags" : "\u6807\u7B7E";
+    const tags = raw[key6];
     for (const [index, value] of [].concat(tags ?? []).entries()) {
       const rawTag = text3(value);
       const match = /(?<prefix>(?:^|[\[【])\s*)弹药(?<sep>\s*[:：]\s*)(?<current>\d+)(?:(?<slash>\s*[/／]\s*)(?<max>\d+))?(?=\s*(?:[\]】]|$))/u.exec(rawTag);
@@ -19342,7 +19754,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         max: max == null ? null : bound(max, 0, 1e9),
         rawLabel: "\u5F39\u836F",
         initialRawValue: rawTag,
-        path: Array.isArray(tags) ? [key5, index] : [key5],
+        path: Array.isArray(tags) ? [key6, index] : [key6],
         format: {
           kind: max == null ? "tag_single" : "tag_slash",
           sep,
@@ -19364,8 +19776,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     for (const instruction of program2) {
       if (instruction.enabled === false) continue;
       yield instruction;
-      for (const key5 of ["then", "else", "body", "onPass", "onFail", "onCollide"]) {
-        if (instruction[key5]) yield* instructions(instruction[key5]);
+      for (const key6 of ["then", "else", "body", "onPass", "onFail", "onCollide"]) {
+        if (instruction[key6]) yield* instructions(instruction[key6]);
       }
     }
   }
@@ -19373,7 +19785,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const { template, templateId } = item;
     const localOperations = template.rules.filter((rule2) => rule2.enabled !== false).flatMap((rule2) => [...instructions(rule2.program)].filter((op) => op.op === "resource" && op.local).map((op) => ({ rule: rule2, op })));
     for (const { rule: rule2, op } of localOperations) {
-      const missing = [...new Set([].concat(op.pool, op.otherPool ?? []))].filter((key5) => !own17(template.pools, key5));
+      const missing = [...new Set([].concat(op.pool, op.otherPool ?? []))].filter((key6) => !own17(template.pools, key6));
       if (missing.length) warnings.push(`\u89C4\u5219\u300C${rule2.id}\u300D\u5F15\u7528\u672A\u58F0\u660E\u7684\u88C5\u5907\u8D44\u6E90\u6C60\uFF1A${missing.join("\u3001")}\u3002\u8BF7\u5728 pools \u4E2D\u58F0\u660E`);
     }
     if (template.kind !== "weapon" || !template.ranged || !template.pools.ammo) return;
@@ -19385,15 +19797,15 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       program: [{ op: "resource", target: "self", pool: "ammo", mode: "sub", amount: 1, local: true, requireFull: true }]
     }], warnings);
   }
-  function normalizeEquipment(raw, slot2, owner, key5, sink, customElements = {}) {
-    const r = asObject(raw), name = text3(r.name ?? r.\u540D\u79F0 ?? r.itemName) || `${slot2 || "\u88C5\u5907"}${key5}`;
+  function normalizeEquipment(raw, slot2, owner, key6, sink, customElements = {}) {
+    const r = asObject(raw), name = text3(r.name ?? r.\u540D\u79F0 ?? r.itemName) || `${slot2 || "\u88C5\u5907"}${key6}`;
     const isShield = slot2 === "shield" || r.kind === "shield" || r.shield === true || r.weaponClass === "shield" || /盾/.test(name);
     const labels = Array.isArray(r.tags ?? r.\u6807\u7B7E) ? (r.tags ?? r.\u6807\u7B7E).join(" ") : text3(r.tags ?? r.\u6807\u7B7E);
     const kindAliases = /* @__PURE__ */ new Map([["\u6B66\u5668", "weapon"], ["\u9632\u5177", "armor"], ["\u9970\u54C1", "accessory"], ["\u5F39\u836F\u5BB9\u5668", "accessory"], ["\u6D88\u8017\u54C1", "consumable"]]);
     const declaredKind = ["weapon", "armor", "accessory", "consumable"].includes(r.kind) ? r.kind : kindAliases.get(r.\u7C7B\u578B);
     const kind = isShield ? "shield" : declaredKind || (["mainHand", "offHand", "twoHands"].includes(slot2) || r.damage || r.attack != null || r.weaponClass || /攻击|双手|巨剑|长戟|弓|弩|火枪|投掷武器/.test(`${name} ${labels}`) ? "weapon" : "accessory");
     const isWeapon2 = kind === "weapon";
-    const idBase = `item-${owner.length}-${owner.slice(0, 31)}-${hash(owner).toString(36)}-${key5}`;
+    const idBase = `item-${owner.length}-${owner.slice(0, 31)}-${hash(owner).toString(36)}-${key6}`;
     const templateId = `template-${idBase}`;
     const warnings = sink("effect", `/equipment/${templateId}`);
     const parsed = readCombatTags(r, kind, name, warnings, { customElements });
@@ -19466,13 +19878,13 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   }
   function sourceEquipment(value, path2) {
     const slots3 = new Map(Object.entries({ mainHand: "mainHand", main: "mainHand", weapon: "mainHand", \u4E3B\u624B: "mainHand", \u53CC\u624B: "twoHands", \u53CC\u624B\u6B66\u5668: "twoHands", offHand: "offHand", off: "offHand", \u526F\u624B: "offHand", shield: "shield", \u76FE\u724C: "shield" }));
-    const entries3 = Array.isArray(value) ? value.map((v, i) => ["", v, i]) : Object.entries(asObject(value)).map(([key5, item]) => [key5, item, key5]);
-    return entries3.filter(([, item]) => object3(item)).map(([key5, item, sourceKey], i) => {
+    const entries3 = Array.isArray(value) ? value.map((v, i) => ["", v, i]) : Object.entries(asObject(value)).map(([key6, item]) => [key6, item, key6]);
+    return entries3.filter(([, item]) => object3(item)).map(([key6, item, sourceKey], i) => {
       const position = [item.slot, item.position, item.\u4F4D\u7F6E].map(text3).find(Boolean);
       const tags = [].concat(item.tags ?? item.\u6807\u7B7E ?? []).map(text3).join(",");
       const hand = tags.match(/(?:^|[\s,，、;；\[\]【】])(?:位置\s*[:：]\s*)?(主手|副手|双手(?:武器)?|盾牌)(?=$|[\s,，、;；\[\]【】])/u)?.[1];
-      const rawSlot = position || (slots3.has(key5) ? key5 : hand || key5);
-      const name = item.name ?? item.\u540D\u79F0 ?? (slots3.has(key5) ? "" : key5);
+      const rawSlot = position || (slots3.has(key6) ? key6 : hand || key6);
+      const name = item.name ?? item.\u540D\u79F0 ?? (slots3.has(key6) ? "" : key6);
       return [slots3.get(rawSlot) ?? rawSlot, { ...item, name }, item.id ?? item.ID ?? (name || `unnamed-${i}`), path2 ? [...path2, sourceKey] : null];
     });
   }
@@ -19513,9 +19925,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return Number.isFinite(n) && n > 0 ? Math.max(0.01, Math.min(1e9, n)) : null;
   }
   function readBodyLength(record3, warnings) {
-    const keys = lengthKeys.filter((key5) => own17(record3, key5));
-    for (const key5 of keys) {
-      const raw = record3[key5];
+    const keys = lengthKeys.filter((key6) => own17(record3, key6));
+    for (const key6 of keys) {
+      const raw = record3[key6];
       const length = typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.max(0.01, Math.min(1e9, raw)) : typeof raw === "string" ? meters(explicitLength.exec(raw.replace(/\([^()]*\)|（[^（）]*）/g, "").trim())) : null;
       if (length !== null) return length;
     }
@@ -19537,7 +19949,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const merged = { ...fallback };
     if (!(merged.equipment ?? merged.equipments ?? merged.items ?? merged.\u88C5\u5907) && battleEquipment) merged.equipment = battleEquipment;
     if (!(merged.skills ?? merged.abilities ?? merged.\u6280\u80FD) && battleSkills) merged.skills = battleSkills;
-    const fields3 = {
+    const fields4 = {
       bodyLengthM: lengthKeys,
       mc: ["mc", "MC", "massClass"],
       tier: ["tier", "levelTier", "\u5C42\u7EA7", "\u751F\u547D\u5C42\u7EA7"],
@@ -19545,11 +19957,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       stats: ["stats", "attributes", "\u5C5E\u6027", ...attrNames, ...Object.keys(statAliases)],
       statuses: ["statuses", "\u72B6\u6001\u6548\u679C", "\u72B6\u6001", "effects"]
     };
-    for (const [field2, aliases3] of Object.entries(fields3)) {
+    for (const [field2, aliases3] of Object.entries(fields4)) {
       if (inline[field2] != null && !aliases3.some((alias) => own17(merged, alias))) merged[field2] = clone(inline[field2]);
     }
-    const resourceSource = (recordValue, key5) => {
-      const aliases3 = RESOURCE_ALIASES[key5] ?? [];
+    const resourceSource = (recordValue, key6) => {
+      const aliases3 = RESOURCE_ALIASES[key6] ?? [];
       const direct = aliases3.find((name) => own17(recordValue, name));
       if (direct) return { container: null, key: direct, value: recordValue[direct] };
       const container = ["resources", "resource", "\u8D44\u6E90"].find((name) => object3(recordValue?.[name]) && aliases3.some((alias) => own17(recordValue[name], alias)));
@@ -19557,9 +19969,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const nestedKey = aliases3.find((name) => own17(recordValue[container], name));
       return { container, key: nestedKey, value: recordValue[container][nestedKey] };
     };
-    for (const key5 of ["hp", "mp", "sp"]) {
-      const source = resourceSource(inline, key5);
-      if (!source || resourceValue(merged, key5).value !== void 0) continue;
+    for (const key6 of ["hp", "mp", "sp"]) {
+      const source = resourceSource(inline, key6);
+      if (!source || resourceValue(merged, key6).value !== void 0) continue;
       if (source.container) merged[source.container] = { ...asObject(merged[source.container]), [source.key]: clone(source.value) };
       else merged[source.key] = clone(source.value);
     }
@@ -19568,17 +19980,17 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       mp: ["maxMp", "mpMax", "\u6CD5\u529B\u503C\u4E0A\u9650"],
       sp: ["maxSp", "spMax", "\u4F53\u529B\u503C\u4E0A\u9650"]
     };
-    const hasResourceMax = (recordValue, key5) => {
+    const hasResourceMax = (recordValue, key6) => {
       const source = asObject(recordValue), nested = asObject(source.resources ?? source.resource ?? source.\u8D44\u6E90);
-      return resourceMaxAliases[key5].some((alias) => own17(source, alias) || own17(nested, alias));
+      return resourceMaxAliases[key6].some((alias) => own17(source, alias) || own17(nested, alias));
     };
-    for (const [field2, key5] of [["maxHp", "hp"], ["maxMp", "mp"], ["maxSp", "sp"]]) {
-      if (inline[field2] != null && !hasResourceMax(merged, key5)) merged[field2] = clone(inline[field2]);
+    for (const [field2, key6] of [["maxHp", "hp"], ["maxMp", "mp"], ["maxSp", "sp"]]) {
+      if (inline[field2] != null && !hasResourceMax(merged, key6)) merged[field2] = clone(inline[field2]);
     }
     return merged;
   }
-  function sourceResourcePath(record3, key5) {
-    const aliases3 = RESOURCE_ALIASES[key5] ?? [];
+  function sourceResourcePath(record3, key6) {
+    const aliases3 = RESOURCE_ALIASES[key6] ?? [];
     const direct = aliases3.find((name) => own17(record3, name));
     const containerKey = ["resources", "resource", "\u8D44\u6E90"].find((name) => object3(record3?.[name]) && aliases3.some((alias) => own17(record3[name], alias)));
     const owner = direct ? record3[direct] : containerKey ? record3[containerKey] : void 0;
@@ -19611,7 +20023,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const ladder = record3.\u767B\u795E\u957F\u9636;
     if (ladder && ladder.\u662F\u5426\u5F00\u542F !== false) for (const group of ["\u8981\u7D20", "\u6743\u80FD", "\u6CD5\u5219"]) {
       for (const [name, entry2] of Object.entries(asObject(ladder[group]))) {
-        const effects = object3(entry2) ? Object.fromEntries(Object.entries(entry2).filter(([key5]) => !["\u63CF\u8FF0", "\u540D\u79F0", "\u54C1\u8D28"].includes(key5))) : entry2;
+        const effects = object3(entry2) ? Object.fromEntries(Object.entries(entry2).filter(([key6]) => !["\u63CF\u8FF0", "\u540D\u79F0", "\u54C1\u8D28"].includes(key6))) : entry2;
         if (!narrativeEntries(effects).length) continue;
         const ascensionTier2 = ascensionTierFor(group, name, entry2);
         list4.push({
@@ -19626,6 +20038,20 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     }
     return list4.map((v, i) => [v, i]);
   }
+  var speciesValues = (record3) => [record3?.\u79CD\u65CF, record3?.creatureType];
+  function speciesPeer(record3, participant, records2, participants) {
+    if (!record3 || record3.\u5F52\u5C5E) return void 0;
+    const sameOwner = (candidate) => !candidate.\u5F52\u5C5E && !markedSummon(candidate);
+    const path2 = record3.__sourcePath;
+    const id3 = sourceId(record3);
+    const explicit = records2.filter((candidate) => sameOwner(candidate) && (path2 && candidate.__sourcePath && samePath(candidate.__sourcePath, path2) || id3 && sourceId(candidate) === id3));
+    if (explicit.length) return explicit.length === 1 ? explicit[0] : void 0;
+    const name = sourceName(record3) || text3(participant.name);
+    if (!name || Number(record3.\u6570\u91CF ?? record3.count ?? 1) > 1 || participants.filter((p) => text3(p.name) === name).length > 1) return void 0;
+    const matches2 = records2.filter((candidate) => sameOwner(candidate) && sourceName(candidate) === name);
+    const [match] = matches2;
+    return matches2.length === 1 && !(id3 && sourceId(match) && sourceId(match) !== id3) && !(Number(match.\u6570\u91CF ?? match.count ?? 1) > 1) ? match : void 0;
+  }
   function participantList(battle) {
     const value = Array.isArray(battle.units) ? battle.units : battle.participants ?? battle.roster ?? [];
     const list4 = Array.isArray(value) ? value : Object.entries(asObject(value)).map(([id3, participant]) => ({ ...asObject(participant), id: participant?.id ?? id3 }));
@@ -19633,9 +20059,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return list4.filter((participant, index) => {
       if (!object3(participant)) return false;
       const source = text3(participant.source);
-      const key5 = text3(participant?.id || participant?.uid) || (source && !charSources.includes(source.toLowerCase()) ? source : `${source}|${text3(participant?.name) || index}|${index}`);
-      if (seen.has(key5)) return false;
-      seen.add(key5);
+      const key6 = text3(participant?.id || participant?.uid) || (source && !charSources.includes(source.toLowerCase()) ? source : `${source}|${text3(participant?.name) || index}|${index}`);
+      if (seen.has(key6)) return false;
+      seen.add(key6);
       return true;
     });
   }
@@ -19704,7 +20130,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const mc = Math.max(1, Math.min(64, integer3(findValue(record3, ["mc", "MC", "massClass"], bodyLengthM >= 10 ? 2 : 1), 1)));
     const resources = { hp: safeResource(resource(record3, "hp", Math.max(1, stats.con * 100), resourcesSink), "hp", resourcesSink), mp: safeResource(resource(record3, "mp", Math.max(0, (stats.int + stats.spi) * 10), resourcesSink), "mp", resourcesSink), sp: safeResource(resource(record3, "sp", Math.max(0, (stats.str + stats.agi) * 10), resourcesSink), "sp", resourcesSink) };
     const sourcePath = Array.isArray(record3.__sourcePath) ? record3.__sourcePath : null;
-    const equipmentKey = ["equipment", "equipments", "items", "\u88C5\u5907"].find((key5) => record3[key5] != null);
+    const equipmentKey = ["equipment", "equipments", "items", "\u88C5\u5907"].find((key6) => record3[key6] != null);
     const equipmentPath = sourcePath && sourceRecord[equipmentKey] != null ? [...sourcePath, equipmentKey] : null;
     const sourceEntries = sourceEquipment(record3[equipmentKey], equipmentPath);
     const bagEntries = sourceEquipment(record3.\u80CC\u5305, sourcePath ? [...sourcePath, "\u80CC\u5305"] : null);
@@ -19756,10 +20182,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     };
     const weaponAmmoBindings = /* @__PURE__ */ new Map();
     const equipmentEntry = ([slot2, raw, identity, path2]) => {
-      const key5 = hash(String(identity)).toString(36);
-      const occurrence = equipmentKeys.get(key5) ?? 0;
-      equipmentKeys.set(key5, occurrence + 1);
-      const item = normalizeEquipment(raw, slot2, id3, occurrence ? `${key5}-${occurrence}` : key5, sink, customElements);
+      const key6 = hash(String(identity)).toString(36);
+      const occurrence = equipmentKeys.get(key6) ?? 0;
+      equipmentKeys.set(key6, occurrence + 1);
+      const item = normalizeEquipment(raw, slot2, id3, occurrence ? `${key6}-${occurrence}` : key6, sink, customElements);
       const { slot: _slot, position: _position, \u4F4D\u7F6E: _placement, count: _count, \u6570\u91CF: _quantity, ...definition } = raw;
       entrySources[`equipment:${item.templateId}`] = staticProjection(definition);
       const ammo = ammoCounter(raw);
@@ -19828,10 +20254,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const input = asObject(raw);
       const r = input.damage == null && object3(input.\u4F24\u5BB3) ? { ...input, damage: input.\u4F24\u5BB3 } : input;
       const skillName = text3(r.name ?? r.\u540D\u79F0).slice(0, 100) || `\u6280\u80FD${i + 1}`;
-      const key5 = hash(String(r.id ?? r.ID ?? skillName)).toString(36);
-      const occurrence = skillKeys.get(key5) ?? 0;
-      skillKeys.set(key5, occurrence + 1);
-      const sid = `skill-${id3.slice(0, 31)}-${hash(id3).toString(36)}-${key5}${occurrence ? `-${occurrence}` : ""}`;
+      const key6 = hash(String(r.id ?? r.ID ?? skillName)).toString(36);
+      const occurrence = skillKeys.get(key6) ?? 0;
+      skillKeys.set(key6, occurrence + 1);
+      const sid = `skill-${id3.slice(0, 31)}-${hash(id3).toString(36)}-${key6}${occurrence ? `-${occurrence}` : ""}`;
       entrySources[`skills:${sid}`] = staticProjection(input);
       const notes2 = sink("effect", `/skills/${sid}`);
       const area3 = areaFields(r, notes2, skillName);
@@ -19880,7 +20306,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         }
       }
       const damageOps = rules.filter((rule2) => rule2.enabled !== false && rule2.hook === "active").flatMap((rule2) => [...instructions(rule2.program)].filter((op) => op.op === "damage"));
-      const types = [...new Set(damageOps.map((op) => op.damageType))];
+      const types2 = [...new Set(damageOps.map((op) => op.damageType))];
       const explicitDamageType = resolveDamageType(r.damageType, customElements);
       if (r.damageType != null && !explicitDamageType) notes2.push(`\u300C${skillName}\u300D\u672A\u77E5\u4F24\u5BB3\u7C7B\u578B\uFF1A${r.damageType}`);
       const generatedDamageType = explicitDamageType ?? singleTaggedType;
@@ -19893,7 +20319,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         const mainNote = mainParsed ? `\u3002\u4E3B\u51FB\u4E0E\u5A01\u529B ${numericPower} \u5DF2\u89E3\u6790\uFF0C\u53EA\u8865\u672C\u6761\u5C1A\u672A\u5B9E\u73B0\u7684\u6548\u679C\uFF0C\u4E0D\u8981\u91CD\u590D\u6DFB\u52A0\u4E3B\u51FB\u3002` : "";
         notes2.push(message + mainNote + parsed.suffix, metadata);
       }
-      const damageType2 = explicitDamageType ?? resolveDamageType(r.damage?.type, customElements) ?? singleTaggedType ?? (types.length === 1 ? types[0] : void 0);
+      const damageType2 = explicitDamageType ?? resolveDamageType(r.damage?.type, customElements) ?? singleTaggedType ?? (types2.length === 1 ? types2[0] : void 0);
       const tags2 = elementTags(r, singleTaggedType);
       skillInfo[sid] = { description: text3(r.description ?? r.\u63CF\u8FF0), damageType: damageType2, hp: costs.hp };
       skills[sid] = {
@@ -19916,7 +20342,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         pools: readPools(r.pools, notes2)
       };
       if (damageType2) skills[sid].damageType = damageType2;
-      for (const key6 of ["mp", "sp"]) if ((r[key6] ?? costs[key6]) != null) skills[sid][key6] = bound(r[key6] ?? costs[key6], 0, 25e3);
+      for (const key7 of ["mp", "sp"]) if ((r[key7] ?? costs[key7]) != null) skills[sid][key7] = bound(r[key7] ?? costs[key7], 0, 25e3);
       const accuracy = r.accuracy ?? (passive ? void 0 : r.\u547D\u4E2D ?? parsed.fields.accuracy);
       if (accuracy != null) skills[sid].accuracy = bound(accuracy, -100, 100);
       if (initiative2 != null) skills[sid].initiativeBonus = bound(initiative2, -100, 100);
@@ -19938,7 +20364,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       if (ascensionTier2) skills[sid].ascensionTier = ascensionTier2;
       if (ascensionTier2?.endsWith("_law") && !own17(r, "usesPerBattle")) skills[sid].usesPerBattle = 1;
       if (own17(r, "usesPerBattle")) skills[sid].usesPerBattle = bound(r.usesPerBattle, 1, 100);
-      for (const key6 of ["damage", "heal"]) if (!passive && object3(r[key6])) skills[sid][key6] = normalizeDice(r[key6], customElements, key6 === "damage" ? damageType2 : void 0);
+      for (const key7 of ["damage", "heal"]) if (!passive && object3(r[key7])) skills[sid][key7] = normalizeDice(r[key7], customElements, key7 === "damage" ? damageType2 : void 0);
       return sid;
     });
     const pos2 = xyzOf(p.xyz ?? p, board, sink("state"));
@@ -19988,9 +20414,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       dynamicOverlay.inventory = inventoryPaths;
       if (Object.keys(inventory).length) unit.inventory = inventory;
     }
-    const creatureType = p.creatureType ?? record3.creatureType;
-    if (Array.isArray(creatureType)) unit.creatureType = creatureType.map(text3).filter(Boolean).slice(0, 12);
-    else if (text3(creatureType)) unit.creatureType = text3(creatureType).slice(0, 100);
+    const creatureType = creatureTokens(...speciesValues(sourceRecord ?? record3), p.speciesSupplement, ...speciesValues(p));
+    if (creatureType.length) unit.creatureType = creatureType;
     const tags = p.tags ?? record3.tags;
     if (Array.isArray(tags)) unit.tags = tags.map(text3).filter((tag2) => /^[a-z0-9][a-z0-9_-]{0,31}$/.test(tag2)).slice(0, 32);
     unit.rules = readRules(record3.rules, sink("effect", `/units/${id3}`));
@@ -20043,10 +20468,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       if (![x1, y1, x2, y2].every(Number.isInteger) || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || y2 >= grid.length || x2 >= (grid[y2]?.length ?? 0)) return null;
       area3.rect = { x1, y1, x2, y2 };
     }
-    for (const key5 of ["z1", "z2"]) {
-      if (!own17(raw, key5)) continue;
-      if (!Number.isInteger(raw[key5]) || raw[key5] < -4 || raw[key5] > 20) return null;
-      area3[key5] = raw[key5];
+    for (const key6 of ["z1", "z2"]) {
+      if (!own17(raw, key6)) continue;
+      if (!Number.isInteger(raw[key6]) || raw[key6] < -4 || raw[key6] > 20) return null;
+      area3[key6] = raw[key6];
     }
     if (area3.z1 > area3.z2) return null;
     return area3;
@@ -20193,7 +20618,14 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const fallbackIndex = byPersona >= 0 ? byPersona : participants.findIndex((p, i) => eligible(p) && !resolved[i]);
       if (fallbackIndex >= 0) resolved[fallbackIndex] = protagonist;
     }
-    return { mvuRecords, protagonist, descriptor, participants, resolved };
+    const speciesPeers = resolved.map((record3, index) => speciesPeer(
+      record3,
+      participants[index],
+      record3?.__sourceKind === "MVU" ? chars : mvuRecords,
+      participants
+    ));
+    for (const peer of speciesPeers) if (chars.includes(peer) && creatureTokens(...speciesValues(peer)).length) useRecord?.(peer);
+    return { mvuRecords, protagonist, descriptor, participants, resolved, speciesPeers };
   }
   function openingCharInfo(battle, mvu, chars, protagonistName) {
     if (!Array.isArray(chars) || !chars.length || !battle) return chars;
@@ -20222,10 +20654,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const mvu = source.mvu ?? source.statData ?? source.stat_data ?? {};
     const battle = parseBattleInit(source.battleInit ?? source.battle_init ?? source.battle ?? {});
     const chars = parseCharInfo(source.charInfo ?? source.char_info ?? "").map((record3) => ({ ...record3, __sourceKind: "char_info" }));
-    const { mvuRecords, protagonist, descriptor, participants, resolved } = resolveRoster(battle, mvu, chars, protagonistName);
+    const { mvuRecords, protagonist, descriptor, participants, resolved, speciesPeers } = resolveRoster(battle, mvu, chars, protagonistName);
     const customElements = clone(source.customElements ?? options.customElements ?? {});
     const equipment = {}, skills = {}, items = [];
-    const units = {}, profiles = {}, sourceMap = {}, entrySources = {}, summonTemplates = {}, archetypes = /* @__PURE__ */ new Map();
+    let units = {};
+    const profiles = {}, sourceMap = {}, entrySources = {}, summonTemplates = {}, archetypes = /* @__PURE__ */ new Map();
     const add = (participant, record3, index) => {
       const base = descriptor ? participant.id : deterministicId(participant.id || participant.uid || participant.source || `${participant.name}-${index}`, "unit");
       let id3 = base;
@@ -20234,7 +20667,14 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const origin = record3.__sourceKind?.toLowerCase() ?? "battle_init";
       if (index < participants.length && !resolved[index] && participant.source) sink(id3, "battle_init", "state").push(`\u672A\u627E\u5230\u53C2\u6218\u6765\u6E90\uFF1A${participant.source}\uFF08${participant.name ?? participant.id}\uFF09`);
       const merged = mergeBattleParticipant(record3, participant, battle);
-      const placement = { moraleType: battle.moraleType, ...battle.surprisedTeam && { surprised: battle.surprisedTeam === participant.team }, ...participant, ...persona, id: id3 };
+      const placement = {
+        moraleType: battle.moraleType,
+        ...battle.surprisedTeam && { surprised: battle.surprisedTeam === participant.team },
+        ...participant,
+        ...persona,
+        id: id3,
+        speciesSupplement: creatureTokens(...speciesValues(speciesPeers[index]))
+      };
       const startWarnings = warnings.length;
       const made = unitFrom(merged, placement, index, equipment, skills, items, (scope, path2) => sink(id3, origin, scope, path2), record3 === protagonist, battle, record3, customElements);
       if (origin === "char_info") {
@@ -20249,9 +20689,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       entrySources[id3] = made.entrySources;
       sourceMap[id3] = {
         path: record3?.__sourcePath,
-        resourcePaths: Object.fromEntries(["hp", "mp", "sp"].map((key5) => [key5, sourceResourcePath(record3, key5)]).filter(([, path2]) => path2)),
-        statusesPath: ["statuses", "\u72B6\u6001\u6548\u679C", "\u72B6\u6001", "effects"].find((key5) => own17(record3, key5)) ? [
-          ["statuses", "\u72B6\u6001\u6548\u679C", "\u72B6\u6001", "effects"].find((key5) => own17(record3, key5))
+        resourcePaths: Object.fromEntries(["hp", "mp", "sp"].map((key6) => [key6, sourceResourcePath(record3, key6)]).filter(([, path2]) => path2)),
+        statusesPath: ["statuses", "\u72B6\u6001\u6548\u679C", "\u72B6\u6001", "effects"].find((key6) => own17(record3, key6)) ? [
+          ["statuses", "\u72B6\u6001\u6548\u679C", "\u72B6\u6001", "effects"].find((key6) => own17(record3, key6))
         ] : void 0,
         counterBindings: made.counterBindings,
         inventoryPaths: made.inventoryPaths,
@@ -20349,6 +20789,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         name: row2.name,
         ownerId: row2.ownerId,
         ...panel,
+        ...summonUnit.creatureType && { creatureType: [...summonUnit.creatureType] },
         ...Number.isFinite(number2(findValue(sourceRecord, ["move", "movement", "\u79FB\u52A8"], null), NaN)) && { move: summonUnit.rawMove },
         ...findValue(sourceRecord, ["level", "\u7B49\u7EA7"], null) != null && { level: summonUnit.level },
         bodyLengthM: summonUnit.bodyLengthM,
@@ -20386,7 +20827,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const battleType = moraleTypeFor(battle.moraleType) ?? "standard";
     const blueCharacters = Object.values(units).filter((unit) => unit.team === "blue" && !unit.summoned).length;
     const heroicDowned = battle.heroicDowned === true || battle.heroicDowned !== false && !["spar", "arena", "suppress"].includes(battleType) && blueCharacters >= 2;
-    const state = { ...battle.suppressingTeam && { suppressingTeam: battle.suppressingTeam }, ...heroicDowned && { heroicDowned: true }, ...Object.keys(customElements).length ? { customElements } : {}, battleType, scenarioId: descriptor ? battle.battleId : deterministicId(battle.battleId ?? title, "battle"), title, mode: "split", ruleset: ["protocol", "sandbox"].includes(options.ruleset) ? options.ruleset : "protocol", scale: { cellM, width: battle.width ?? 10, height: battle.height ?? 10, anchorTier, explicit: explicitScale }, round: 1, turn: 0, order: Object.keys(units), units, summonTemplates, items: Object.fromEntries(items.map(({ id: id3, templateId }) => [id3, { id: id3, templateId }])), equipment, skills, statusTemplates: {}, grid: [], covers: {}, interactives: {}, zones: {}, rng: seed, logs: [], outcome: null, tape: [] };
+    let state = { ...battle.suppressingTeam && { suppressingTeam: battle.suppressingTeam }, ...heroicDowned && { heroicDowned: true }, ...Object.keys(customElements).length ? { customElements } : {}, battleType, scenarioId: descriptor ? battle.battleId : deterministicId(battle.battleId ?? title, "battle"), title, mode: "split", ruleset: ["protocol", "sandbox"].includes(options.ruleset) ? options.ruleset : "protocol", scale: { cellM, width: battle.width ?? 10, height: battle.height ?? 10, anchorTier, explicit: explicitScale }, round: 1, turn: 0, order: Object.keys(units), units, summonTemplates, items: Object.fromEntries(items.map(({ id: id3, templateId }) => [id3, { id: id3, templateId }])), equipment, skills, statusTemplates: {}, grid: [], covers: {}, interactives: {}, zones: {}, rng: seed, logs: [], outcome: null, tape: [] };
     if (battle.elementalPhysics === "off" || battle.elementalPhysics === "standard") state.elementalPhysics = battle.elementalPhysics;
     initializeVMWorld(state);
     for (const binding of Object.values(sourceMap).flatMap((mapping) => mapping.counterBindings ?? [])) {
@@ -20417,8 +20858,16 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       if (options.throwOnValidation) throw error2;
     }
     if (valid2) {
+      if (options.prepareOpening) {
+        state = options.prepareOpening(state) ?? state;
+        units = state.units;
+        initializeVMWorld(state);
+        validateState(state);
+      }
       const ownerRules = /* @__PURE__ */ new Map();
-      for (const { owner, templateId, opening } of openingSummons) {
+      for (const { owner: originalOwner, templateId, opening } of openingSummons) {
+        const owner = own17(state.units, originalOwner.id) ? state.units[originalOwner.id] : null;
+        if (!owner || !own17(state.summonTemplates, templateId)) continue;
         if (!ownerRules.has(owner)) ownerRules.set(owner, owner.rules);
         const at3 = opening === "owner" ? { x: owner.x, y: owner.y, z: elevation(state, owner) } : { x: opening.x, y: opening.y, z: (opening.z ?? state.grid[opening.y][opening.x].z) + (opening.altitude ?? 0) };
         owner.rules = [...owner.rules ?? [], {
@@ -20450,15 +20899,15 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   function pointer(path2) {
     return "/" + path2.map((x) => String(x).replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
   }
-  var own18 = (value, key5) => value != null && Object.prototype.hasOwnProperty.call(value, key5);
+  var own18 = (value, key6) => value != null && Object.prototype.hasOwnProperty.call(value, key6);
   var numberValue = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
-  function initialResource(mapping, key5, unit) {
+  function initialResource(mapping, key6, unit) {
     const values5 = mapping.initialResources ?? mapping.resourceInitials ?? mapping.initial ?? {};
-    const value = values5[key5] ?? mapping[`initial${key5[0].toUpperCase()}${key5.slice(1)}`];
+    const value = values5[key6] ?? mapping[`initial${key6[0].toUpperCase()}${key6.slice(1)}`];
     return value == null ? null : numberValue(value);
   }
-  function finalResource(unit, key5) {
-    const value = numberValue(unit?.[key5]);
+  function finalResource(unit, key6) {
+    const value = numberValue(unit?.[key6]);
     return value == null ? null : Math.max(0, Math.round(value));
   }
   function asBindings(value) {
@@ -20526,10 +20975,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       if (!Array.isArray(mapping.path) || mapping.path.length === 0) continue;
       const path2 = mapping.path;
       const resourcePaths = mapping.resourcePaths ?? {};
-      for (const key5 of ["hp", "mp", "sp"]) {
-        const value = finalResource(unit, key5), initial = initialResource(mapping, key5, unit);
+      for (const key6 of ["hp", "mp", "sp"]) {
+        const value = finalResource(unit, key6), initial = initialResource(mapping, key6, unit);
         if (value == null || initial != null && value === initial) continue;
-        const mapped = Array.isArray(resourcePaths[key5]) ? resourcePaths[key5] : aliases3[key5];
+        const mapped = Array.isArray(resourcePaths[key6]) ? resourcePaths[key6] : aliases3[key6];
         ops.push({ op: "replace", path: pointer([root2, ...path2, ...mapped]), value });
       }
       for (const [, binding] of asBindings(mapping.counterBindings)) {
@@ -20627,8 +21076,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     }, null));
   }
   function activeRecordFor(warning, records2, sourceFor) {
-    const key5 = semanticExemptionKey(warning);
-    const candidates = records2.filter((record3) => record3.semanticKey === key5);
+    const key6 = semanticExemptionKey(warning);
+    const candidates = records2.filter((record3) => record3.semanticKey === key6);
     if (!candidates.length) {
       const legacy = records2.find((record3) => record3.unitId === warning.unitId && record3.key === JSON.stringify([
         record3.source,
@@ -20682,8 +21131,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return text8;
   }
   function readTextNote(text8, sent) {
-    const exact = sent.filter((warning) => text8 === warning.message);
-    if (exact.length) return exact.map((warning) => ({ warning }));
+    const exact2 = sent.filter((warning) => text8 === warning.message);
+    if (exact2.length) return exact2.map((warning) => ({ warning }));
     const match = sent.flatMap((warning) => {
       const title = subject(warning.message);
       if (!title) return [];
@@ -20745,10 +21194,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         groups.autoAdjusted.push(warning);
         continue;
       }
-      const key5 = warningKey(warning);
+      const key6 = warningKey(warning);
       const source = sourceFor(warning.unitId, warningEntryKey(warning));
       const exempt = activeWarningExemption(warning, exemptions, () => source);
-      const note = notes2[warning.unitId ?? ""]?.[key5];
+      const note = notes2[warning.unitId ?? ""]?.[key6];
       if (exempt) groups.nonCombat.push({ ...exempt, warning });
       else if (source && note?.source === source && note.reason && !note.evidence?.length) groups.needsAttention.push({ ...note, warning });
       else if (source && note?.source === source && note.reason && note.evidence?.some(([path2, value]) => fingerprint(path2) === value)) {
@@ -20800,9 +21249,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   }
   function activeWarningReceipts(batches) {
     const receipts = /* @__PURE__ */ new Map();
-    for (const batch of batches) for (const { unitId, key: key5 } of batch.receipts ?? []) {
+    for (const batch of batches) for (const { unitId, key: key6 } of batch.receipts ?? []) {
       if (!receipts.has(unitId)) receipts.set(unitId, /* @__PURE__ */ new Set());
-      receipts.get(unitId).add(key5);
+      receipts.get(unitId).add(key6);
     }
     return receipts;
   }
@@ -20816,7 +21265,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (!snapshot || !current) return /* @__PURE__ */ new Set(["unit"]);
     const previous = snapshot.entryHashes ?? {};
     const next = current.entryHashes ?? {};
-    return new Set([...Object.keys(previous), ...Object.keys(next)].filter((key5) => previous[key5] !== next[key5]));
+    return new Set([...Object.keys(previous), ...Object.keys(next)].filter((key6) => previous[key6] !== next[key6]));
   }
   function normalizationCandidates(characters, snapshots, warnings) {
     const pending = new Set(warnings.filter((w) => w.kind !== "auto_adjusted" && !isSceneZoneWarning(w)).map((w) => w.unitId));
@@ -20826,15 +21275,15 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const receipts = activeWarningReceipts(batches);
     return warnings.filter((w) => {
       const snapshot = snapshots[w.unitId];
-      const key5 = warningKey(w);
+      const key6 = warningKey(w);
       const current = characters[w.unitId];
       const entryChanged = snapshot && !snapshot.entryHashes ? snapshot.hash !== current?.hash : changedEntryKeys(snapshot, current).has(warningEntryKey(w));
-      return !receipts.get(w.unitId)?.has(key5) && (!snapshot || entryChanged || !snapshot.resolvedWarnings?.includes(key5));
+      return !receipts.get(w.unitId)?.has(key6) && (!snapshot || entryChanged || !snapshot.resolvedWarnings?.includes(key6));
     });
   }
 
   // src/tavern/normalization-batches.js
-  var normalizationPath = /^\/(?:equipment|skills|summonTemplates|customElements)\/|^\/statusTemplates\/[^/]+(?:\/(?!unitPools(?:\/|$)).+)?$|^\/items\/[^/]+(?:\/(?!pools(?:\/|$)).+)?$|^\/units\/[^/]+\/(?:(?:statuses|armor|unitPools)(?:\/|$)|skills$)|^\/zones\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost)(?:\/|$)/;
+  var normalizationPath = /^\/(?:equipment|skills|summonTemplates|customElements)\/|^\/statusTemplates\/[^/]+(?:\/(?!unitPools(?:\/|$)).+)?$|^\/items\/[^/]+(?:\/(?!pools(?:\/|$)).+)?$|^\/units\/[^/]+\/(?:(?:statuses|armor|unitPools)(?:\/|$)|(?:skills|creatureType)$)|^\/zones\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost)(?:\/|$)/;
   var SCENE_LANE = "__scene__";
   var warningReference = ({ unitId, originPath, message }) => ({ unitId, originPath: originPath ?? null, message });
   var targetPath = (path2) => path2?.split("/").slice(0, 3).join("/");
@@ -20899,9 +21348,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return terms;
   }
   var mechanismKeywords = (value) => mechanismTerms(typeof value === "string" ? value : JSON.stringify(value ?? ""));
-  function normalizationLimit(config, key5) {
-    const { fallback, max } = normalizationLimits[key5];
-    const value = config[key5];
+  function normalizationLimit(config, key6) {
+    const { fallback, max } = normalizationLimits[key6];
+    const value = config[key6];
     return Number.isInteger(value) && value >= 1 && value <= max ? value : fallback;
   }
   function planNormalizationBatches(unitIds, warnings, state, { maxWarnings = normalizationLimits.normalizationWarningsPerBatch.fallback, maxUnits = 1, rawSources = {}, includeScene = true } = {}) {
@@ -20927,11 +21376,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         shared.get(path2).push(warning);
         continue;
       }
-      const key5 = `${unitId}|${path2}`;
-      const carrier4 = carriers2.get(key5) ?? { unitId, path: path2, keys: /* @__PURE__ */ new Set(), warnings: [], terms: /* @__PURE__ */ new Set(), passive: false };
+      const key6 = `${unitId}|${path2}`;
+      const carrier4 = carriers2.get(key6) ?? { unitId, path: path2, keys: /* @__PURE__ */ new Set(), warnings: [], terms: /* @__PURE__ */ new Set(), passive: false };
       for (const dependency of dependencies(state, warning)) carrier4.keys.add(dependency);
       carrier4.warnings.push(warning);
-      carriers2.set(key5, carrier4);
+      carriers2.set(key6, carrier4);
     }
     const sceneDependencies = new Set([...carriers2.values()].filter((c) => c.unitId === SCENE_LANE).flatMap((c) => [...c.keys]));
     const grouped = /* @__PURE__ */ new Map();
@@ -20944,7 +21393,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         ...mechanismKeywords(source ?? template)
       ]) carrier4.terms.add(term);
       carrier4.passive = template?.passive === true;
-      const lane = [...carrier4.keys].some((key5) => sceneDependencies.has(key5)) ? SCENE_LANE : carrier4.unitId;
+      const lane = [...carrier4.keys].some((key6) => sceneDependencies.has(key6)) ? SCENE_LANE : carrier4.unitId;
       const list4 = grouped.get(lane) ?? [];
       list4.push(carrier4);
       grouped.set(lane, list4);
@@ -20952,11 +21401,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     for (const [unitId, list4] of grouped) {
       const clusters = [];
       for (const carrier4 of list4) {
-        const joined = clusters.filter((cluster2) => [...carrier4.keys].some((key5) => cluster2.keys.has(key5)));
+        const joined = clusters.filter((cluster2) => [...carrier4.keys].some((key6) => cluster2.keys.has(key6)));
         const cluster = joined.shift() ?? { path: carrier4.path, keys: /* @__PURE__ */ new Set(), warnings: [], terms: /* @__PURE__ */ new Set(), members: [], passive: false, coreScore: 0 };
         cluster.path = [cluster.path, carrier4.path].filter(Boolean).sort()[0];
         for (const other of joined) {
-          for (const key5 of other.keys) cluster.keys.add(key5);
+          for (const key6 of other.keys) cluster.keys.add(key6);
           cluster.warnings.push(...other.warnings);
           cluster.members.push(...other.members);
           for (const term of other.terms) cluster.terms.add(term);
@@ -20964,7 +21413,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
           cluster.path = [cluster.path, other.path].filter(Boolean).sort()[0];
           clusters.splice(clusters.indexOf(other), 1);
         }
-        for (const key5 of carrier4.keys) cluster.keys.add(key5);
+        for (const key6 of carrier4.keys) cluster.keys.add(key6);
         cluster.warnings.push(...carrier4.warnings);
         cluster.members.push(carrier4);
         for (const term of carrier4.terms) cluster.terms.add(term);
@@ -20981,7 +21430,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
             parts.push(part);
             part = { path: "", keys: /* @__PURE__ */ new Set(), warnings: [], terms: /* @__PURE__ */ new Set(), members: [], passive: false, coreScore: 0 };
           }
-          for (const key5 of member.keys) part.keys.add(key5);
+          for (const key6 of member.keys) part.keys.add(key6);
           part.warnings.push(...member.warnings);
           part.members.push(member);
           for (const term of member.terms) part.terms.add(term);
@@ -21053,7 +21502,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const original = fingerprintAt2(snapshot, root2);
       const sharedAdd = op === "add" && /^\/(?:customElements|statusTemplates|skills)\/[^/]+$/.test(path2) && created.has(path2) && live3 === created.get(path2);
       if (sharedAdd) {
-        const mechanics = ({ name, description, ...fields3 }) => JSON.stringify(fields3, function(_, value) {
+        const mechanics = ({ name, description, ...fields4 }) => JSON.stringify(fields4, function(_, value) {
           return value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value;
         });
         if (!operation2.value || mechanics(operation2.value) !== mechanics(JSON.parse(live3))) throw new Error(`\u5171\u4EAB\u6A21\u677F\u5B9A\u4E49\u51B2\u7A81\uFF1A${path2}`);
@@ -21245,7 +21694,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const data = variables2?.stat_data ?? variables2?.statData ?? variables2?.message?.stat_data;
     return data && typeof data === "object" && !Array.isArray(data) ? data : null;
   }
-  var own19 = (value, key5) => value != null && Object.prototype.hasOwnProperty.call(value, key5);
+  var own19 = (value, key6) => value != null && Object.prototype.hasOwnProperty.call(value, key6);
   var clone2 = (value) => {
     try {
       return structuredClone(value);
@@ -21257,7 +21706,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       }
     }
   };
-  var safeKey2 = (key5) => key5 !== "__proto__" && key5 !== "prototype" && key5 !== "constructor";
+  var safeKey2 = (key6) => key6 !== "__proto__" && key6 !== "prototype" && key6 !== "constructor";
   var pathParts = (path2) => {
     if (path2 === "") return [];
     if (typeof path2 !== "string" || !path2.startsWith("/")) throw new Error(`\u65E0\u6548\u7684 JSON Pointer\uFF1A${path2}`);
@@ -21270,7 +21719,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (Array.isArray(left) !== Array.isArray(right)) return false;
     if (Array.isArray(left)) return left.length === right.length && left.every((value, i) => deepEqual(value, right[i]));
     const a = Object.keys(left), b = Object.keys(right);
-    return a.length === b.length && a.every((key5) => own19(right, key5) && deepEqual(left[key5], right[key5]));
+    return a.length === b.length && a.every((key6) => own19(right, key6) && deepEqual(left[key6], right[key6]));
   }
   function applyRfc6902(target2, patch) {
     if (!Array.isArray(patch)) throw new TypeError("MVU \u5199\u56DE\u8865\u4E01\u5FC5\u987B\u662F RFC 6902 \u6570\u7EC4");
@@ -21298,9 +21747,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       }
       const last = parts.pop();
       let parent = result;
-      for (const key5 of parts) {
-        if (parent == null || typeof parent !== "object" || !own19(parent, key5)) fail5(`MVU \u8865\u4E01\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A${operation2.path}`);
-        parent = parent[key5];
+      for (const key6 of parts) {
+        if (parent == null || typeof parent !== "object" || !own19(parent, key6)) fail5(`MVU \u8865\u4E01\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A${operation2.path}`);
+        parent = parent[key6];
       }
       if (parent == null || typeof parent !== "object") fail5(`MVU \u8865\u4E01\u8DEF\u5F84\u4E0D\u53EF\u5199\uFF1A${operation2.path}`);
       const array = Array.isArray(parent);
@@ -22054,6 +22503,19 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
 .fated-ai-msg-feedback { margin-top:5px; color:var(--text-soft); white-space:pre-wrap; }
 .fated-ai-msg-feedback[data-tone=ok] { color:var(--ci-success); }
 .fated-ai-msg-feedback[data-tone=error] { color:var(--red-text); }
+.fated-ai-patch-report { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-top:6px; font-size:.8em; }
+.fated-ai-patch-report[hidden] { display:none; }
+@media (max-width:520px) { .fated-ai-patch-report { grid-template-columns:1fr; } }
+.fated-ai-patch-col { padding:7px 9px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(0 0 0 / .22); }
+.fated-ai-patch-col[data-patch-col="applied"] { border-color:rgba(82, 184, 117, .45); }
+.fated-ai-patch-col[data-patch-col="undone"] { border-color:var(--line-mid); opacity:.88; }
+.fated-ai-patch-col[data-patch-col="rejected"] { border-color:var(--red-line); }
+.fated-ai-patch-head { display:block; margin-bottom:4px; font-weight:700; color:var(--gold); }
+.fated-ai-patch-col[data-patch-col="applied"] .fated-ai-patch-head { color:var(--ci-success); }
+.fated-ai-patch-col[data-patch-col="rejected"] .fated-ai-patch-head { color:var(--red-text); }
+.fated-ai-patch-list { margin:0; padding-inline-start:16px; display:grid; gap:3px; }
+.fated-ai-patch-item { color:var(--text-soft); overflow-wrap:anywhere; line-height:1.45; }
+.fated-ai-patch-path { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--accent-label); }
 .fated-ai-msg-actions [data-ai-versions] { color:var(--text-muted); font-size:.78em; }
 .fated-ai-editor { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .fated-ai-editor textarea { flex-basis:100%; min-width:0; }
@@ -22280,7 +22742,7 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
   // src/tavern/portraits.js
   function readStatusAvatars(dbFactory, scope) {
     if (!dbFactory) return Promise.resolve([]);
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve, reject2) => {
       const open = dbFactory.open("status-avatar-db");
       open.onupgradeneeded = () => open.transaction.abort();
       open.onerror = () => resolve([]);
@@ -22289,7 +22751,7 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
         try {
           const request = db.transaction("avatars").objectStore("avatars").index("scope_key").getAll(scope);
           request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
+          request.onerror = () => reject2(request.error);
         } catch {
           resolve([]);
         } finally {
@@ -22319,11 +22781,11 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
         const response = await host.fetch(`https://cdn.poem-of-destiny.com/assets/${candidate}/frontend/assets/data/predefined-avatars.json`, { signal: AbortSignal.timeout(3e3) });
         if (!response.ok) continue;
         const text8 = await response.text();
-        const fields3 = text8.replace(
+        const fields4 = text8.replace(
           /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
           (token) => token.startsWith("/") ? "" : token
         );
-        return JSON.parse(fields3.replace(/,\s*}/g, "}"));
+        return JSON.parse(fields4.replace(/,\s*}/g, "}"));
       } catch {
       }
     }
@@ -22406,14 +22868,14 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
     return [schema.type, range(schema)].filter(Boolean).join(" ");
   }
   function fields2(schema, omit = []) {
-    return Object.entries(schema.properties).filter(([key5]) => !omit.includes(key5)).map(([key5, value]) => `${key5}${schema.required?.includes(key5) ? "" : "?"}: ${describe2(value)}`).join("\uFF0C");
+    return Object.entries(schema.properties).filter(([key6]) => !omit.includes(key6)).map(([key6, value]) => `${key6}${schema.required?.includes(key6) ? "" : "?"}: ${describe2(value)}`).join("\uFF0C");
   }
   var instructions2 = defs2.opcode.oneOf.map((schema) => {
     const op = schema.properties.op.const;
     return `\u2022 ${op}\uFF1A${opNotes[op]} {${fields2(schema, ["op", "enabled", "label"])}}`;
   });
-  var eventPatches = Object.entries(defs2).filter(([key5]) => key5.startsWith("patch_")).map(([key5, schema]) => `\u2022 ${key5.slice("patch_".length)}\uFF1A{${fields2(schema)}}`);
-  var spawnSpecs2 = Object.entries(defs2).filter(([key5]) => key5.startsWith("spawn_")).map(([key5, schema]) => `\u2022 ${key5.slice("spawn_".length)}\uFF1A{${fields2(schema)}}`);
+  var eventPatches = Object.entries(defs2).filter(([key6]) => key6.startsWith("patch_")).map(([key6, schema]) => `\u2022 ${key6.slice("patch_".length)}\uFF1A{${fields2(schema)}}`);
+  var spawnSpecs2 = Object.entries(defs2).filter(([key6]) => key6.startsWith("spawn_")).map(([key6, schema]) => `\u2022 ${key6.slice("spawn_".length)}\uFF1A{${fields2(schema)}}`);
   var VM_EFFECT_PROTOCOL = `\u3010\u6218\u672F VM \u6548\u679C\u534F\u8BAE\u3011
 rules \u662F\u89C4\u5219\u6570\u7EC4\u3002\u89C4\u5219\uFF1A{${fields2(defs2.rule, ["hook"])}\uFF0Chook: \u4EE5\u4E0B\u679A\u4E3E}\u3002
 \u5141\u8BB8 hook \u679A\u4E3E\uFF1A${vmHooks.join(" / ")}\u3002
@@ -22449,7 +22911,7 @@ zoneArea\uFF1A${describe2(defs2.spawn_zone.properties.area)}\u3002single \u4EC5\
 \u3010\u8868\u8FBE\u5F0F\u4E0E\u9009\u62E9\u5668\u3011
 Expr \u4E3A JSON \u6570\u5B57\u3001\u5E03\u5C14\u503C\u6216\u5B89\u5168\u8868\u8FBE\u5F0F\u5B57\u7B26\u4E32\u3002\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\u652F\u6301\u5355\u53CC\u5F15\u53F7\uFF0C\u7A7A\u503C\u7528 null\uFF0C\u652F\u6301 + - !\u3001\u7B97\u672F\u3001\u6BD4\u8F83\u3001&&\u3001||\u3001?: \u4E09\u5143\u4E0E\u62EC\u53F7\u3002\u4E25\u683C\u4F7F\u7528\u6CE8\u518C\u53D8\u91CF\u4E0E\u51FD\u6570\u7B7E\u540D\uFF0C\u65E0\u6570\u7EC4\u5B57\u9762\u91CF\u6216\u4EFB\u610F\u5C5E\u6027\u8DEF\u5F84\u3002
 let.name\u3001bind\u3001out\u3001outCount \u5B9A\u4E49\u65F6\u5199\u88F8\u540D\u79F0\uFF0C\u8BFB\u53D6\u65F6\u4E00\u5F8B\u52A0 vars. \u524D\u7F00\uFF08scope:"owner" \u6309\u5F53\u524D\u89C4\u5219\u6240\u5C5E\u8F7D\u4F53\u5199\u5165\uFF1A\u88C5\u5907\u8BFB item.vars.<\u540D>\u3001\u6280\u80FD\u8BFB skill.vars.<\u540D>\u3001\u72B6\u6001\u8BFB status.vars.<\u540D>\u3001\u533A\u57DF\u8BFB zone.vars.<\u540D>\u3001\u4EC5\u5355\u4F4D\u81EA\u8EAB\u89C4\u5219\u8BFB self.vars.<\u540D>\uFF1B\u672A\u5199\u5165\u524D\u4E3A null\uFF0C\u7A7A\u503C\u515C\u5E95\u7528\u4E09\u5143\u8868\u8FBE\u5F0F (x == null ? 0 : x)\uFF0C\u4E25\u7981\u8C03\u7528\u672A\u6CE8\u518C\u7684 coalesce \u51FD\u6570\uFF01\uFF09\u3002\u5B9E\u4F53\u5F15\u7528\u53EF\u76F4\u63A5\u4F5C target:"vars.<\u540D>"\u3001\u8BFB\u5B57\u6BB5 vars.<\u540D>.hp \u6216\u4F20\u5165\u67E5\u8BE2\u51FD\u6570\u3002
-\u2022 \u5BF9\u79F0\u53EA\u8BFB\u9762\u4E0E\u6807\u7B7E\u67E5\u8BE2\uFF1Ahas_tag(entity, '<tag>') \u652F\u6301 self / attacker / target / source / candidate / status / zone / skill / item / event \u53CA vars.<\u540D> \u5168\u4F5C\u7528\u57DF\uFF08event \u81EA\u52A8\u5408\u5E76\u5F53\u524D\u52A8\u4F5C\u6280\u80FD\u4E0E\u5173\u8054\u6B66\u5668/\u9053\u5177\u6807\u7B7E\uFF1B\u67E5\u6807\u7B7E\u4E00\u5F8B\u8C03 has_tag(...)\uFF0C\u4E25\u7981\u76F4\u63A5\u8BFB .tags \u5C5E\u6027\uFF09\u3002\u4E8B\u4EF6\u53EF\u8BFB event.actionType\u3001event.apCost/hpCost/mpCost/spCost/poolCost/poolCostId\uFF08\u7F29\u653E\u53CA\u4EE3\u4ED8\u540E\u5B9E\u4ED8\u503C\uFF09\u3001event.isRanged/melee/infiniteAmmo\u3001event.skillId/itemId/weaponId/weaponTemplateId\uFF1B\u4E8B\u4EF6\u6B66\u5668\u53EF\u8BFB weapon.attack/weapon.range\uFF1B\u5168\u4F53\u5355\u4F4D\u4F5C\u7528\u57DF\uFF08self/attacker/target/source/candidate/vars.<\u540D>\uFF09\u5BF9\u79F0\u53EF\u8BFB .altitude\uFF08\u79BB\u5730\u9AD8\u5EA6\uFF0C\u5730\u9762\u4E3A 0\uFF09/.sourceId/.summonGroup/.sourceSkillId\uFF08\u542B\u88C5\u5907\u865A\u62DF\u6280\u80FD equip:<\u5B9E\u4F8BID>:<\u89C4\u5219ID>\uFF09/.level/.reactionAvailable\u3002
+\u2022 \u5BF9\u79F0\u53EA\u8BFB\u9762\u4E0E\u6807\u7B7E\u67E5\u8BE2\uFF1Ahas_tag(entity, '<tag>') \u652F\u6301 self / attacker / target / source / opponent / candidate / status / zone / skill / item / event \u53CA vars.<\u540D> \u5168\u4F5C\u7528\u57DF\uFF08event \u81EA\u52A8\u5408\u5E76\u5F53\u524D\u52A8\u4F5C\u6280\u80FD\u4E0E\u5173\u8054\u6B66\u5668/\u9053\u5177\u6807\u7B7E\uFF1B\u67E5\u6807\u7B7E\u4E00\u5F8B\u8C03 has_tag(...)\uFF0C\u4E25\u7981\u76F4\u63A5\u8BFB .tags \u5C5E\u6027\uFF09\u3002\`has_creature_type(opponent,'\u9B54\u7269')\` \u67E5\u8BE2\u672C\u6B21\u4EA4\u6218\u5BF9\u624B\u7684\u79CD\u65CF\u3002\u8FDB\u653B\u65F6\u5BF9\u624B\u4E3A\u53D7\u65B9\uFF0C\u9632\u5B88\u65F6\u4E3A\u5B9E\u9645\u653B\u65B9\uFF0C\u65E0\u4EA4\u6218\u5BF9\u624B\u65F6\u4E0D\u547D\u4E2D\u3002\u2018\u5BF9\u9B54\u7269\u5168\u5C5E\u6027\u68C0\u5B9A\u503C+3\u2019\u5199 \`{"stat":"checkBonus","flat":3,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'checkBonus',flat:3,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u9650\u5B9A \`checkKind\`\uFF0C\u4E5F\u9002\u7528\u4E8E\u666E\u901A\u653B\u51FB\uFF1B\u2018\u53D7\u9B54\u7269\u4F24\u5BB3\u51CF\u5C1115%\u2019\u5199 \`{"stat":"damageReduction","flat":0.15,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'damageReduction',flat:0.15,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u6539\u4E94\u7EF4\u6216 incomingDamageMult\u3002\u975E\u654C\u5BF9\u9B54\u7269\u4E0D\u4E3B\u52A8\u53D1\u8D77\u6218\u6597\u5C5E\u4E8E\u5C40\u5916\u3002\u4E8B\u4EF6\u53EF\u8BFB event.actionType\u3001event.apCost/hpCost/mpCost/spCost/poolCost/poolCostId\uFF08\u7F29\u653E\u53CA\u4EE3\u4ED8\u540E\u5B9E\u4ED8\u503C\uFF09\u3001event.isRanged/melee/infiniteAmmo\u3001event.skillId/itemId/weaponId/weaponTemplateId\uFF1B\u4E8B\u4EF6\u6B66\u5668\u53EF\u8BFB weapon.attack/weapon.range\uFF1B\u5168\u4F53\u5355\u4F4D\u4F5C\u7528\u57DF\uFF08self/attacker/target/source/opponent/candidate/vars.<\u540D>\uFF09\u5BF9\u79F0\u53EF\u8BFB .altitude\uFF08\u79BB\u5730\u9AD8\u5EA6\uFF0C\u5730\u9762\u4E3A 0\uFF09/.sourceId/.summonGroup/.sourceSkillId\uFF08\u542B\u88C5\u5907\u865A\u62DF\u6280\u80FD equip:<\u5B9E\u4F8BID>:<\u89C4\u5219ID>\uFF09/.level/.reactionAvailable\u3002
 \u2022 \u8D44\u6E90\u6C60\u4E0E\u8DE8\u8F7D\u4F53\u81EA\u5B9A\u4E49\u6C60\uFF1Aself.resource.<\u6C60> \u4E0E resource(self, '<\u6C60>') \u8BFB\u53D6\u5355\u4F4D\u7EA7\u6C60\uFF08\u5185\u7F6E hp / mp / sp\u3001\u4F2A\u6C60 attack / action / move / reaction \u53CA unitPools \u58F0\u660E\u7684\u547D\u540D\u6C60\uFF09\uFF1B\u88C5\u5907\u89C4\u5219\u4F5C\u7528\u57DF\u7528 item.resource.<\u6C60> \u8BFB\u53D6\u5F53\u524D\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF0C\u7F3A\u7701\u4E3A 0\uFF0C\u4E0D\u5F97\u518D\u8BFB\u53D6 event.souls \u7B49\u4E1A\u52A1\u7279\u5224\u5B57\u6BB5\u3002equipment / skill / unit \u6A21\u677F\u53EF\u58F0\u660E unitPools:{"<\u6C60ID>":{name?:\u6587\u672C,cap:\u6570\u503C\u6216 Expr,initial?:\u6570\u503C\u6216 Expr}}\uFF1B\u521D\u59CB\u5316\u65F6\u540C\u4E00\u5355\u4F4D\u7684\u540C\u540D\u58F0\u660E\u5408\u5E76\u4E3A\u4E00\u4E2A\u5355\u4F4D\u6C60\uFF0Ccurrent \u9ED8\u8BA4 initial ?? 0\uFF08\u672A\u586B initial \u65F6\u4E3A 0\uFF09\uFF0C\u8DE8\u8F7D\u4F53\u6280\u80FD\u76F4\u63A5\u590D\u7528\u540C\u4E00 poolId\u3002resource \u7684 local:true \u4EC5\u8BFB\u5199\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF1B\u666E\u901A resource \u5148\u67E5\u5355\u4F4D\u6C60\uFF0C\u6280\u80FD resourceCost:{resource:"<\u6C60ID>",amount:N} \u540C\u6837\u6309\u88C5\u5907\u5B9E\u4F8B\u6C60\u3001\u5355\u4F4D\u6C60\u987A\u5E8F\u6263\u8D39\u3002\u88C5\u5907 pools \u4ECD\u7528\u4E8E\u672C\u88C5\u5907 ammo \u7B49\u5B9E\u4F8B\u6C60\uFF0C\u4E0D\u8981\u7528\u5B83\u66FF\u4EE3 unitPools\u3002\u8DE8\u6279\u6807\u51C6\u5316\u5FC5\u987B\u590D\u7528 roster \u672B\u5C3E <role_readonly_index> \u7684 sharedPoolLedger \u4E2D\u65E2\u6709 poolId\uFF0C\u4E0D\u5F97\u4E3A\u540C\u4E00\u5171\u4EAB\u6C60\u53E6\u8D77\u8FD1\u4E49 ID\u3002
 \u53D8\u91CF\uFF1A${formulaReference}\u3002
 \u51FD\u6570\u7B7E\u540D\uFF1A${formulaFunctionReference}\u3002count_units \u7684\u6761\u4EF6\u53EF\u76F4\u63A5\u5199\u5E03\u5C14\u8868\u8FBE\u5F0F\u6216\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\uFF08JSON \u5B57\u7B26\u4E32\u5185\u53CC\u5F15\u53F7\u9700\u8F6C\u4E49\uFF09\u3002
@@ -22529,7 +22991,7 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
 \u3010\u8B66\u544A\u6838\u9500\u4E0E\u56DB\u5206\u6D41\u6536\u636E\u5951\u7EA6\u3011
 \u672C\u6279\u6BCF\u6761\u8B66\u544A\u987B\u6309\u8BE5\u8BCD\u6761\u81EA\u8EAB\u7684\u6218\u6597\u53EF\u6267\u884C\u6027\u72EC\u7ACB\u88C1\u5B9A\uFF08\u52FF\u56E0\u540C\u8F7D\u4F53\u542B\u5176\u4ED6\u6218\u5916\u6761\u76EE\u800C\u8FDE\u5750\u5F52\u5165 narrative \u6216 unresolved\uFF09\uFF0C\u901A\u8FC7\u4EE5\u4E0B\u56DB\u79CD\u4E92\u65A5\u8DEF\u5F84\u4E4B\u4E00\u5B8C\u6210 1 \u5BF9 1 \u6838\u9500\uFF1A
 1. \u5B8C\u6574\u5B9E\u73B0\uFF08patch.resolves\uFF09\uFF1A\u5728\u4FEE\u6539\u8BE5\u8B66\u544A\u6240\u5C5E originPath\uFF08/skills/<id>\u3001/equipment/<id> \u6216 /zones/<id>\uFF09\u7684\u5BBF\u4E3B patch[i] \u64CD\u4F5C\u5BF9\u8C61\u9876\u5C42\u586B\u5199 resolves \u6570\u7EC4\uFF08\u4F5C\u4E3A {op, path, value, resolves} \u7B2C 4 \u952E\uFF0C\u7D27\u8DDF\u5728 value \u95ED\u5408\u540E\uFF0C\u4E25\u7981\u5199\u8FDB rule/mod \u6216 /statusTemplates/<id> \u64CD\u4F5C\u4E0A\uFF01\u53EA\u65B0\u5EFA\u72B6\u6001\u6216\u6D3E\u751F\u6280\u80FD\u800C\u672A\u6539\u52A8\u5BBF\u4E3B\u6A21\u677F\u4E0D\u7B97\u6838\u9500\uFF09\u3002\u6BCF\u9879\u539F\u6837\u590D\u5236 {unitId, originPath, message}\uFF08\u65E0\u8DEF\u5F84\u586B null\uFF1B\u540C originPath \u5185\u300C\u300D\u6807\u9898\u552F\u4E00\u65F6\u53EF\u7528\u77ED\u6536\u636E {unitId, originPath, effectName}\uFF0C\u586B\u88F8\u6807\u9898\u4E0D\u5E26\u5916\u4FA7\u5F15\u53F7\uFF09\uFF1B\u6218\u573A\u6548\u679C\u586B "unitId": null, "originPath": "/zones/<id>"\uFF1B\u540C\u6A21\u677F\u591A\u6761\u8B66\u544A\u987B\u5404\u81EA\u5BF9\u5E94\u8865\u4E01\u6216\u6536\u636E\uFF0C\u552F\u4EC5\u91CD\u7533\u5DF2\u89E3\u6790\u4E3B\u51FB/\u5148\u624B\u7684\u5355\u4E00\u7C7B\u578B\u4E3B\u51FB\u8BCD\u6761\u53EF\u4E0E\u8865\u5168 /damage/type \u7684\u64CD\u4F5C\u5E76\u8868\u6838\u9500\u3002
-2. \u90E8\u5206\u5B9E\u73B0\uFF08\u552F\u4E00\u5408\u6CD5\u53CC\u6536\u636E\u7EC4\u5408\uFF09\uFF1A\u82E5\u540C\u4E00\u6761\u8B66\u544A\u53EA\u5B9E\u73B0\u4E86\u4E00\u90E8\u5206\uFF08\u786E\u6709\u534A\u8FB9\u5C5E\u5F15\u64CE\u672A\u5F00\u653E\u7EF4\u5EA6\uFF09\uFF0C\u5728\u5B9E\u73B0\u8BE5\u90E8\u5206\u7684\u64CD\u4F5C\u4E0A\u5199 resolves\uFF0C\u5E76\u5728 unresolved \u91CC\u7528\u540C\u4E00\u5F15\u7528\u8BF4\u660E\u8FD8\u7F3A\u4EC0\u4E48\uFF08\u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587 reason\uFF1B\u51E1\u53EF\u7528 forbidAction\u3001costRedirect\u3001listenScope:"board"\u3001bindToSource/concentration\u3001mindControl/trueSight/blockResourceRestore\u3001intentBonus/intentDifficulty+event.intent\u3001perform.overrides.intent\u3001controlPolicy.intentLock\u3001from:"tape"+replay\u3001before_action.origin\u3001spawn+link_pool\u3001dcBonus/resistBonus \u5B8C\u6574\u8868\u8FBE\u7684\u673A\u5236\uFF0C\u4E00\u5F8B\u8D70\u300C1. \u5B8C\u6574\u5B9E\u73B0\u300D\u53EA\u5199 resolves\uFF0C\u52FF\u5165 unresolved\uFF09\u3002
+2. \u90E8\u5206\u5B9E\u73B0\uFF08\u552F\u4E00\u5408\u6CD5\u53CC\u6536\u636E\u7EC4\u5408\uFF09\uFF1A\u82E5\u540C\u4E00\u6761\u8B66\u544A\u53EA\u5B9E\u73B0\u4E86\u4E00\u90E8\u5206\uFF08\u786E\u6709\u534A\u8FB9\u5C5E\u5F15\u64CE\u672A\u5F00\u653E\u7EF4\u5EA6\uFF09\uFF0C\u5728\u5B9E\u73B0\u8BE5\u90E8\u5206\u7684\u64CD\u4F5C\u4E0A\u5199 resolves\uFF0C\u5E76\u5728 unresolved \u91CC\u7528\u540C\u4E00\u5F15\u7528\u8BF4\u660E\u8FD8\u7F3A\u4EC0\u4E48\uFF08\u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587 reason\uFF1B\u51E1\u53EF\u7528 forbidAction\u3001costRedirect\u3001listenScope:"board"\u3001bindToSource/concentration\u3001mindControl/trueSight/blockResourceRestore\u3001intentBonus/intentDifficulty+event.intent\u3001perform.overrides.intent\u3001controlPolicy.intentLock\u3001from:"tape"+replay\u3001before_action.origin\u3001spawn+link_pool\u3001dcBonus/resistBonus\u3001has_creature_type(opponent,'...') \u5B8C\u6574\u8868\u8FBE\u7684\u673A\u5236\uFF0C\u4E00\u5F8B\u8D70\u300C1. \u5B8C\u6574\u5B9E\u73B0\u300D\u53EA\u5199 resolves\uFF0C\u52FF\u5165 unresolved\uFF09\u3002
 3. \u5148\u524D\u5DF2\u5B9E\u73B0\uFF08existing\uFF09\uFF1A\u4EC5\u5F53\u8BE5\u884C\u4E3A\u5DF2\u7531\u66F4\u65E9\u6279\u6B21\u6216\u9996\u8F6E\u5DF2\u843D\u76D8\u8865\u4E01\u65B0\u589E\u5728\u5F53\u524D\u5FEB\u7167\u7684 rules/N \u6216 mods/N \u65F6\uFF0C\u5728\u9876\u5C42 existing \u63D0\u4EA4 {unitId, originPath, message(\u6216\u552F\u4E00effectName), path, value}\uFF08path \u5FC5\u5E26\u5177\u4F53\u6570\u5B57\u4E0B\u6807\u5982 /skills/<id>/rules/0\uFF0Cvalue \u4E3A\u8BE5\u5355\u6761\u5BF9\u8C61\uFF0C\u4E25\u7981\u5199\u6574\u6570\u7EC4\u6216\u62FF\u8F6C\u6362\u5668\u521D\u59CB\u9762\u677F\u5B57\u6BB5\u5192\u5145 existing\uFF1B\u8FD4\u4FEE\u8F6E\u82E5\u6B63\u5728\u4FEE\u6539\u540C\u5BBF\u4E3B rules\uFF0C\u76F4\u63A5\u5E76\u5165\u8BE5\u8865\u4E01 resolves \u5373\u53EF\uFF0C\u52FF\u53D1 no-op \u8865\u4E01\uFF09\u3002
 4. \u7EAF\u672A\u5B9E\u73B0\uFF08unresolved\uFF09\u6216\u975E\u6218\u6597\u5916\u56F4\uFF08narrative\uFF09\uFF1A\u65E0\u8865\u4E01\u6539\u52A8\u65F6\u4E8C\u9009\u4E00\u2014\u2014\u6218\u5185\u7F3A\u53C2\u6216\u5F15\u64CE\u8FB9\u754C\u5165 unresolved\uFF08{unitId, originPath, message, kind, reason}\uFF09\uFF0C\u7EAF\u98CE\u5473\u5916\u89C2\u6216\u6218\u5916\u7CFB\u7EDF\uFF08\u542B\u6240\u6709\u6D88\u8017 fp / FP \u547D\u8FD0\u70B9\u7684\u8BCD\u6761\uFF09\u5165 narrative\uFF08{unitId, originPath, message, reason}\uFF09\u3002reason \u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587\u77ED\u53E5\uFF1B\u4E25\u7981\u540C\u4E00\u8B66\u544A\u591A\u5904\u91CD\u590D\u51FA\u73B0\uFF0C\u4E25\u7981\u628A\u4E3B\u51FB\u4F24\u5BB3\u8BCD\u6761\u5F52\u5165 narrative\u3002
 </disposition_ledger>`;
@@ -22595,7 +23057,8 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
   - 可选枚举：quality（唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、kind（weapon / shield / armor / accessory / consumable）、weaponClass（light_blade / ranged / greatsword / staff / shield / auxiliary）、hand（one_handed / two_handed / off_hand）、rangeType（melee / ranged）、shape（single / circle / ring / fan / cone / line）、target（enemy / ally / self / any / cell）。
   - 可选数值与布尔：attack（整数 0…1000000000）、accuracy（整数 -20…30）、armor（整数 0…1000000）、defense（整数 0…1000000）、ranged / closeQuarters / heavy / twoHanded / shield（boolean）、boundTo（单位 ID）、weaponType（文本）、skills（技能 ID 数组，去重）、radius / innerRadius / width / angle / raw* 距离字段及通用载体字段。装备可用 unitPools 声明挂在持有者身上的共享池，pools 仅声明本装备实例池。流派联动：双手占槽设 twoHanded:true，重型设 heavy:true（近战主手任一激活重剑：攻势 1.5×、沉势 1.2× 且减免 15% 非真伤，无内置弹反结算，招架反击须写受击规则）；纯远程主手单持激活射击姿态（中远距衰减缓和 2，封顶 0；同格默认 -4 命中，贴身免罚设 closeQuarters:true）；双持普攻触发副手追击要求副手武器 hand:"off_hand" 且带 damage；有主手无盾且副手为 kind:"consumable" 时激活同调（0 AP 不占槽对 self 执行副手 hook:"active"，每战共 2 次）；持盾激活剑盾格挡与盾击。
 
-• 召唤模板 /summonTemplates/<id>：优先复用 sharedSummonLedger 中既有蓝图；新增时必填 name，可选 stats、mc、skills、mainHand/offHand/shield、gear、turnMode 及 bindToSource / concentration（boolean），由 spawn(entityKind:"unit") 的 templateId 引用。绑定实体随来源离场清理，专注实体还受专注互斥、全锁失能与受创豁免约束。
+• 召唤模板 /summonTemplates/<id>：优先复用 sharedSummonLedger 中既有蓝图；新增时必填 name，可选 creatureType、stats、mc、skills、mainHand/offHand/shield、gear、turnMode 及 bindToSource / concentration（boolean），由 spawn(entityKind:"unit") 的 templateId 引用。绑定实体随来源离场清理，专注实体还受专注互斥、全锁失能与受创豁免约束。
+• 种族与类别补标：${"\u8BFB\u53D6\u4E3B\u89D2\u4E0E\u5173\u7CFB\u5217\u8868\u7684 `\u79CD\u65CF`\u3001char_info \u7684\u79CD\u65CF\u539F\u6587\u3001\u53EC\u5524\u6A21\u677F\u53CA battle_init \u663E\u5F0F\u79CD\u65CF\u3002`creatureType` \u63A5\u53D7\u6587\u672C\u6216\u6700\u591A 12 \u4E2A\u6587\u672C\uFF0C\u9996\u9879\u4FDD\u7559\u539F\u4E32\uFF1B\u4EC5\u5BF9\u6709\u6765\u6E90\u652F\u6301\u7684\u7C7B\u522B\u5411 `/units/<id>/creatureType` \u8865\u6807\u3002\u4E0D\u8981\u6539\u5199 ASCII `tags`\uFF0C\u4E0D\u8981\u628A\u9B54\u65CF\u3001\u6076\u9B54\u3001\u90AA\u9B54\u9ED8\u8BA4\u5F52\u5165\u9B54\u7269\u3002"}例如「对魔物战斗时全属性检定值+3，受魔物伤害减少15%，非敌对魔物不主动袭击」：前两项用 ${"`has_creature_type(opponent,'\u9B54\u7269')`"} 在宿主 mods 完整实现并写 resolves，末句“非敌对魔物不主动发起战斗”属战外行为，无需入 unresolved。
 • 战场环境区域 /zones/<id>（对应 unitId:null、originPath:"/zones/<id>" 的战场效果警告；浅水洼/冰面/油污/火海/强酸池/蒸汽云/浓烟/可燃毒雾等无附加规则的全体标准环境已由转换器自动实例化，不会进警告）：
   - 身份与几何字段（id / name / area / follow / sourceId / team）只读锁定，禁整块 replace /zones/<id> 或改写 area/id/name/pools/description，仅写子路径 /zones/<id>/(rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost)。默认 persistent:true, remainingTurns:1；仅原文明写持续 N 轮时同时 replace persistent:false 与 remainingTurns:N（1…100）；带自定义机制的元素地形可补 layer（surface / cloud）、对应 medium、blocksLOS（boolean）或 moveCost（1…4）。
   - 阵营与触发主体：初始区域 sourceId 为 null，严禁写 source.team！限定蓝方写 self.team == 'blue'（红方 'red'，全体不限）；区域 rules 监听进攻钩子须并入 attacker.id == self.id，受击/拦截钩子须并入 target.id == self.id；禁飞/禁瞬移/属性修正直接写区域 mods（如 {locks:["fly"]}）；纯环境风味归 narrative（unitId:null）。
@@ -22617,7 +23080,8 @@ Step 4 [闭合 Schema 与括号配平门控]：检查 hook 枚举、op 闭合字
 整批仅 unresolved / narrative 时提交 "patch":[]；引用前批成果时附 "existing":[...]。保持扁平规则结构并配平 } 与 ]，</std_audit> 后立即以 { 输出纯 JSON，根 } 闭合后立即结束（禁代码围栏、多余标签或分段 JSON）。
 现在立即从 <std_audit> 开始执行审校并输出最终 JSON：
 </tail_anchor>`;
-  var CHAT_TASK_RULES = `\u3010\u8F85\u52A9 AI \u5BF9\u8BDD\u3011\u73A9\u5BB6\u54A8\u8BE2\u65F6\u76F4\u63A5\u7528\u6587\u5B57\u56DE\u7B54\u3002\u539F\u59CB\u8D44\u6599\uFF08MVU / char_info \u539F\u6587\uFF09\u4EC5\u4F9B\u53EA\u8BFB\u53C2\u8003\uFF0C\u5F53\u524D\u6218\u5C40\u751F\u6548\u6570\u636E\u4EE5 state \u4E3A\u51C6\u3002\u73A9\u5BB6\u660E\u786E\u8981\u6C42\u4FEE\u6539\u5DF2\u52A0\u8F7D\u6218\u5C40\u65F6\uFF0C\u53EA\u8F93\u51FA JSON \u8865\u4E01\u4FE1\u5C01\uFF1A\u4F18\u5148\u590D\u7528 sharedStatusLedger\u3001sharedPoolLedger\u3001sharedSummonLedger \u4E2D\u65E2\u6709 ID\uFF0C\u5E76\u7528\u6B63\u4EA4\u539F\u8BED\uFF08forbidAction \u7981\u62DB\u3001costRedirect \u4EE3\u4ED8\u3001listenScope:"board" \u65C1\u89C2\u53CD\u5E94\u3001bindToSource/concentration \u7ED1\u5B9A\u4E0E\u4E13\u6CE8\u3001controlPolicy \u63A7\u573A\uFF09\u76F4\u63A5\u8868\u8FBE\u3002unitPools \u53EA\u80FD\u58F0\u660E\u5728 units\u3001equipment\u3001skills\uFF0C\u8FD0\u884C\u65F6 pools \u53EA\u7531\u5F15\u64CE\u7EF4\u62A4\uFF1B\u5E26 MVU\u5199\u56DE \u7684\u6C60\u6CBF\u7528\u539F\u6C60\u7531\u5BBF\u4E3B\u81EA\u52A8\u5199\u56DE\u51C0\u53D8\u5316\uFF0C\u672A\u6807\u8BB0\u7684\u6C60\u4EC5\u672C\u573A\u751F\u6548\uFF0C\u7981\u6B62\u4FEE\u6539 sourceMap \u6216\u6784\u9020 MVU \u5199\u56DE\u8DEF\u5F84\u3002damageType \u4F7F\u7528 14 \u4E2A\u5185\u7F6E\u5143\u7D20 ID \u6216 customElementsLedger \u4E2D\u5DF2\u767B\u8BB0 ID\uFF1B\u786E\u9700\u65B0\u589E\u5143\u7D20\u65F6\u5148\u5728\u540C\u4E00\u8865\u4E01\u6570\u7EC4\u4E2D add /customElements/<id>\uFF08\u53EF\u6309\u7269\u7406\u6027\u8D28\u9644 traits\uFF09\u518D\u5F15\u7528\u3002`;
+  var MAIN_MODEL_UNIT_DECLARATION_NOTE = "`unit|` \u539F\u516D\u6BB5\u4E0D\u53D8\uFF0C\u53EF\u9009\u5C3E\u90E8 `|\u53D7\u60CA`\u3001`|\u79CD\u65CF=<\u6587\u672C>`\uFF0C\u5404\u81F3\u591A\u4E00\u6B21\u3002\u4F8B\u5982 `unit|e1|red|char_info|\u6DF1\u6D77\u9524\u5934\u517D|4,2|\u79CD\u65CF=\u9B54\u7269-\u6DF1\u6D77\u9524\u5934\u517D`\u3002\u6CA1\u6709\u79CD\u65CF\u8D44\u6599\u53EF\u7701\u7565\u3002";
+  var CHAT_TASK_RULES = `\u3010\u8F85\u52A9 AI \u5BF9\u8BDD\u3011\u73A9\u5BB6\u54A8\u8BE2\u65F6\u76F4\u63A5\u7528\u6587\u5B57\u56DE\u7B54\u3002\u539F\u59CB\u8D44\u6599\uFF08MVU / char_info \u539F\u6587\uFF09\u4EC5\u4F9B\u53EA\u8BFB\u53C2\u8003\uFF0C\u5F53\u524D\u6218\u5C40\u751F\u6548\u6570\u636E\u4EE5 state \u4E3A\u51C6\u3002\u73A9\u5BB6\u660E\u786E\u8981\u6C42\u4FEE\u6539\u5DF2\u52A0\u8F7D\u6218\u5C40\u65F6\uFF0C\u53EA\u8F93\u51FA JSON \u8865\u4E01\u4FE1\u5C01\uFF1A\u4F18\u5148\u590D\u7528 sharedStatusLedger\u3001sharedPoolLedger\u3001sharedSummonLedger \u4E2D\u65E2\u6709 ID\uFF0C\u5E76\u7528\u6B63\u4EA4\u539F\u8BED\uFF08forbidAction \u7981\u62DB\u3001costRedirect \u4EE3\u4ED8\u3001listenScope:"board" \u65C1\u89C2\u53CD\u5E94\u3001bindToSource/concentration \u7ED1\u5B9A\u4E0E\u4E13\u6CE8\u3001controlPolicy \u63A7\u573A\uFF09\u76F4\u63A5\u8868\u8FBE\u3002\u660E\u786E\u6388\u6743\u65F6\u53EF\u76F4\u63A5\u4FEE\u5F53\u524D\u6218\u5C40 \`/units/<id>/hp\`\u3001\`maxHp\`\u3001MP/SP \u5BF9\u5E94\u5B57\u6BB5\u3001\`statuses\`\u3001\u5750\u6807\u4EE5\u53CA\u6709\u5F15\u7528\u7684\u6C60\u6570\u503C\u3002\u964D\u4F4E\u4E0A\u9650\u800C\u4E0D\u5199\u5F53\u524D\u503C\u65F6\u81EA\u52A8\u5411\u4E0B\u5939\u7D27\uFF0C\u52FF\u7F16\u9020\u4E00\u6B21\u6027\u5F00\u573A\u89C4\u5219\u7ED5\u8FC7\u6821\u9A8C\u3002\u53EF\u6DF7\u5408\u63D0\u4EA4\u6A21\u677F\u4E0E\u5373\u65F6\u4FEE\u590D\uFF1A\u901A\u8FC7\u9879\u5F53\u524D\u751F\u6548\uFF0C\u6A21\u677F/\u6C38\u4E45\u9879\u53E6\u7ECF\u5F00\u573A\u6821\u9A8C\u51B3\u5B9A\u662F\u5426\u91CD\u5F00\u4FDD\u7559\uFF0C\u4E34\u65F6\u9879\u4EC5\u672C\u5C40\u751F\u6548\uFF1B\u4EC5\u9488\u5BF9\u672A\u901A\u8FC7\u9879\u8865\u4FEE\u3002\u4E0D\u8981\u624B\u5199 VM \u6808\u3001\u5148\u653B\u961F\u5217\u6216\u6C60\u955C\u50CF\uFF1B\u8BCA\u65AD\u5177\u4F53\u8DEF\u5F84\u540E\u518D\u4FEE\u3002unitPools \u53EA\u80FD\u58F0\u660E\u5728 units\u3001equipment\u3001skills\uFF1B\u5E26 MVU\u5199\u56DE \u7684\u6C60\u6CBF\u7528\u539F\u6C60\u7531\u5BBF\u4E3B\u81EA\u52A8\u5199\u56DE\u51C0\u53D8\u5316\uFF0C\u672A\u6807\u8BB0\u7684\u6C60\u4EC5\u672C\u573A\u751F\u6548\uFF0C\u7981\u6B62\u4FEE\u6539 sourceMap \u6216\u6784\u9020 MVU \u5199\u56DE\u8DEF\u5F84\u3002damageType \u4F7F\u7528 14 \u4E2A\u5185\u7F6E\u5143\u7D20 ID \u6216 customElementsLedger \u4E2D\u5DF2\u767B\u8BB0 ID\uFF1B\u786E\u9700\u65B0\u589E\u5143\u7D20\u65F6\u5148\u5728\u540C\u4E00\u8865\u4E01\u6570\u7EC4\u4E2D add /customElements/<id>\uFF08\u53EF\u6309\u7269\u7406\u6027\u8D28\u9644 traits\uFF09\u518D\u5F15\u7528\u3002`;
   var json = (value) => JSON.stringify(value, null, 2);
   var lastCustomId = 0;
   function makeCustomSlot() {
@@ -22628,7 +23092,7 @@ Step 4 [闭合 Schema 与括号配平门控]：检查 hook 枚举、op 闭合字
     if (!Array.isArray(saved)) return DEFAULT_SLOTS.map((slot2) => ({ ...slot2 }));
     const defaults = new Map(DEFAULT_SLOTS.map((slot2) => [slot2.id, slot2]));
     const entries3 = saved.filter((slot2) => typeof slot2?.id === "string");
-    const legacy = entries3.length > 0 && entries3.every((slot2) => defaults.has(slot2.id) && Object.keys(slot2).every((key5) => key5 === "id" || key5 === "enabled"));
+    const legacy = entries3.length > 0 && entries3.every((slot2) => defaults.has(slot2.id) && Object.keys(slot2).every((key6) => key6 === "id" || key6 === "enabled"));
     if (legacy) {
       const overrides2 = new Map(entries3.map((slot2) => [slot2.id, slot2]));
       return DEFAULT_SLOTS.map((slot2) => ({ ...slot2, ...overrides2.get(slot2.id) }));
@@ -22667,14 +23131,14 @@ Step 4 [闭合 Schema 与括号配平门控]：检查 hook 枚举、op 闭合字
     for (const id3 of ids) {
       const row2 = Object.hasOwn(raw, id3) ? raw[id3] : null;
       if (!row2) continue;
-      const fields3 = RAW_FIELDS.filter((key5) => {
-        const value = row2[key5];
+      const fields4 = RAW_FIELDS.filter((key6) => {
+        const value = row2[key6];
         if (value == null) return false;
         if (typeof value === "string") return Boolean(value.trim());
         return typeof value !== "object" || Object.keys(value).length > 0;
       });
-      if (!fields3.length) continue;
-      const payload = json(Object.fromEntries(fields3.map((key5) => [key5, row2[key5]])));
+      if (!fields4.length) continue;
+      const payload = json(Object.fromEntries(fields4.map((key6) => [key6, row2[key6]])));
       const body = payload.length <= RAW_PER_UNIT_LIMIT ? payload : payload.slice(0, RAW_PER_UNIT_LIMIT - unitNotice.length) + unitNotice;
       const block = `
 
@@ -22723,10 +23187,10 @@ ${body}`;
     const rawCarriers = Object.assign({}, ...unitIds.map((id3) => entryTables[id3]));
     const siblings = [];
     for (const [table4, carriers2] of Object.entries({ skills, equipment })) for (const [id3, c] of Object.entries(carriers2)) {
-      const key5 = `${table4}:${id3}`;
-      if (targets2.has(key5)) continue;
+      const key6 = `${table4}:${id3}`;
+      if (targets2.has(key6)) continue;
       const type = table4 === "equipment" ? "\u88C5\u5907" : c.passive ? "\u88AB\u52A8\u6280\u80FD" : "\u4E3B\u52A8\u6280\u80FD";
-      const terms = [...mechanismTerms(JSON.stringify(rawCarriers[key5] ?? c))].slice(0, 4);
+      const terms = [...mechanismTerms(JSON.stringify(rawCarriers[key6] ?? c))].slice(0, 4);
       const count = c.rules?.length ?? 0, mods = c.mods?.length ?? 0;
       siblings.push(`[${type}]${id3} ${c.name ?? ""}|${terms.join("/")}|${count || mods ? `${count}\u89C4\u5219${mods ? `/${mods}\u4FEE\u9970` : ""}` : "\u5F85\u540E\u6279"}`);
     }
@@ -22829,7 +23293,7 @@ ${lines.join("\n")}` : "";
       mvu_data: () => json(sources.mvuData ?? {}),
       latest_floor: () => sources.latestFloor || ""
     };
-    const expand = (template) => String(template).replace(/\{\{(\w+)\}\}/g, (_, key5) => Object.hasOwn(variables2, key5) ? variables2[key5]() : "");
+    const expand = (template) => String(template).replace(/\{\{(\w+)\}\}/g, (_, key6) => Object.hasOwn(variables2, key6) ? variables2[key6]() : "");
     function rosterText() {
       if (ctx.onlyUnitIds && state) return scopedRoster(ctx, state, warnings);
       if (ctx.rosterText != null) return ctx.rosterText;
@@ -22853,7 +23317,7 @@ ${pools}${customElementLedger(state)}
       if (ctx.battleText != null) return ctx.battleText;
       if (!sources.battleInit && !state) return "";
       const { units, equipment, items, skills, statusTemplates, ...board } = state ?? {};
-      return `battle_init\uFF1A
+      return `battle_init\uFF08${MAIN_MODEL_UNIT_DECLARATION_NOTE}\uFF09\uFF1A
 ${variables2.battle_init()}
 \u5F53\u524D\u6218\u5C40\uFF1A
 ${json(board)}`;
@@ -22902,11 +23366,11 @@ ${variables2.warnings()}` : "");
   }
 
   // src/tavern/api.js
-  function lookup(host, localWin, key5) {
+  function lookup(host, localWin, key6) {
     for (const scope of [localWin, host, localWin?.parent, localWin?.top, globalThis]) {
       try {
         for (const owner of [scope, scope?.TavernHelper]) {
-          const value = owner?.[key5];
+          const value = owner?.[key6];
           if (value != null) return typeof value === "function" ? value.bind(owner) : value;
         }
       } catch {
@@ -22914,7 +23378,7 @@ ${variables2.warnings()}` : "");
     }
   }
   function bindTavernStreamEvents(host, localWin, genId, onStreamChunk) {
-    const get4 = (key5) => lookup(host, localWin, key5);
+    const get4 = (key6) => lookup(host, localWin, key6);
     const on = get4("eventOn"), remove = get4("eventRemoveListener");
     const cleanups = [];
     const stop = () => {
@@ -22960,14 +23424,14 @@ ${variables2.warnings()}` : "");
     const stream = settings.stream ?? true;
     const cleanup = stream ? bindTavernStreamEvents(host, win, id3, onStreamChunk) : null;
     let abort;
-    const cancelled = new Promise((_, reject) => {
+    const cancelled = new Promise((_, reject2) => {
       abort = () => {
         try {
           Promise.resolve(lookup(host, win, "stopGenerationById")?.(id3)).catch(() => {
           });
         } catch {
         }
-        reject(signal.reason || new DOMException("\u5DF2\u53D6\u6D88", "AbortError"));
+        reject2(signal.reason || new DOMException("\u5DF2\u53D6\u6D88", "AbortError"));
       };
       signal?.addEventListener("abort", abort, { once: true });
     });
@@ -23048,8 +23512,8 @@ ${variables2.warnings()}` : "");
     }
   }
   function connection(settings, needModel) {
-    const base = settings.baseUrl?.trim().replace(/\/+$/, ""), key5 = settings.apiKey?.trim(), model = settings.model?.trim();
-    if (!base || !key5 || needModel && !model) throw new Error(`\u8BF7\u5728 API \u8BBE\u7F6E\u4E2D\u586B\u5199${!base ? "\u63A5\u53E3\u5730\u5740\uFF08baseUrl\uFF09" : !key5 ? "\u5BC6\u94A5\uFF08apiKey\uFF09" : "\u6A21\u578B\uFF08model\uFF09"}`);
+    const base = settings.baseUrl?.trim().replace(/\/+$/, ""), key6 = settings.apiKey?.trim(), model = settings.model?.trim();
+    if (!base || !key6 || needModel && !model) throw new Error(`\u8BF7\u5728 API \u8BBE\u7F6E\u4E2D\u586B\u5199${!base ? "\u63A5\u53E3\u5730\u5740\uFF08baseUrl\uFF09" : !key6 ? "\u5BC6\u94A5\uFF08apiKey\uFF09" : "\u6A21\u578B\uFF08model\uFF09"}`);
     if (settings.apiTransport !== "tavern" && globalThis.location?.protocol === "https:" && /^http:/i.test(base)) {
       throw new Error(diagnoseApiError("Mixed Content"));
     }
@@ -23059,12 +23523,12 @@ ${variables2.warnings()}` : "");
     if (source === "gemini") root2 = base.replace(/\/v1beta(?:\/.*)?$/i, "") + "/v1beta";
     else if (source === "claude") {
       root2 = base.replace(/\/messages$/i, "").replace(/\/v1$/i, "") + "/v1";
-      Object.assign(headers, { "x-api-key": key5, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });
+      Object.assign(headers, { "x-api-key": key6, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });
     } else if (source === "openai") {
       root2 = base.replace(/\/chat\/completions$/i, "");
-      headers.Authorization = `Bearer ${key5}`;
+      headers.Authorization = `Bearer ${key6}`;
     } else throw new Error(`\u672A\u77E5 API \u7C7B\u578B\uFF1A${source}`);
-    return { root: root2, source, headers, model, key: encodeURIComponent(key5) };
+    return { root: root2, source, headers, model, key: encodeURIComponent(key6) };
   }
   async function send(url, init, { fetchImpl = globalThis.fetch, signal }) {
     const res = await fetchImpl(url, { ...init, signal });
@@ -23117,9 +23581,9 @@ ${variables2.warnings()}` : "");
   }
   async function fetchModels(settings, options = {}) {
     const conn = connection(settings, false);
-    const { root: root2, source, key: key5, headers } = conn;
+    const { root: root2, source, key: key6, headers } = conn;
     const viaTavern = settings.apiTransport === "tavern";
-    const res = viaTavern ? await sendViaTavernBackend("status", conn, {}, options) : await send(`${root2}/models${source === "gemini" ? `?key=${key5}` : ""}`, { method: "GET", headers }, options);
+    const res = viaTavern ? await sendViaTavernBackend("status", conn, {}, options) : await send(`${root2}/models${source === "gemini" ? `?key=${key6}` : ""}`, { method: "GET", headers }, options);
     const data = await json2(res);
     if (viaTavern && data.error) throw new Error("\u9152\u9986\u540E\u7AEF\u62C9\u53D6\u6A21\u578B\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u5730\u5740\u3001\u5BC6\u94A5\u548C\u9152\u9986\u540E\u7AEF\u7F51\u7EDC");
     return (source === "gemini" ? data.models : data.data)?.map((m) => source === "gemini" ? m.name?.replace(/^models\//, "") : m.id).filter((id3) => typeof id3 === "string" && id3) || [];
@@ -23139,7 +23603,7 @@ ${variables2.warnings()}` : "");
   }
   async function requestViaCustomApi(settings, messages, options = {}) {
     const conn = connection(settings, true);
-    const { root: root2, source, model, key: key5, headers } = conn;
+    const { root: root2, source, model, key: key6, headers } = conn;
     const stream = settings.stream ?? true, temperature = Number(settings.temperature ?? 0.8), max_tokens = Number(settings.max_tokens || 32e3);
     const wireMessages = messages.map(({ role, content }) => ({ role, content }));
     let url, body;
@@ -23154,7 +23618,7 @@ ${variables2.warnings()}` : "");
         url = `${root2}/messages`;
         body = { model, system, messages: chat, temperature, max_tokens, stream };
       } else {
-        url = `${root2}/models/${encodeURIComponent(model.replace(/^models\//, ""))}:${stream ? "streamGenerateContent?alt=sse&" : "generateContent?"}key=${key5}`;
+        url = `${root2}/models/${encodeURIComponent(model.replace(/^models\//, ""))}:${stream ? "streamGenerateContent?alt=sse&" : "generateContent?"}key=${key6}`;
         body = {
           ...system ? { systemInstruction: { parts: [{ text: system }] } } : {},
           contents: chat.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
@@ -23432,10 +23896,10 @@ ${variables2.warnings()}` : "");
       hero.textContent = `\u5DF2\u542F\u7528 ${slots3.filter((s) => s.enabled !== false).length} / ${slots3.length}`;
       ctx.prepareMessages(previewKind.value);
     };
-    function saveSlots(next, fields3 = {}) {
+    function saveSlots(next, fields4 = {}) {
       const previous = slots3;
       slots3 = next;
-      ctx.save({ ...fields3, slots: slots3 }, previous);
+      ctx.save({ ...fields4, slots: slots3 }, previous);
       refresh();
     }
     const blank = () => {
@@ -23581,7 +24045,7 @@ ${variables2.warnings()}` : "");
       });
       return available ? ["ready", "\u9152\u9986\u63A5\u53E3\u53EF\u7528"] : ["missing", "\u672A\u68C0\u6D4B\u5230 generateRaw"];
     }
-    const missing = [["baseUrl", "\u5730\u5740"], ["apiKey", "\u5BC6\u94A5"], ["model", "\u6A21\u578B"]].filter(([key5]) => !settings[key5]?.trim()).map(([, label]) => label);
+    const missing = [["baseUrl", "\u5730\u5740"], ["apiKey", "\u5BC6\u94A5"], ["model", "\u6A21\u578B"]].filter(([key6]) => !settings[key6]?.trim()).map(([, label]) => label);
     return missing.length ? ["missing", `\u5F85\u586B\u5199 ${missing.join("\u3001")}`] : ["ready", "\u914D\u7F6E\u5DF2\u586B\u5199"];
   }
   function renderApiTab(page, ctx) {
@@ -23657,18 +24121,18 @@ ${variables2.warnings()}` : "");
       renderApiTab(page, ctx);
       if (focused && control?.name) page.querySelector(`[name="${control.name}"]`)?.focus({ preventScroll: true });
     }
-    function field2(grid, key5, title, inputEl, fallback, disabled = false, wide = false) {
+    function field2(grid, key6, title, inputEl, fallback, disabled = false, wide = false) {
       const wrap = make("div", wide ? "field wide" : "field");
       const label = make("label", "", title);
-      inputEl.name = key5;
+      inputEl.name = key6;
       inputEl.disabled = disabled;
       const checkbox = inputEl.type === "checkbox";
-      if (checkbox) inputEl.checked = settings[key5] ?? fallback;
-      else inputEl.value = settings[key5] ?? fallback;
+      if (checkbox) inputEl.checked = settings[key6] ?? fallback;
+      else inputEl.value = settings[key6] ?? fallback;
       inputEl.onchange = () => {
         if (inputEl.type === "number" && (!inputEl.reportValidity() || !Number.isFinite(inputEl.valueAsNumber))) return;
-        ctx.save({ [key5]: checkbox ? inputEl.checked : inputEl.type === "number" ? inputEl.valueAsNumber : inputEl.value });
-        if (["apiMode", "apiTransport", "normalizationAiMode", "normalizationAiApiTransport", "battleAiMode"].includes(key5)) rerender(inputEl);
+        ctx.save({ [key6]: checkbox ? inputEl.checked : inputEl.type === "number" ? inputEl.valueAsNumber : inputEl.value });
+        if (["apiMode", "apiTransport", "normalizationAiMode", "normalizationAiApiTransport", "battleAiMode"].includes(key6)) rerender(inputEl);
         else refreshReadiness();
       };
       label.append(inputEl);
@@ -23908,9 +24372,9 @@ ${variables2.warnings()}` : "");
     const sampling = card(aiGroup, "sampling", "\u91C7\u6837\u4E0E\u8BF7\u6C42\u53C2\u6570", "\u91C7\u6837\u4E0E\u8BF7\u6C42");
     field2(sampling, "temperature", "\u6E29\u5EA6 (temperature)", input("number", { step: "any", required: true }), 0.8);
     field2(sampling, "max_tokens", "\u6700\u5927\u8F93\u51FA\u957F\u5EA6 (max_tokens)", input("number", { min: "1", step: "1", required: true }), 32e3);
-    for (const [key5, label] of [["normalizationConcurrency", "\u6807\u51C6\u5316\u6700\u5927\u5E76\u53D1\u8BF7\u6C42\u6570"], ["normalizationWarningsPerBatch", "\u6807\u51C6\u5316\u6BCF\u6279\u8B66\u544A\u6570"]]) {
-      const { fallback, max } = normalizationLimits[key5];
-      field2(sampling, key5, label, input("number", { min: "1", max: String(max), step: "1", required: true }), fallback);
+    for (const [key6, label] of [["normalizationConcurrency", "\u6807\u51C6\u5316\u6700\u5927\u5E76\u53D1\u8BF7\u6C42\u6570"], ["normalizationWarningsPerBatch", "\u6807\u51C6\u5316\u6BCF\u6279\u8B66\u544A\u6570"]]) {
+      const { fallback, max } = normalizationLimits[key6];
+      field2(sampling, key6, label, input("number", { min: "1", max: String(max), step: "1", required: true }), fallback);
     }
     const streamRow = makeSwitchRow("\u6D41\u5F0F\u54CD\u5E94 (stream)", {
       name: "stream",
@@ -23931,9 +24395,9 @@ ${variables2.warnings()}` : "");
     refreshReadiness();
     restoreScroll();
   }
-  function renderSettings(page, key5, ctx) {
-    if (key5 === "prompt") return renderPromptTab(page, ctx);
-    if (key5 === "api") return renderApiTab(page, ctx);
+  function renderSettings(page, key6, ctx) {
+    if (key6 === "prompt") return renderPromptTab(page, ctx);
+    if (key6 === "api") return renderApiTab(page, ctx);
   }
 
   // src/tavern/ai-sessions.js
@@ -24012,10 +24476,10 @@ ${variables2.warnings()}` : "");
         change2(session);
         return entries3;
       },
-      update(id3, message, fields3) {
+      update(id3, message, fields4) {
         const session = get4(id3);
         if (!session?.messages.includes(message)) return;
-        Object.assign(message, fields3);
+        Object.assign(message, fields4);
         change2(session);
       },
       prepareReroll(id3, targetAssistantMessage) {
@@ -24071,7 +24535,7 @@ ${variables2.warnings()}` : "");
 
   // src/tavern/char-snapshots.js
   var transient = /* @__PURE__ */ new Set(["x", "y", "z", "xyz", "position", "pos", "coordinates", "facing", "ap", "used", "round", "turn", "initiativeRoll", "reactionAvailable", "moved", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "\u4F4D\u7F6E", "\u5750\u6807", "\u884C\u52A8\u70B9", "\u56DE\u5408", "\u671D\u5411"]);
-  var clean = (record3) => Object.fromEntries(Object.entries(record3 ?? {}).filter(([key5]) => !transient.has(key5) && !key5.startsWith("__source")));
+  var clean = (record3) => Object.fromEntries(Object.entries(record3 ?? {}).filter(([key6]) => !transient.has(key6) && !key6.startsWith("__source")));
   var ordered = (v) => Array.isArray(v) ? v.map(ordered) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordered(v[k])])) : v;
   var stableSourceJson = (value) => JSON.stringify(ordered(value));
   var aliases2 = (r) => [r?.id, r?.uid, r?.characterId, r?.instanceId, r?.ID, r?.name, r?.displayName, r?.characterName, r?.\u540D\u79F0, r?.\u59D3\u540D, r?.\u89D2\u8272\u540D, r?.__sourceKey].filter(Boolean);
@@ -24102,7 +24566,7 @@ ${variables2.warnings()}` : "");
         equipment: defs3(battle.equipment, [p?.mainHand, p?.offHand, p?.shield, ...Array.isArray(p?.gear) ? p.gear : []]),
         skills: defs3(battle.skills, Array.isArray(p?.skills) ? p.skills : [])
       };
-      const stripEntries = (source) => Object.fromEntries(Object.entries(source ?? {}).filter(([key5]) => !["equipment", "equipments", "items", "\u88C5\u5907", "skills", "abilities", "\u6280\u80FD", "\u80CC\u5305", "mainHand", "offHand", "shield", "gear"].includes(key5)));
+      const stripEntries = (source) => Object.fromEntries(Object.entries(source ?? {}).filter(([key6]) => !["equipment", "equipments", "items", "\u88C5\u5907", "skills", "abilities", "\u6280\u80FD", "\u80CC\u5305", "mainHand", "offHand", "shield", "gear"].includes(key6)));
       const entryValues = {
         unit: [stripEntries(raw.mvu), stripEntries(raw.char_info), stripEntries(raw.battle_init)],
         ...hydrated?.entrySources?.[unit.id] ?? {}
@@ -24174,8 +24638,8 @@ ${variables2.warnings()}` : "");
           if (groups.has(zone)) join(root2, zone);
         }
       } else if (value && typeof value === "object") {
-        for (const [key5, child] of Object.entries(value)) {
-          visit(key5, root2);
+        for (const [key6, child] of Object.entries(value)) {
+          visit(key6, root2);
           visit(child, root2);
         }
       }
@@ -24183,9 +24647,9 @@ ${variables2.warnings()}` : "");
     for (const op of patch) visit(op.value, entryRoot(op.path));
     return [...new Set(groups.values())].map(({ roots, guards, warnings }) => {
       const refs = /* @__PURE__ */ new Map();
-      const addRef = (id3, key5) => {
-        const hash2 = records2[id3]?.entryHashes?.[key5];
-        if (hash2) refs.set(JSON.stringify([id3, key5]), [id3, key5, hash2]);
+      const addRef = (id3, key6) => {
+        const hash2 = records2[id3]?.entryHashes?.[key6];
+        if (hash2) refs.set(JSON.stringify([id3, key6]), [id3, key6, hash2]);
       };
       for (const root2 of roots) {
         if (root2.startsWith("/units/")) addRef(root2.split("/")[2], "unit");
@@ -24206,7 +24670,7 @@ ${variables2.warnings()}` : "");
     const kept = [];
     const diagnosticKeys = new Set(warnings.map((w) => JSON.stringify([w.unitId, warningKey(w)])));
     for (const batch of batches) {
-      const sameDiagnostics = batch.receipts?.length && batch.receipts.every(({ unitId, key: key5 }) => diagnosticKeys.has(JSON.stringify([unitId, key5])));
+      const sameDiagnostics = batch.receipts?.length && batch.receipts.every(({ unitId, key: key6 }) => diagnosticKeys.has(JSON.stringify([unitId, key6])));
       if (batch.entries) {
         if (!batch.entries.every(([id3, entry2, hash2]) => records2[id3]?.entryHashes?.[entry2] === hash2)) continue;
         if (batch.receipts?.length && !sameDiagnostics) continue;
@@ -24231,9 +24695,9 @@ ${variables2.warnings()}` : "");
   function instanceGroups(instances) {
     const groups = /* @__PURE__ */ new Map();
     for (const [id3, unit] of Object.entries(instances)) {
-      const key5 = unit.archetypeId ?? id3;
-      if (!groups.has(key5)) groups.set(key5, []);
-      groups.get(key5).push(id3);
+      const key6 = unit.archetypeId ?? id3;
+      if (!groups.has(key6)) groups.set(key6, []);
+      groups.get(key6).push(id3);
     }
     return [...groups.values()];
   }
@@ -24265,11 +24729,11 @@ ${variables2.warnings()}` : "");
   function replaceReferences(value, ids) {
     if (typeof value === "string") return ids.get(value) ?? value.replace(/(['"])([^'"\n]+)\1/g, (match, quote, id3) => ids.has(id3) ? `${quote}${ids.get(id3)}${quote}` : match);
     if (Array.isArray(value)) return value.map((entry2) => replaceReferences(entry2, ids));
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key5, entry2]) => [ids.get(key5) ?? key5, replaceReferences(entry2, ids)]));
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key6, entry2]) => [ids.get(key6) ?? key6, replaceReferences(entry2, ids)]));
     return value;
   }
   function duplicateOperations(operation2, mappings) {
-    const root2 = [...mappings.keys()].filter((key5) => operation2.path === key5 || operation2.path.startsWith(`${key5}/`)).sort((a, b) => b.length - a.length)[0];
+    const root2 = [...mappings.keys()].filter((key6) => operation2.path === key6 || operation2.path.startsWith(`${key6}/`)).sort((a, b) => b.length - a.length)[0];
     if (!root2) return [];
     return (mappings.get(root2) ?? []).map(({ path: path2, ids }) => ({
       op: operation2.op,
@@ -24334,24 +24798,24 @@ ${variables2.warnings()}` : "");
       return result;
     }
     if (value.op === "damage") result.push(value);
-    for (const [key5, child] of Object.entries(value)) if (key5 !== "damage") collectDamageOps(child, result);
+    for (const [key6, child] of Object.entries(value)) if (key6 !== "damage") collectDamageOps(child, result);
     return result;
   }
   function skillDisplay(template = {}, skillInfo = {}, customElements = {}) {
-    const components = [];
+    const components2 = [];
     const add = (type, amount, formatted = false) => {
       if (!type) return;
       const suffix = amount == null ? null : formatted ? amount : displayNumber(amount);
       const text8 = `${cardElementLabel(type, customElements)}${suffix ? ` ${suffix}` : ""}`;
-      if (!components.includes(text8)) components.push(text8);
+      if (!components2.includes(text8)) components2.push(text8);
     };
     if (template.damage) add(template.damage.type ?? template.damageType, diceLabel(template.damage), true);
     else if (template.damageType) add(template.damageType);
     for (const rule2 of template.rules ?? []) {
       if (rule2.enabled !== false && rule2.hook === "active") for (const op of collectDamageOps(rule2.program)) add(op.damageType, op.amount);
     }
-    if (!components.length && skillInfo.damageType) add(skillInfo.damageType);
-    const costs = [["sp", "SP"], ["mp", "MP"], ["hp", "HP"]].map(([key5, label]) => [label, template.resourceCost?.[key5] ?? template[key5]]).filter(([, value]) => value !== void 0 && value !== null && value !== 0 && value !== "0").map(([label, value]) => `${displayNumber(value) ?? value} ${label}`);
+    if (!components2.length && skillInfo.damageType) add(skillInfo.damageType);
+    const costs = [["sp", "SP"], ["mp", "MP"], ["hp", "HP"]].map(([key6, label]) => [label, template.resourceCost?.[key6] ?? template[key6]]).filter(([, value]) => value !== void 0 && value !== null && value !== 0 && value !== "0").map(([label, value]) => `${displayNumber(value) ?? value} ${label}`);
     if (template.resourceCost?.spMaxPercent) costs.push(`${Math.round(template.resourceCost.spMaxPercent * 100)}% \u6700\u5927SP`);
     if (template.resourceCost?.mpMaxPercent) costs.push(`${Math.round(template.resourceCost.mpMaxPercent * 100)}% \u6700\u5927MP`);
     const area3 = [];
@@ -24360,7 +24824,7 @@ ${variables2.warnings()}` : "");
     if (template.innerRadius != null) area3.push(`\u5185\u5F84 ${template.innerRadius}`);
     if (template.width != null) area3.push(`\u5BBD\u5EA6 ${template.width}`);
     if (template.angle != null) area3.push(`\u89D2\u5EA6 ${template.angle}`);
-    return { damage: components.join("\u3001"), costs, range: template.range ?? "\u2014", area: area3.join("\uFF0C") || "\u5355\u4F53" };
+    return { damage: components2.join("\u3001"), costs, range: template.range ?? "\u2014", area: area3.join("\uFF0C") || "\u5355\u4F53" };
   }
   var verbs = { let: "\u8BB0\u5F55\u6570\u503C", if: "\u6761\u4EF6\u5206\u652F", for_each: "\u9010\u4E2A\u7ED3\u7B97", check: "\u68C0\u5B9A", ask: "\u7B49\u5F85\u9009\u62E9", mutate_event: "\u8C03\u6574\u7ED3\u7B97", damage: "\u4F24\u5BB3", heal: "\u6CBB\u7597", resource: "\u8C03\u6574\u8D44\u6E90", apply_status: "\u65BD\u52A0\u72B6\u6001", remove_status: "\u79FB\u9664\u72B6\u6001", move: "\u4F4D\u79FB", spawn: "\u751F\u6210", despawn: "\u79FB\u9664", revive: "\u590D\u6D3B", perform: "\u6267\u884C\u884C\u52A8", link_pool: "\u8C03\u6574\u5171\u4EAB\u8D44\u6E90" };
   function ruleSummary(rule2, state) {
@@ -24468,12 +24932,25 @@ ${variables2.warnings()}` : "");
     if (warnings) nameRow.append(make("span", { class: "fated-char-warn", title: `${warnings} \u6761\u8BCD\u6761\u5F85\u7F16\u8BD1` }, `\u23F3 ${warnings}`));
     if (attention) nameRow.append(make("span", { class: "fated-char-tag", title: `${attention} \u6761\u8BCD\u6761\u9700\u786E\u8BA4` }, `\u24D8 ${attention}`));
     const tags = line("div", "fated-char-tags");
+    const creatureRaw = [unit.creatureType].flat().filter((v) => typeof v === "string").map((v) => v.trim()).filter(Boolean);
+    const creatureSeen = /* @__PURE__ */ new Set();
+    const creatureUnique = creatureRaw.filter((v) => {
+      const k = v.toLowerCase();
+      if (creatureSeen.has(k)) return false;
+      creatureSeen.add(k);
+      return true;
+    });
+    const [creaturePrimary, ...creatureRest] = creatureUnique;
     for (const text8 of [TEAMS[unit.team], unit.tier ? `\u7B2C ${unit.tier} \u5C42\u7EA7` : null, `\u4F53\u578B ${bodySizeLabel(unit)}`, unit.source ?? "AI \u7F16\u8F91"]) if (text8) tags.append(line("span", "fated-char-tag", text8));
+    if (creaturePrimary) {
+      const creatureTag = make("span", { class: "fated-char-tag", "data-creature-type": creaturePrimary, ...creatureRest.length ? { title: `\u79CD\u65CF\uFF1A${creatureUnique.join(" \xB7 ")}`, "data-creature-subtypes": creatureRest.join(" / ") } : {} }, creaturePrimary);
+      tags.append(creatureTag);
+    }
     title.append(nameRow, tags);
     const mini = line("div", "fated-char-mini");
-    for (const [key5, label, maxKey] of RESOURCES) {
-      const bar = make("span", { class: `fated-char-mini-bar is-${key5}`, title: `${label} ${unit[key5] ?? "\u2014"} / ${unit[maxKey] ?? "\u2014"}` });
-      bar.style.setProperty("--ratio", ratio2(unit[key5], unit[maxKey]));
+    for (const [key6, label, maxKey] of RESOURCES) {
+      const bar = make("span", { class: `fated-char-mini-bar is-${key6}`, title: `${label} ${unit[key6] ?? "\u2014"} / ${unit[maxKey] ?? "\u2014"}` });
+      bar.style.setProperty("--ratio", ratio2(unit[key6], unit[maxKey]));
       mini.append(bar);
     }
     const toggle = make("button", { type: "button", class: "fated-char-toggle", "aria-expanded": String(!collapsed), "aria-label": `${collapsed ? "\u5C55\u5F00" : "\u6298\u53E0"} ${name}`, title: collapsed ? "\u5C55\u5F00" : "\u6298\u53E0" }, "");
@@ -24495,9 +24972,9 @@ ${variables2.warnings()}` : "");
       if (e.target === header || e.target === avatar || title.contains(e.target) || mini.contains(e.target)) setCollapsed(!body.hidden);
     });
     const resources = line("div", "fated-char-resources");
-    for (const [key5, label, maxKey] of RESOURCES) {
-      const max = unit[maxKey], v = unit[key5];
-      const bar = line("div", `fated-char-bar is-${key5}`);
+    for (const [key6, label, maxKey] of RESOURCES) {
+      const max = unit[maxKey], v = unit[key6];
+      const bar = line("div", `fated-char-bar is-${key6}`);
       bar.style.setProperty("--ratio", ratio2(v, max));
       bar.style.setProperty("--fill", `${Math.round(ratio2(v, max) * 100)}%`);
       bar.append(make("i"), line("b", "", label), line("span", "", `${v ?? "\u2014"} / ${max ?? "\u2014"}`));
@@ -24505,9 +24982,9 @@ ${variables2.warnings()}` : "");
     }
     body.append(resources);
     const stats = line("dl", "fated-char-stats");
-    for (const [key5, label] of Object.entries(attributes2)) {
+    for (const [key6, label] of Object.entries(attributes2)) {
       const pair = make("div");
-      pair.append(make("dt", {}, label), make("dd", {}, unit.stats?.[key5] ?? "\u2014"));
+      pair.append(make("dt", {}, label), make("dd", {}, unit.stats?.[key6] ?? "\u2014"));
       stats.append(pair);
     }
     body.append(stats);
@@ -24718,6 +25195,25 @@ ${variables2.warnings()}` : "");
   [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) { min-height:36px; }
 }
 [data-page="ai"] .fated-ai-msg-feedback { margin-top:4px; font-size:.8em; }
+[data-page="ai"] .fated-ai-patch-report {
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-top:6px; font-size:.8em;
+}
+[data-page="ai"] .fated-ai-patch-report[hidden] { display:none; }
+@media (max-width:520px) {
+  [data-page="ai"] .fated-ai-patch-report { grid-template-columns:1fr; }
+}
+[data-page="ai"] .fated-ai-patch-col {
+  padding:7px 9px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(0 0 0 / .22);
+}
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="applied"] { border-color:rgba(82, 184, 117, .45); }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="undone"] { border-color:var(--line-mid); opacity:.88; }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="rejected"] { border-color:var(--red-line); }
+[data-page="ai"] .fated-ai-patch-head { display:block; margin-bottom:4px; font-weight:700; color:var(--gold); }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="applied"] .fated-ai-patch-head { color:var(--ci-success, #7fd49a); }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="rejected"] .fated-ai-patch-head { color:var(--red-text); }
+[data-page="ai"] .fated-ai-patch-list { margin:0; padding-inline-start:16px; display:grid; gap:3px; }
+[data-page="ai"] .fated-ai-patch-item { color:var(--text-soft); overflow-wrap:anywhere; line-height:1.45; }
+[data-page="ai"] .fated-ai-patch-path { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--accent-label); }
 [data-page="ai"] .fated-ai-body :is(h1,h2,h3,h4,h5,h6) { margin:6px 0 3px; color:var(--gold); font-size:1em; }
 [data-page="ai"] .fated-ai-body :is(h1,h2) { font-size:1.1em; }
 [data-page="ai"] .fated-ai-body :is(ul,ol) { margin:4px 0; padding-inline-start:1.6em; }
@@ -24769,6 +25265,72 @@ ${variables2.warnings()}` : "");
     function scrollToEnd() {
       if (pinned && log.clientHeight) log.scrollTop = log.scrollHeight;
     }
+    function buildRepairPrompt(rejected) {
+      const items = (rejected ?? []).map(({ key: key6, indexes, ops, path: path2, reason }) => ({
+        ...key6 ? { key: key6 } : {},
+        ...Array.isArray(indexes) ? { indexes } : {},
+        path: path2 || key6 || "",
+        reason: reason || "\u6821\u9A8C\u672A\u901A\u8FC7",
+        ops: Array.isArray(ops) ? ops : []
+      }));
+      const json3 = JSON.stringify(items, null, 2);
+      return `\u8BF7\u4EC5\u9488\u5BF9\u4EE5\u4E0B\u672A\u901A\u8FC7\u6821\u9A8C\u7684\u8865\u4E01\u9879\uFF08\u5171 ${items.length} \u9879\uFF09\u4FEE\u6B63\u5E76\u8F93\u51FA\u65B0\u7684 JSON \u8865\u4E01\uFF0C\u4E0D\u8981\u91CD\u590D\u5DF2\u5E94\u7528\u7684\u4FEE\u6539\uFF1A
+\`\`\`json
+${json3}
+\`\`\``;
+    }
+    function renderPatchReport(reportBox, patchReport, make2) {
+      reportBox.replaceChildren();
+      if (!patchReport || typeof patchReport !== "object") {
+        reportBox.hidden = true;
+        delete reportBox.dataset.reportState;
+        return;
+      }
+      const acceptedLive = Array.isArray(patchReport.acceptedLive) ? patchReport.acceptedLive : [];
+      const acceptedOpening = Array.isArray(patchReport.acceptedOpening) ? patchReport.acceptedOpening : [];
+      const liveOnly = Array.isArray(patchReport.liveOnly) ? patchReport.liveOnly : [];
+      const rejected = Array.isArray(patchReport.rejected) ? patchReport.rejected : [];
+      const undone = Boolean(patchReport.undone);
+      const n = acceptedLive.length, p = acceptedOpening.length, m = liveOnly.length, k = rejected.length;
+      if (!n && !k) {
+        reportBox.hidden = true;
+        delete reportBox.dataset.reportState;
+        return;
+      }
+      reportBox.hidden = false;
+      reportBox.dataset.reportState = undone ? "undone" : n && k ? "partial" : n ? "accepted" : "rejected";
+      const openingSet = new Set(acceptedOpening);
+      const liveOnlyMap = new Map(liveOnly.map((entry2) => [entry2.key, entry2.reason]));
+      if (n > 0) {
+        const col = make2("div", { class: "fated-ai-patch-col", "data-patch-col": undone ? "undone" : "applied" });
+        const headText = undone ? `\u5DF2\u64A4\u56DE ${n} \u9879\uFF08\u539F\u542B\u91CD\u5F00\u4FDD\u7559 ${p} / \u4EC5\u672C\u5C40 ${m}\uFF09` : `\u5F53\u524D\u5DF2\u5E94\u7528 ${n} \u9879\uFF08\u91CD\u5F00\u4FDD\u7559 ${p} / \u4EC5\u672C\u5C40 ${m}\uFF09`;
+        col.append(make2("strong", { class: "fated-ai-patch-head" }, headText));
+        const list4 = make2("ul", { class: "fated-ai-patch-list" });
+        for (const item of acceptedLive) {
+          const li = make2("li", { class: "fated-ai-patch-item" });
+          const pathLabel = (Array.isArray(item.paths) && item.paths.length ? [...new Set(item.paths)].join("\u3001") : item.key) || "/";
+          li.append(make2("span", { class: "fated-ai-patch-path" }, pathLabel));
+          const tagText = undone ? " \xB7 \u5DF2\u64A4\u56DE" : liveOnlyMap.has(item.key) ? ` \xB7 \u4EC5\u672C\u5C40\uFF08${liveOnlyMap.get(item.key)}\uFF09` : openingSet.has(item.key) ? " \xB7 \u91CD\u5F00\u4FDD\u7559" : "";
+          if (tagText) li.append(tagText);
+          list4.append(li);
+        }
+        col.append(list4);
+        reportBox.append(col);
+      }
+      if (k > 0) {
+        const col = make2("div", { class: "fated-ai-patch-col", "data-patch-col": "rejected" });
+        col.append(make2("strong", { class: "fated-ai-patch-head" }, `\u672A\u901A\u8FC7 ${k} \u9879`));
+        const list4 = make2("ul", { class: "fated-ai-patch-list" });
+        for (const item of rejected) {
+          const li = make2("li", { class: "fated-ai-patch-item" });
+          const pathLabel = item.path || item.key || "(\u6839\u8DEF\u5F84)";
+          li.append(make2("span", { class: "fated-ai-patch-path" }, pathLabel), `\uFF1A${item.reason || "\u6821\u9A8C\u672A\u901A\u8FC7"}`);
+          list4.append(li);
+        }
+        col.append(list4);
+        reportBox.append(col);
+      }
+    }
     function updateMessage(message) {
       let row2 = rows2.get(message);
       if (!row2) {
@@ -24785,10 +25347,12 @@ ${variables2.warnings()}` : "");
         heading.append(make("strong", {}, roleLabels[message.role] ?? message.role), badge, time);
         const body = make("div", { class: "fated-ai-body" });
         const actions = make("div", { class: "fated-ai-msg-actions" });
+        const reportBox = make("div", { class: "fated-ai-patch-report", role: "status", hidden: "" });
         const feedback = make("div", { class: "fated-ai-msg-feedback" });
         const rerollButton = make("button", { type: "button", class: "fated-ai-icon-btn", "data-ai-reroll": "", title: "\u91CD\u65B0\u751F\u6210\u6B64\u56DE\u590D", "aria-label": "\u91CD\u65B0\u751F\u6210\u6B64\u56DE\u590D" }, "\u21BB");
         const applyButton = make("button", { type: "button", "data-ai-apply": "" }, "\u5E94\u7528");
         const undoButton = make("button", { type: "button", "data-ai-undo": "" }, "\u64A4\u9500\u5E94\u7528");
+        const repairButton = make("button", { type: "button", "data-ai-repair": "", hidden: "" }, "\u8865\u4FEE\u672A\u901A\u8FC7\u9879");
         const copyButton = make("button", { type: "button", "data-ai-copy": "" }, "\u590D\u5236");
         const editButton = make("button", { type: "button", "data-ai-edit": "" }, "\u7F16\u8F91");
         const previous = make("button", { type: "button", "aria-label": "\u4E0A\u4E00\u4E2A\u56DE\u590D\u7248\u672C" }, "\u2039");
@@ -24799,16 +25363,44 @@ ${variables2.warnings()}` : "");
         const saveEdit = make("button", { type: "submit" }, "\u4FDD\u5B58\u5E76\u91CD\u65B0\u751F\u6210");
         const cancelEdit = button("\u53D6\u6D88");
         editor.append(text8, saveEdit, cancelEdit);
-        actions.append(editButton, rerollButton, applyButton, undoButton, copyButton, previous, counter2, next);
+        actions.append(editButton, rerollButton, applyButton, undoButton, repairButton, copyButton, previous, counter2, next);
         feedback.setAttribute("role", "status");
-        bubble.append(heading, body, editor, actions, feedback);
+        bubble.append(heading, body, editor, actions, reportBox, feedback);
         const report = (value, tone) => {
           feedback.textContent = value;
           feedback.dataset.tone = tone;
         };
-        on(rerollButton, "click", () => reroll?.(message));
-        on(applyButton, "click", () => applyJson?.(message, extractJson(message.content).at(-1)));
-        on(undoButton, "click", () => undoJson?.(message));
+        on(rerollButton, "click", () => {
+          if (message.role === "assistant") reroll?.(message);
+        });
+        on(applyButton, "click", () => {
+          if (message.role === "assistant") applyJson?.(message, extractJson(message.content).at(-1));
+        });
+        on(undoButton, "click", () => {
+          if (message.role === "assistant") undoJson?.(message);
+        });
+        on(repairButton, "click", () => {
+          if (message.role !== "assistant") return;
+          const rejected = message.patchReport?.rejected;
+          if (!Array.isArray(rejected) || !rejected.length) return;
+          const snippet = buildRepairPrompt(rejected);
+          const activeSessionId = sessions.active().id;
+          shownId = activeSessionId;
+          const existing = input.value.trim();
+          if (!existing) {
+            input.value = snippet;
+          } else if (!existing.includes(snippet)) {
+            input.value = `${input.value.replace(/\s+$/, "")}
+
+${snippet}`;
+          }
+          drafts.set(activeSessionId, input.value);
+          input.focus();
+          if (typeof input.setSelectionRange === "function") {
+            input.setSelectionRange(input.value.length, input.value.length);
+          }
+          refresh();
+        });
         on(copyButton, "click", async () => {
           try {
             await copyText(message.content);
@@ -24845,7 +25437,7 @@ ${variables2.warnings()}` : "");
           }
         });
         log.append(bubble);
-        row2 = { bubble, badge, body, actions, feedback, editor, saveEdit, editButton, rerollButton, applyButton, undoButton, copyButton, previous, counter: counter2, next };
+        row2 = { bubble, badge, body, actions, reportBox, feedback, editor, saveEdit, editButton, rerollButton, applyButton, undoButton, repairButton, copyButton, previous, counter: counter2, next };
         rows2.set(message, row2);
       }
       row2.bubble.dataset.status = message.status ?? "";
@@ -24859,12 +25451,20 @@ ${variables2.warnings()}` : "");
         else row2.body.textContent = content;
       }
       const versionCount = message.versions?.length ?? 1;
+      const pr = assistant && message.patchReport && typeof message.patchReport === "object" ? message.patchReport : null;
+      const appliedCount = Array.isArray(pr?.acceptedLive) ? pr.acceptedLive.length : 0;
+      const rejectedCount = Array.isArray(pr?.rejected) ? pr.rejected.length : 0;
+      const partialGuard = Boolean(pr && appliedCount > 0 && !pr.undone);
       row2.rerollButton.hidden = !assistant;
-      row2.applyButton.hidden = !assistant || !!message.undoReceipt || message.status !== "ok" || !extractJson(message.content).length;
+      row2.applyButton.hidden = !assistant || !!message.undoReceipt || partialGuard || message.status !== "ok" || !extractJson(message.content).length;
       row2.undoButton.hidden = !assistant || !message.undoReceipt;
+      row2.undoButton.textContent = pr && appliedCount > 0 ? `\u64A4\u56DE\u5DF2\u5E94\u7528\uFF08${appliedCount} \u9879\uFF09` : "\u64A4\u9500\u5E94\u7528";
+      row2.repairButton.hidden = !assistant || !pr || rejectedCount === 0;
+      if (pr && rejectedCount > 0) row2.repairButton.textContent = `\u8865\u4FEE\u672A\u901A\u8FC7\u9879\uFF08${rejectedCount} \u9879\uFF09`;
       row2.copyButton.hidden = !assistant || !message.content.trim();
       row2.previous.hidden = row2.next.hidden = row2.counter.hidden = versionCount < 2;
       row2.counter.textContent = `${(message.versionIndex ?? 0) + 1} / ${versionCount}`;
+      renderPatchReport(row2.reportBox, pr, make);
       row2.feedback.dataset.tone = message.applyError ? "error" : "ok";
       row2.feedback.textContent = message.applyError ?? message.applyNotice ?? "";
     }
@@ -24899,6 +25499,7 @@ ${variables2.warnings()}` : "");
         row2.editButton.hidden = message !== lastUser || editing;
         row2.actions.hidden = message.role === "user" ? row2.editButton.hidden : message.role !== "assistant" || !message.status;
         row2.editButton.disabled = row2.saveEdit.disabled = row2.applyButton.disabled = row2.undoButton.disabled = busy;
+        row2.repairButton.disabled = busy || editing;
         row2.rerollButton.disabled = busy || editing;
         row2.previous.disabled = busy || !message.versions?.[message.versionIndex - 1];
         row2.next.disabled = busy || !message.versions?.[message.versionIndex + 1];
@@ -24997,25 +25598,25 @@ ${variables2.warnings()}` : "");
   }
 
   // src/tavern/ai-patch-undo.js
-  var own20 = (object4, key5) => object4 != null && Object.hasOwn(object4, key5);
+  var own20 = (object4, key6) => object4 != null && Object.hasOwn(object4, key6);
   var record2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  var pointer2 = (key5) => key5.replaceAll("~", "~0").replaceAll("/", "~1");
+  var pointer2 = (key6) => key6.replaceAll("~", "~0").replaceAll("/", "~1");
   function equal(a, b) {
     if (a === b) return true;
     if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((value, i) => equal(value, b[i]));
     if (!record2(a) || !record2(b)) return false;
     const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length && keys.every((key5) => own20(b, key5) && equal(a[key5], b[key5]));
+    return keys.length === Object.keys(b).length && keys.every((key6) => own20(b, key6) && equal(a[key6], b[key6]));
   }
   function chatUndoChanges(before, after) {
     const changes = [];
     function visit(a, b, path2) {
-      for (const key5 of /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)])) {
-        const next = `${path2}/${pointer2(key5)}`;
-        const had = own20(a, key5), has3 = own20(b, key5);
-        if (had && has3 && record2(a[key5]) && record2(b[key5])) visit(a[key5], b[key5], next);
-        else if (had !== has3 || !equal(a[key5], b[key5])) {
-          changes.push({ path: next, has: has3, ...has3 ? { expected: b[key5] } : {}, inverse: had ? { op: has3 ? "replace" : "add", path: next, value: a[key5] } : { op: "remove", path: next } });
+      for (const key6 of /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const next = `${path2}/${pointer2(key6)}`;
+        const had = own20(a, key6), has3 = own20(b, key6);
+        if (had && has3 && record2(a[key6]) && record2(b[key6])) visit(a[key6], b[key6], next);
+        else if (had !== has3 || !equal(a[key6], b[key6])) {
+          changes.push({ path: next, has: has3, ...has3 ? { expected: b[key6] } : {}, inverse: had ? { op: has3 ? "replace" : "add", path: next, value: a[key6] } : { op: "remove", path: next } });
         }
       }
     }
@@ -25024,11 +25625,11 @@ ${variables2.warnings()}` : "");
   }
   function chatInversePatch(state, changes) {
     return changes.map(({ path: path2, has: has3, expected, inverse }) => {
-      const keys = path2.slice(1).split("/").map((key6) => key6.replaceAll("~1", "/").replaceAll("~0", "~"));
-      const key5 = keys.pop();
+      const keys = path2.slice(1).split("/").map((key7) => key7.replaceAll("~1", "/").replaceAll("~0", "~"));
+      const key6 = keys.pop();
       let parent = state;
       for (const part of keys) parent = own20(parent, part) ? parent[part] : void 0;
-      if (!record2(parent) || own20(parent, key5) !== has3 || has3 && !equal(parent[key5], expected)) {
+      if (!record2(parent) || own20(parent, key6) !== has3 || has3 && !equal(parent[key6], expected)) {
         throw new Error(`\u5B57\u6BB5\u5DF2\u88AB\u540E\u7EED\u64CD\u4F5C\u4FEE\u6539\uFF1A${path2}`);
       }
       return inverse;
@@ -25037,7 +25638,7 @@ ${variables2.warnings()}` : "");
 
   // src/tavern/overlay-ai.js
   var isObject2 = (v) => v && typeof v === "object" && !Array.isArray(v);
-  var safeProperty = (key5) => !["__proto__", "prototype", "constructor"].includes(key5);
+  var safeProperty = (key6) => !["__proto__", "prototype", "constructor"].includes(key6);
   var clone3 = (value) => {
     try {
       return structuredClone(value);
@@ -25094,10 +25695,10 @@ ${variables2.warnings()}` : "");
   function deepMerge(base, extra) {
     const result = isObject2(base) ? clone3(base) : {};
     if (!isObject2(extra)) return result;
-    for (const [key5, value] of Object.entries(extra)) {
-      if (!safeProperty(key5)) continue;
-      if (isObject2(value) && isObject2(result[key5])) result[key5] = deepMerge(result[key5], value);
-      else result[key5] = clone3(value);
+    for (const [key6, value] of Object.entries(extra)) {
+      if (!safeProperty(key6)) continue;
+      if (isObject2(value) && isObject2(result[key6])) result[key6] = deepMerge(result[key6], value);
+      else result[key6] = clone3(value);
     }
     return result;
   }
@@ -25210,7 +25811,7 @@ ${variables2.warnings()}` : "");
       if (!line.trim() || /^\s*#/.test(line)) continue;
       const match = line.match(/^(\s*)([-\w\u4e00-\u9fff]+)\s*:\s*(.*)$/);
       if (!match) continue;
-      const indent = match[1].length, key5 = match[2], raw = match[3].trim();
+      const indent = match[1].length, key6 = match[2], raw = match[3].trim();
       while (stack.length > 1 && indent <= stack.at(-1).indent) stack.pop();
       let valueOut = raw;
       if (!raw) {
@@ -25219,7 +25820,7 @@ ${variables2.warnings()}` : "");
       } else if (/^(true|false)$/i.test(raw)) valueOut = raw.toLowerCase() === "true";
       else if (/^-?\d+(?:\.\d+)?$/.test(raw)) valueOut = Number(raw);
       else valueOut = parseJSON(raw, raw.replace(/^['"]|['"]$/g, ""));
-      stack.at(-1).object[key5] = valueOut;
+      stack.at(-1).object[key6] = valueOut;
       if (isObject2(valueOut)) stack.push({ indent, object: valueOut });
     }
     return output2;
@@ -25282,8 +25883,8 @@ ${variables2.warnings()}` : "");
   function jsonPriority(value) {
     if (Array.isArray(value)) return value.every((item) => item && typeof item.op === "string" && typeof item.path === "string") ? 4 : 1;
     if (!isObject2(value)) return -1;
-    if (["patch", "patches", "jsonPatch", "battle_patch", "unit_patch"].some((key5) => key5 in value) || value.op && value.path) return 4;
-    if (["units", "skills", "equipment", "items", "statusTemplates", "covers", "interactives", "zones"].some((key5) => key5 in value)) return 3;
+    if (["patch", "patches", "jsonPatch", "battle_patch", "unit_patch"].some((key6) => key6 in value) || value.op && value.path) return 4;
+    if (["units", "skills", "equipment", "items", "statusTemplates", "covers", "interactives", "zones"].some((key6) => key6 in value)) return 3;
     return 1;
   }
   function parseAIResponse(value) {
@@ -25302,10 +25903,10 @@ ${variables2.warnings()}` : "");
         const intact = blocks.length && blocks.every(({ parsed: block, index, end }) => {
           const gap = batchText.slice(cursor, index);
           cursor = end;
-          return !/[{}\[\]`]/.test(gap) && isObject2(block) && Object.entries(block).every(([key5, val]) => keys.includes(key5) && Array.isArray(val));
+          return !/[{}\[\]`]/.test(gap) && isObject2(block) && Object.entries(block).every(([key6, val]) => keys.includes(key6) && Array.isArray(val));
         }) && !/[{}\[\]`]/.test(batchText.slice(cursor));
         if (!intact) return { data: null, patch: null, text: source, parseError: `\u6700\u7EC8 JSON \u65E0\u6548\uFF1A${error2.message}` };
-        parsed = Object.fromEntries(keys.filter((key5) => blocks.some((b) => Object.hasOwn(b.parsed, key5))).map((key5) => [key5, blocks.flatMap((b) => b.parsed[key5] ?? [])]));
+        parsed = Object.fromEntries(keys.filter((key6) => blocks.some((b) => Object.hasOwn(b.parsed, key6))).map((key6) => [key6, blocks.flatMap((b) => b.parsed[key6] ?? [])]));
       }
     } else parsed = preferredJson(source) ?? null;
     const patch = parsed?.battle_patch || parsed?.unit_patch || parsed?.patch || (parsed && (parsed.op || parsed.path || parsed.value) ? parsed : null);
@@ -25316,9 +25917,447 @@ ${variables2.warnings()}` : "");
     return config.apiMode === "custom" || config.apiMode === "direct" ? requestViaCustomApi(config, messages, options) : requestViaTavern(host, config, messages, options);
   }
 
+  // src/tavern/live-battle-patch.js
+  var own21 = (obj, key6) => obj != null && Object.hasOwn(obj, key6);
+  function equal2(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key6) => own21(b, key6) && equal2(a[key6], b[key6]));
+  }
+  var esc = (key6) => key6.replaceAll("~", "~0").replaceAll("/", "~1");
+  var decode = (path2) => path2.slice(1).split("/").map((key6) => key6.replaceAll("~1", "/").replaceAll("~0", "~"));
+  var fields3 = { hp: ["hp", "maxHp", "initialMaxHp"], mp: ["mp", "maxMp", "initialMaxMp"], sp: ["sp", "maxSp", "initialMaxSp"] };
+  var scalarKeys = ["current", "max", "initialMax"];
+  function reject(path2, reason) {
+    throw Object.assign(new Error(`${path2}\uFF1A${reason}`), { path: path2, reason });
+  }
+  function fixedShares(pool, total2, specified, path2) {
+    const shares = pool.contributors.map((row2) => specified.get(row2.ownerId)?.value);
+    const open = pool.contributors.map((row2, index) => ({ row: row2, index })).filter(({ index }) => shares[index] === void 0);
+    const rest = total2 - shares.reduce((sum, value) => sum + (value ?? 0), 0);
+    if (rest < 0 || !open.length && rest !== 0) reject(path2, "\u8D44\u6E90\u6C60\u521D\u59CB\u4EFD\u989D\u4E0E\u603B\u989D\u51B2\u7A81");
+    const weight = open.reduce((sum, { row: row2 }) => sum + (row2.initialMaxBase ?? row2.maxBase), 0);
+    let left = rest;
+    for (const entry2 of open) {
+      const value = weight ? rest * (entry2.row.initialMaxBase ?? entry2.row.maxBase) / weight : rest / open.length;
+      shares[entry2.index] = Math.floor(value);
+      entry2.fraction = value - shares[entry2.index];
+      left -= shares[entry2.index];
+    }
+    open.sort((a, b) => b.fraction - a.fraction || (a.row.ownerId < b.row.ownerId ? -1 : 1));
+    for (let i = 0; i < left; i++) shares[open[i].index]++;
+    return shares;
+  }
+  function allBindings(state) {
+    return [
+      ...Object.values(state.units).flatMap((unit) => [unit, ...Object.values(unit.statuses ?? {})]),
+      ...Object.values(state.items),
+      ...Object.values(state.zones ?? {})
+    ];
+  }
+  var fullStatus = (value) => ["id", "templateId", "ownerId", "name", "remainingTurns", "durationType", "stackMode", "maxStacks", "stacks"].every((key6) => own21(value, key6));
+  function reconcileLiveBattlePatch(before, draft, operations2) {
+    const next = structuredClone(draft);
+    const paths = operations2.map((op) => decode(op.path));
+    const written = (...keys) => paths.some((path2) => path2.length <= keys.length && path2.every((key6, index) => key6 === keys[index]));
+    const direct = (...keys) => paths.some((path2) => path2.length === keys.length && path2.every((key6, index) => key6 === keys[index]));
+    if (paths.some(([table4]) => !table4 || ["vm", "rng", "logs", "tape", "order", "turn"].includes(table4))) reject("/", "\u4E0D\u5141\u8BB8\u7F16\u8F91\u8FD0\u884C\u65F6\u8D26\u672C");
+    if (!equal2(before.vm, next.vm) || !equal2(before.logs, next.logs) || !equal2(before.tape, next.tape) || before.rng !== next.rng) reject("/vm", "\u8FD0\u884C\u65F6\u8BB0\u5F55\u4E0D\u53EF\u4FEE\u6539");
+    const intents = /* @__PURE__ */ new Map(), removedBindings = /* @__PURE__ */ new Set();
+    const intent = (id3) => {
+      if (!intents.has(id3)) intents.set(id3, { initialShares: /* @__PURE__ */ new Map() });
+      return intents.get(id3);
+    };
+    const numeric2 = (value, path2, kind, min = 0) => {
+      if (!Number.isFinite(value) || kind !== "custom" && (!Number.isInteger(value) || value > 1e9) || value < min) reject(path2, "\u8D44\u6E90\u503C\u8D85\u51FA\u5141\u8BB8\u8303\u56F4");
+    };
+    const specify = (id3, field2, value, path2) => {
+      const pool = next.pools[id3];
+      if (!pool) reject(path2, "\u8D44\u6E90\u6C60\u7ED1\u5B9A\u7F3A\u5931");
+      numeric2(value, path2, pool.kind, field2 === "max" && pool.kind === "hp" ? 1 : 0);
+      const chosen = intent(id3);
+      if (chosen[field2] && chosen[field2].value !== value) reject(path2, `\u4E0E ${chosen[field2].path} \u7684\u5171\u4EAB\u8D44\u6E90\u5199\u5165\u51B2\u7A81`);
+      chosen[field2] = { value, path: path2 };
+    };
+    next.pools ??= {};
+    for (const [id3, pool] of Object.entries(next.pools)) {
+      const old = before.pools?.[id3];
+      const path2 = `/pools/${esc(id3)}`;
+      if (!old || !pool || typeof pool !== "object" || pool.id !== id3 || old.kind !== pool.kind || old.reloadable !== pool.reloadable || !equal2(old.contributors, pool.contributors) || Object.keys(pool).some((key6) => !own21(old, key6) && key6 !== "initialMax")) reject(path2, "\u4E0D\u5141\u8BB8\u91CD\u5EFA\u8D44\u6E90\u6C60\u62D3\u6251");
+      for (const field2 of scalarKeys) if (written("pools", id3, field2)) specify(id3, field2, pool[field2], `${path2}/${field2}`);
+      next.pools[id3] = structuredClone(old);
+    }
+    for (const id3 of Object.keys(before.pools ?? {})) if (!next.pools[id3]) reject(`/pools/${esc(id3)}`, "\u4E0D\u53EF\u76F4\u63A5\u79FB\u9664\u7ED1\u5B9A\u6C60");
+    for (const [id3, unit] of Object.entries(next.units)) {
+      const previous = before.units[id3];
+      const uPath = `/units/${esc(id3)}`;
+      if (unit.id !== id3 || previous && ["summoned", "templateId", "turnMode", "turnAnchorId", "sourceId"].some((key6) => previous[key6] !== unit[key6])) reject(uPath, "\u4E0D\u80FD\u53D8\u66F4\u5355\u4F4D\u8EAB\u4EFD");
+      if (!equal2(previous?.pools, unit.pools)) reject(`${uPath}/pools`, "\u4E0D\u5141\u8BB8\u6539\u8D44\u6E90\u6C60\u7ED1\u5B9A");
+      if (next.vm?.pendingAsk && (!previous || ["hp", "x", "y", "altitude", "team", "weapon", "mainHand", "offHand", "shield", "statuses", "skills"].some((key6) => !equal2(unit[key6], previous[key6])))) {
+        reject(uPath, "\u6302\u8D77\u5904\u7406\u671F\u95F4\u4E0D\u80FD\u6539\u53D8\u5355\u4F4D\u7684\u53C2\u4E0E\u72B6\u6001");
+      }
+      for (const [kind, [current, maximum, initial]] of Object.entries(fields3)) {
+        const pool = getPool(next, id3, kind);
+        if (!pool) continue;
+        if (written("units", id3, current)) specify(pool.id, "current", unit[current], `${uPath}/${current}`);
+        if (written("units", id3, maximum)) specify(pool.id, "max", unit[maximum], `${uPath}/${maximum}`);
+        if (direct("units", id3, initial) || own21(unit, initial) && written("units", id3, initial)) {
+          numeric2(unit[initial], `${uPath}/${initial}`, kind);
+          intent(pool.id).initialShares.set(id3, { value: unit[initial], path: `${uPath}/${initial}` });
+        }
+      }
+      if (written("units", id3, "weapon") || written("units", id3, "mainHand")) {
+        if (direct("units", id3, "weapon") && direct("units", id3, "mainHand") && unit.weapon !== unit.mainHand) reject(uPath, "\u4E3B\u624B\u4E0E weapon \u5199\u5165\u51B2\u7A81");
+        const selected2 = direct("units", id3, "weapon") && !direct("units", id3, "mainHand") ? unit.weapon : unit.mainHand === void 0 ? unit.weapon : unit.mainHand;
+        unit.mainHand = unit.weapon = selected2 ?? null;
+      }
+      if (previous && ["mainHand", "weapon", "offHand", "shield"].some((key6) => unit[key6] !== previous[key6]) && !written("units", id3, "stance")) {
+        const template = (item) => next.equipment[next.items[item]?.templateId];
+        unit.stance = stanceFor({ mainHand: template(unit.mainHand ?? unit.weapon), offHand: template(unit.offHand), shield: template(unit.shield) });
+      }
+      for (const [key6, status] of Object.entries(unit.statuses ?? {})) {
+        const old = previous?.statuses?.[key6];
+        if (equal2(old, status)) continue;
+        const path2 = `${uPath}/statuses/${esc(key6)}`;
+        if (!status || typeof status !== "object" || Array.isArray(status) || !equal2(old?.pools, status.pools)) reject(path2, "\u975E\u6CD5\u72B6\u6001\u6216\u8D44\u6E90\u6C60\u7ED1\u5B9A");
+        const templateId = status.templateId ?? old?.templateId ?? key6;
+        if (!getStatusTemplate(next, templateId)) reject(path2, "\u672A\u77E5\u72B6\u6001\u6A21\u677F");
+        if (fullStatus(status)) continue;
+        if (own21(status, "stacks") && (!Number.isInteger(status.stacks) || status.stacks < 1) || own21(status, "remainingTurns") && (!Number.isInteger(status.remainingTurns) || status.remainingTurns < 0 || status.remainingTurns > 100)) reject(path2, "\u975E\u6CD5\u72B6\u6001\u5C42\u6570\u6216\u6301\u7EED\u65F6\u95F4");
+        const probe = { ...unit, statuses: { ...unit.statuses } };
+        delete probe.statuses[key6];
+        try {
+          const defaults = resolveStatusApplication(next, probe, templateId, status, { strict: true })?.nextStatus;
+          if (!defaults) reject(path2, "\u72B6\u6001\u7B80\u5199\u65E0\u6CD5\u89E3\u6790");
+          const { turns, ...overrides2 } = status;
+          unit.statuses[key6] = { ...defaults, id: key6, ...overrides2, vars: defaults.vars };
+        } catch (error2) {
+          if (error2.path) throw error2;
+          reject(path2, error2.message);
+        }
+      }
+      for (const [key6, status] of Object.entries(previous?.statuses ?? {})) if (!own21(unit.statuses, key6)) {
+        for (const poolId of Object.values(status.pools ?? {})) removedBindings.add(poolId);
+      }
+      const priorDecl = previous ? unitPoolDefinitions(before, previous) : /* @__PURE__ */ new Map();
+      const finalDecl = unitPoolDefinitions(next, unit);
+      for (const [key6, def2] of finalDecl) {
+        const old = priorDecl.get(key6);
+        if (equal2(old?.declarations, def2.declarations)) continue;
+        const pool = getPool(next, id3, key6);
+        if (pool) specify(pool.id, "max", def2.max, `${uPath}/unitPools/${esc(key6)}`);
+        else createPool(next, { ownerId: id3, key: key6, max: def2.max, current: Math.min(def2.max, def2.current) });
+      }
+      for (const key6 of priorDecl.keys()) if (!finalDecl.has(key6) && own21(unit.pools, key6)) {
+        removedBindings.add(unit.pools[key6]);
+        delete unit.pools[key6];
+      }
+    }
+    for (const id3 of Object.keys(before.units)) if (!own21(next.units, id3)) reject(`/units/${esc(id3)}`, "\u4E0D\u80FD\u4ECE\u8FD0\u884C\u6218\u5C40\u79FB\u9664\u5355\u4F4D");
+    for (const table4 of ["items", "zones"]) {
+      for (const [id3, owner] of Object.entries(next[table4] ?? {})) {
+        if (!equal2(before[table4]?.[id3]?.pools, owner.pools)) reject(`/${table4}/${esc(id3)}/pools`, "\u4E0D\u5141\u8BB8\u6539\u8D44\u6E90\u6C60\u7ED1\u5B9A");
+      }
+      for (const [id3, previous] of Object.entries(before[table4] ?? {})) if (!own21(next[table4], id3)) {
+        for (const poolId of Object.values(previous.pools ?? {})) removedBindings.add(poolId);
+      }
+    }
+    const used = new Set(allBindings(next).flatMap((carrier4) => Object.values(carrier4.pools ?? {})));
+    for (const id3 of removedBindings) if (!used.has(id3)) {
+      if (intents.has(id3)) reject(`/pools/${esc(id3)}`, "\u4E0D\u80FD\u540C\u65F6\u6539\u5199\u548C\u89E3\u7ED1\u8D44\u6E90\u6C60");
+      delete next.pools[id3];
+    }
+    for (const [id3, change2] of intents) {
+      const old = next.pools[id3];
+      const max = change2.max?.value ?? old.max;
+      const cur = change2.current?.value ?? Math.min(old.current, max);
+      if (cur > max) reject(change2.current.path, "current \u5927\u4E8E\u6700\u7EC8 max");
+      if (change2.max) updatePoolMax(next, id3, "set_max", max);
+      if (change2.max || change2.current) updatePoolCurrent(next, id3, "set", cur);
+      if (change2.max || change2.initialMax || change2.initialShares.size) {
+        const initial = change2.initialMax?.value ?? (change2.max ? max : old.initialMax ?? old.max);
+        const path2 = change2.initialMax?.path ?? `/pools/${esc(id3)}/initialMax`;
+        const shares = old.kind === "custom" ? [initial] : fixedShares(old, initial, change2.initialShares, path2);
+        setPoolInitialShares(next, id3, initial, shares);
+      }
+    }
+    for (const unit of Object.values(next.units)) {
+      if (before.units[unit.id]?.hp !== 0 || unit.hp <= 0) continue;
+      if (next.vm?.pendingAsk) reject(`/units/${esc(unit.id)}/hp`, "\u6302\u8D77\u5904\u7406\u671F\u95F4\u4E0D\u80FD\u6062\u590D\u5355\u4F4D");
+      delete unit.diedAt;
+      if (!unit.fled && !unit.corpseConsumed && (!unit.summoned || unit.turnMode === "independent") && !next.order.includes(unit.id)) next.order.push(unit.id);
+    }
+    const length = next.logs.length;
+    refreshOutcome(next);
+    next.logs.length = length;
+    return next;
+  }
+
+  // src/tavern/mvu-utils.js
+  var own22 = (value, key6) => value != null && Object.hasOwn(value, key6);
+  var isObject3 = (value) => value && typeof value === "object" && !Array.isArray(value);
+  var safeProperty2 = (key6) => !["__proto__", "prototype", "constructor"].includes(key6);
+  function deepClone(value) {
+    try {
+      return structuredClone(value);
+    } catch {
+      try {
+        return JSON.parse(JSON.stringify(value));
+      } catch {
+        return value;
+      }
+    }
+  }
+  function deepMerge2(base, extra) {
+    const result = isObject3(base) ? deepClone(base) : {};
+    if (!isObject3(extra)) return result;
+    for (const [key6, value] of Object.entries(extra)) {
+      if (!safeProperty2(key6)) continue;
+      result[key6] = isObject3(value) && isObject3(result[key6]) ? deepMerge2(result[key6], value) : deepClone(value);
+    }
+    return result;
+  }
+  function normalizePath(path2) {
+    return typeof path2 === "string" && path2.startsWith("/") ? path2.slice(1).split("/").map((key6) => key6.replaceAll("~1", "/").replaceAll("~0", "~")) : [];
+  }
+  var arrayIndex = (key6) => /^(0|[1-9]\d*)$/.test(key6);
+  function applyJsonPatch(document2, patch, { strict = false } = {}) {
+    const result = deepClone(document2);
+    for (const operation2 of patch) {
+      const { op, path: path2, value } = operation2 ?? {};
+      if (!["add", "replace", "remove"].includes(op)) continue;
+      const keys = normalizePath(path2);
+      if (!keys.length || !keys.every(safeProperty2)) throw new Error("AI \u8FD4\u56DE\u4E86\u4E0D\u652F\u6301\u7684\u8865\u4E01\u8DEF\u5F84");
+      const last = keys.pop();
+      let parent = result;
+      for (const key6 of keys) {
+        if (!parent || typeof parent !== "object") throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u53EF\u5199\uFF1A${path2}`);
+        if (Array.isArray(parent) && (!arrayIndex(key6) || Number(key6) >= parent.length)) throw new Error(`\u6570\u7EC4\u7D22\u5F15\u65E0\u6548\uFF1A${path2}`);
+        if (!own22(parent, key6) || !strict && (!parent[key6] || typeof parent[key6] !== "object")) {
+          if (strict) throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A${path2}`);
+          if (op === "remove") {
+            parent = null;
+            break;
+          }
+          parent[key6] = {};
+        }
+        parent = parent[key6];
+      }
+      if (!strict && parent === null && op === "remove") continue;
+      if (!parent || typeof parent !== "object") throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u53EF\u5199\uFF1A${path2}`);
+      if (Array.isArray(parent)) {
+        if (last === "-" && op === "add") {
+          parent.push(deepClone(value));
+          continue;
+        }
+        if (!arrayIndex(last) || Number(last) > parent.length) throw new Error(`\u6570\u7EC4\u7D22\u5F15\u65E0\u6548\uFF1A${path2}`);
+        if (op === "add") {
+          parent.splice(Number(last), 0, deepClone(value));
+          continue;
+        }
+      }
+      if (strict && op !== "add" && !own22(parent, last)) throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A${path2}`);
+      if (op === "remove") {
+        if (Array.isArray(parent)) parent.splice(Number(last), 1);
+        else delete parent[last];
+      } else parent[last] = deepClone(value);
+    }
+    return result;
+  }
+
+  // src/tavern/chat-patch-partition.js
+  var encodePointer = (keys) => `/${keys.map((key6) => key6.replaceAll("~", "~0").replaceAll("/", "~1")).join("/")}`;
+  var resource2 = /* @__PURE__ */ new Map([["hp", "hp"], ["maxHp", "hp"], ["initialMaxHp", "hp"], ["mp", "mp"], ["maxMp", "mp"], ["initialMaxMp", "mp"], ["sp", "sp"], ["maxSp", "sp"], ["initialMaxSp", "sp"]]);
+  var poolFields = /* @__PURE__ */ new Set(["current", "max", "initialMax"]);
+  function chatEntryRoot(path2, state) {
+    const [table4, id3, field2] = normalizePath(path2);
+    if (table4 === "pools") return encodePointer([table4, id3]);
+    if (table4 !== "units" || !own22(state.units, id3) || !field2) return encodePointer(id3 === void 0 ? [table4] : [table4, id3]);
+    const kind = resource2.get(field2);
+    if (kind) return state.units[id3].pools?.[kind] ? encodePointer(["pools", state.units[id3].pools[kind]]) : encodePointer([table4, id3, kind]);
+    if (["mainHand", "weapon", "offHand", "shield", "stance", "greatswordMode"].includes(field2)) return encodePointer([table4, id3, "mainHand"]);
+    if (["x", "y", "altitude"].includes(field2)) return encodePointer([table4, id3, "position"]);
+    return encodePointer([table4, id3, field2]);
+  }
+  var tableByField = {
+    skills: "skills",
+    skillId: "skills",
+    equipment: "equipment",
+    items: "items",
+    itemId: "items",
+    statusId: "statusTemplates",
+    mainHand: "items",
+    offHand: "items",
+    shield: "items",
+    weapon: "items",
+    gear: "items",
+    bagWeapons: "items",
+    ownerId: "units",
+    sourceId: "units",
+    boundTo: "units",
+    turnAnchorId: "units",
+    durationAnchorId: "units",
+    damageType: "customElements",
+    dipType: "customElements"
+  };
+  function references(operation2) {
+    const refs = /* @__PURE__ */ new Set();
+    const [table4, id3, ...tail] = normalizePath(operation2.path);
+    const pathField = tail.findLast((key6) => !/^\d+$|^-$/u.test(key6));
+    const add = (table5, id4) => {
+      if (table5 && typeof id4 === "string") refs.add(encodePointer([table5, id4]));
+    };
+    function visit(value, field2, kind) {
+      if (typeof value === "string") {
+        const slot2 = kind === "summonTemplates" && ["mainHand", "offHand", "shield", "gear"].includes(field2) ? "equipment" : void 0;
+        add(slot2 ?? (field2 === "templateId" ? { items: "equipment", units: "summonTemplates", statuses: "statusTemplates" }[kind] : tableByField[field2]), value);
+      } else if (Array.isArray(value)) value.forEach((item) => visit(item, field2, kind));
+      else if (value && typeof value === "object") {
+        if (value.op === "spawn" && value.entityKind === "unit") add("summonTemplates", value.spec?.templateId);
+        for (const [key6, item] of Object.entries(value)) {
+          if (key6 === "statuses" && item && typeof item === "object") {
+            for (const [statusId3, status] of Object.entries(item)) {
+              add("statusTemplates", status?.templateId ?? statusId3);
+              visit(status, null, "statuses");
+            }
+          } else if (key6 === "pools" && (kind === "units" || kind === "items" || kind === "statuses" || kind === "zones")) {
+            for (const pool of Object.values(item ?? {})) add("pools", pool);
+          } else visit(item, key6, kind);
+        }
+      }
+    }
+    if (table4 === "units" && tail[0] === "statuses" && tail[1] && operation2.op !== "remove") add("statusTemplates", operation2.value?.templateId ?? tail[1]);
+    if (operation2.op !== "remove") visit(operation2.value, pathField, table4 === "units" && tail[0] === "statuses" ? "statuses" : table4);
+    if (id3) refs.delete(encodePointer([table4, id3]));
+    return refs;
+  }
+  function components(units) {
+    const byEntity = /* @__PURE__ */ new Map(), byRef = /* @__PURE__ */ new Map();
+    for (const unit of units) {
+      for (const op of unit.ops) {
+        const [table4, id3] = normalizePath(op.path);
+        if (id3 !== void 0) {
+          const key6 = encodePointer([table4, id3]);
+          if (!byEntity.has(key6)) byEntity.set(key6, /* @__PURE__ */ new Set());
+          byEntity.get(key6).add(unit);
+        }
+        for (const ref2 of references(op)) {
+          if (!byRef.has(ref2)) byRef.set(ref2, /* @__PURE__ */ new Set());
+          byRef.get(ref2).add(unit);
+        }
+      }
+    }
+    const adjacent = new Map(units.map((unit) => [unit, /* @__PURE__ */ new Set()]));
+    for (const [ref2, sources] of byRef) for (const target2 of byEntity.get(ref2) ?? []) for (const source of sources) if (source !== target2) {
+      adjacent.get(source).add(target2);
+      adjacent.get(target2).add(source);
+    }
+    const seen = /* @__PURE__ */ new Set(), result = [];
+    for (const first of units) {
+      if (seen.has(first)) continue;
+      const group = [], pending = [first];
+      seen.add(first);
+      while (pending.length) {
+        const unit = pending.pop();
+        group.push(unit);
+        for (const next of adjacent.get(unit)) if (!seen.has(next)) {
+          seen.add(next);
+          pending.push(next);
+        }
+      }
+      result.push(group);
+    }
+    return result;
+  }
+  function orderedOperations(base, units) {
+    const explicitTable = (unit) => unit.key === "/customElements" ? -2 : 0;
+    const declaration = (unit) => unit.ops.some(({ op, path: path2 }) => {
+      const [table4, id3, ...tail] = normalizePath(path2);
+      return op === "add" && id3 && !tail.length && !own22(base[table4], id3) && ["customElements", "equipment", "skills", "statusTemplates", "summonTemplates"].includes(table4);
+    }) ? -1 : explicitTable(unit);
+    const rows2 = units.flatMap((unit) => unit.ops.map((op, i) => ({ op, index: unit.indexes[i] ?? unit.indexes[0], priority: declaration(unit) })));
+    return rows2.sort((a, b) => a.priority - b.priority || a.index - b.index).map((row2) => row2.op);
+  }
+  var patchIssue = (unit, error2) => ({ ...unit, path: error2.path ?? unit.ops[0]?.path ?? "", reason: error2.reason ?? error2.message });
+  function partitionChatPatch(base, units, trial) {
+    const sorted = (rows2) => [...rows2].sort((a, b) => a.indexes[0] - b.indexes[0]);
+    const run = (state2, rows2) => trial(structuredClone(state2), orderedOperations(state2, rows2));
+    const accepted = [], rejected = [];
+    const apply3 = (state2, rows2) => {
+      const result = run(state2, rows2);
+      if (JSON.stringify(result) === JSON.stringify(state2)) {
+        for (const row2 of rows2) rejected.push(patchIssue(row2, new Error("no-op\uFF1A\u6CA1\u6709\u5B9E\u9645\u53D8\u66F4")));
+      } else accepted.push(...rows2);
+      return result;
+    };
+    if (!units.length) return { state: structuredClone(base), accepted, rejected };
+    let state = structuredClone(base), pending = sorted(units);
+    try {
+      const final = run(base, pending);
+      const inert = pending.filter((unit) => {
+        try {
+          return JSON.stringify(run(base, [unit])) === JSON.stringify(base);
+        } catch {
+          return false;
+        }
+      });
+      if (!inert.length) return JSON.stringify(final) === JSON.stringify(base) ? { state: final, accepted: [], rejected: pending.map((unit) => patchIssue(unit, new Error("no-op\uFF1A\u6CA1\u6709\u5B9E\u9645\u53D8\u66F4"))) } : { state: final, accepted: pending, rejected: [] };
+      const effective = pending.filter((unit) => !inert.includes(unit));
+      const without = run(base, effective);
+      if (JSON.stringify(without) === JSON.stringify(final)) return {
+        state: without,
+        accepted: effective,
+        rejected: inert.map((unit) => patchIssue(unit, new Error("no-op\uFF1A\u6CA1\u6709\u5B9E\u9645\u53D8\u66F4")))
+      };
+    } catch {
+    }
+    const failures = /* @__PURE__ */ new Map();
+    while (pending.length) {
+      let progressed = false;
+      for (const group of [pending.map((unit) => [unit]), components(pending).filter((component) => component.length > 1)]) {
+        for (const candidate of group) {
+          const rows2 = candidate.filter((unit) => pending.includes(unit));
+          if (!rows2.length) continue;
+          try {
+            state = apply3(state, rows2);
+            pending = pending.filter((unit) => !rows2.includes(unit));
+            progressed = true;
+          } catch (error2) {
+            if (rows2.length === 1) failures.set(rows2[0], error2);
+          }
+        }
+        if (progressed) break;
+      }
+      if (!progressed) break;
+    }
+    return { state, accepted: sorted(accepted), rejected: sorted([
+      ...rejected,
+      ...pending.map((row2) => patchIssue(row2, failures.get(row2) ?? new Error("\u4F9D\u8D56\u9879\u65E0\u6CD5\u5E94\u7528")))
+    ]) };
+  }
+  function openingEligibility(unit, state) {
+    for (const op of unit.ops) {
+      const [table4, id3, field2] = normalizePath(op.path);
+      if (table4 === "pools" || table4 === "interactives" && (field2 === "spent" || op.value?.spent === true)) return "\u8FD0\u884C\u4E2D\u8D44\u6E90\u6216\u5DF2\u6D88\u8017\u4E92\u52A8";
+      if (table4 === "units") {
+        if (state.units[id3]?.summoned || op.value?.summoned) return "\u6218\u4E2D\u53EC\u5524\u7269";
+        if (!field2 && own22(state.units, id3)) return "\u5B8C\u6574\u73B0\u6709\u5355\u4F4D\u5305\u542B\u5373\u65F6\u5B57\u6BB5";
+        if (field2 && ["hp", "mp", "sp", "statuses", "x", "y", "altitude", "ap", "used", "pools", "fled", "diedAt", "corpseConsumed", "reactionAvailable"].includes(field2)) return "\u5373\u65F6\u5355\u4F4D\u5B57\u6BB5";
+      }
+    }
+    return null;
+  }
+  function patchUnitOperations(base, units) {
+    return orderedOperations(base, units);
+  }
+  function isPoolScalar(field2) {
+    return poolFields.has(field2);
+  }
+
   // src/core/quality-gates.js
   var range2 = (min, max) => Object.freeze([min, max]);
-  var row = (maxAffixes, flatDamage, flatReduction, percent3, resource2, materialDcMod, saveBaseDc, saveBaseDcDefault, moveLimit) => Object.freeze({ maxAffixes, flatDamage: range2(...flatDamage), flatReduction: range2(...flatReduction), percent: range2(...percent3), resource: range2(...resource2), materialDcMod: range2(...materialDcMod), saveBaseDc: range2(...saveBaseDc), saveBaseDcDefault, moveLimit });
+  var row = (maxAffixes, flatDamage, flatReduction, percent3, resource3, materialDcMod, saveBaseDc, saveBaseDcDefault, moveLimit) => Object.freeze({ maxAffixes, flatDamage: range2(...flatDamage), flatReduction: range2(...flatReduction), percent: range2(...percent3), resource: range2(...resource3), materialDcMod: range2(...materialDcMod), saveBaseDc: range2(...saveBaseDc), saveBaseDcDefault, moveLimit });
   var QUALITY_BUDGET_TABLE = Object.freeze({
     \u666E\u901A: row(1, [5, 20], [3, 10], [0.03, 0.05], [45, 75], [0, 0], [0, 0], 0, 1),
     \u4F18\u826F: row(2, [25, 60], [15, 30], [0.06, 0.08], [150, 250], [1, 2], [1, 3], 2, 2),
@@ -25385,11 +26424,11 @@ ${variables2.warnings()}` : "");
   }
   var unescapePointer = (part) => part.replaceAll("~1", "/").replaceAll("~0", "~");
   function applyPointerOperation(root2, operation2, parts) {
-    const parent = parts.slice(0, -1).reduce((value, key6) => value?.[key6], root2);
+    const parent = parts.slice(0, -1).reduce((value, key7) => value?.[key7], root2);
     if (!parent) return;
-    const key5 = parts.at(-1);
-    if (operation2.op === "remove") delete parent[key5];
-    else parent[key5] = structuredClone(operation2.value);
+    const key6 = parts.at(-1);
+    if (operation2.op === "remove") delete parent[key6];
+    else parent[key6] = structuredClone(operation2.value);
   }
   function budgetChecks(carrier4, source, path2, value, metricContext) {
     const checks2 = [], leaf = path2.at(-1), metric = metricContext ?? leaf, scalar3 = typeof value === "number" ? value : null;
@@ -25415,78 +26454,6 @@ ${variables2.warnings()}` : "");
     });
   }
 
-  // src/tavern/mvu-utils.js
-  var own21 = (value, key5) => value != null && Object.hasOwn(value, key5);
-  var isObject3 = (value) => value && typeof value === "object" && !Array.isArray(value);
-  var safeProperty2 = (key5) => !["__proto__", "prototype", "constructor"].includes(key5);
-  function deepClone(value) {
-    try {
-      return structuredClone(value);
-    } catch {
-      try {
-        return JSON.parse(JSON.stringify(value));
-      } catch {
-        return value;
-      }
-    }
-  }
-  function deepMerge2(base, extra) {
-    const result = isObject3(base) ? deepClone(base) : {};
-    if (!isObject3(extra)) return result;
-    for (const [key5, value] of Object.entries(extra)) {
-      if (!safeProperty2(key5)) continue;
-      result[key5] = isObject3(value) && isObject3(result[key5]) ? deepMerge2(result[key5], value) : deepClone(value);
-    }
-    return result;
-  }
-  function normalizePath(path2) {
-    return typeof path2 === "string" && path2.startsWith("/") ? path2.slice(1).split("/").map((key5) => key5.replaceAll("~1", "/").replaceAll("~0", "~")) : [];
-  }
-  var arrayIndex = (key5) => /^(0|[1-9]\d*)$/.test(key5);
-  function applyJsonPatch(document2, patch, { strict = false } = {}) {
-    const result = deepClone(document2);
-    for (const operation2 of patch) {
-      const { op, path: path2, value } = operation2 ?? {};
-      if (!["add", "replace", "remove"].includes(op)) continue;
-      const keys = normalizePath(path2);
-      if (!keys.length || !keys.every(safeProperty2)) throw new Error("AI \u8FD4\u56DE\u4E86\u4E0D\u652F\u6301\u7684\u8865\u4E01\u8DEF\u5F84");
-      const last = keys.pop();
-      let parent = result;
-      for (const key5 of keys) {
-        if (!parent || typeof parent !== "object") throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u53EF\u5199\uFF1A${path2}`);
-        if (Array.isArray(parent) && (!arrayIndex(key5) || Number(key5) >= parent.length)) throw new Error(`\u6570\u7EC4\u7D22\u5F15\u65E0\u6548\uFF1A${path2}`);
-        if (!own21(parent, key5) || !strict && (!parent[key5] || typeof parent[key5] !== "object")) {
-          if (strict) throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A${path2}`);
-          if (op === "remove") {
-            parent = null;
-            break;
-          }
-          parent[key5] = {};
-        }
-        parent = parent[key5];
-      }
-      if (!strict && parent === null && op === "remove") continue;
-      if (!parent || typeof parent !== "object") throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u53EF\u5199\uFF1A${path2}`);
-      if (Array.isArray(parent)) {
-        if (last === "-" && op === "add") {
-          parent.push(deepClone(value));
-          continue;
-        }
-        if (!arrayIndex(last) || Number(last) > parent.length) throw new Error(`\u6570\u7EC4\u7D22\u5F15\u65E0\u6548\uFF1A${path2}`);
-        if (op === "add") {
-          parent.splice(Number(last), 0, deepClone(value));
-          continue;
-        }
-      }
-      if (strict && op !== "add" && !own21(parent, last)) throw new Error(`\u8865\u4E01\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A${path2}`);
-      if (op === "remove") {
-        if (Array.isArray(parent)) parent.splice(Number(last), 1);
-        else delete parent[last];
-      } else parent[last] = deepClone(value);
-    }
-    return result;
-  }
-
   // src/tavern/overlay-patch.js
   function parseJSONPatch(value) {
     const parsed = parseAIResponse(value).data;
@@ -25504,9 +26471,9 @@ ${variables2.warnings()}` : "");
     const keys = normalizePath(path2);
     if (!keys.length) return void 0;
     let value = state;
-    for (const key5 of keys) {
-      if (value == null || !own21(value, key5)) return void 0;
-      value = value[key5];
+    for (const key6 of keys) {
+      if (value == null || !own22(value, key6)) return void 0;
+      value = value[key6];
     }
     return JSON.stringify(value);
   }
@@ -25516,8 +26483,8 @@ ${variables2.warnings()}` : "");
     for (const [index, operation2] of (Array.isArray(rawPatch) ? rawPatch : []).entries()) {
       const unitId = typeof operation2?.path === "string" ? operation2.path.match(/^\/units\/([^/]+)/)?.[1] : void 0;
       const itemRoot = typeof operation2?.path === "string" ? operation2.path.match(/^\/items\/([^/]+)$/)?.[1] : void 0;
-      const writesPoolBindings = itemRoot && operation2?.op !== "remove" && (own21(operation2?.value ?? {}, "pools") || Boolean(liveState?.items?.[itemRoot]?.pools) || Boolean(baselineState?.items?.[itemRoot]?.pools));
-      if (writesPoolBindings || !["add", "replace", "remove"].includes(operation2?.op) || typeof operation2.path !== "string" || !normalizationPath.test(operation2.path) || operation2.op !== "remove" && !own21(operation2, "value") || unitId && allowedUnitIds && !allowedUnitIds.includes(unitId)) {
+      const writesPoolBindings = itemRoot && operation2?.op !== "remove" && (own22(operation2?.value ?? {}, "pools") || Boolean(liveState?.items?.[itemRoot]?.pools) || Boolean(baselineState?.items?.[itemRoot]?.pools));
+      if (writesPoolBindings || !["add", "replace", "remove"].includes(operation2?.op) || typeof operation2.path !== "string" || !normalizationPath.test(operation2.path) || operation2.op !== "remove" && !own22(operation2, "value") || unitId && allowedUnitIds && !allowedUnitIds.includes(unitId)) {
         rejected.push({ index, op: operation2, path: typeof operation2?.path === "string" ? operation2.path : "", reason: "\u8DEF\u5F84\u6216\u64CD\u4F5C\u4E0D\u5728\u5141\u8BB8\u767D\u540D\u5355\u5185" });
       } else {
         const zoneId = operation2.path.match(/^\/zones\/([^/]+)\//)?.[1];
@@ -25631,22 +26598,22 @@ ${variables2.warnings()}` : "");
         normalized.maxHp ??= normalized.hp ?? 1;
         normalized.hp ??= normalized.maxHp;
         normalized.cover ??= normalized.shielding ?? 2;
-        for (const key6 of Object.keys(normalized)) if (!["id", "name", "x", "y", "material", "hp", "maxHp", "cover"].includes(key6)) delete normalized[key6];
+        for (const key7 of Object.keys(normalized)) if (!["id", "name", "x", "y", "material", "hp", "maxHp", "cover"].includes(key7)) delete normalized[key7];
       }
       if (table4 === "interactives") {
         normalized.name ??= "\u4E92\u52A8\u70B9";
         normalized.kind ??= "barrel";
         normalized.spent ??= false;
-        for (const key6 of Object.keys(normalized)) if (!["id", "name", "x", "y", "kind", "spent"].includes(key6)) delete normalized[key6];
+        for (const key7 of Object.keys(normalized)) if (!["id", "name", "x", "y", "kind", "spent"].includes(key7)) delete normalized[key7];
       }
-      const key5 = String(normalized.id || normalized.name || index);
-      return [key5, normalized];
+      const key6 = String(normalized.id || normalized.name || index);
+      return [key6, normalized];
     }));
   }
   function normalizeSemanticPatch(patch) {
     if (!isObject3(patch)) return patch;
     const result = deepClone(patch);
-    for (const key5 of ["units", "covers", "interactives", "zones", "items", "equipment", "skills", "summonTemplates", "customElements"]) if (Array.isArray(result[key5])) result[key5] = patchValue(result[key5], key5);
+    for (const key6 of ["units", "covers", "interactives", "zones", "items", "equipment", "skills", "summonTemplates", "customElements"]) if (Array.isArray(result[key6])) result[key6] = patchValue(result[key6], key6);
     if (isObject3(result.unit_patch)) {
       const unitPatch = result.unit_patch;
       const id3 = unitPatch.unitId || unitPatch.id;
@@ -25660,7 +26627,7 @@ ${variables2.warnings()}` : "");
     }
     let list4 = Array.isArray(patch) ? patch : patch?.patch || patch?.jsonPatch;
     if (!Array.isArray(list4)) list4 = [];
-    if (!own21(target2, "customElements")) {
+    if (!own22(target2, "customElements")) {
       const index = list4.findIndex((op) => typeof op?.path === "string" && /^\/customElements(?:\/|$)/.test(op.path));
       const first = list4[index];
       if (first?.op === "add" && /^\/customElements\/[^/]+$/.test(first.path)) {
@@ -25671,14 +26638,131 @@ ${variables2.warnings()}` : "");
     if (isObject3(result.customElements) && !Object.keys(result.customElements).length) delete result.customElements;
     return result;
   }
-  var chatTables = ["units", "skills", "equipment", "items", "statusTemplates", "summonTemplates", "customElements", "covers", "interactives", "zones"];
+  var chatTables = ["units", "skills", "equipment", "items", "statusTemplates", "summonTemplates", "customElements", "covers", "interactives", "zones", "pools"];
+  function normalizeChatOperations(state, payload) {
+    const groups = /* @__PURE__ */ new Map(), rejected = [];
+    let index = 0;
+    const invalid = (i, item, path2, reason) => rejected.push({ key: `invalid:${i}`, indexes: [i], ops: [deepClone(item)], path: path2, reason });
+    const admit = (operation2, i = index++) => {
+      const path2 = operation2?.path ?? "";
+      const keys = normalizePath(path2);
+      const [table4, , field2] = keys;
+      const init = path2 === "/customElements" && operation2?.op === "add" && !own22(state, "customElements") && isObject3(operation2.value) && !Object.keys(operation2.value).length;
+      const safeTree = (value) => !value || typeof value !== "object" || Object.keys(value).every((key7) => safeProperty2(key7) && safeTree(value[key7]));
+      const scalarPool = table4 !== "pools" || keys.length === 3 && isPoolScalar(field2);
+      if (!operation2 || !["add", "replace", "remove"].includes(operation2.op) || operation2.op !== "remove" && !own22(operation2, "value") || !keys.every((key7) => key7 && safeProperty2(key7)) || /~(?![01])/u.test(path2) || !chatTables.includes(table4) || !(keys.length >= 2 || init) || !scalarPool || !safeTree(operation2.value)) {
+        invalid(i, operation2, path2, "\u975E\u6CD5\u6216\u672A\u6388\u6743\u7684\u8865\u4E01\u64CD\u4F5C");
+        return;
+      }
+      const key6 = init ? "/customElements" : chatEntryRoot(path2, state);
+      if (!groups.has(key6)) groups.set(key6, { key: key6, indexes: [], ops: [] });
+      groups.get(key6).indexes.push(i);
+      groups.get(key6).ops.push(deepClone(operation2));
+    };
+    const semanticLeaves = (keys, base, extra) => {
+      if (isObject3(base) && isObject3(extra)) {
+        for (const [key6, next] of Object.entries(extra)) semanticLeaves([...keys, key6], own22(base, key6) ? base[key6] : void 0, next);
+      } else admit({ op: base === void 0 ? "add" : "replace", path: encodePointer(keys), value: extra });
+    };
+    const tableEntries = (table4, entries3) => {
+      if (!Array.isArray(entries3) && !isObject3(entries3)) {
+        invalid(index++, entries3, `/${table4}`, "\u8868\u7F16\u8F91\u5FC5\u987B\u4E3A\u8BB0\u5F55\u6216\u5E26 ID \u7684\u6570\u7EC4");
+        return;
+      }
+      const idCounts = /* @__PURE__ */ new Map();
+      if (Array.isArray(entries3)) {
+        for (const row2 of entries3) if (row2?.id) idCounts.set(row2.id, (idCounts.get(row2.id) ?? 0) + 1);
+      }
+      const rows2 = Array.isArray(entries3) ? entries3.map((row2) => [row2?.id, row2]) : Object.entries(entries3);
+      for (const [id3, record3] of rows2) {
+        if (typeof id3 !== "string" || !id3 || !safeProperty2(id3) || (idCounts.get(id3) ?? 0) > 1) {
+          invalid(index++, record3, `/${table4}`, "\u5B9E\u4F53 ID \u7F3A\u5931\u6216\u91CD\u590D");
+          continue;
+        }
+        const value = Array.isArray(entries3) ? patchValue([record3], table4)[id3] : record3;
+        semanticLeaves([table4, id3], own22(state[table4], id3) ? state[table4][id3] : void 0, value);
+      }
+    };
+    const envelope = (value) => {
+      if (Array.isArray(value)) {
+        value.forEach((op) => admit(op));
+        return;
+      }
+      if (value?.op) {
+        admit(value);
+        return;
+      }
+      if (!isObject3(value)) {
+        invalid(index++, value, "", "\u672A\u8BC6\u522B\u7684\u804A\u5929\u8865\u4E01");
+        return;
+      }
+      let recognized = false;
+      for (const [key6, member] of Object.entries(value)) {
+        if (chatTables.includes(key6)) {
+          recognized = true;
+          tableEntries(key6, member);
+        } else if (["patch", "patches", "jsonPatch", "battle_patch"].includes(key6)) {
+          recognized = true;
+          envelope(member);
+        } else if (key6 === "unit_patch") {
+          recognized = true;
+          if (Array.isArray(member)) envelope(member);
+          else {
+            const id3 = member?.unitId ?? member?.id;
+            if (!own22(state.units, id3) || !isObject3(member.patch)) invalid(index++, member, "/units", "\u5355\u4F4D\u8865\u4E01\u76EE\u6807\u65E0\u6548");
+            else semanticLeaves(["units", id3], state.units[id3], member.patch);
+          }
+        }
+      }
+      if (!recognized) {
+        try {
+          chatPatch(state, value).forEach((op) => admit(op));
+        } catch (error2) {
+          invalid(index++, value, "", error2.message);
+        }
+      }
+    };
+    envelope(payload);
+    return { units: [...groups.values()], rejected };
+  }
+  function trialChatPatch(base, operations2, validate = validateState) {
+    const draft = applyPatch(base, operations2, true);
+    const next = reconcileLiveBattlePatch(base, draft, operations2);
+    syncEquipmentEffects(next);
+    validate(next);
+    return next;
+  }
+  function prepareChatPatch(current, opening, payload, validate = validateState) {
+    const trial = (base, ops) => trialChatPatch(base, ops, validate);
+    const parsed = normalizeChatOperations(current, payload);
+    const live3 = partitionChatPatch(current, parsed.units, trial);
+    const eligibilities = new Map(live3.accepted.map((unit) => [unit.key, openingEligibility(unit, current)]));
+    const permanent = partitionChatPatch(opening, live3.accepted.filter((unit) => !eligibilities.get(unit.key)), trial);
+    const keys = new Set(permanent.accepted.map((unit) => unit.key));
+    return {
+      live: live3.state,
+      opening: permanent.state,
+      openingPatch: patchUnitOperations(opening, permanent.accepted),
+      liveOnlyPatch: patchUnitOperations(current, live3.accepted.filter((unit) => !keys.has(unit.key))),
+      report: {
+        acceptedLive: live3.accepted.map(({ key: key6, indexes, ops }) => ({ key: key6, indexes, paths: ops.map((op) => op.path) })),
+        acceptedOpening: [...keys],
+        liveOnly: live3.accepted.filter((unit) => !keys.has(unit.key)).map(({ key: key6 }) => ({
+          key: key6,
+          reason: eligibilities.get(key6) ?? permanent.rejected.find((row2) => row2.key === key6)?.reason ?? "\u5F00\u573A\u4F9D\u8D56\u65E0\u6CD5\u5E94\u7528"
+        })),
+        rejected: [...parsed.rejected, ...live3.rejected].sort((a, b) => a.indexes[0] - b.indexes[0]),
+        undone: false
+      }
+    };
+  }
   function chatPatch(state, payload) {
     const unrecognized = () => new Error('\u65E0\u6CD5\u8BC6\u522B\u8BE5 JSON \u7684\u76EE\u6807\u8DEF\u5F84\uFF0C\u8BF7\u8BA9 AI \u8F93\u51FA {"patch":[{"op":"replace","path":"/...","value":...}]} \u683C\u5F0F');
     const semantic = payload?.battle_patch ?? payload;
     const list4 = [payload, payload?.patch, payload?.patches, payload?.jsonPatch, payload?.battle_patch, payload?.unit_patch].find(Array.isArray) ?? (payload?.op ? [payload] : null);
     if (list4) {
       for (const operation2 of list4) {
-        if (!["add", "replace", "remove"].includes(operation2?.op) || operation2.op !== "remove" && !own21(operation2, "value")) {
+        if (!["add", "replace", "remove"].includes(operation2?.op) || operation2.op !== "remove" && !own22(operation2, "value")) {
           throw new Error(`\u4E0D\u652F\u6301\u7684\u8865\u4E01\u64CD\u4F5C\uFF1A${operation2?.path ?? "\u7F3A\u5C11\u8DEF\u5F84"}`);
         }
         if (typeof operation2.path !== "string" || !operation2.path.startsWith("/")) throw new Error("\u8865\u4E01\u8DEF\u5F84\u5FC5\u987B\u4EE5 / \u5F00\u5934");
@@ -25686,23 +26770,23 @@ ${variables2.warnings()}` : "");
       return list4;
     }
     if (!isObject3(semantic)) throw unrecognized();
-    const slice = Object.fromEntries(chatTables.filter((key5) => own21(semantic, key5)).map((key5) => [key5, semantic[key5]]));
+    const slice = Object.fromEntries(chatTables.filter((key6) => own22(semantic, key6)).map((key6) => [key6, semantic[key6]]));
     if (isObject3(semantic.unit_patch)) {
       const { unitId, id: id4 = unitId, patch } = semantic.unit_patch;
-      if (!id4 || !safeProperty2(id4) || !own21(state.units, id4) || !isObject3(patch)) throw unrecognized();
+      if (!id4 || !safeProperty2(id4) || !own22(state.units, id4) || !isObject3(patch)) throw unrecognized();
       slice.units = { ...slice.units, [id4]: patch };
     }
     if (Object.keys(slice).length) return normalizeSemanticPatch(slice);
     if (typeof semantic.name !== "string") throw unrecognized();
     const matches2 = ["skills", "equipment", "statusTemplates"].flatMap((table5) => Object.entries(state[table5] ?? {}).filter(([id4, value]) => semantic.id ? id4 === semantic.id : value.name === semantic.name).map(([id4]) => ({ table: table5, id: id4 })));
-    const inferred = own21(semantic, "ap") || own21(semantic, "slot") ? "skills" : own21(semantic, "kind") || own21(semantic, "weaponClass") ? "equipment" : own21(semantic, "durationType") || own21(semantic, "maxStacks") || own21(semantic, "category") ? "statusTemplates" : void 0;
+    const inferred = own22(semantic, "ap") || own22(semantic, "slot") ? "skills" : own22(semantic, "kind") || own22(semantic, "weaponClass") ? "equipment" : own22(semantic, "durationType") || own22(semantic, "maxStacks") || own22(semantic, "category") ? "statusTemplates" : void 0;
     const scoped = inferred ? matches2.filter((match) => match.table === inferred) : matches2;
     if (scoped.length > 1) throw unrecognized();
     const table4 = scoped[0]?.table ?? inferred, id3 = scoped[0]?.id ?? semantic.id;
     if (!table4 || typeof id3 !== "string" || !id3 || !safeProperty2(id3)) throw unrecognized();
     const { id: ignored, ...definition } = semantic;
     const path2 = `/${table4}/${id3.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-    return [{ op: own21(state[table4], id3) ? "replace" : "add", path: path2, value: table4 === "statusTemplates" ? { ...definition, id: id3 } : definition }];
+    return [{ op: own22(state[table4], id3) ? "replace" : "add", path: path2, value: table4 === "statusTemplates" ? { ...definition, id: id3 } : definition }];
   }
 
   // src/tavern/overlay-sources.js
@@ -25742,7 +26826,7 @@ ${variables2.warnings()}` : "");
   }
   var TAVERN_VERSION = "0.6.4";
   var LARGE_CONFIG_KEYS = ["charSnapshots", "normalizationBatches", "narrativeExemptions", "unresolvedNotes"];
-  var separateConfigKey = (key5, field2) => `${key5}/${field2}`;
+  var separateConfigKey = (key6, field2) => `${key6}/${field2}`;
   var DEFAULT_CONFIG = {
     apiMode: "tavern",
     baseUrl: "",
@@ -25776,7 +26860,7 @@ ${variables2.warnings()}` : "");
     normalizationBatches: {},
     narrativeExemptions: {},
     unresolvedNotes: {},
-    ...Object.fromEntries(Object.entries(normalizationLimits).map(([key5, { fallback }]) => [key5, fallback])),
+    ...Object.fromEntries(Object.entries(normalizationLimits).map(([key6, { fallback }]) => [key6, fallback])),
     slots: describeSlots(),
     extraText: "",
     aiSessions: { sessions: [], activeId: null },
@@ -25785,13 +26869,13 @@ ${variables2.warnings()}` : "");
     stream: true,
     timeoutMs: 24e4
   };
-  function configFor(storage, key5) {
+  function configFor(storage, key6) {
     try {
-      const saved = parseJSON2(storage?.getItem(key5), {});
+      const saved = parseJSON2(storage?.getItem(key6), {});
       const settings = Object.fromEntries(Object.entries(saved ?? {}).filter(([field2]) => field2 !== "instances" && field2 !== "aiSessions" && field2 !== "nonCombatPersistenceScope" && !LARGE_CONFIG_KEYS.includes(field2)));
-      const separateSessions = parseJSON2(storage?.getItem(`${key5}/ai-sessions`), null);
+      const separateSessions = parseJSON2(storage?.getItem(`${key6}/ai-sessions`), null);
       const separateLarge = Object.fromEntries(LARGE_CONFIG_KEYS.flatMap((field2) => {
-        const value = parseJSON2(storage?.getItem(separateConfigKey(key5, field2)), null);
+        const value = parseJSON2(storage?.getItem(separateConfigKey(key6, field2)), null);
         return value == null ? [] : [[field2, value]];
       }));
       const mode = saved?.apiMode ?? (saved?.baseUrl ? "direct" : "tavern");
@@ -25809,10 +26893,10 @@ ${variables2.warnings()}` : "");
   function isQuotaExceededError(error2) {
     return error2?.name === "QuotaExceededError" || error2?.name === "NS_ERROR_DOM_QUOTA_REACHED" || error2?.code === 22 || error2?.code === 1014;
   }
-  function putConfig(storage, key5, value, onError) {
+  function putConfig(storage, key6, value, onError) {
     try {
       if (!storage) return false;
-      storage.setItem(key5, JSON.stringify(value));
+      storage.setItem(key6, JSON.stringify(value));
       return true;
     } catch (error2) {
       onError?.(error2);
@@ -25855,7 +26939,7 @@ ${variables2.warnings()}` : "");
     return "";
   }
   var floorNodes = (doc) => [...doc?.querySelectorAll?.(".mes, .chat-msg, [data-message-id], [data-mesid]") ?? []];
-  var floorId = (node) => ["mesid", "data-message-id", "data-mesid"].map((key5) => node.getAttribute(key5)).map((id3) => text6(id3).trim()).find(Boolean);
+  var floorId = (node) => ["mesid", "data-message-id", "data-mesid"].map((key6) => node.getAttribute(key6)).map((id3) => text6(id3).trim()).find(Boolean);
   async function tavernMessages(host) {
     const messages = await readChatMessages(host);
     if (messages.length) return messages;
@@ -25980,21 +27064,21 @@ ${variables2.warnings()}` : "");
   ]);
 
   // src/tavern/mvu-writeback.js
-  var field = (key5, suffix) => `fated-tactical/${key5}/mvu-${suffix}`;
+  var field = (key6, suffix) => `fated-tactical/${key6}/mvu-${suffix}`;
   var branch = (id3) => id3 != null && /^\d+$/.test(String(id3)) ? Number(id3) : NaN;
-  var equal2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  var equal3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function at2(root2, path2) {
     if (!path2.startsWith("/stat_data/")) throw new Error("\u6218\u679C\u8DEF\u5F84\u4E0D\u5728 stat_data \u5185");
     let value = root2;
     for (const part of path2.slice(1).split("/")) {
-      const key5 = part.replace(/~1/g, "/").replace(/~0/g, "~");
-      if (!value || typeof value !== "object" || !Object.hasOwn(value, key5)) return { exists: false };
-      value = value[key5];
+      const key6 = part.replace(/~1/g, "/").replace(/~0/g, "~");
+      if (!value || typeof value !== "object" || !Object.hasOwn(value, key6)) return { exists: false };
+      value = value[key6];
     }
     return { exists: true, value };
   }
-  function read(storage, key5) {
-    return JSON.parse(storage.getItem(key5) || "null");
+  function read(storage, key6) {
+    return JSON.parse(storage.getItem(key6) || "null");
   }
   async function outcomeDigest(patch) {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(patch)));
@@ -26012,41 +27096,41 @@ ${variables2.warnings()}` : "");
         return { exists: true, value: `${z[1]}${n}${z[3] ?? (n < +max ? y[3] ?? "" : "")}` };
       }
     }
-    if (equal2(old, latest)) return end;
+    if (equal3(old, latest)) return end;
     throw new Error(`\u6700\u65B0\u697C\u5C42\u7684\u5B57\u6BB5\u5DF2\u6539\u53D8\uFF0C\u65E0\u6CD5\u5B89\u5168\u5408\u5E76\uFF1A${path2}`);
   }
   function difference(path2, before, after) {
-    return equal2(before, after) ? [] : [after.exists ? { op: before.exists ? "replace" : "add", path: path2, value: after.value } : { op: "remove", path: path2 }];
+    return equal3(before, after) ? [] : [after.exists ? { op: before.exists ? "replace" : "add", path: path2, value: after.value } : { op: "remove", path: path2 }];
   }
   var active2 = /* @__PURE__ */ new Map();
-  async function exclusive(key5, callback2) {
-    if (active2.has(key5)) throw new Error("\u672C\u573A MVU \u540C\u6B65\u6B63\u5728\u8FDB\u884C");
-    active2.set(key5, true);
+  async function exclusive(key6, callback2) {
+    if (active2.has(key6)) throw new Error("\u672C\u573A MVU \u540C\u6B65\u6B63\u5728\u8FDB\u884C");
+    active2.set(key6, true);
     try {
-      return await (globalThis.navigator?.locks ? navigator.locks.request(`fated-mvu:${key5}`, callback2) : callback2());
+      return await (globalThis.navigator?.locks ? navigator.locks.request(`fated-mvu:${key6}`, callback2) : callback2());
     } finally {
-      active2.delete(key5);
+      active2.delete(key6);
     }
   }
-  function writebackReceipt(storage, key5) {
-    return read(storage, field(key5, "writeback-receipt"));
+  function writebackReceipt(storage, key6) {
+    return read(storage, field(key6, "writeback-receipt"));
   }
-  function rollbackBattleOutcome({ storage, host, key: key5, lastMessageId, assertContext = () => {
+  function rollbackBattleOutcome({ storage, host, key: key6, lastMessageId, assertContext = () => {
   } }) {
-    return exclusive(key5, async () => {
-      const journalKey = field(key5, "pre-writeback"), journal = read(storage, journalKey);
+    return exclusive(key6, async () => {
+      const journalKey = field(key6, "pre-writeback"), journal = read(storage, journalKey);
       if (!journal || Number(lastMessageId) > journal.targetMessageId) return false;
       const { statData: statData2, swipeId } = await readWritebackTarget(host, journal.targetMessageId);
       if (branch(swipeId) !== branch(journal.targetSwipeId)) throw new Error("SWIPE_MISMATCH\uFF1A\u65E0\u6CD5\u56DE\u6EDA\u5176\u4ED6 Swipe");
       const root2 = { stat_data: statData2 }, patch = [];
       for (const [path2, baseline] of Object.entries(journal.baselineValues)) {
         const now = at2(root2, path2);
-        if (!equal2(now, baseline) && !equal2(now, journal.finalValues[path2])) throw new Error(`\u5199\u56DE\u540E\u53D8\u91CF\u5DF2\u88AB\u4FEE\u6539\uFF0C\u672A\u56DE\u6EDA\uFF1A${path2}`);
+        if (!equal3(now, baseline) && !equal3(now, journal.finalValues[path2])) throw new Error(`\u5199\u56DE\u540E\u53D8\u91CF\u5DF2\u88AB\u4FEE\u6539\uFF0C\u672A\u56DE\u6EDA\uFF1A${path2}`);
         patch.push(...difference(path2, now, baseline));
       }
       assertContext();
       if (patch.length) await guardedWrite(host, journal, patch, statData2);
-      storage.removeItem(field(key5, "writeback-receipt"));
+      storage.removeItem(field(key6, "writeback-receipt"));
       storage.removeItem(journalKey);
       return true;
     });
@@ -26055,16 +27139,16 @@ ${variables2.warnings()}` : "");
     const result = await writeBattleVariables(host, { messageId: target2.targetMessageId, expectedSwipeId: target2.targetSwipeId, patch, expectedStatData });
     if (!result?.ok) throw new Error(`${result?.code ?? "MVU_WRITE_FAILED"}\uFF1A${result?.message ?? "\u672A\u5199\u5165"}`);
   }
-  function writeBattleOutcome({ storage, host, key: key5, battleId, opening, patch, source, targetMessageId, targetSwipeId, force = false, assertContext = () => {
+  function writeBattleOutcome({ storage, host, key: key6, battleId, opening, patch, source, targetMessageId, targetSwipeId, force = false, assertContext = () => {
   } }) {
-    return exclusive(key5, async () => {
+    return exclusive(key6, async () => {
       const origin = await readWritebackTarget(host, Number(source.messageId));
       if (branch(origin.swipeId) !== branch(source.swipeId)) throw new Error("SWIPE_MISMATCH\uFF1A\u89E6\u53D1\u6218\u6597\u7684\u697C\u5C42\u5DF2\u5207\u6362 Swipe");
       const sameFloor = Number(source.messageId) === targetMessageId;
       const target2 = sameFloor ? origin : await readWritebackTarget(host, targetMessageId);
       if (branch(target2.swipeId) !== branch(targetSwipeId)) throw new Error("SWIPE_MISMATCH\uFF1A\u76EE\u6807\u697C\u5C42\u5DF2\u5207\u6362 Swipe");
-      const digest = await outcomeDigest(patch), receipt = writebackReceipt(storage, key5);
-      const journalKey = field(key5, "pre-writeback");
+      const digest = await outcomeDigest(patch), receipt = writebackReceipt(storage, key6);
+      const journalKey = field(key6, "pre-writeback");
       const prior = read(storage, journalKey);
       if (prior && (prior.targetMessageId !== targetMessageId || String(prior.targetSwipeId) !== String(targetSwipeId))) throw new Error("\u672C\u573A\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u5199\u56DE\u697C\u5C42\u6216 Swipe\uFF0C\u8BF7\u5148\u56DE\u6EDA");
       if (!force && receipt?.outcomeDigest === digest && prior && receipt.targetMessageId === targetMessageId && String(receipt.targetSwipeId) === String(targetSwipeId)) return receipt;
@@ -26075,11 +27159,11 @@ ${variables2.warnings()}` : "");
       for (const path2 of /* @__PURE__ */ new Set([...Object.keys(journal.baselineValues), ...desired.keys()])) {
         const now = at2(root2, path2), old = at2(initial, path2);
         const baseline = journal.baselineValues[path2] ??= now;
-        if (prior?.finalValues[path2] && !equal2(now, prior.finalValues[path2]) && !equal2(now, baseline)) throw new Error(`\u6218\u679C\u5199\u56DE\u540E\u5B57\u6BB5\u5DF2\u88AB\u4FEE\u6539\uFF1A${path2}`);
+        if (prior?.finalValues[path2] && !equal3(now, prior.finalValues[path2]) && !equal3(now, baseline)) throw new Error(`\u6218\u679C\u5199\u56DE\u540E\u5B57\u6BB5\u5DF2\u88AB\u4FEE\u6539\uFF1A${path2}`);
         const max = path2.endsWith("/\u5F53\u524D") ? at2(root2, path2.slice(0, -2) + "\u4E0A\u9650").value : null;
         const cap = typeof max === "number" ? max : Number.isFinite(max?._\u57FA\u7840) ? max._\u57FA\u7840 + (Number(max.\u989D\u5916 ?? max._\u989D\u5916) || 0) : Infinity;
         const end = desired.get(path2);
-        if (sameFloor && end && !equal2(old, baseline)) throw new Error(`\u6218\u6597\u697C\u5C42\u4E0E\u5F00\u573A\u57FA\u7EBF\u4E0D\u7B26\uFF1A${path2}`);
+        if (sameFloor && end && !equal3(old, baseline)) throw new Error(`\u6218\u6597\u697C\u5C42\u4E0E\u5F00\u573A\u57FA\u7EBF\u4E0D\u7B26\uFF1A${path2}`);
         const final = !end ? baseline : sameFloor ? end : project(old, end, baseline, path2, cap);
         journal.finalValues[path2] = final;
         applied.push(...difference(path2, now, final));
@@ -26092,15 +27176,15 @@ ${variables2.warnings()}` : "");
           await guardedWrite(host, journal, applied, target2.statData);
         } catch (error2) {
           const check = await readWritebackTarget(host, targetMessageId).catch(() => null);
-          if (check && equal2(check.statData, target2.statData)) {
+          if (check && equal3(check.statData, target2.statData)) {
             if (prior) storage.setItem(journalKey, JSON.stringify(prior));
             else storage.removeItem(journalKey);
           }
           throw error2;
         }
       }
-      const next = { battleKey: key5, battleId, outcomeDigest: digest, targetMessageId, targetSwipeId, writtenAt: Date.now() };
-      storage.setItem(field(key5, "writeback-receipt"), JSON.stringify(next));
+      const next = { battleKey: key6, battleId, outcomeDigest: digest, targetMessageId, targetSwipeId, writtenAt: Date.now() };
+      storage.setItem(field(key6, "writeback-receipt"), JSON.stringify(next));
       return next;
     });
   }
@@ -26114,9 +27198,9 @@ ${variables2.warnings()}` : "");
     const output2 = [];
     const seen = /* @__PURE__ */ new Set();
     for (const warning of [...accepted.repairWarnings ?? [], ...accepted.missingWarnings ?? accepted.missing ?? []]) {
-      const key5 = JSON.stringify([warning?.unitId ?? null, warning?.originPath ?? null, warning?.message ?? ""]);
-      if (!seen.has(key5)) {
-        seen.add(key5);
+      const key6 = JSON.stringify([warning?.unitId ?? null, warning?.originPath ?? null, warning?.message ?? ""]);
+      if (!seen.has(key6)) {
+        seen.add(key6);
         output2.push(warning);
       }
     }
@@ -26373,15 +27457,15 @@ ${variables2.warnings()}` : "");
   // src/tavern/overlay-storage.js
   var PREFIX = "fated-tactical/";
   var CUSTOM_ELEMENTS_KEY = `${PREFIX}custom-elements`;
-  var GLOBAL_STATE_KEYS = new Set(["battle-v1", "battle-v1/seed", "carry-v1", "reset-probe"].map((key5) => PREFIX + key5).concat(CUSTOM_ELEMENTS_KEY));
+  var GLOBAL_STATE_KEYS = new Set(["battle-v1", "battle-v1/seed", "carry-v1", "reset-probe"].map((key6) => PREFIX + key6).concat(CUSTOM_ELEMENTS_KEY));
   var BATTLE_SNAPSHOT = `${PREFIX}battle-v1`;
   var TAVERN_PREFIX = `${PREFIX}tavern/`;
   var INSTANCES_PREFIX = `${PREFIX}instances/`;
   var MAX_RETAINED_BATCH_BATTLES = 2;
-  function parseStoredBattleKey(key5) {
-    if (!key5?.startsWith(PREFIX) || key5.startsWith(TAVERN_PREFIX) || key5.startsWith(INSTANCES_PREFIX) || GLOBAL_STATE_KEYS.has(key5)) return null;
-    const slash = key5.indexOf("/", PREFIX.length);
-    return slash > PREFIX.length ? key5.slice(PREFIX.length, slash) : null;
+  function parseStoredBattleKey(key6) {
+    if (!key6?.startsWith(PREFIX) || key6.startsWith(TAVERN_PREFIX) || key6.startsWith(INSTANCES_PREFIX) || GLOBAL_STATE_KEYS.has(key6)) return null;
+    const slash = key6.indexOf("/", PREFIX.length);
+    return slash > PREFIX.length ? key6.slice(PREFIX.length, slash) : null;
   }
   function loadCustomElements(storage) {
     try {
@@ -26392,7 +27476,7 @@ ${variables2.warnings()}` : "");
       return {};
     }
   }
-  function mergeCustomElements(storage, elements = {}, write = (key5, value) => storage?.setItem(key5, JSON.stringify(value))) {
+  function mergeCustomElements(storage, elements = {}, write = (key6, value) => storage?.setItem(key6, JSON.stringify(value))) {
     const current = loadCustomElements(storage);
     const merged = { ...current, ...elements };
     validateCustomElements(merged);
@@ -26403,12 +27487,12 @@ ${variables2.warnings()}` : "");
     let removedKeys = 0, freedBytes = 0;
     try {
       const keys = Array.from({ length: storage?.length ?? 0 }, (_, i) => storage.key(i));
-      for (const key5 of keys) {
-        const battle = parseStoredBattleKey(key5);
-        if (!battle || battle === keepKey && !GLOBAL_UI_PREF_KEYS.has(key5.slice(PREFIX.length + battle.length + 1))) continue;
+      for (const key6 of keys) {
+        const battle = parseStoredBattleKey(key6);
+        if (!battle || battle === keepKey && !GLOBAL_UI_PREF_KEYS.has(key6.slice(PREFIX.length + battle.length + 1))) continue;
         try {
-          const bytes = (key5.length + (storage.getItem(key5)?.length ?? 0)) * 2;
-          storage.removeItem(key5);
+          const bytes = (key6.length + (storage.getItem(key6)?.length ?? 0)) * 2;
+          storage.removeItem(key6);
           removedKeys += 1;
           freedBytes += bytes;
         } catch {
@@ -26421,7 +27505,7 @@ ${variables2.warnings()}` : "");
   function pruneBattleScopedMap(record3, activeKey, maxBattles = MAX_RETAINED_BATCH_BATTLES) {
     if (!record3 || typeof record3 !== "object" || Array.isArray(record3) || maxBattles < 1) return {};
     const hasActive = activeKey && Object.hasOwn(record3, activeKey);
-    const others = Object.entries(record3).filter(([key5, value]) => key5 !== activeKey && value && typeof value === "object" && Object.keys(value).length > 0);
+    const others = Object.entries(record3).filter(([key6, value]) => key6 !== activeKey && value && typeof value === "object" && Object.keys(value).length > 0);
     const limit = maxBattles - Number(Boolean(activeKey));
     const result = Object.fromEntries(limit > 0 ? others.slice(-limit) : []);
     if (hasActive) result[activeKey] = record3[activeKey];
@@ -26434,17 +27518,17 @@ ${variables2.warnings()}` : "");
     const relatedCharInfo = openingCharInfo(battleInit, mvuData, charInfo, protagonistName);
     return structuredClone({ mvuData, latestFloor, battleInit, battleRaw, charInfo: relatedCharInfo, protagonistName, battleKey, source });
   }
-  function storageCategory(key5) {
-    if (key5 === CUSTOM_ELEMENTS_KEY) return "otherFatedBytes";
-    if (key5.startsWith(INSTANCES_PREFIX)) return "instancesBytes";
-    if (key5.startsWith(TAVERN_PREFIX)) {
-      const match = key5.slice(TAVERN_PREFIX.length).match(/\/(ai-sessions|charSnapshots|normalizationBatches|narrativeExemptions|unresolvedNotes)$/);
+  function storageCategory(key6) {
+    if (key6 === CUSTOM_ELEMENTS_KEY) return "otherFatedBytes";
+    if (key6.startsWith(INSTANCES_PREFIX)) return "instancesBytes";
+    if (key6.startsWith(TAVERN_PREFIX)) {
+      const match = key6.slice(TAVERN_PREFIX.length).match(/\/(ai-sessions|charSnapshots|normalizationBatches|narrativeExemptions|unresolvedNotes)$/);
       if (match?.[1] === "ai-sessions") return "aiSessionsBytes";
       if (match?.[1] === "charSnapshots") return "charSnapshotsBytes";
       return match ? "normalizationBatchesBytes" : "chatConfigBytes";
     }
-    const battle = parseStoredBattleKey(key5);
-    const field2 = battle ? key5.slice(PREFIX.length + battle.length + 1) : key5;
+    const battle = parseStoredBattleKey(key6);
+    const field2 = battle ? key6.slice(PREFIX.length + battle.length + 1) : key6;
     if (field2 === BATTLE_SNAPSHOT || field2 === `${BATTLE_SNAPSHOT}/seed`) return "battleSnapshotBytes";
     if (field2 === "opening-source" || field2 === "chat-opening-patches") return "openingSourceBytes";
     if (field2.startsWith("mvu-")) return "mvuWritebackBytes";
@@ -26465,12 +27549,12 @@ ${variables2.warnings()}` : "");
     const summary = { totalBytes: 0, keyCount: 0, activeBattleKey: activeBattleKey ?? null, categories };
     try {
       for (let i = 0; i < (storage?.length ?? 0); i += 1) {
-        const key5 = storage.key(i);
-        if (!key5?.startsWith(PREFIX)) continue;
-        const bytes = (key5.length + (storage.getItem(key5)?.length ?? 0)) * 2;
+        const key6 = storage.key(i);
+        if (!key6?.startsWith(PREFIX)) continue;
+        const bytes = (key6.length + (storage.getItem(key6)?.length ?? 0)) * 2;
         summary.totalBytes += bytes;
         summary.keyCount += 1;
-        categories[storageCategory(key5)] += bytes;
+        categories[storageCategory(key6)] += bytes;
       }
     } catch {
     }
@@ -26524,8 +27608,8 @@ ${variables2.warnings()}` : "");
   function escapeRegExp(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
-  function sectionSpan(text8, key5) {
-    const startRe = new RegExp(`^${escapeRegExp(key5)}:[ \\t]*$`, "m");
+  function sectionSpan(text8, key6) {
+    const startRe = new RegExp(`^${escapeRegExp(key6)}:[ \\t]*$`, "m");
     const match = startRe.exec(text8);
     if (!match) return null;
     const afterStart = match.index + match[0].length;
@@ -27373,9 +28457,9 @@ ${variables2.warnings()}` : "");
   }
   function scopes2(host, local = globalThis) {
     const result = /* @__PURE__ */ new Set([local, host]);
-    for (const scope of [...result]) for (const key5 of ["parent", "top"]) {
+    for (const scope of [...result]) for (const key6 of ["parent", "top"]) {
       try {
-        if (scope?.[key5]) result.add(scope[key5]);
+        if (scope?.[key6]) result.add(scope[key6]);
       } catch (_) {
       }
     }
@@ -27949,7 +29033,7 @@ ${variables2.warnings()}` : "");
   }
 
   // src/tavern/overlay-mount.js
-  var own22 = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
+  var own23 = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
   var isObject5 = (v) => v && typeof v === "object" && !Array.isArray(v);
   var clone4 = (value) => {
     try {
@@ -27997,11 +29081,11 @@ ${variables2.warnings()}` : "");
   }
   function el(doc, tag2, attrs3, content) {
     const n = doc.createElement(tag2);
-    for (const [key5, value] of Object.entries(attrs3 || {})) {
-      if (key5 === "class") n.className = value;
-      else if (key5 === "style") n.style.cssText = value;
-      else if (key5 === "text") n.textContent = value;
-      else if (value != null) n.setAttribute(key5, value);
+    for (const [key6, value] of Object.entries(attrs3 || {})) {
+      if (key6 === "class") n.className = value;
+      else if (key6 === "style") n.style.cssText = value;
+      else if (key6 === "text") n.textContent = value;
+      else if (value != null) n.setAttribute(key6, value);
     }
     if (content != null) n.textContent = content;
     return n;
@@ -28059,9 +29143,9 @@ ${variables2.warnings()}` : "");
     let characters = {}, scanStatus = "", duplicatePaths = /* @__PURE__ */ new Map();
     const groupId = (id4) => config.instances[id4]?.archetypeId ?? characters[id4]?.archetypeId ?? id4;
     const openingSources = /* @__PURE__ */ new Map();
-    const selectedIds = () => [...new Set((config.rosterSelection ?? Object.keys(config.instances)).filter((key5) => own22(config.instances, key5)).map(groupId))];
-    const batches = (key5) => config.normalizationBatches?.[key5] ?? [];
-    const operations2 = (key5) => batches(key5).flatMap((batch) => batch.patch);
+    const selectedIds = () => [...new Set((config.rosterSelection ?? Object.keys(config.instances)).filter((key6) => own23(config.instances, key6)).map(groupId))];
+    const batches = (key6) => config.normalizationBatches?.[key6] ?? [];
+    const operations2 = (key6) => batches(key6).flatMap((batch) => batch.patch);
     let battleObserver = null, diagnostics = { phase: "created" };
     let versionState = { status: "checking", attention: false, update: false };
     let versionCardOpen = (() => {
@@ -28186,15 +29270,16 @@ ${variables2.warnings()}` : "");
     };
     const root2 = el(doc, "div", { "data-fated-tavern-overlay": "", "data-dlc-theme": initialTheme });
     const baselineCache = { key: null, state: null };
-    function hydrateBaseline(input, { seed } = {}) {
+    function hydrateBaseline(input, { seed, prepareOpening } = {}) {
       const custom = getGlobal2(document?.defaultView ?? globalThis, "FatedTactical")?.hydrateBattleState;
       const customElements = loadCustomElements(storage);
       const hydratedInput = { ...input, customElements };
+      if (prepareOpening) return hydrateFromSources(hydratedInput, { seed, throwOnValidation: true, prepareOpening }).state;
       if (custom) return custom(hydratedInput, { seed, throwOnValidation: true }).state;
-      const key5 = JSON.stringify([hydratedInput, seed ?? null]);
-      if (baselineCache.key === key5 && baselineCache.state) return structuredClone(baselineCache.state);
+      const key6 = JSON.stringify([hydratedInput, seed ?? null]);
+      if (baselineCache.key === key6 && baselineCache.state) return structuredClone(baselineCache.state);
       const state = hydrateFromSources(hydratedInput, { seed, throwOnValidation: true }).state;
-      baselineCache.key = key5;
+      baselineCache.key = key6;
       baselineCache.state = structuredClone(state);
       return structuredClone(state);
     }
@@ -28267,8 +29352,8 @@ ${variables2.warnings()}` : "");
       settingsQuickBtn.classList.toggle("is-open", targetTab === "api");
       drawerSubtitle.textContent = drawerSubtitles[targetTab] || "\u63A7\u5236\u53F0";
       pages.sandbox.classList.add("active");
-      for (const key5 of ["instances", "prompt", "api", "ai"]) {
-        pages[key5].classList.toggle("active", key5 === targetTab);
+      for (const key6 of ["instances", "prompt", "api", "ai"]) {
+        pages[key6].classList.toggle("active", key6 === targetTab);
       }
       for (const btn of tabs.children) {
         btn.setAttribute("aria-selected", String(btn.dataset.tab === targetTab));
@@ -28276,13 +29361,13 @@ ${variables2.warnings()}` : "");
       if (targetTab === "prompt" || targetTab === "api") renderSettings(pages[targetTab], targetTab, settingsContext());
       if (targetTab === "ai") aiPage?.show();
     }
-    for (const [key5, label] of [["instances", "\u5B9E\u4F8B\u7EF4\u62A4"], ["prompt", "\u63D0\u793A\u8BCD"], ["api", "\u6218\u6597\u4E0E API"], ["ai", "\u8F85\u52A9 AI"]]) {
-      const button = el(doc, "button", { type: "button", role: "tab", "aria-selected": key5 === "instances" ? "true" : "false", "data-tab": key5 }, label);
-      const page = el(doc, "div", { class: `fated-tab fated-drawer-page${key5 === "instances" ? " active" : ""}`, "data-page": key5 });
+    for (const [key6, label] of [["instances", "\u5B9E\u4F8B\u7EF4\u62A4"], ["prompt", "\u63D0\u793A\u8BCD"], ["api", "\u6218\u6597\u4E0E API"], ["ai", "\u8F85\u52A9 AI"]]) {
+      const button = el(doc, "button", { type: "button", role: "tab", "aria-selected": key6 === "instances" ? "true" : "false", "data-tab": key6 }, label);
+      const page = el(doc, "div", { class: `fated-tab fated-drawer-page${key6 === "instances" ? " active" : ""}`, "data-page": key6 });
       tabs.append(button);
       drawerShell.append(page);
-      pages[key5] = page;
-      on(button, "click", () => setDrawerState(true, key5));
+      pages[key6] = page;
+      on(button, "click", () => setDrawerState(true, key6));
     }
     const toast = el(doc, "aside", { class: "fated-toast", hidden: "", role: "status", "aria-live": "polite" });
     const noticeTitle = el(doc, "strong"), noticeBody = el(doc, "p");
@@ -28301,11 +29386,11 @@ ${variables2.warnings()}` : "");
       toast.hidden = true;
     });
     const warningDisplay = (warning) => warning.userSummary || diagnosticText(warning.message);
-    function exemptionRecords(key5, warnings = []) {
-      const local = config.narrativeExemptions[key5] ?? [];
-      if (!key5 || !warnings.some(isSceneZoneWarning)) return local;
+    function exemptionRecords(key6, warnings = []) {
+      const local = config.narrativeExemptions[key6] ?? [];
+      if (!key6 || !warnings.some(isSceneZoneWarning)) return local;
       const prefix = `${safeKey3(chatId(host))}__`;
-      return [...local, ...Object.entries(config.narrativeExemptions).filter(([other]) => other !== key5 && other.startsWith(prefix)).flatMap(([, receipts]) => receipts.filter(isSceneZoneWarning))];
+      return [...local, ...Object.entries(config.narrativeExemptions).filter(([other]) => other !== key6 && other.startsWith(prefix)).flatMap(([, receipts]) => receipts.filter(isSceneZoneWarning))];
     }
     function warningGroups(warnings = sources.warnings ?? []) {
       const live3 = liveState();
@@ -28321,15 +29406,15 @@ ${variables2.warnings()}` : "");
       if (!activeBattleKey || aiController) return;
       syncSettings();
       const battle = activeBattleKey;
-      const key5 = warningKey(warning), { unitId } = warning;
+      const key6 = warningKey(warning), { unitId } = warning;
       const scene = isSceneZoneWarning(warning);
       if (unitId === null && !scene) return;
       const semanticKey = scene ? semanticExemptionKey(warning) : void 0;
-      const receipts = (config.narrativeExemptions[battle] ?? []).filter((entry2) => (entry2.key !== key5 || entry2.unitId !== unitId) && (!scene || entry2.semanticKey !== semanticKey));
+      const receipts = (config.narrativeExemptions[battle] ?? []).filter((entry2) => (entry2.key !== key6 || entry2.unitId !== unitId) && (!scene || entry2.semanticKey !== semanticKey));
       const notes2 = { ...config.unresolvedNotes[battle] };
       const bucket = unitId ?? "";
       notes2[bucket] = { ...notes2[bucket] };
-      delete notes2[bucket][key5];
+      delete notes2[bucket][key6];
       if (!Object.keys(notes2[bucket]).length) delete notes2[bucket];
       if (ignore || scene) {
         const source = narrativeSourceFor(characters)(unitId, warningEntryKey(warning));
@@ -28337,7 +29422,7 @@ ${variables2.warnings()}` : "");
         const reason = ignore ? "\u73A9\u5BB6\u5DF2\u8BBE\u4E3A\u975E\u6218\u6597\u5FFD\u7565" : "\u73A9\u5BB6\u5DF2\u6062\u590D\u4E3A\u5F85\u7F16\u8BD1";
         receipts.push(scene ? {
           unitId,
-          key: key5,
+          key: key6,
           source,
           reason,
           semanticKey,
@@ -28345,7 +29430,7 @@ ${variables2.warnings()}` : "");
           origin: "manual",
           status: ignore ? "active" : "revoked",
           updatedAt: Date.now()
-        } : { unitId, key: key5, source, reason, dismissed: true });
+        } : { unitId, key: key6, source, reason, dismissed: true });
       }
       persistSettings({
         narrativeExemptions: { ...config.narrativeExemptions, [battle]: receipts },
@@ -28482,26 +29567,26 @@ ${variables2.warnings()}` : "");
       for (const select of pages.api.querySelectorAll("[data-fated-anim-select]")) select.value = value;
     });
     on(doc, "fated-tactical:prefs-change", (event) => {
-      const { key: key5, value, source } = event.detail || {};
-      if (key5 === "llm-enemy-ai") {
+      const { key: key6, value, source } = event.detail || {};
+      if (key6 === "llm-enemy-ai") {
         const enabled = Boolean(value);
         if (config.battleAiEnabled !== enabled) persistSettings({ battleAiEnabled: enabled });
         if (source !== "overlay") {
           for (const input of pages.api.querySelectorAll('input[name="battleAiEnabled"], input[data-sandbox-pref="llm-enemy-ai"]')) input.checked = enabled;
         }
-      } else if (key5 === "auto-ai") {
+      } else if (key6 === "auto-ai") {
         if (source !== "overlay") {
           for (const input of pages.api.querySelectorAll('input[data-sandbox-pref="auto-ai"]')) input.checked = Boolean(value);
         }
-      } else if (key5 === "ai-speed") {
+      } else if (key6 === "ai-speed") {
         if (source !== "overlay") {
           for (const select of pages.api.querySelectorAll('select[data-sandbox-pref="ai-speed"]')) select.value = String(value);
         }
-      } else if (key5 === "autoDeliverBattleReport") {
+      } else if (key6 === "autoDeliverBattleReport") {
         const cb = pages.sandbox.querySelector("[data-auto-deliver-report]");
         if (cb) cb.checked = Boolean(value);
         for (const input of pages.api.querySelectorAll('input[name="autoDeliverBattleReport"]')) input.checked = Boolean(value);
-      } else if (key5 === "hideLauncher") {
+      } else if (key6 === "hideLauncher") {
         const cb = pages.sandbox.querySelector("[data-hide-launcher]");
         if (cb) cb.checked = Boolean(value);
         for (const input of pages.api.querySelectorAll('input[name="hideLauncher"]')) input.checked = Boolean(value);
@@ -28558,22 +29643,22 @@ ${variables2.warnings()}` : "");
       }
     })();
     config.instances = isObject5(instances) ? instances : {};
-    function pruneBattleStorageExcept2(key5) {
-      for (const cachedKey of openingSources.keys()) if (cachedKey !== key5) openingSources.delete(cachedKey);
-      return pruneBattleStorageExcept(storage, key5);
+    function pruneBattleStorageExcept2(key6) {
+      for (const cachedKey of openingSources.keys()) if (cachedKey !== key6) openingSources.delete(cachedKey);
+      return pruneBattleStorageExcept(storage, key6);
     }
-    function writeWithEvictionRetry(key5, value) {
+    function writeWithEvictionRetry(key6, value) {
       let quotaExceeded = false;
-      if (putConfig(storage, key5, value, (error2) => {
+      if (putConfig(storage, key6, value, (error2) => {
         quotaExceeded = isQuotaExceededError(error2);
       })) return true;
-      return quotaExceeded && !!activeBattleKey && pruneBattleStorageExcept2(activeBattleKey).removedKeys > 0 && putConfig(storage, key5, value);
+      return quotaExceeded && !!activeBattleKey && pruneBattleStorageExcept2(activeBattleKey).removedKeys > 0 && putConfig(storage, key6, value);
     }
-    function retainedUnresolvedNotes(key5, notes2) {
+    function retainedUnresolvedNotes(key6, notes2) {
       const nextMap = { ...config.unresolvedNotes };
-      if (notes2 && Object.keys(notes2).length) nextMap[key5] = notes2;
-      else delete nextMap[key5];
-      return pruneBattleScopedMap(nextMap, key5);
+      if (notes2 && Object.keys(notes2).length) nextMap[key6] = notes2;
+      else delete nextMap[key6];
+      return pruneBattleScopedMap(nextMap, key6);
     }
     const notifyStorageFailure = () => notify("\u6570\u636E\u4EC5\u5728\u672C\u7A97\u53E3\u751F\u6548", "\u65E0\u6CD5\u5199\u5165\u6D4F\u89C8\u5668\u5B58\u50A8\u3002\u8BF7\u5148\u4E0B\u8F7D\u6218\u5C40\u5907\u4EFD\uFF1B\u5982\u9700\u5F7B\u5E95\u521D\u59CB\u5316\uFF0C\u53EF\u5728\u5B9E\u4F8B\u7EF4\u62A4\u70B9\u300C\u6E05\u7406\u811A\u672C\u7F13\u5B58\u300D\u3002");
     function save() {
@@ -28581,8 +29666,8 @@ ${variables2.warnings()}` : "");
     }
     function persistCustomElements(state) {
       if (!state?.customElements) return;
-      mergeCustomElements(storage, state.customElements, (key5, value) => {
-        if (!writeWithEvictionRetry(key5, value)) notifyStorageFailure();
+      mergeCustomElements(storage, state.customElements, (key6, value) => {
+        if (!writeWithEvictionRetry(key6, value)) notifyStorageFailure();
       });
     }
     const unsavedSettings = /* @__PURE__ */ new Set();
@@ -28603,21 +29688,21 @@ ${variables2.warnings()}` : "");
       }
       Object.assign(config, patch);
       const { instances: _instances, aiSessions: aiSessions2, ...settingsWithLarge } = config;
-      const settings = Object.fromEntries(Object.entries(settingsWithLarge).filter(([key5]) => !LARGE_CONFIG_KEYS.includes(key5)));
-      const fields3 = [
+      const settings = Object.fromEntries(Object.entries(settingsWithLarge).filter(([key6]) => !LARGE_CONFIG_KEYS.includes(key6)));
+      const fields4 = [
         ["aiSessions", `${configKey}/ai-sessions`, aiSessions2],
         ...LARGE_CONFIG_KEYS.map((field2) => [field2, separateConfigKey(configKey, field2), config[field2]])
       ];
       let failed = false;
-      const write = (field2, key5, value) => {
-        if (writeWithEvictionRetry(key5, value)) unsavedSettings.delete(field2);
+      const write = (field2, key6, value) => {
+        if (writeWithEvictionRetry(key6, value)) unsavedSettings.delete(field2);
         else {
           unsavedSettings.add(field2);
           failed = true;
         }
       };
-      for (const [field2, key5, value] of fields3) {
-        if (Object.hasOwn(patch, field2)) write(field2, key5, value);
+      for (const [field2, key6, value] of fields4) {
+        if (Object.hasOwn(patch, field2)) write(field2, key6, value);
       }
       const hasMainSettings = (() => {
         try {
@@ -29370,7 +30455,7 @@ ${tag2.textContent || ""}
         if (!host.confirm("\u5F7B\u5E95\u521D\u59CB\u5316\u672C\u6D4F\u89C8\u5668\u5F53\u524D\u7AD9\u70B9\u7684\u547D\u5B9A\u6218\u672F\u811A\u672C\uFF1F\u5C06\u5220\u9664\u6240\u6709\u804A\u5929\u7684\u6C99\u76D8\u6218\u5C40\uFF08\u542B\u5F53\u524D\u8FDB\u5EA6\uFF09\u3001\u5B9E\u4F8B\u3001\u6807\u51C6\u5316\u7ED3\u679C\u3001\u8F85\u52A9 AI \u4F1A\u8BDD\u4E0E\u8865\u4E01\u3001API \u5BC6\u94A5\u548C\u8BBE\u7F6E\u3002\u4E0D\u4F1A\u5220\u9664\u9152\u9986\u804A\u5929\u3001MVU\u3001\u4E16\u754C\u4E66\u6216\u5176\u4ED6\u811A\u672C\u6570\u636E\u3002\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\uFF0C\u5EFA\u8BAE\u5148\u4E0B\u8F7D\u5FEB\u7167\u3002")) return;
         try {
           const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k) => k?.startsWith("fated-tactical/"));
-          for (const key5 of keys) storage.removeItem(key5);
+          for (const key6 of keys) storage.removeItem(key6);
         } catch {
           notify("\u672A\u5B8C\u6210\u521D\u59CB\u5316", "\u6D4F\u89C8\u5668\u62D2\u7EDD\u6E05\u7406\u5B58\u50A8\uFF1B\u672A\u91CD\u65B0\u52A0\u8F7D\u3002");
           return;
@@ -29409,29 +30494,29 @@ ${tag2.textContent || ""}
       const entries3 = instanceGroups(config.instances);
       if (!entries3.length) list4.append(el(doc, "p", { class: "fated-mini" }, "\u6682\u65E0\u5B9E\u4F8B\u3002\u6253\u5F00\u6C99\u76D8\u4F1A\u81EA\u52A8\u8BFB\u53D6\u5F53\u524D MVU\u3001char_info \u548C battle_init\u3002"));
       for (const members of entries3) {
-        const [key5] = members;
-        const instance = config.instances[key5];
+        const [key6] = members;
+        const instance = config.instances[key6];
         const box = el(doc, "article", { class: "fated-instance" });
-        box.dataset.unitId = key5;
-        const select = el(doc, "input", { type: "checkbox", "aria-label": `\u9009\u62E9 ${instance.name || key5}` });
-        select.checked = selectedIds().includes(key5);
-        on(select, "change", () => choose(select.checked ? [.../* @__PURE__ */ new Set([...selectedIds(), key5])] : selectedIds().filter((k) => k !== key5)));
-        const groups = warningGroups(warningsForUnit(sources.warnings, [key5], false));
+        box.dataset.unitId = key6;
+        const select = el(doc, "input", { type: "checkbox", "aria-label": `\u9009\u62E9 ${instance.name || key6}` });
+        select.checked = selectedIds().includes(key6);
+        on(select, "change", () => choose(select.checked ? [.../* @__PURE__ */ new Set([...selectedIds(), key6])] : selectedIds().filter((k) => k !== key6)));
+        const groups = warningGroups(warningsForUnit(sources.warnings, [key6], false));
         const { body } = fillInstance(
           box,
           (tag2, attrs3, value) => el(doc, tag2, attrs3, value),
           instance,
           liveState(),
-          characters[key5]?.raw,
+          characters[key6]?.raw,
           select,
           {
-            collapsed: Boolean(collapsed()[key5]),
+            collapsed: Boolean(collapsed()[key6]),
             warnings: groups.pending.length,
             attention: groups.needsAttention.length,
             count: members.length,
             canDiscardEntry: (path2) => operations2(activeBattleKey).some((operation2) => operation2.path === path2 || operation2.path.startsWith(`${path2}/`)) || groups.approximated.some(({ warning }) => warning.originPath === path2),
-            onDiscardEntry: (ref2) => discardStandardizedEntry(activeBattleKey, { ...ref2, unitId: key5 }),
-            onToggle: (value) => setFolded([key5], value)
+            onDiscardEntry: (ref2) => discardStandardizedEntry(activeBattleKey, { ...ref2, unitId: key6 }),
+            onToggle: (value) => setFolded([key6], value)
           }
         );
         appendWarningGroups(body, groups, true);
@@ -29481,7 +30566,7 @@ ${tag2.textContent || ""}
           const value = prompt("\u7F16\u8F91\u5B9E\u4F8B JSON", JSON.stringify(instance, null, 2));
           const parsed = parseJSON3(value, null);
           if (isObject5(parsed)) {
-            config.instances[key5] = { ...parsed, id: key5, source: "AI \u7F16\u8F91" };
+            config.instances[key6] = { ...parsed, id: key6, source: "AI \u7F16\u8F91" };
             save();
             renderInstances();
           }
@@ -29492,13 +30577,13 @@ ${tag2.textContent || ""}
         void scan({ rehydrate: true });
       });
     }
-    function switchTab(key5) {
-      if (key5 === "sandbox") {
+    function switchTab(key6) {
+      if (key6 === "sandbox") {
         setDrawerState(false);
         return;
       }
-      if (["instances", "prompt", "api", "ai"].includes(key5)) {
-        setDrawerState(true, key5);
+      if (["instances", "prompt", "api", "ai"].includes(key6)) {
+        setDrawerState(true, key6);
       }
     }
     let previewSink, lastSent = null;
@@ -29528,9 +30613,9 @@ ${tag2.textContent || ""}
     }
     function settingsContext() {
       syncSettings();
-      const readPref = (key5, fallback) => {
+      const readPref = (key6, fallback) => {
         try {
-          return storage?.getItem(key5) ?? fallback;
+          return storage?.getItem(key6) ?? fallback;
         } catch (_) {
           return fallback;
         }
@@ -29577,18 +30662,18 @@ ${tag2.textContent || ""}
           }
           doc.dispatchEvent(new CustomEvent("fated-tactical:animation-change", { detail: { value: animation } }));
         },
-        setSandboxPref: (key5, value) => {
-          if (key5 === "auto-ai") {
+        setSandboxPref: (key6, value) => {
+          if (key6 === "auto-ai") {
             try {
               storage?.setItem("fated-tactical/auto", String(Boolean(value)));
             } catch (_) {
             }
-          } else if (key5 === "ai-speed") {
+          } else if (key6 === "ai-speed") {
             try {
               storage?.setItem("fated-tactical/ai-speed", String(value));
             } catch (_) {
             }
-          } else if (key5 === "llm-enemy-ai") {
+          } else if (key6 === "llm-enemy-ai") {
             const enabled = Boolean(value);
             try {
               storage?.setItem("fated-tactical/llm-enemy-ai", String(enabled));
@@ -29596,12 +30681,12 @@ ${tag2.textContent || ""}
             }
             persistSettings({ battleAiEnabled: enabled });
           }
-          doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key5, value, source: "overlay" } }));
+          doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key6, value, source: "overlay" } }));
         },
-        setOverlayToggle: (key5, value) => {
+        setOverlayToggle: (key6, value) => {
           const enabled = Boolean(value);
-          persistSettings({ [key5]: enabled });
-          doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key5, value: enabled, source: "overlay" } }));
+          persistSettings({ [key6]: enabled });
+          doc.dispatchEvent(new CustomEvent("fated-tactical:prefs-change", { detail: { key: key6, value: enabled, source: "overlay" } }));
         },
         openSandboxSettings: () => {
           setDrawerState(false);
@@ -29612,10 +30697,10 @@ ${tag2.textContent || ""}
     async function runNormalize(unitIds = Object.keys(characters), { includeScene = true } = {}) {
       if (aiController || !activeBattleKey || !liveState()) return;
       syncSettings();
-      const key5 = activeBattleKey;
+      const key6 = activeBattleKey;
       const requestConfig = normalizationApiConfig(config);
       const pending = warningGroups().pending;
-      const ids = [...new Set(unitIds.map(groupId))].filter((id4) => own22(characters, id4));
+      const ids = [...new Set(unitIds.map(groupId))].filter((id4) => own23(characters, id4));
       const queue = planNormalizationBatches(ids, pending, liveState(), {
         includeScene,
         maxWarnings: normalizationLimit(requestConfig, "normalizationWarningsPerBatch"),
@@ -29636,7 +30721,7 @@ ${tag2.textContent || ""}
       const replies = [], unmatchedNotes = [], rejectedItems = [];
       const createdTemplates = /* @__PURE__ */ new Map();
       const progress = (detail) => {
-        if (disposed || key5 !== activeBattleKey || mount3 !== gameMount) return;
+        if (disposed || key6 !== activeBattleKey || mount3 !== gameMount) return;
         normalizationProgress.completed = completed;
         updateOpeningPreparation();
         notify("\u6B63\u5728\u6807\u51C6\u5316\u4E2D\u2026", detail ?? `\u5DF2\u5B8C\u6210 ${completed} / ${queue.length} \u6279`, null, true);
@@ -29679,8 +30764,8 @@ ${tag2.textContent || ""}
               result: result.value,
               commit: (repairBatch, payload, options2 = {}) => {
                 controller2.signal.throwIfAborted();
-                if (key5 !== activeBattleKey || mount3 !== gameMount) throw new Error("\u6218\u573A\u5DF2\u5207\u6362\uFF0C\u4E0D\u5E94\u7528\u65E7\u6218\u573A\u8865\u4E01");
-                return commitNormalization(key5, repairBatch, payload, createdTemplates, options2);
+                if (key6 !== activeBattleKey || mount3 !== gameMount) throw new Error("\u6218\u573A\u5DF2\u5207\u6362\uFF0C\u4E0D\u5E94\u7528\u65E7\u6218\u573A\u8865\u4E01");
+                return commitNormalization(key6, repairBatch, payload, createdTemplates, options2);
               },
               request,
               onRepair: ({ kind }) => progress(`\u7B2C ${index + 1} \u6279\u6B63\u5728${kind === "initial" ? "\u4FEE\u6B63\u8F93\u51FA" : "\u4FEE\u590D\u62D2\u6536\u9879"}`)
@@ -29725,8 +30810,8 @@ ${tag2.textContent || ""}
         const partial = applied > 0 && (rejectedItems.length || failure || groups.pending.length);
         const title2 = aborted ? "\u6807\u51C6\u5316\u5DF2\u4E2D\u6B62" : partial && rejectedItems.length ? `\u6807\u51C6\u5316\u90E8\u5206\u5B8C\u6210\uFF08\u5DF2\u751F\u6548 ${applied} \u9879\uFF0C${rejectedItems.length} \u9879\u62A5\u9519\u672A\u5E94\u7528\uFF09` : partial || !failure && groups.pending.length ? "\u6807\u51C6\u5316\u90E8\u5206\u5B8C\u6210" : failure ? "\u6807\u51C6\u5316\u5931\u8D25" : followUp ? `\u6807\u51C6\u5316\u5DF2\u5B8C\u6210\uFF08${followUp} \u9879\u9700\u786E\u8BA4\u6216\u5DF2\u8DF3\u8FC7\uFF09` : "\u6807\u51C6\u5316\u5B8C\u6210";
         const detail = failure ? diagnosticText(failure.message ?? failure, "\u8BF7\u6C42\u6216\u8865\u4E01\u6821\u9A8C\u5931\u8D25\uFF0C\u672A\u8FD4\u56DE\u53EF\u8BFB\u7684\u9519\u8BEF\u8BF4\u660E") : "";
-        if (!disposed && key5 === activeBattleKey) {
-          const retry2 = () => key5 === activeBattleKey && runNormalize(ids, { includeScene });
+        if (!disposed && key6 === activeBattleKey) {
+          const retry2 = () => key6 === activeBattleKey && runNormalize(ids, { includeScene });
           notify(
             title2,
             detail,
@@ -29744,10 +30829,10 @@ ${tag2.textContent || ""}
         finish();
       }
     }
-    const battleStorageKey = (key5, field2) => `fated-tactical/${key5}/${field2}`;
-    function readBattleStorage(key5, field2) {
+    const battleStorageKey = (key6, field2) => `fated-tactical/${key6}/${field2}`;
+    function readBattleStorage(key6, field2) {
       try {
-        return parseJSON3(storage?.getItem(battleStorageKey(key5, field2)));
+        return parseJSON3(storage?.getItem(battleStorageKey(key6, field2)));
       } catch {
         return null;
       }
@@ -29756,17 +30841,17 @@ ${tag2.textContent || ""}
       return snapshot?.kind === "battle" && (snapshot.journal?.length > 0 || snapshot.state?.logs?.length > 0);
     }
     async function hydrate(epoch, candidate, rehydrate, refreshSource = false, snapshot = null) {
-      const key5 = candidate.battleKey;
-      const preserveOpening = battleHasProgress(snapshot) || battleHasProgress(readBattleStorage(key5, "fated-tactical/battle-v1"));
-      const protectedOpening = key5 && readBattleStorage(key5, "mvu-pre-writeback");
-      const opening = (protectedOpening || !rehydrate && (!refreshSource || preserveOpening)) && key5 && (openingSources.get(key5) ?? readBattleStorage(key5, "opening-source"));
+      const key6 = candidate.battleKey;
+      const preserveOpening = battleHasProgress(snapshot) || battleHasProgress(readBattleStorage(key6, "fated-tactical/battle-v1"));
+      const protectedOpening = key6 && readBattleStorage(key6, "mvu-pre-writeback");
+      const opening = (protectedOpening || !rehydrate && (!refreshSource || preserveOpening)) && key6 && (openingSources.get(key6) ?? readBattleStorage(key6, "opening-source"));
       const nextSources = opening ? clone4(opening) : candidate;
-      if (key5 && !opening) {
+      if (key6 && !opening) {
         nextSources.mvuData = clone4(await readBattleVariables(host, Number(candidate.source?.messageId)));
         nextSources.protagonistName = tavernIdentity(host);
       }
       if (epoch !== scanEpoch || disposed) return null;
-      const openingSource = !opening && key5 ? toPersistedOpeningSource(nextSources) : null;
+      const openingSource = !opening && key6 ? toPersistedOpeningSource(nextSources) : null;
       if (openingSource) nextSources.charInfo = openingSource.charInfo;
       if (!nextSources.battleInit) {
         sources = nextSources;
@@ -29808,8 +30893,8 @@ ${tag2.textContent || ""}
       const roster = hydrated?.roster || hydrated?.instances || hydrated?.units || (sources.charInfo ? [sources.charInfo] : []);
       const nextInstances = {};
       for (const item of Array.isArray(roster) ? roster : Object.values(roster || {})) {
-        const key6 = item.id || item.uid || item.name || `unit-${Object.keys(nextInstances).length + 1}`;
-        nextInstances[key6] = { ...clone4(item), source: item.source || (sources.mvuData && Object.keys(sources.mvuData).length ? "MVU \u4E3B\u89D2" : "\u6B63\u6587 <char_info>") };
+        const key7 = item.id || item.uid || item.name || `unit-${Object.keys(nextInstances).length + 1}`;
+        nextInstances[key7] = { ...clone4(item), source: item.source || (sources.mvuData && Object.keys(sources.mvuData).length ? "MVU \u4E3B\u89D2" : "\u6B63\u6587 <char_info>") };
       }
       config.instances = nextInstances;
       diagnostics = {
@@ -29852,18 +30937,24 @@ ${tag2.textContent || ""}
       const target2 = pages.sandbox.querySelector("[data-sandbox-mount]");
       if (target2) target2.dataset.tavernMode = "true";
       const rebuild = ({ seed }) => {
-        const opening = hydrateBaseline(battleInput, { seed });
         const ownBatches = batches(battleInstanceId);
-        const { state: normalized, kept } = replayNormalization(opening, ownBatches, battleCharacters, battleRawWarnings, {
-          apply: applyNormalization,
-          validate: () => {
-          },
-          fingerprint: fingerprintAt
+        let kept = [];
+        const next = buildChatOpening(battleInput, seed, chatOpeningPatches(battleInstanceId), (state2) => {
+          const result = replayNormalization(state2, ownBatches, battleCharacters, battleRawWarnings, {
+            apply: applyOpeningNormalization,
+            validate: () => {
+            },
+            fingerprint: fingerprintAt
+          });
+          kept = result.kept;
+          return result.state;
         });
         if (kept.length !== ownBatches.length) {
           persistSettings({ normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [battleInstanceId]: kept }, battleInstanceId) });
         }
-        const next = restoreChatOpening(normalized, battleInstanceId);
+        if (chatLivePatches(battleInstanceId).length && !writeWithEvictionRetry(battleStorageKey(battleInstanceId, "chat-live-patches"), [])) {
+          throw new Error("\u65E0\u6CD5\u6E05\u7406\u672C\u5C40\u804A\u5929\u8C03\u6574\uFF0C\u672A\u91CD\u5F00");
+        }
         updateChatInstances(next, liveState());
         return next;
       };
@@ -29953,8 +31044,8 @@ ${tag2.textContent || ""}
       diagnostics.warnings = warnings;
       diagnostics.narrativeExemptions = exempt.map(({ warning, receipt }) => ({ ...warningReference(warning), reason: receipt.reason }));
     }
-    function reconcileUnresolvedNotes(key5, records2, warnings, additions = [], { reset = false } = {}) {
-      const previous = config.unresolvedNotes[key5] ?? {};
+    function reconcileUnresolvedNotes(key6, records2, warnings, additions = [], { reset = false } = {}) {
+      const previous = config.unresolvedNotes[key6] ?? {};
       const next = {};
       const sourceFor = narrativeSourceFor(records2);
       for (const warning of warnings) {
@@ -29976,7 +31067,7 @@ ${tag2.textContent || ""}
         if (note) (next[unitId] ??= {})[id4] = note;
       }
       if (JSON.stringify(previous) === JSON.stringify(next)) return;
-      persistSettings({ unresolvedNotes: retainedUnresolvedNotes(key5, next) });
+      persistSettings({ unresolvedNotes: retainedUnresolvedNotes(key6, next) });
     }
     function liveState() {
       return gameMount?.getState?.() ?? currentState;
@@ -29984,7 +31075,7 @@ ${tag2.textContent || ""}
     function pathUnder(path2, root3) {
       return path2 === root3 || path2?.startsWith(`${root3}/`);
     }
-    function discardStandardizedEntry(key5, ref2) {
+    function discardStandardizedEntry(key6, ref2) {
       const source = ref2.path;
       if (!source || !/^\/(?:equipment|skills|items|statusTemplates|zones)\/[^/]+$/.test(source)) return;
       const [, table4, id4] = source.split("/");
@@ -30000,7 +31091,7 @@ ${tag2.textContent || ""}
       const matchesTarget = (path2) => targets2.some((target2) => pathUnder(path2, target2));
       const matchedKeys = new Set(rawWarnings.filter((warning) => matchesTarget(warning.originPath)).map(warningKey));
       const retained = [];
-      for (const batch of batches(key5)) {
+      for (const batch of batches(key6)) {
         const patch = (batch.patch ?? []).filter((operation2) => !matchesTarget(operation2.path));
         const guards = (batch.guards ?? []).filter(([path2]) => !matchesTarget(path2));
         const receipts = (batch.receipts ?? []).filter((receipt) => !matchedKeys.has(receipt.key));
@@ -30030,27 +31121,27 @@ ${tag2.textContent || ""}
         status: "revoked",
         updatedAt: Date.now()
       }));
-      const exemptions = [...(config.narrativeExemptions[key5] ?? []).filter((receipt) => !matchedKeys.has(receipt.key) && !sceneResets.some((reset) => reset.semanticKey === receipt.semanticKey)), ...sceneResets];
-      const notes2 = clone4(config.unresolvedNotes[key5] ?? {});
+      const exemptions = [...(config.narrativeExemptions[key6] ?? []).filter((receipt) => !matchedKeys.has(receipt.key) && !sceneResets.some((reset) => reset.semanticKey === receipt.semanticKey)), ...sceneResets];
+      const notes2 = clone4(config.unresolvedNotes[key6] ?? {});
       for (const [unitId, entries3] of Object.entries(notes2)) {
         for (const warningId of Object.keys(entries3)) if (matchedKeys.has(warningId)) delete entries3[warningId];
         if (!Object.keys(entries3).length) delete notes2[unitId];
       }
       const snapshots = clone4(config.charSnapshots);
-      for (const snapshot of Object.values(snapshots[key5] ?? {})) {
+      for (const snapshot of Object.values(snapshots[key6] ?? {})) {
         if (snapshot.resolvedWarnings) snapshot.resolvedWarnings = snapshot.resolvedWarnings.filter((item) => !matchedKeys.has(item.key ?? item));
       }
       const nextWarnings = [...rawWarnings];
       sources.warnings = nextWarnings;
       diagnostics.warnings = nextWarnings;
       persistSettings({
-        normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [key5]: retained }, key5),
-        narrativeExemptions: { ...config.narrativeExemptions, [key5]: exemptions },
-        unresolvedNotes: retainedUnresolvedNotes(key5, notes2),
+        normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [key6]: retained }, key6),
+        narrativeExemptions: { ...config.narrativeExemptions, [key6]: exemptions },
+        unresolvedNotes: retainedUnresolvedNotes(key6, notes2),
         charSnapshots: snapshots
       });
-      filterResolved(snapshots[key5] ?? {}, characters, retained);
-      reconcileUnresolvedNotes(key5, characters, sources.warnings, [], { reset: false });
+      filterResolved(snapshots[key6] ?? {}, characters, retained);
+      reconcileUnresolvedNotes(key6, characters, sources.warnings, [], { reset: false });
       renderInstances();
     }
     function applyNormalization(state, patch) {
@@ -30070,33 +31161,47 @@ ${tag2.textContent || ""}
       }
       return state;
     }
-    function chatOpeningPatches(key5) {
-      const stored = readBattleStorage(key5, "chat-opening-patches");
+    function chatOpeningPatches(key6) {
+      const stored = readBattleStorage(key6, "chat-opening-patches");
+      return Array.isArray(stored) ? stored : [];
+    }
+    function applyOpeningNormalization(state, patch) {
+      if (!patch?.length) return state;
+      const next = applyPatch(state, patch, true);
+      syncEquipmentEffects(next);
+      (options.validateState || validateState)(next);
+      return next;
+    }
+    function chatLivePatches(key6) {
+      const stored = readBattleStorage(key6, "chat-live-patches");
       return Array.isArray(stored) ? stored : [];
     }
     function replayChatPatches(state, entries3, onConflict) {
-      let applied = false;
       for (const { patch } of entries3) {
         try {
-          const next = applyPatch(state, patch, Array.isArray(patch));
-          syncEquipmentEffects(next);
-          refreshOutcome(next);
-          (options.validateState || validateState)(next);
-          state = next;
-          applied = true;
+          if (Array.isArray(patch)) state = trialChatPatch(state, patch, options.validateState || validateState);
+          else {
+            const next = applyPatch(state, patch);
+            syncEquipmentEffects(next);
+            (options.validateState || validateState)(next);
+            state = next;
+          }
         } catch (error2) {
           if (!onConflict) throw error2;
           onConflict(error2);
         }
       }
-      if (applied) refreshOpeningInitiative(state);
       return state;
     }
-    function restoreChatOpening(state, key5) {
-      const conflicts = [];
-      const next = replayChatPatches(state, chatOpeningPatches(key5), (error2) => conflicts.push(error2.message));
-      if (conflicts.length) notify("\u90E8\u5206\u8F85\u52A9 AI \u8865\u4E01\u672A\u80FD\u91CD\u653E", "", null, false, { tone: "warning", unresolved: conflicts });
-      return replayOpeningBattle(next);
+    function buildChatOpening(input, seed, entries3, normalize, { onConflict, inspect } = {}) {
+      return hydrateBaseline(input, { seed, prepareOpening: (raw) => {
+        const state = replayChatPatches(normalize(raw), entries3, onConflict);
+        return inspect ? inspect(state) ?? state : state;
+      } });
+    }
+    function chatOpeningSeed(key6) {
+      const saved = storage?.getItem(battleStorageKey(key6, "fated-tactical/battle-v1/seed"));
+      return saved != null && /^\d+$/u.test(saved) ? Number(saved) : sources.seed;
     }
     async function scan({ rehydrate = false, refreshSource = false } = {}) {
       const epoch = ++scanEpoch;
@@ -30111,9 +31216,9 @@ ${tag2.textContent || ""}
           if (entryIndex >= 0) entryId = messageMeta(messages[entryIndex], entryIndex).messageId;
         }
         const candidate = sourceBundle({}, messages, chat, entryId, { document: doc });
-        const key5 = candidate.battleKey;
+        const key6 = candidate.battleKey;
         foldBattleEntries();
-        if (!rehydrate && !refreshSource && key5 && activeBattleKey === key5 && gameMount) {
+        if (!rehydrate && !refreshSource && key6 && activeBattleKey === key6 && gameMount) {
           refreshPortraits(currentState, epoch);
           diagnostics.storage = computeStorageDiagnostics(storage, activeBattleKey);
           const diagnosticNode = pages.instances.querySelector("[data-diagnostics]");
@@ -30121,35 +31226,35 @@ ${tag2.textContent || ""}
           setSandboxStatus(`\u5DF2\u7EED\u63A5\u5F53\u524D\u6218\u5C40 \xB7 ${scanStatus}`);
           return;
         }
-        if ((rehydrate || activeBattleKey !== key5) && aiController) {
+        if ((rehydrate || activeBattleKey !== key6) && aiController) {
           const finished = aiFinished;
           aiController.abort();
           await finished;
           if (epoch !== scanEpoch || disposed) return;
         }
-        const snapshot = key5 && readBattleStorage(key5, "fated-tactical/battle-v1");
+        const snapshot = key6 && readBattleStorage(key6, "fated-tactical/battle-v1");
         const savedBattle = snapshot?.kind === "battle";
-        const previousOpening = rehydrate && key5 && (openingSources.get(key5) ?? readBattleStorage(key5, "opening-source"));
+        const previousOpening = rehydrate && key6 && (openingSources.get(key6) ?? readBattleStorage(key6, "opening-source"));
         const { hydrated, openingSource } = await hydrate(epoch, candidate, rehydrate, refreshSource, snapshot) ?? {};
-        const latestOpening = openingSource ?? (key5 && openingSources.get(key5));
+        const latestOpening = openingSource ?? (key6 && openingSources.get(key6));
         const openingInput = (opening) => [opening.battleInit, opening.mvuData, opening.charInfo, opening.protagonistName];
         const unchangedOpening = previousOpening && latestOpening && stableSourceJson(openingInput(previousOpening)) === stableSourceJson(openingInput(latestOpening));
         if (epoch !== scanEpoch || disposed || chat !== chatId(host)) return;
         const nextState = hydrated?.state ?? null;
-        const fresh = key5 ? await characterRecords(sources, hydrated) : {};
+        const fresh = key6 ? await characterRecords(sources, hydrated) : {};
         if (epoch !== scanEpoch || disposed || chat !== chatId(host)) return;
         syncSettings();
-        const ids = Object.keys(fresh), stored = { ...config.charSnapshots[key5] ?? {} };
+        const ids = Object.keys(fresh), stored = { ...config.charSnapshots[key6] ?? {} };
         const removed = Object.keys(stored).filter((id4) => !fresh[id4]);
         diagnostics.removedCharacters = removed;
         for (const id4 of removed) delete stored[id4];
         const rawWarnings = sources.warnings ?? [];
         diagnostics.inputWarnings = [...rawWarnings];
-        const resetDeleted = Boolean(config.pendingInstanceResets?.[key5]);
-        const firstEntry = !resetDeleted && !rehydrate && nextState && key5 && !savedBattle && !own22(config.normalizationBatches, key5);
+        const resetDeleted = Boolean(config.pendingInstanceResets?.[key6]);
+        const firstEntry = !resetDeleted && !rehydrate && nextState && key6 && !savedBattle && !own23(config.normalizationBatches, key6);
         const chatPrefix = `${safeKey3(chat)}__`;
-        const ownBatches = batches(key5);
-        const candidates = firstEntry && !ownBatches.length ? Object.entries(config.normalizationBatches).filter(([other]) => other !== key5 && other.startsWith(chatPrefix)).reverse().flatMap(([, transactions]) => transactions.filter((batch) => batch.entries?.length && !batch.receipts?.some((receipt) => receipt.unitId === null) && !batch.patch?.some((operation2) => pathUnder(operation2.path, "/zones")))) : ownBatches;
+        const ownBatches = batches(key6);
+        const candidates = firstEntry && !ownBatches.length ? Object.entries(config.normalizationBatches).filter(([other]) => other !== key6 && other.startsWith(chatPrefix)).reverse().flatMap(([, transactions]) => transactions.filter((batch) => batch.entries?.length && !batch.receipts?.some((receipt) => receipt.unitId === null) && !batch.patch?.some((operation2) => pathUnder(operation2.path, "/zones")))) : ownBatches;
         const { kept } = nextState ? replayNormalization(nextState, candidates, fresh, rawWarnings, {
           apply: applyPatch,
           validate: options.validateState || validateState,
@@ -30157,40 +31262,49 @@ ${tag2.textContent || ""}
         }) : { kept: [] };
         const imported = candidates !== ownBatches;
         const invalid = ownBatches.length !== kept.length || imported || kept.some((batch, i) => batch !== ownBatches[i]);
-        const ownExemptions = config.narrativeExemptions[key5] ?? [];
-        const exemptionCandidates = imported ? [...ownExemptions, ...Object.entries(config.narrativeExemptions).filter(([other]) => other !== key5 && other.startsWith(chatPrefix)).reverse().flatMap(([, receipts]) => receipts.filter((receipt) => receipt.unitId != null && !receipt.dismissed))] : ownExemptions;
+        const ownExemptions = config.narrativeExemptions[key6] ?? [];
+        const exemptionCandidates = imported ? [...ownExemptions, ...Object.entries(config.narrativeExemptions).filter(([other]) => other !== key6 && other.startsWith(chatPrefix)).reverse().flatMap(([, receipts]) => receipts.filter((receipt) => receipt.unitId != null && !receipt.dismissed))] : ownExemptions;
         const activeExemptions = activeNarrativeExemptions(rawWarnings, exemptionCandidates, narrativeSourceFor(fresh));
         if (imported && activeExemptions.length) persistSettings({ narrativeExemptions: {
           ...config.narrativeExemptions,
-          [key5]: [...ownExemptions, ...activeExemptions.map(({ receipt }) => receipt).filter((receipt) => !ownExemptions.some((local) => local.unitId === receipt.unitId && local.key === receipt.key))]
+          [key6]: [...ownExemptions, ...activeExemptions.map(({ receipt }) => receipt).filter((receipt) => !ownExemptions.some((local) => local.unitId === receipt.unitId && local.key === receipt.key))]
         } });
         const remaining = remainingDiagnostics(rawWarnings, stored, fresh, kept);
         toast.hidden = true;
         currentState = nextState ? applyNormalization(nextState, kept.flatMap((batch) => batch.patch)) : null;
-        if (currentState && (resetDeleted || rehydrate || !savedBattle)) currentState = restoreChatOpening(currentState, key5);
-        if (currentState && hydrated?.sourceMap) currentState = calibrateOpeningPools(currentState, hydrated.sourceMap);
+        if (currentState && (resetDeleted || rehydrate || !savedBattle)) {
+          const conflicts = [];
+          currentState = buildChatOpening(
+            sources.input,
+            chatOpeningSeed(key6),
+            chatOpeningPatches(key6),
+            (raw) => applyOpeningNormalization(raw, kept.flatMap((batch) => batch.patch)),
+            { onConflict: (error2) => conflicts.push(error2.message) }
+          );
+          if (conflicts.length) notify("\u90E8\u5206\u8F85\u52A9 AI \u8865\u4E01\u672A\u80FD\u91CD\u653E", "", null, false, { tone: "warning", unresolved: conflicts });
+        } else if (currentState && hydrated?.sourceMap) currentState = calibrateOpeningPools(currentState, hydrated.sourceMap);
         const restoreSaved = !resetDeleted && (snapshot?.started === true || battleHasProgress(snapshot)) && (!rehydrate || unchangedOpening && !invalid && stableSourceJson(snapshot.origin?.skills) === stableSourceJson(currentState?.skills));
         characters = fresh;
         mountState(currentState, restoreSaved);
-        activeBattleKey = currentState ? key5 : null;
+        activeBattleKey = currentState ? key6 : null;
         persistCustomElements(liveState());
         refreshPortraits(currentState, epoch);
         if (activeBattleKey) {
-          pruneBattleStorageExcept2(key5);
+          pruneBattleStorageExcept2(key6);
           if (openingSource) {
-            openingSources.set(key5, openingSource);
-            if (!writeWithEvictionRetry(battleStorageKey(key5, "opening-source"), openingSource)) notifyStorageFailure();
+            openingSources.set(key6, openingSource);
+            if (!writeWithEvictionRetry(battleStorageKey(key6, "opening-source"), openingSource)) notifyStorageFailure();
           }
           const nextSettings = {
-            normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [key5]: kept }, key5),
-            unresolvedNotes: retainedUnresolvedNotes(key5, config.unresolvedNotes[key5]),
+            normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [key6]: kept }, key6),
+            unresolvedNotes: retainedUnresolvedNotes(key6, config.unresolvedNotes[key6]),
             pendingInstanceResets: {}
           };
           for (const id4 of ids) {
             const previous = stored[id4];
             stored[id4] = toStoredCharSnapshot(fresh[id4], rawWarnings.filter((w) => w.unitId === id4 && previous?.resolvedWarnings?.includes(warningKey(w)) && !remainingDiagnostics([w], { [id4]: previous }, fresh).length).map(warningKey));
           }
-          nextSettings.charSnapshots = { [key5]: stored };
+          nextSettings.charSnapshots = { [key6]: stored };
           const patch = Object.fromEntries(Object.entries(nextSettings).filter(([field2, value]) => JSON.stringify(value) !== JSON.stringify(config[field2] ?? {})));
           if (Object.keys(patch).length) persistSettings(patch);
         }
@@ -30199,7 +31313,7 @@ ${tag2.textContent || ""}
         const sceneNeedsNorm = hasPendingSceneWarnings(pending);
         if ((rehydrate || config.rosterSelection === null) && ids.length) persistSettings({ rosterSelection: ids });
         filterResolved(stored, fresh, kept);
-        if (key5) reconcileUnresolvedNotes(key5, fresh, sources.warnings, [], { reset: false });
+        if (key6) reconcileUnresolvedNotes(key6, fresh, sources.warnings, [], { reset: false });
         const live3 = liveState();
         if (live3) updateChatInstances(live3, nextState);
         scanStatus = firstEntry && (changed.length || sceneNeedsNorm) ? `\u5F85\u6807\u51C6\u5316 ${changed.length} \u4E2A\u89D2\u8272${sceneNeedsNorm ? "\u53CA\u6218\u573A\u6548\u679C" : ""}` : "\u53EF\u624B\u52A8\u6807\u51C6\u5316\u5F85\u7F16\u8BD1\u8BCD\u6761";
@@ -30223,8 +31337,8 @@ ${tag2.textContent || ""}
         notify("\u6218\u5C40\u52A0\u8F7D\u5931\u8D25", e.message, () => scan({ rehydrate }));
       }
     }
-    function checkWriteContext(key5) {
-      if (disposed || key5 !== activeBattleKey || chatId(host) !== sources.source?.chatId) throw new Error("\u6218\u573A\u6216\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u672A\u5199\u5165");
+    function checkWriteContext(key6) {
+      if (disposed || key6 !== activeBattleKey || chatId(host) !== sources.source?.chatId) throw new Error("\u6218\u573A\u6216\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u672A\u5199\u5165");
     }
     async function currentFloor() {
       const rows2 = await tavernMessages(host);
@@ -30243,14 +31357,14 @@ ${tag2.textContent || ""}
         if (!automatic || config.autoDeliverBattleReport !== false) await deliverBattleReport();
         return;
       }
-      const key5 = activeBattleKey, source = sources.source;
+      const key6 = activeBattleKey, source = sources.source;
       const patch = battleReportToMvuPatch(state, sources.sourceMap);
-      if (!patch.length && !readBattleStorage(key5, "mvu-pre-writeback")) {
+      if (!patch.length && !readBattleStorage(key6, "mvu-pre-writeback")) {
         if (!automatic || config.autoDeliverBattleReport !== false) await deliverBattleReport();
         return;
       }
       const last = await currentFloor(), digest = await outcomeDigest(patch);
-      checkWriteContext(key5);
+      checkWriteContext(key6);
       const historical = last.messageId > Number(source.messageId);
       const selector2 = bar.querySelector("[data-mvu-target]");
       selector2.replaceChildren();
@@ -30261,7 +31375,7 @@ ${tag2.textContent || ""}
       const target2 = () => selector2.value === "latestFloor" ? last : { messageId: Number(source.messageId), swipeId: source.swipeId };
       const force = bar.querySelector("[data-mvu-refresh]");
       const update = () => {
-        const receipt = writebackReceipt(storage, key5), t = target2();
+        const receipt = writebackReceipt(storage, key6), t = target2();
         button.disabled = receipt?.outcomeDigest === digest && receipt.targetMessageId === t.messageId && String(receipt.targetSwipeId) === String(t.swipeId);
         force.hidden = !button.disabled;
         button.textContent = button.disabled ? "\u5DF2\u5199\u56DE MVU \u2713" : "\u540C\u6B65\u81F3 MVU \u5E76\u4EA4\u4ED8\u6218\u62A5";
@@ -30277,24 +31391,24 @@ ${tag2.textContent || ""}
         if (button.disabled && !forceRefresh || force.disabled) return;
         button.disabled = force.disabled = true;
         try {
-          checkWriteContext(key5);
+          checkWriteContext(key6);
           if (!liveState()?.outcome || await outcomeDigest(battleReportToMvuPatch(liveState(), sources.sourceMap)) !== digest) throw new Error("\u6218\u679C\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4");
           const t = target2(), latest = await currentFloor();
           if (latest.messageId !== last.messageId) throw new Error("\u6700\u65B0\u697C\u5C42\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4\u5199\u56DE\u76EE\u6807");
           await writeBattleOutcome({
             storage,
             host,
-            key: key5,
-            battleId: state.battleId ?? key5,
+            key: key6,
+            battleId: state.battleId ?? key6,
             source,
             opening: sources.mvuData,
             patch,
             targetMessageId: t.messageId,
             targetSwipeId: t.swipeId,
             force: forceRefresh,
-            assertContext: () => checkWriteContext(key5)
+            assertContext: () => checkWriteContext(key6)
           });
-          checkWriteContext(key5);
+          checkWriteContext(key6);
           update();
           await deliverBattleReport();
         } catch (error2) {
@@ -30401,7 +31515,7 @@ ${tag2.textContent || ""}
       on(plain2, "click", deliverBattleReport);
       on(report, "click", () => prepareDelivery().catch(showError));
     }
-    function commitNormalization(key5, { unitIds, sceneZoneIds = [] }, { snapshot, sent, reply }, createdTemplates, { acceptPartial = false } = {}) {
+    function commitNormalization(key6, { unitIds, sceneZoneIds = [] }, { snapshot, sent, reply }, createdTemplates, { acceptPartial = false } = {}) {
       const current = liveState();
       const records2 = Object.fromEntries(unitIds.map((id4) => [id4, characters[id4]]));
       const accepted = acceptNormalizationResponse({
@@ -30411,7 +31525,7 @@ ${tag2.textContent || ""}
         unitIds,
         current,
         baseline: hydrateBaseline(sources.input),
-        existingOps: operations2(key5),
+        existingOps: operations2(key6),
         createdTemplates,
         records: records2,
         sourceFor: narrativeSourceFor(records2),
@@ -30446,7 +31560,7 @@ ${tag2.textContent || ""}
       if (patch.length || verified.length) {
         const validate = options.validateState || validateState;
         validate(next);
-        validate(applyNormalization(baseline, [...operations2(key5), ...patch]));
+        validate(applyNormalization(baseline, [...operations2(key6), ...patch]));
         additions.push(...normalizationTransactions({
           patch,
           solved,
@@ -30469,18 +31583,18 @@ ${tag2.textContent || ""}
           save();
         }
       }
-      const stored = { ...config.charSnapshots[key5] };
+      const stored = { ...config.charSnapshots[key6] };
       for (const [id4, record3] of Object.entries(records2)) {
         const previous = stored[id4]?.hash === record3.hash ? stored[id4].resolvedWarnings : void 0;
         stored[id4] = toStoredCharSnapshot(record3, previous);
       }
       syncSettings();
       const receipts = narrative.map(({ warning, receipt }) => isSceneZoneWarning(warning) ? { ...receipt, originPath: warning.originPath, updatedAt: Date.now() } : receipt);
-      const previousExemptions = config.narrativeExemptions[key5] ?? [];
+      const previousExemptions = config.narrativeExemptions[key6] ?? [];
       persistSettings({
-        charSnapshots: { [key5]: stored },
-        normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [key5]: [...batches(key5), ...additions] }, key5),
-        narrativeExemptions: { ...config.narrativeExemptions, [key5]: [...previousExemptions.filter((previous) => !receipts.some((receipt) => receipt.unitId === previous.unitId && receipt.key === previous.key)), ...receipts] }
+        charSnapshots: { [key6]: stored },
+        normalizationBatches: pruneBattleScopedMap({ ...config.normalizationBatches, [key6]: [...batches(key6), ...additions] }, key6),
+        narrativeExemptions: { ...config.narrativeExemptions, [key6]: [...previousExemptions.filter((previous) => !receipts.some((receipt) => receipt.unitId === previous.unitId && receipt.key === previous.key)), ...receipts] }
       });
       for (const operation2 of effective) {
         if (operation2.op === "add" && /^\/(?:customElements|statusTemplates|skills)\/[^/]+$/.test(operation2.path) && fingerprintAt(current, operation2.path) === void 0) {
@@ -30489,16 +31603,16 @@ ${tag2.textContent || ""}
         }
       }
       filterResolved(stored, characters);
-      reconcileUnresolvedNotes(key5, characters, sources.warnings, notes2);
+      reconcileUnresolvedNotes(key6, characters, sources.warnings, notes2);
       scanStatus = `\u5DF2\u6807\u51C6\u5316 ${unitIds.length} \u4E2A\u89D2\u8272${sceneZoneIds.length ? `\u3001${sceneZoneIds.length} \u9879\u6218\u573A\u6548\u679C` : ""}`;
       renderInstances();
       return { applied: effective.length, data, unmatchedNotes, rejected, missing, repairWarnings: rejectedWarnings, repairError };
     }
     function updateChatInstances(next, previous) {
-      for (const id4 of Object.keys(previous?.units ?? {})) if (!own22(next.units, id4)) delete config.instances[id4];
+      for (const id4 of Object.keys(previous?.units ?? {})) if (!own23(next.units, id4)) delete config.instances[id4];
       for (const unit of Object.values(next.units)) {
         const metadata = { ...config.instances[unit.id] };
-        for (const key5 of Object.keys(previous?.units?.[unit.id] ?? {})) delete metadata[key5];
+        for (const key6 of Object.keys(previous?.units?.[unit.id] ?? {})) delete metadata[key6];
         config.instances[unit.id] = { ...metadata, ...clone4(unit) };
       }
       save();
@@ -30511,46 +31625,82 @@ ${tag2.textContent || ""}
         const current = liveState();
         if (!activeBattleKey || !current || typeof gameMount?.loadState !== "function") throw new Error("\u5F53\u524D\u6CA1\u6709\u5DF2\u52A0\u8F7D\u7684\u6C99\u76D8\u6218\u5C40\uFF0C\u8BF7\u5148\u626B\u63CF\u6216\u8FDB\u5165\u6218\u5C40");
         if (undo && message.undoReceipt.battleKey !== activeBattleKey) throw new Error("\u8BF7\u8FD4\u56DE\u5E94\u7528\u8865\u4E01\u65F6\u7684\u6218\u5C40");
-        const patch = undo ? chatInversePatch(current, message.undoReceipt.changes) : chatPatch(current, payload);
-        const next = applyPatch(current, patch, Array.isArray(patch));
-        if (!undo) {
-          syncEquipmentEffects(next);
-          refreshOutcome(next);
-          if (!chatUndoChanges(current, next).length) throw new Error("\u6B64\u8865\u4E01\u6CA1\u6709\u6539\u53D8\u5F53\u524D\u6218\u5C40");
-        }
-        (options.validateState || validateState)(next);
-        const key5 = activeBattleKey;
-        const entries3 = chatOpeningPatches(key5);
-        let nextEntries = entries3;
-        let openingId = null;
-        let openingError;
-        const validateOpening = (records2) => {
-          const savedSeed = storage?.getItem(battleStorageKey(key5, "fated-tactical/battle-v1/seed"));
-          const seed = savedSeed != null && /^\d+$/.test(savedSeed) ? Number(savedSeed) : sources.seed;
-          const source = hydrateBaseline(sources.input, { seed });
-          return replayChatPatches(applyNormalization(source, operations2(key5)), records2);
-        };
-        if (undo && message.undoReceipt.openingId) {
-          nextEntries = entries3.filter((entry2) => entry2.id !== message.undoReceipt.openingId);
-          validateOpening(nextEntries);
-        } else if (!undo) {
-          try {
-            openingId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-            nextEntries = [...entries3, { id: openingId, patch }];
-            validateOpening(nextEntries);
-          } catch (error2) {
-            nextEntries = entries3;
-            openingId = null;
-            openingError = error2.message;
+        const key6 = activeBattleKey, validate = options.validateState || validateState;
+        const entries3 = chatOpeningPatches(key6), liveEntries = chatLivePatches(key6);
+        const seed = chatOpeningSeed(key6);
+        const build = (records2, inspect) => buildChatOpening(
+          sources.input,
+          seed,
+          records2,
+          (raw) => applyOpeningNormalization(raw, operations2(key6)),
+          { inspect }
+        );
+        const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+        let nextEntries = entries3, nextLiveEntries = liveEntries, openingId = null, liveId = null;
+        let next, report, permanentPatch = [];
+        if (undo) {
+          next = applyPatch(current, chatInversePatch(current, message.undoReceipt.changes), true);
+          validate(next);
+          if (message.undoReceipt.openingId) {
+            nextEntries = entries3.filter((entry2) => entry2.id !== message.undoReceipt.openingId);
+            if (nextEntries.length === entries3.length) throw new Error("\u672A\u627E\u5230\u6B64\u8865\u4E01\u7684\u5F00\u573A\u8BB0\u5F55");
+            build(nextEntries);
+          }
+          if (message.chatLivePatchId) nextLiveEntries = liveEntries.filter((entry2) => entry2.id !== message.chatLivePatchId);
+          report = message.patchReport && { ...message.patchReport, undone: true };
+        } else {
+          let opening;
+          build(entries3, (raw) => {
+            opening = structuredClone(raw);
+          });
+          const proposal = prepareChatPatch(current, opening, payload, validate);
+          report = proposal.report;
+          if (!report.acceptedLive.length) {
+            aiSessions.update(sessionId, message, { patchReport: report, applyError: report.rejected[0]?.reason ?? "\u6B64\u8865\u4E01\u6CA1\u6709\u6539\u53D8\u5F53\u524D\u6218\u5C40", applyNotice: null });
+            aiPage.feed(sessionId, message);
+            return;
+          }
+          next = proposal.live;
+          permanentPatch = proposal.openingPatch;
+          if (permanentPatch.length) {
+            openingId = makeId();
+            nextEntries = [...entries3, { id: openingId, patch: permanentPatch }];
+          }
+          if (proposal.liveOnlyPatch.length) {
+            liveId = makeId();
+            nextLiveEntries = [...liveEntries, { id: liveId, patch: proposal.liveOnlyPatch }];
+          }
+          if (!current.tape?.length && !current.vm?.pendingAsk && permanentPatch.length) {
+            next = replayChatPatches(build(nextEntries), nextLiveEntries);
+            validate(next);
           }
         }
-        const storageKey = battleStorageKey(key5, "chat-opening-patches");
-        const persisted = nextEntries === entries3 || writeWithEvictionRetry(storageKey, nextEntries);
-        if (undo && !persisted) throw new Error("\u65E0\u6CD5\u66F4\u65B0\u6D4F\u89C8\u5668\u4E2D\u7684\u5F00\u573A\u8865\u4E01\uFF0C\u672A\u64A4\u9500");
+        const written = [];
+        const rollback = () => {
+          for (const { storageKey, previous } of written.reverse()) if (!writeWithEvictionRetry(storageKey, previous)) notifyStorageFailure();
+          written.length = 0;
+        };
+        const write = (field2, previous, value) => {
+          if (value === previous) return true;
+          const storageKey = battleStorageKey(key6, field2);
+          if (!writeWithEvictionRetry(storageKey, value)) return false;
+          written.push({ storageKey, previous });
+          return true;
+        };
+        const persisted = write("chat-opening-patches", entries3, nextEntries) && write("chat-live-patches", liveEntries, nextLiveEntries);
+        if (!persisted) {
+          rollback();
+          if (undo) throw new Error("\u65E0\u6CD5\u66F4\u65B0\u6D4F\u89C8\u5668\u4E2D\u7684\u8865\u4E01\u8BB0\u5F55\uFF0C\u672A\u64A4\u9500");
+          const existing = new Set(report.liveOnly.map((row2) => row2.key));
+          for (const { key: key7 } of report.acceptedLive) if (!existing.has(key7)) report.liveOnly.push({ key: key7, reason: "\u6D4F\u89C8\u5668\u5B58\u50A8\u5931\u8D25" });
+          report.acceptedOpening = [];
+          openingId = null;
+          liveId = null;
+        }
         try {
           gameMount.loadState(next, { preserveStart: true });
         } catch (error2) {
-          if (nextEntries !== entries3 && persisted && !writeWithEvictionRetry(storageKey, entries3)) notifyStorageFailure();
+          rollback();
           throw error2;
         }
         currentState = liveState();
@@ -30558,9 +31708,10 @@ ${tag2.textContent || ""}
         updateChatInstances(currentState, current);
         renderInstances();
         prepareMessages();
-        const undoReceipt = undo ? null : { battleKey: key5, changes: chatUndoChanges(current, currentState), openingId };
-        const applyNotice = undo ? "\u2713 \u5DF2\u64A4\u9500" : openingError ? `\u2713 \u5DF2\u5E94\u7528\u81F3\u5F53\u524D\u6218\u5C40\uFF0C\u91CD\u5F00\u65F6\u91CD\u7F6E\uFF08${openingError}\uFF09` : persisted ? "\u2713 \u5DF2\u5E94\u7528\u81F3\u5F53\u524D\u6218\u5C40\uFF0C\u91CD\u5F00\u65F6\u4FDD\u7559" : "\u2713 \u5DF2\u5E94\u7528\u81F3\u5F53\u524D\u6218\u5C40\uFF0C\u4F46\u6D4F\u89C8\u5668\u5B58\u50A8\u5931\u8D25\uFF0C\u91CD\u8F7D\u6216\u91CD\u5F00\u540E\u53EF\u80FD\u4E22\u5931";
-        aiSessions.update(sessionId, message, { undoReceipt, applyError: null, applyNotice });
+        const changes = chatUndoChanges(current, currentState);
+        const undoReceipt = undo || !changes.length ? null : { battleKey: key6, changes, openingId };
+        const applyNotice = undo ? "\u2713 \u5DF2\u64A4\u9500" : `\u2713 \u5DF2\u5E94\u7528 ${report.acceptedLive.length} \u7EC4\uFF0C\u62D2\u7EDD ${report.rejected.length} \u7EC4\uFF0C\u4EC5\u672C\u5C40 ${report.liveOnly.length} \u7EC4`;
+        aiSessions.update(sessionId, message, { undoReceipt, chatLivePatchId: liveId, patchReport: report, applyError: null, applyNotice });
       } catch (error2) {
         aiSessions.update(sessionId, message, { applyError: `${undo ? "\u64A4\u9500" : "\u5E94\u7528"}\u5931\u8D25\uFF1A${error2.message}` });
       }
@@ -30606,13 +31757,13 @@ ${tag2.textContent || ""}
         { role: "assistant", content: "" }
       );
       const assistant = entries3[1];
-      const update = (fields3, persist) => {
-        if (persist) aiSessions.update(session.id, assistant, fields3);
-        else Object.assign(assistant, fields3);
+      const update = (fields4, persist) => {
+        if (persist) aiSessions.update(session.id, assistant, fields4);
+        else Object.assign(assistant, fields4);
         aiPage?.feed(session.id, assistant);
       };
       aiPage?.feed(session.id, ...entries3);
-      const key5 = activeBattleKey;
+      const key6 = activeBattleKey;
       const controller2 = new AbortController();
       aiController = controller2;
       let finish;
@@ -30627,12 +31778,12 @@ ${tag2.textContent || ""}
         const prompts = [...prepareMessages("chat", requestText, true), ...history, { role: "user", content: requestText }];
         lastSent = prompts;
         publishMessages(prompts, "chat");
-        const cancelled = new Promise((_, reject) => controller2.signal.addEventListener("abort", () => reject(controller2.signal.reason), { once: true }));
+        const cancelled = new Promise((_, reject2) => controller2.signal.addEventListener("abort", () => reject2(controller2.signal.reason), { once: true }));
         const reply = await Promise.race([requestTavernAI(host, config, prompts, options.fetch, controller2.signal, (snapshot) => {
-          if (snapshot && !disposed && !controller2.signal.aborted && activeBattleKey === key5) update({ content: snapshot }, false);
+          if (snapshot && !disposed && !controller2.signal.aborted && activeBattleKey === key6) update({ content: snapshot }, false);
         }), cancelled]);
         controller2.signal.throwIfAborted();
-        if (!disposed && activeBattleKey === key5) update({ content: reply, status: "ok" }, true);
+        if (!disposed && activeBattleKey === key6) update({ content: reply, status: "ok" }, true);
       } catch (error2) {
         const aborted = error2?.name === "AbortError";
         if (!disposed) update({ status: aborted ? "aborted" : "error", content: aborted ? assistant.content : [assistant.content, `\u9519\u8BEF\uFF1A${diagnosticText(error2?.message ?? error2, "\u8BF7\u6C42\u5931\u8D25")}`].filter(Boolean).join("\n\n") }, true);
