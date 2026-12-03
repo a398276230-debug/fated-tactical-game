@@ -130,6 +130,25 @@ const pageStyles = `
   [data-fated-tavern-overlay] [data-page="ai"] .fated-ai-msg-actions button:not([data-sandbox-mount] *) { min-height:36px; }
 }
 [data-page="ai"] .fated-ai-msg-feedback { margin-top:4px; font-size:.8em; }
+[data-page="ai"] .fated-ai-patch-report {
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-top:6px; font-size:.8em;
+}
+[data-page="ai"] .fated-ai-patch-report[hidden] { display:none; }
+@media (max-width:520px) {
+  [data-page="ai"] .fated-ai-patch-report { grid-template-columns:1fr; }
+}
+[data-page="ai"] .fated-ai-patch-col {
+  padding:7px 9px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(0 0 0 / .22);
+}
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="applied"] { border-color:rgba(82, 184, 117, .45); }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="undone"] { border-color:var(--line-mid); opacity:.88; }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="rejected"] { border-color:var(--red-line); }
+[data-page="ai"] .fated-ai-patch-head { display:block; margin-bottom:4px; font-weight:700; color:var(--gold); }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="applied"] .fated-ai-patch-head { color:var(--ci-success, #7fd49a); }
+[data-page="ai"] .fated-ai-patch-col[data-patch-col="rejected"] .fated-ai-patch-head { color:var(--red-text); }
+[data-page="ai"] .fated-ai-patch-list { margin:0; padding-inline-start:16px; display:grid; gap:3px; }
+[data-page="ai"] .fated-ai-patch-item { color:var(--text-soft); overflow-wrap:anywhere; line-height:1.45; }
+[data-page="ai"] .fated-ai-patch-path { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--accent-label); }
 [data-page="ai"] .fated-ai-body :is(h1,h2,h3,h4,h5,h6) { margin:6px 0 3px; color:var(--gold); font-size:1em; }
 [data-page="ai"] .fated-ai-body :is(h1,h2) { font-size:1.1em; }
 [data-page="ai"] .fated-ai-body :is(ul,ol) { margin:4px 0; padding-inline-start:1.6em; }
@@ -183,6 +202,77 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
   const rows = new Map(), drafts = new Map();
   function scrollToEnd() { if (pinned && log.clientHeight) log.scrollTop = log.scrollHeight; }
 
+  function buildRepairPrompt(rejected) {
+    const items = (rejected ?? []).map(({ key, indexes, ops, path, reason }) => ({
+      ...(key ? { key } : {}),
+      ...(Array.isArray(indexes) ? { indexes } : {}),
+      path: path || key || '',
+      reason: reason || '校验未通过',
+      ops: Array.isArray(ops) ? ops : [],
+    }));
+    const json = JSON.stringify(items, null, 2);
+    return `请仅针对以下未通过校验的补丁项（共 ${items.length} 项）修正并输出新的 JSON 补丁，不要重复已应用的修改：\n\`\`\`json\n${json}\n\`\`\``;
+  }
+
+  function renderPatchReport(reportBox, patchReport, make) {
+    reportBox.replaceChildren();
+    if (!patchReport || typeof patchReport !== 'object') {
+      reportBox.hidden = true;
+      delete reportBox.dataset.reportState;
+      return;
+    }
+    const acceptedLive = Array.isArray(patchReport.acceptedLive) ? patchReport.acceptedLive : [];
+    const acceptedOpening = Array.isArray(patchReport.acceptedOpening) ? patchReport.acceptedOpening : [];
+    const liveOnly = Array.isArray(patchReport.liveOnly) ? patchReport.liveOnly : [];
+    const rejected = Array.isArray(patchReport.rejected) ? patchReport.rejected : [];
+    const undone = Boolean(patchReport.undone);
+    const n = acceptedLive.length, p = acceptedOpening.length, m = liveOnly.length, k = rejected.length;
+    if (!n && !k) {
+      reportBox.hidden = true;
+      delete reportBox.dataset.reportState;
+      return;
+    }
+    reportBox.hidden = false;
+    reportBox.dataset.reportState = undone ? 'undone' : n && k ? 'partial' : n ? 'accepted' : 'rejected';
+    const openingSet = new Set(acceptedOpening);
+    const liveOnlyMap = new Map(liveOnly.map(entry => [entry.key, entry.reason]));
+
+    if (n > 0) {
+      const col = make('div', { class: 'fated-ai-patch-col', 'data-patch-col': undone ? 'undone' : 'applied' });
+      const headText = undone
+        ? `已撤回 ${n} 项（原含重开保留 ${p} / 仅本局 ${m}）`
+        : `当前已应用 ${n} 项（重开保留 ${p} / 仅本局 ${m}）`;
+      col.append(make('strong', { class: 'fated-ai-patch-head' }, headText));
+      const list = make('ul', { class: 'fated-ai-patch-list' });
+      for (const item of acceptedLive) {
+        const li = make('li', { class: 'fated-ai-patch-item' });
+        const pathLabel = (Array.isArray(item.paths) && item.paths.length ? [...new Set(item.paths)].join('、') : item.key) || '/';
+        li.append(make('span', { class: 'fated-ai-patch-path' }, pathLabel));
+        const tagText = undone ? ' · 已撤回'
+          : liveOnlyMap.has(item.key) ? ` · 仅本局（${liveOnlyMap.get(item.key)}）`
+          : openingSet.has(item.key) ? ' · 重开保留' : '';
+        if (tagText) li.append(tagText);
+        list.append(li);
+      }
+      col.append(list);
+      reportBox.append(col);
+    }
+
+    if (k > 0) {
+      const col = make('div', { class: 'fated-ai-patch-col', 'data-patch-col': 'rejected' });
+      col.append(make('strong', { class: 'fated-ai-patch-head' }, `未通过 ${k} 项`));
+      const list = make('ul', { class: 'fated-ai-patch-list' });
+      for (const item of rejected) {
+        const li = make('li', { class: 'fated-ai-patch-item' });
+        const pathLabel = item.path || item.key || '(根路径)';
+        li.append(make('span', { class: 'fated-ai-patch-path' }, pathLabel), `：${item.reason || '校验未通过'}`);
+        list.append(li);
+      }
+      col.append(list);
+      reportBox.append(col);
+    }
+  }
+
   function updateMessage(message) {
     let row = rows.get(message);
     if (!row) {
@@ -194,10 +284,12 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
       heading.append(make('strong', {}, roleLabels[message.role] ?? message.role), badge, time);
       const body = make('div', { class: 'fated-ai-body' });
       const actions = make('div', { class: 'fated-ai-msg-actions' });
+      const reportBox = make('div', { class: 'fated-ai-patch-report', role: 'status', hidden: '' });
       const feedback = make('div', { class: 'fated-ai-msg-feedback' });
       const rerollButton = make('button', { type: 'button', class: 'fated-ai-icon-btn', 'data-ai-reroll': '', title: '重新生成此回复', 'aria-label': '重新生成此回复' }, '↻');
       const applyButton = make('button', { type: 'button', 'data-ai-apply': '' }, '应用');
       const undoButton = make('button', { type: 'button', 'data-ai-undo': '' }, '撤销应用');
+      const repairButton = make('button', { type: 'button', 'data-ai-repair': '', hidden: '' }, '补修未通过项');
       const copyButton = make('button', { type: 'button', 'data-ai-copy': '' }, '复制');
       const editButton = make('button', { type: 'button', 'data-ai-edit': '' }, '编辑');
       const previous = make('button', { type: 'button', 'aria-label': '上一个回复版本' }, '‹');
@@ -208,13 +300,33 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
       const saveEdit = make('button', { type: 'submit' }, '保存并重新生成');
       const cancelEdit = button('取消');
       editor.append(text, saveEdit, cancelEdit);
-      actions.append(editButton, rerollButton, applyButton, undoButton, copyButton, previous, counter, next);
+      actions.append(editButton, rerollButton, applyButton, undoButton, repairButton, copyButton, previous, counter, next);
       feedback.setAttribute('role', 'status');
-      bubble.append(heading, body, editor, actions, feedback);
+      bubble.append(heading, body, editor, actions, reportBox, feedback);
       const report = (value, tone) => { feedback.textContent = value; feedback.dataset.tone = tone; };
-      on(rerollButton, 'click', () => reroll?.(message));
-      on(applyButton, 'click', () => applyJson?.(message, extractJson(message.content).at(-1)));
-      on(undoButton, 'click', () => undoJson?.(message));
+      on(rerollButton, 'click', () => { if (message.role === 'assistant') reroll?.(message); });
+      on(applyButton, 'click', () => { if (message.role === 'assistant') applyJson?.(message, extractJson(message.content).at(-1)); });
+      on(undoButton, 'click', () => { if (message.role === 'assistant') undoJson?.(message); });
+      on(repairButton, 'click', () => {
+        if (message.role !== 'assistant') return;
+        const rejected = message.patchReport?.rejected;
+        if (!Array.isArray(rejected) || !rejected.length) return;
+        const snippet = buildRepairPrompt(rejected);
+        const activeSessionId = sessions.active().id;
+        shownId = activeSessionId;
+        const existing = input.value.trim();
+        if (!existing) {
+          input.value = snippet;
+        } else if (!existing.includes(snippet)) {
+          input.value = `${input.value.replace(/\s+$/, '')}\n\n${snippet}`;
+        }
+        drafts.set(activeSessionId, input.value);
+        input.focus();
+        if (typeof input.setSelectionRange === 'function') {
+          input.setSelectionRange(input.value.length, input.value.length);
+        }
+        refresh();
+      });
       on(copyButton, 'click', async () => {
         try { await copyText(message.content); report('已复制回复', 'ok'); }
         catch { report('无法写入剪贴板，可选中回复正文手动复制', 'error'); }
@@ -249,7 +361,7 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
         catch (error) { report(error.message, 'error'); }
       });
       log.append(bubble);
-      row = { bubble, badge, body, actions, feedback, editor, saveEdit, editButton, rerollButton, applyButton, undoButton, copyButton, previous, counter, next };
+      row = { bubble, badge, body, actions, reportBox, feedback, editor, saveEdit, editButton, rerollButton, applyButton, undoButton, repairButton, copyButton, previous, counter, next };
       rows.set(message, row);
     }
     row.bubble.dataset.status = message.status ?? '';
@@ -264,12 +376,20 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
       else row.body.textContent = content;
     }
     const versionCount = message.versions?.length ?? 1;
+    const pr = assistant && message.patchReport && typeof message.patchReport === 'object' ? message.patchReport : null;
+    const appliedCount = Array.isArray(pr?.acceptedLive) ? pr.acceptedLive.length : 0;
+    const rejectedCount = Array.isArray(pr?.rejected) ? pr.rejected.length : 0;
+    const partialGuard = Boolean(pr && appliedCount > 0 && !pr.undone);
     row.rerollButton.hidden = !assistant;
-    row.applyButton.hidden = !assistant || !!message.undoReceipt || message.status !== 'ok' || !extractJson(message.content).length;
+    row.applyButton.hidden = !assistant || !!message.undoReceipt || partialGuard || message.status !== 'ok' || !extractJson(message.content).length;
     row.undoButton.hidden = !assistant || !message.undoReceipt;
+    row.undoButton.textContent = pr && appliedCount > 0 ? `撤回已应用（${appliedCount} 项）` : '撤销应用';
+    row.repairButton.hidden = !assistant || !pr || rejectedCount === 0;
+    if (pr && rejectedCount > 0) row.repairButton.textContent = `补修未通过项（${rejectedCount} 项）`;
     row.copyButton.hidden = !assistant || !message.content.trim();
     row.previous.hidden = row.next.hidden = row.counter.hidden = versionCount < 2;
     row.counter.textContent = `${(message.versionIndex ?? 0) + 1} / ${versionCount}`;
+    renderPatchReport(row.reportBox, pr, make);
     row.feedback.dataset.tone = message.applyError ? 'error' : 'ok';
     row.feedback.textContent = message.applyError ?? message.applyNotice ?? '';
   }
@@ -306,6 +426,7 @@ export function mountAiPage(page, { make, on, sessions, send, stop, reroll, edit
       row.editButton.hidden = message !== lastUser || editing;
       row.actions.hidden = message.role === 'user' ? row.editButton.hidden : message.role !== 'assistant' || !message.status;
       row.editButton.disabled = row.saveEdit.disabled = row.applyButton.disabled = row.undoButton.disabled = busy;
+      row.repairButton.disabled = busy || editing;
       row.rerollButton.disabled = busy || editing;
       row.previous.disabled = busy || !message.versions?.[message.versionIndex - 1];
       row.next.disabled = busy || !message.versions?.[message.versionIndex + 1];

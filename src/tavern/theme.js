@@ -549,6 +549,19 @@ export const tavernTheme = `
 .fated-ai-msg-feedback { margin-top:5px; color:var(--text-soft); white-space:pre-wrap; }
 .fated-ai-msg-feedback[data-tone=ok] { color:var(--ci-success); }
 .fated-ai-msg-feedback[data-tone=error] { color:var(--red-text); }
+.fated-ai-patch-report { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-top:6px; font-size:.8em; }
+.fated-ai-patch-report[hidden] { display:none; }
+@media (max-width:520px) { .fated-ai-patch-report { grid-template-columns:1fr; } }
+.fated-ai-patch-col { padding:7px 9px; border:1px solid var(--line-mid); border-radius:8px; background:rgb(0 0 0 / .22); }
+.fated-ai-patch-col[data-patch-col="applied"] { border-color:rgba(82, 184, 117, .45); }
+.fated-ai-patch-col[data-patch-col="undone"] { border-color:var(--line-mid); opacity:.88; }
+.fated-ai-patch-col[data-patch-col="rejected"] { border-color:var(--red-line); }
+.fated-ai-patch-head { display:block; margin-bottom:4px; font-weight:700; color:var(--gold); }
+.fated-ai-patch-col[data-patch-col="applied"] .fated-ai-patch-head { color:var(--ci-success); }
+.fated-ai-patch-col[data-patch-col="rejected"] .fated-ai-patch-head { color:var(--red-text); }
+.fated-ai-patch-list { margin:0; padding-inline-start:16px; display:grid; gap:3px; }
+.fated-ai-patch-item { color:var(--text-soft); overflow-wrap:anywhere; line-height:1.45; }
+.fated-ai-patch-path { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--accent-label); }
 .fated-ai-msg-actions [data-ai-versions] { color:var(--text-muted); font-size:.78em; }
 .fated-ai-editor { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .fated-ai-editor textarea { flex-basis:100%; min-width:0; }

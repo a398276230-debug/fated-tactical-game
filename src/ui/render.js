@@ -404,8 +404,17 @@ export function createRenderer(root, portraitFor = () => []) {
     const weaponTemplate = get(state.equipment, get(state.items, u.mainHand ?? u.weapon)?.templateId);
     const weaponType = weaponTemplate?.damage?.type ?? weaponTemplate?.damageType;
     const defenseTypes = typedDefenseText(u, state.customElements);
-    const facts = el('p', 'muted', [`护甲 ${standing.armor}`, `闪避 ${sign(standing.dodge)}`, `移动 ${u.move} 格`, `体型 ${bodySizeLabel(u)}`, `高度 z=${elevation(state, u)}${u.altitude ? `（离地 ${u.altitude}）` : ''}`, weaponType ? `武器元素：${elementLabel(weaponType, state.customElements)}` : '', ...defenseTypes.map(text => `元素防护：${text}`), `持械：${stanceLabel[u.stance] ?? '未指定'}${u.stance === 'greatsword' ? `·${u.greatswordMode === 'defensive' ? '沉势' : '攻势'}` : ''}${u.stance === 'attunement' ? `（道具剩 ${u.attunementCharges} 次）` : ''}`,
+    const creatureRaw = [u.creatureType].flat().filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
+    const creatureSeen = new Set();
+    const creatureUnique = creatureRaw.filter(v => { const k = v.toLowerCase(); if (creatureSeen.has(k)) return false; creatureSeen.add(k); return true; });
+    const [creaturePrimary, ...creatureRest] = creatureUnique;
+    const creatureFact = creaturePrimary ? `种族：${creaturePrimary}${creatureRest.length ? `（${creatureRest.join(' / ')}）` : ''}` : '';
+    const facts = el('p', 'muted', [creatureFact, `护甲 ${standing.armor}`, `闪避 ${sign(standing.dodge)}`, `移动 ${u.move} 格`, `体型 ${bodySizeLabel(u)}`, `高度 z=${elevation(state, u)}${u.altitude ? `（离地 ${u.altitude}）` : ''}`, weaponType ? `武器元素：${elementLabel(weaponType, state.customElements)}` : '', ...defenseTypes.map(text => `元素防护：${text}`), `持械：${stanceLabel[u.stance] ?? '未指定'}${u.stance === 'greatsword' ? `·${u.greatswordMode === 'defensive' ? '沉势' : '攻势'}` : ''}${u.stance === 'attunement' ? `（道具剩 ${u.attunementCharges} 次）` : ''}`,
       `奖励骰 ${u.bonusDice ?? 0}/2`, u.hp && melee ? (u.reactionAvailable === false ? '本轮借机攻击已用' : '可以借机攻击') : ''].filter(Boolean).join(' · '));
+    if (creaturePrimary) {
+      facts.dataset.creatureType = creaturePrimary;
+      if (creatureRest.length) facts.title = `种族：${creatureUnique.join(' · ')}`;
+    }
     const statusList = el('ul', 'ft-list');
     for (const s of values(u.statuses)) {
       const li = el('li');

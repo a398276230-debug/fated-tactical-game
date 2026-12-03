@@ -157,7 +157,15 @@ export function fillInstance(box,make,unit,state,raw,select,{collapsed=false,onT
   if(warnings) nameRow.append(make('span',{class:'fated-char-warn',title:`${warnings} 条词条待编译`},`⏳ ${warnings}`));
   if(attention) nameRow.append(make('span',{class:'fated-char-tag',title:`${attention} 条词条需确认`},`ⓘ ${attention}`));
   const tags=line('div','fated-char-tags');
+  const creatureRaw=[unit.creatureType].flat().filter(v=>typeof v==='string').map(v=>v.trim()).filter(Boolean);
+  const creatureSeen=new Set();
+  const creatureUnique=creatureRaw.filter(v=>{const k=v.toLowerCase();if(creatureSeen.has(k))return false;creatureSeen.add(k);return true;});
+  const [creaturePrimary,...creatureRest]=creatureUnique;
   for(const text of [TEAMS[unit.team],unit.tier?`第 ${unit.tier} 层级`:null,`体型 ${bodySizeLabel(unit)}`,unit.source??'AI 编辑']) if(text) tags.append(line('span','fated-char-tag',text));
+  if(creaturePrimary){
+    const creatureTag=make('span',{class:'fated-char-tag','data-creature-type':creaturePrimary,...(creatureRest.length?{title:`种族：${creatureUnique.join(' · ')}`,'data-creature-subtypes':creatureRest.join(' / ')}:{})},creaturePrimary);
+    tags.append(creatureTag);
+  }
   title.append(nameRow,tags);
   const mini=line('div','fated-char-mini');
   for(const [key,label,maxKey] of RESOURCES){const bar=make('span',{class:`fated-char-mini-bar is-${key}`,title:`${label} ${unit[key]??'—'} / ${unit[maxKey]??'—'}`});bar.style.setProperty('--ratio',ratio(unit[key],unit[maxKey]));mini.append(bar);}

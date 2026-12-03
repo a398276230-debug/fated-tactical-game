@@ -315,6 +315,9 @@ export function narrate(log, state) {
       return out({ tone, icon: '🎲', roll });
     }
     case 'opportunity': return out({ tone: 'crit', icon: '⚡', title: `借机攻击！${log.text}` });
+    case 'overwatch': return d.targetId
+      ? out({ tone: 'crit', icon: '⚡', title: `守望射击！${log.text}` })
+      : out({ tone: 'status', icon: '⌖', lines: Number.isFinite(d.watchRange) ? [`守望射程 ${d.watchRange} 格`] : [] });
     case 'counter': {
       const item = log.text.split(' · ')[0];
       return out({ icon: '◈', quiet: true, title: `${item} 的${resourceLabel(d.counterKey)} ${d.before} → ${d.after}` });

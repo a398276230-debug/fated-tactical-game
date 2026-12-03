@@ -57,14 +57,59 @@ export function createPlayback(root, { show, onIdle } = {}) {
   }
 
   // ---------- 演出元件 ----------
-  async function walk(state, id, path) {
+  const validPoint = p => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+  const MOVE_TYPES = new Set(['move', 'sprint', 'disengage', 'jump', 'knockback', 'teleport']);
+  const moverIdFor = (log, d = log?.detail ?? {}) => log?.type === 'knockback' ? d.targetId
+    : log?.type === 'teleport' ? d.targetId ?? log.actor : log?.actor;
+
+  function clearMovingToken(id) {
     const token = tokenOf(id);
-    if (!token || !path?.length) return;
-    if (!homes.has(id)) homes.set(id, { ...state.units[id] });
+    if (!token) return;
+    const cell = token.closest('.tactical-cell');
+    token.classList.remove('is-moving');
+    token.style.transform = '';
+    if (cell) cell.style.zIndex = '';
+  }
+
+  function inferSegmentFacing(detail, currentFacing) {
+    if (Array.isArray(detail?.facing) && detail.facing.length === 2
+        && Number.isFinite(detail.facing[0]) && Number.isFinite(detail.facing[1])) {
+      return [detail.facing[0], detail.facing[1]];
+    }
+    const pts = [detail?.from, ...(Array.isArray(detail?.path) ? detail.path : []), detail?.to].filter(validPoint);
+    for (let i = pts.length - 1; i >= 1; i--) {
+      const dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
+      if (dx || dy) return [Math.sign(dx), Math.sign(dy)];
+    }
+    return currentFacing;
+  }
+
+  function commitVisualLanding(visible, id, detail) {
+    const unit = id ? visible?.units?.[id] : null;
+    if (!unit) return false;
+    const pathEnd = Array.isArray(detail?.path) && detail.path.length ? detail.path.at(-1) : null;
+    const to = validPoint(detail?.to) ? detail.to : validPoint(pathEnd) ? pathEnd : null;
+    if (!to) return false;
+    unit.x = to.x;
+    unit.y = to.y;
+    const nextFacing = inferSegmentFacing(detail, unit.facing);
+    if (nextFacing) unit.facing = [...nextFacing];
+    if (Number.isFinite(detail?.altitude)) unit.altitude = detail.altitude;
+    homes.set(id, { x: unit.x, y: unit.y });
+    positions.set(id, { x: unit.x, y: unit.y });
+    return true;
+  }
+
+  async function walk(state, id, path) {
+    const token = tokenOf(id), steps = (path ?? []).filter(validPoint);
+    const unit = state.units?.[id];
+    if (!token || !unit || !steps.length) return;
+    if (steps.length === 1 && steps[0].x === unit.x && steps[0].y === unit.y && !homes.has(id)) return;
+    if (!homes.has(id)) homes.set(id, { x: unit.x, y: unit.y });
     token.classList.add('is-moving');
     const cell = token.closest('.tactical-cell');
     if (cell) cell.style.zIndex = '25';
-    for (const step of path) {
+    for (const step of steps) {
       const from = token.style.transform || 'none', to = offset(id, step);
       token.style.transform = to;
       positions.set(id, { x: step.x, y: step.y });
@@ -72,9 +117,9 @@ export function createPlayback(root, { show, onIdle } = {}) {
     }
   }
   async function blink(state, id, to) {
-    const token = tokenOf(id);
-    if (!token) return;
-    if (!homes.has(id)) homes.set(id, { ...state.units[id] });
+    const token = tokenOf(id), unit = state.units?.[id];
+    if (!token || !unit || !validPoint(to)) return;
+    if (!homes.has(id)) homes.set(id, { x: unit.x, y: unit.y });
     await play(token, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 });
     token.style.transform = offset(id, to);
     positions.set(id, { x: to.x, y: to.y });
@@ -278,17 +323,19 @@ export function createPlayback(root, { show, onIdle } = {}) {
         if (unit) await banner(`${unit.name}`, `${unit.team === 'blue' ? '我方行动' : '敌方行动'} · 第 ${log.round} 回合`, unit.team, unit.team === 'blue' ? BANNER_MS * .8 : BANNER_MS);
         return;
       case 'action': ribbon(log.text, unit?.team); await wait(250); return;
-      case 'move': case 'sprint': case 'disengage': case 'jump':
+      case 'move': case 'sprint': case 'disengage': case 'jump': {
         caption(entry);
-        await walk(state, log.actor, d.path ?? (d.to ? [d.to] : []));
+        const steps = Array.isArray(d.path) ? d.path : validPoint(d.to) ? [d.to] : [];
+        if (steps.length) await walk(state, log.actor, steps);
         return;
+      }
       case 'knockback':
         caption(entry);
-        if (d.to) { await shake(d.targetId, true); await walk(state, d.targetId, [d.to]); }
+        if (validPoint(d.to)) { await shake(d.targetId, true); await walk(state, d.targetId, [d.to]); }
         return;
       case 'teleport':
         caption(entry);
-        if (d.to) await blink(state, d.targetId ?? log.actor, d.to);
+        if (validPoint(d.to)) await blink(state, d.targetId ?? log.actor, d.to);
         return;
       case 'roll':
         ctx.crit = !!d.critical;
@@ -328,12 +375,27 @@ export function createPlayback(root, { show, onIdle } = {}) {
         caption(entry); await shake(d.coverId ?? d.targetId, log.type === 'cover_break'); return;
       case 'opportunity':
         caption(entry); ribbon(entry.title, state.units?.[log.actor]?.team); await wait(500); return;
+      case 'overwatch':
+        if (d.targetId) {
+          caption(entry); ribbon(entry.title, state.units?.[log.actor]?.team); await wait(450); return;
+        }
+        if (!entry.quiet && entry.title) { caption(entry); await wait(280); }
+        return;
       default:
         if (entry.roll) { await diceCard(entry.roll); caption(entry); return; }
         if (!entry.quiet && entry.title) { caption(entry); await wait(280); }
     }
   }
   const kept1 = d => (d.selected ?? d.dice?.[0]) === 1;
+
+  function stageState(visible, after) {
+    const mergedUnits = {};
+    for (const [id, unit] of Object.entries(after?.units ?? {})) {
+      if (!Object.hasOwn(visible.units ?? {}, id)) mergedUnits[id] = { id: unit.id, name: unit.name, team: unit.team };
+    }
+    Object.assign(mergedUnits, visible.units ?? {});
+    return { ...after, ...visible, units: mergedUnits, grid: visible.grid, covers: visible.covers, interactives: visible.interactives };
+  }
 
   // ---------- 队列 ----------
   async function run() {
@@ -351,15 +413,26 @@ export function createPlayback(root, { show, onIdle } = {}) {
       show(visible, { busy: true });
       const ctx = { crit: false };
       for (const log of logs) {
-        if (mine !== generation) break;
-        applyVisualLog(visible, log);
-        show(visible, { busy: true });
-        // 所有命名都用结算后状态，保证新召唤单位、尸体也能找到名字
-        // 坐标取行动前，名字补上结算后才出现的单位（召唤物）
-        await stage(log, { ...after, units: { ...after.units, ...before.units }, grid: before.grid, covers: before.covers, interactives: before.interactives }, ctx);
+        if (mine !== generation || skipping) break;
+        const isMove = MOVE_TYPES.has(log.type);
+        if (!isMove) {
+          applyVisualLog(visible, log, after);
+          show(visible, { busy: true });
+        } else {
+          show(visible, { busy: true });
+        }
+        await stage(log, stageState(visible, after), ctx);
+        if (mine !== generation || skipping) break;
+        if (isMove) {
+          const d = log.detail ?? {};
+          const moverId = moverIdFor(log, d);
+          commitVisualLanding(visible, moverId, d);
+          if (moverId) clearMovingToken(moverId);
+          show(visible, { busy: true });
+        }
         if (log.type === 'turn') ctx.crit = false;
       }
-      if (mine !== generation) break;
+      if (mine !== generation || skipping) break;
       positions.clear(); homes.clear();
       settleTokens();
       show(after, { busy: queue.length > 0 });
@@ -367,8 +440,77 @@ export function createPlayback(root, { show, onIdle } = {}) {
     }
     if (mine === generation) finish();
   }
-  function applyVisualLog(state, log) {
+  function statusSlotKey(statuses, statusId, sourceId) {
+    if (!statuses || !statusId) return statusId;
+    if (Object.hasOwn(statuses, statusId) && (!sourceId || !statuses[statusId]?.sourceId || statuses[statusId].sourceId === sourceId)) {
+      return statusId;
+    }
+    const existing = Object.entries(statuses).find(([, s]) => (s?.id === statusId || s?.templateId === statusId) && (!sourceId || s?.sourceId === sourceId));
+    if (existing) return existing[0];
+    return sourceId && Object.hasOwn(statuses, statusId) && statuses[statusId]?.sourceId && statuses[statusId].sourceId !== sourceId
+      ? `${statusId}@${sourceId}` : statusId;
+  }
+
+  function applyVisualLog(state, log, after) {
     const detail = log.detail ?? {};
+    if (log.type === 'spawn') {
+      if (detail.itemId != null || detail.reason) return;
+      if (detail.evicted && detail.unitId) {
+        delete state.units?.[detail.unitId];
+        positions.delete(detail.unitId);
+        homes.delete(detail.unitId);
+        if (Array.isArray(state.order)) {
+          const idx = state.order.indexOf(detail.unitId);
+          if (idx !== -1) state.order.splice(idx, 1);
+        }
+        return;
+      }
+      const unitId = detail.unitId ?? detail.visualUnit?.id;
+      if (!unitId) return;
+      if (detail.visualUnit && typeof detail.visualUnit === 'object') {
+        const spawned = structuredClone(detail.visualUnit);
+        if (validPoint(detail)) { spawned.x = detail.x; spawned.y = detail.y; }
+        state.units[unitId] = spawned;
+      } else if (validPoint(detail) && after?.units?.[unitId]) {
+        const ref = after.units[unitId];
+        const maxHp = Number.isFinite(ref.maxHp) ? ref.maxHp : 1;
+        const maxMp = Number.isFinite(ref.maxMp) ? ref.maxMp : 0;
+        const maxSp = Number.isFinite(ref.maxSp) ? ref.maxSp : 0;
+        state.units[unitId] = {
+          id: unitId, name: ref.name ?? unitId, team: ref.team ?? 'blue',
+          x: detail.x, y: detail.y, altitude: Number.isFinite(detail.altitude) ? detail.altitude : ref.altitude ?? 0,
+          facing: Array.isArray(ref.facing) ? [...ref.facing] : [1, 0],
+          hp: maxHp, maxHp, mp: maxMp, maxMp, sp: maxSp, maxSp,
+          stats: ref.stats ? structuredClone(ref.stats) : { str: 1, agi: 1, con: 1, int: 1, spi: 1 },
+          move: ref.move ?? 4, statuses: {},
+          ...(ref.creatureType !== undefined && { creatureType: structuredClone(ref.creatureType) }),
+        };
+      } else {
+        return;
+      }
+      const spawnedUnit = state.units[unitId];
+      if (spawnedUnit) {
+        homes.set(unitId, { x: spawnedUnit.x, y: spawnedUnit.y });
+        positions.set(unitId, { x: spawnedUnit.x, y: spawnedUnit.y });
+        if (Array.isArray(state.order) && !state.order.includes(unitId) && after?.order?.includes(unitId)) {
+          state.order.push(unitId);
+        }
+      }
+      return;
+    }
+    if (log.type === 'despawn') {
+      const unitId = detail.unitId;
+      if (unitId && state.units?.[unitId]) {
+        delete state.units[unitId];
+        positions.delete(unitId);
+        homes.delete(unitId);
+        if (Array.isArray(state.order)) {
+          const idx = state.order.indexOf(unitId);
+          if (idx !== -1) state.order.splice(idx, 1);
+        }
+      }
+      return;
+    }
     // Cover damage records its own HP and identifies the cover, not a unit.
     const target = detail.coverId != null || detail.targetKind === 'cover'
       ? null : state.units?.[detail.targetId ?? log.actor];
@@ -384,6 +526,43 @@ export function createPlayback(root, { show, onIdle } = {}) {
       if (owner && detail.resource in owner) owner[detail.resource] = detail.after;
     }
     if (log.type === 'defeat' && target) target.hp = 0;
+    if (log.type === 'status' && target && detail.statusId) {
+      target.statuses ??= {};
+      const sourceId = detail.sourceId ?? log.actor ?? undefined;
+      const slot = statusSlotKey(target.statuses, detail.statusId, sourceId);
+      const prev = target.statuses[slot] ?? {};
+      const tpl = state.statusTemplates?.[detail.templateId ?? detail.statusId] ?? after?.statusTemplates?.[detail.templateId ?? detail.statusId];
+      target.statuses[slot] = {
+        ...prev,
+        id: detail.statusId,
+        templateId: detail.templateId ?? prev.templateId ?? detail.statusId,
+        name: detail.name ?? prev.name ?? tpl?.name ?? detail.statusId,
+        ...(detail.category && { category: detail.category }),
+        stacks: Number.isFinite(detail.stacks) ? detail.stacks : (prev.stacks ?? 1),
+        ...(detail.remainingTurns !== undefined && { remainingTurns: detail.remainingTurns }),
+        ...(detail.durationType && { durationType: detail.durationType }),
+        ...(sourceId && { sourceId }),
+        ...(detail.originClass && { originClass: detail.originClass }),
+        ...(detail.amount !== undefined && { amount: detail.amount }),
+        ...(detail.vars && { vars: structuredClone(detail.vars) }),
+        ...(detail.mods && { mods: structuredClone(detail.mods) }),
+        ...(detail.flags && { flags: [...detail.flags] }),
+      };
+    } else if (log.type === 'status_patch' && target && detail.statusId && Number.isFinite(detail.stacksRemoved)) {
+      if (target.statuses) {
+        const sourceId = detail.sourceId;
+        const slot = statusSlotKey(target.statuses, detail.statusId, sourceId);
+        const entry = target.statuses[slot];
+        if (entry) {
+          const nextStacks = Number.isFinite(detail.stacksAfter) ? detail.stacksAfter : (entry.stacks ?? 1) - detail.stacksRemoved;
+          if (nextStacks > 0) entry.stacks = nextStacks;
+          else delete target.statuses[slot];
+        }
+      }
+    } else if ((log.type === 'expire' || log.type === 'cleanse') && target && detail.statusId && target.statuses) {
+      const slot = statusSlotKey(target.statuses, detail.statusId, detail.sourceId);
+      delete target.statuses[slot];
+    }
   }
 
   function settleTokens() {
