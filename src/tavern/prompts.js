@@ -38,7 +38,7 @@ const diagnosisProtocol = `<disposition_ledger>
 【警告核销与四分流收据契约】
 本批每条警告须按该词条自身的战斗可执行性独立裁定（勿因同载体含其他战外条目而连坐归入 narrative 或 unresolved），通过以下四种互斥路径之一完成 1 对 1 核销：
 1. 完整实现（patch.resolves）：在修改该警告所属 originPath（/skills/<id>、/equipment/<id> 或 /zones/<id>）的宿主 patch[i] 操作对象顶层填写 resolves 数组（作为 {op, path, value, resolves} 第 4 键，紧跟在 value 闭合后，严禁写进 rule/mod 或 /statusTemplates/<id> 操作上！只新建状态或派生技能而未改动宿主模板不算核销）。每项原样复制 {unitId, originPath, message}（无路径填 null；同 originPath 内「」标题唯一时可用短收据 {unitId, originPath, effectName}，填裸标题不带外侧引号）；战场效果填 "unitId": null, "originPath": "/zones/<id>"；同模板多条警告须各自对应补丁或收据，唯仅重申已解析主击/先手的单一类型主击词条可与补全 /damage/type 的操作并表核销。
-2. 部分实现（唯一合法双收据组合）：若同一条警告只实现了一部分（确有半边属引擎未开放维度），在实现该部分的操作上写 resolves，并在 unresolved 里用同一引用说明还缺什么（必填独立非空中文 reason；凡可用 forbidAction、costRedirect、listenScope:"board"、bindToSource/concentration、mindControl/trueSight/blockResourceRestore、intentBonus/intentDifficulty+event.intent、perform.overrides.intent、controlPolicy.intentLock、from:"tape"+replay、before_action.origin、spawn+link_pool、dcBonus/resistBonus 完整表达的机制，一律走「1. 完整实现」只写 resolves，勿入 unresolved）。
+2. 部分实现（唯一合法双收据组合）：若同一条警告只实现了一部分（确有半边属引擎未开放维度），在实现该部分的操作上写 resolves，并在 unresolved 里用同一引用说明还缺什么（必填独立非空中文 reason；凡可用 forbidAction、costRedirect、listenScope:"board"、bindToSource/concentration、mindControl/trueSight/blockResourceRestore、intentBonus/intentDifficulty+event.intent、perform.overrides.intent、controlPolicy.intentLock、from:"tape"+replay、before_action.origin、spawn+link_pool、dcBonus/resistBonus、has_creature_type(opponent,'...') 完整表达的机制，一律走「1. 完整实现」只写 resolves，勿入 unresolved）。
 3. 先前已实现（existing）：仅当该行为已由更早批次或首轮已落盘补丁新增在当前快照的 rules/N 或 mods/N 时，在顶层 existing 提交 {unitId, originPath, message(或唯一effectName), path, value}（path 必带具体数字下标如 /skills/<id>/rules/0，value 为该单条对象，严禁写整数组或拿转换器初始面板字段冒充 existing；返修轮若正在修改同宿主 rules，直接并入该补丁 resolves 即可，勿发 no-op 补丁）。
 4. 纯未实现（unresolved）或非战斗外围（narrative）：无补丁改动时二选一——战内缺参或引擎边界入 unresolved（{unitId, originPath, message, kind, reason}），纯风味外观或战外系统（含所有消耗 fp / FP 命运点的词条）入 narrative（{unitId, originPath, message, reason}）。reason 必填独立非空中文短句；严禁同一警告多处重复出现，严禁把主击伤害词条归入 narrative。
 </disposition_ledger>`;
@@ -106,7 +106,8 @@ export const PATCH_RULES = String.raw`<output_contract>
   - 可选枚举：quality（唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、kind（weapon / shield / armor / accessory / consumable）、weaponClass（light_blade / ranged / greatsword / staff / shield / auxiliary）、hand（one_handed / two_handed / off_hand）、rangeType（melee / ranged）、shape（single / circle / ring / fan / cone / line）、target（enemy / ally / self / any / cell）。
   - 可选数值与布尔：attack（整数 0…1000000000）、accuracy（整数 -20…30）、armor（整数 0…1000000）、defense（整数 0…1000000）、ranged / closeQuarters / heavy / twoHanded / shield（boolean）、boundTo（单位 ID）、weaponType（文本）、skills（技能 ID 数组，去重）、radius / innerRadius / width / angle / raw* 距离字段及通用载体字段。装备可用 unitPools 声明挂在持有者身上的共享池，pools 仅声明本装备实例池。流派联动：双手占槽设 twoHanded:true，重型设 heavy:true（近战主手任一激活重剑：攻势 1.5×、沉势 1.2× 且减免 15% 非真伤，无内置弹反结算，招架反击须写受击规则）；纯远程主手单持激活射击姿态（中远距衰减缓和 2，封顶 0；同格默认 -4 命中，贴身免罚设 closeQuarters:true）；双持普攻触发副手追击要求副手武器 hand:"off_hand" 且带 damage；有主手无盾且副手为 kind:"consumable" 时激活同调（0 AP 不占槽对 self 执行副手 hook:"active"，每战共 2 次）；持盾激活剑盾格挡与盾击。
 
-• 召唤模板 /summonTemplates/<id>：优先复用 sharedSummonLedger 中既有蓝图；新增时必填 name，可选 stats、mc、skills、mainHand/offHand/shield、gear、turnMode 及 bindToSource / concentration（boolean），由 spawn(entityKind:"unit") 的 templateId 引用。绑定实体随来源离场清理，专注实体还受专注互斥、全锁失能与受创豁免约束。
+• 召唤模板 /summonTemplates/<id>：优先复用 sharedSummonLedger 中既有蓝图；新增时必填 name，可选 creatureType、stats、mc、skills、mainHand/offHand/shield、gear、turnMode 及 bindToSource / concentration（boolean），由 spawn(entityKind:"unit") 的 templateId 引用。绑定实体随来源离场清理，专注实体还受专注互斥、全锁失能与受创豁免约束。
+• 种族与类别补标：${'读取主角与关系列表的 `种族`、char_info 的种族原文、召唤模板及 battle_init 显式种族。`creatureType` 接受文本或最多 12 个文本，首项保留原串；仅对有来源支持的类别向 `/units/<id>/creatureType` 补标。不要改写 ASCII `tags`，不要把魔族、恶魔、邪魔默认归入魔物。'}例如「对魔物战斗时全属性检定值+3，受魔物伤害减少15%，非敌对魔物不主动袭击」：前两项用 ${"`has_creature_type(opponent,'魔物')`"} 在宿主 mods 完整实现并写 resolves，末句“非敌对魔物不主动发起战斗”属战外行为，无需入 unresolved。
 • 战场环境区域 /zones/<id>（对应 unitId:null、originPath:"/zones/<id>" 的战场效果警告；浅水洼/冰面/油污/火海/强酸池/蒸汽云/浓烟/可燃毒雾等无附加规则的全体标准环境已由转换器自动实例化，不会进警告）：
   - 身份与几何字段（id / name / area / follow / sourceId / team）只读锁定，禁整块 replace /zones/<id> 或改写 area/id/name/pools/description，仅写子路径 /zones/<id>/(rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost)。默认 persistent:true, remainingTurns:1；仅原文明写持续 N 轮时同时 replace persistent:false 与 remainingTurns:N（1…100）；带自定义机制的元素地形可补 layer（surface / cloud）、对应 medium、blocksLOS（boolean）或 moveCost（1…4）。
   - 阵营与触发主体：初始区域 sourceId 为 null，严禁写 source.team！限定蓝方写 self.team == 'blue'（红方 'red'，全体不限）；区域 rules 监听进攻钩子须并入 attacker.id == self.id，受击/拦截钩子须并入 target.id == self.id；禁飞/禁瞬移/属性修正直接写区域 mods（如 {locks:["fly"]}）；纯环境风味归 narrative（unitId:null）。
@@ -128,7 +129,8 @@ Step 4 [闭合 Schema 与括号配平门控]：检查 hook 枚举、op 闭合字
 整批仅 unresolved / narrative 时提交 "patch":[]；引用前批成果时附 "existing":[...]。保持扁平规则结构并配平 } 与 ]，</std_audit> 后立即以 { 输出纯 JSON，根 } 闭合后立即结束（禁代码围栏、多余标签或分段 JSON）。
 现在立即从 <std_audit> 开始执行审校并输出最终 JSON：
 </tail_anchor>`;
-export const CHAT_TASK_RULES = `【辅助 AI 对话】玩家咨询时直接用文字回答。原始资料（MVU / char_info 原文）仅供只读参考，当前战局生效数据以 state 为准。玩家明确要求修改已加载战局时，只输出 JSON 补丁信封：优先复用 sharedStatusLedger、sharedPoolLedger、sharedSummonLedger 中既有 ID，并用正交原语（forbidAction 禁招、costRedirect 代付、listenScope:"board" 旁观反应、bindToSource/concentration 绑定与专注、controlPolicy 控场）直接表达。unitPools 只能声明在 units、equipment、skills，运行时 pools 只由引擎维护；带 MVU写回 的池沿用原池由宿主自动写回净变化，未标记的池仅本场生效，禁止修改 sourceMap 或构造 MVU 写回路径。damageType 使用 14 个内置元素 ID 或 customElementsLedger 中已登记 ID；确需新增元素时先在同一补丁数组中 add /customElements/<id>（可按物理性质附 traits）再引用。`;
+export const MAIN_MODEL_UNIT_DECLARATION_NOTE = '`unit|` 原六段不变，可选尾部 `|受惊`、`|种族=<文本>`，各至多一次。例如 `unit|e1|red|char_info|深海锤头兽|4,2|种族=魔物-深海锤头兽`。没有种族资料可省略。';
+export const CHAT_TASK_RULES = `【辅助 AI 对话】玩家咨询时直接用文字回答。原始资料（MVU / char_info 原文）仅供只读参考，当前战局生效数据以 state 为准。玩家明确要求修改已加载战局时，只输出 JSON 补丁信封：优先复用 sharedStatusLedger、sharedPoolLedger、sharedSummonLedger 中既有 ID，并用正交原语（forbidAction 禁招、costRedirect 代付、listenScope:"board" 旁观反应、bindToSource/concentration 绑定与专注、controlPolicy 控场）直接表达。明确授权时可直接修当前战局 \`/units/<id>/hp\`、\`maxHp\`、MP/SP 对应字段、\`statuses\`、坐标以及有引用的池数值。降低上限而不写当前值时自动向下夹紧，勿编造一次性开场规则绕过校验。可混合提交模板与即时修复：通过项当前生效，模板/永久项另经开场校验决定是否重开保留，临时项仅本局生效；仅针对未通过项补修。不要手写 VM 栈、先攻队列或池镜像；诊断具体路径后再修。unitPools 只能声明在 units、equipment、skills；带 MVU写回 的池沿用原池由宿主自动写回净变化，未标记的池仅本场生效，禁止修改 sourceMap 或构造 MVU 写回路径。damageType 使用 14 个内置元素 ID 或 customElementsLedger 中已登记 ID；确需新增元素时先在同一补丁数组中 add /customElements/<id>（可按物理性质附 traits）再引用。`;
 
 const json = value => JSON.stringify(value, null, 2);
 
@@ -327,7 +329,7 @@ export function resolveSlotContent(slot, ctx = {}) {
     if (!sources.battleInit && !state) return '';
     // The unit and template tables live in the independently switchable roster slot.
     const { units, equipment, items, skills, statusTemplates, ...board } = state ?? {};
-    return `battle_init：\n${variables.battle_init()}\n当前战局：\n${json(board)}`;
+    return `battle_init（${MAIN_MODEL_UNIT_DECLARATION_NOTE}）：\n${variables.battle_init()}\n当前战局：\n${json(board)}`;
   }
   if (slot.custom === true || slot.content) return expand(slot.content ?? '');
   switch (slot.id) {

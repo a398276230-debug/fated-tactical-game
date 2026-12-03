@@ -1750,4 +1750,449 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
     await until(async () => (await zoneRow(flavor('flavor3'))).includes('待标准化'), '撤回墓碑保留');
     assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors:[], consoleErrors:[] });
   });
+
+  await t.test('六议题 F1-F4：真实回放分段触发格落位取证、工作台局部提交/撤回/补修/重开、种族双端展示', async () => {
+    // 1. 加载含多来源种族（char_info 魔物-深海锤头兽、MVU 主角与关系 东方龙裔、同人双来源、临时野怪含 < 特殊字符、恶魔、魔族、空种族）的新楼层战场
+    const raceBattle = [
+      '<battle_init>',
+      'battle|1|six-topics-b1|六议题综合验收|flat|42',
+      'unit|p1|blue|mvu:主角|猎魔人|1,1|种族=混血',
+      'unit|ally1|blue|mvu:关系列表/青龙姬|青龙姬|1,3',
+      'unit|w1|red|char_info|深海锤头兽|2,4',
+      'unit|w2|red|char_info|深渊魅魔|3,4',
+      'unit|e_mozuku|red|char_info|夜裔剑士|4,4',
+      'unit|e_wild|red|char_info|荒原狼|5,4|种族=野兽<测试>',
+      'unit|e_plain|red|char_info|路人哨兵|6,4',
+      '</battle_init>',
+    ].join('\n');
+    const raceCharInfos = [
+      '<char_info>\n姓名: 猎魔人\n种族: 灵体\n</char_info>',
+      '<char_info>\n姓名: 深海锤头兽\n种族: 魔物-深海锤头兽\n生命值: 500/500\n</char_info>',
+      '<char_info>\n姓名: 深渊魅魔\n种族: 恶魔\n生命值: 400/400\n</char_info>',
+      '<char_info>\n姓名: 夜裔剑士\n种族: 魔族\n生命值: 450/450\n</char_info>',
+      '<char_info>\n姓名: 荒原狼\n生命值: 300/300\n</char_info>',
+      '<char_info>\n姓名: 路人哨兵\n生命值: 280/280\n</char_info>',
+    ].join('\n');
+    const raceMvu = {
+      主角: {
+        名称: '猎魔人',
+        种族: '东方龙裔',
+        生命层级: '第四层级',
+        属性: { 力量: 16, 敏捷: 18, 体质: 16, 智力: 14, 精神: 14 },
+        生命值: { 当前: 1400, 上限: { _基础: 1400, 额外: 0 } },
+        法力值: { 当前: 600, 上限: { _基础: 600, 额外: 0 } },
+        体力值: { 当前: 800, 上限: { _基础: 800, 额外: 0 } },
+        装备: { 猎魔长剑: { 类型: '武器', 位置: '主手', 标签: ['长剑', '攻击: 80', '距离: 近距(1)'] } },
+        技能: { 圣光斩: { 标签: ['主动', '威力: 60', '伤害: 能量', '距离: 近距(1)', '单体'] } },
+      },
+      关系列表: {
+        青龙姬: {
+          名称: '青龙姬',
+          种族: '东方龙裔',
+          生命层级: '第四层级',
+          属性: { 力量: 14, 敏捷: 16, 体质: 14, 智力: 16, 精神: 16 },
+          生命值: { 当前: 1100, 上限: { _基础: 1100 } },
+          法力值: { 当前: 700, 上限: { _基础: 700 } },
+          体力值: { 当前: 600, 上限: { _基础: 600 } },
+        },
+      },
+    };
+    await run(`(() => {
+      window.generateRaw = async () => JSON.stringify({ patch: [], unresolved: [], narrative: [] });
+      hostMessages.push({ message_id: 20, swipe_id: 0, role: 'assistant', message: ${JSON.stringify(raceCharInfos + '\n' + raceBattle)} });
+      mvuEnvelopes[20] = { swipe_id: 0, stat_data: ${JSON.stringify(raceMvu)}, initialized_lorebooks: ['原卡'] };
+      void window.__fatedTacticalTavern.open();
+    })()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState()?.scenarioId === 'six-topics-b1'`), '六议题战场加载');
+
+    // 2. 验证种族双端展示（角色实例卡 + 沙盘 #unit-card，桌面与手机视口）
+    await click('[data-tab="instances"]');
+    const instanceRaceCheck = await run(`(() => {
+      const cards = [...document.querySelectorAll('.fated-char-card')];
+      const byName = name => cards.find(c => c.querySelector('.fated-char-name')?.textContent === name);
+      const tagOf = name => {
+        const card = byName(name);
+        const tag = card?.querySelector('.fated-char-tag[data-creature-type]');
+        return tag ? {
+          text: tag.textContent,
+          primary: tag.dataset.creatureType,
+          subtypes: tag.dataset.creatureSubtypes ?? '',
+          title: tag.title ?? '',
+          injectedTag: Boolean(tag.querySelector('测试')),
+        } : null;
+      };
+      return {
+        p1: tagOf('猎魔人'),
+        ally1: tagOf('青龙姬'),
+        w1: tagOf('深海锤头兽'),
+        w2: tagOf('深渊魅魔'),
+        mozuku: tagOf('夜裔剑士'),
+        wild: tagOf('荒原狼'),
+        plain: tagOf('路人哨兵'),
+      };
+    })()`);
+    assert.equal(instanceRaceCheck.w1?.primary, '魔物-深海锤头兽');
+    assert.ok(instanceRaceCheck.w1?.subtypes.includes('魔物'), '深海锤头兽包含魔物子标签');
+    assert.equal(instanceRaceCheck.ally1?.primary, '东方龙裔');
+    assert.ok(instanceRaceCheck.ally1?.subtypes.includes('龙类'), '东方龙裔包含龙类子标签');
+    assert.equal(instanceRaceCheck.p1?.primary, '东方龙裔');
+    assert.ok(instanceRaceCheck.p1?.subtypes.includes('灵体') && instanceRaceCheck.p1?.subtypes.includes('混血'), '同人 MVU+char_info+unit| 多源合并保留');
+    assert.equal(instanceRaceCheck.w2?.primary, '恶魔');
+    assert.ok(!instanceRaceCheck.w2?.subtypes.includes('魔物'), '恶魔不误标为魔物');
+    assert.equal(instanceRaceCheck.mozuku?.primary, '魔族');
+    assert.ok(!instanceRaceCheck.mozuku?.subtypes.includes('魔物'), '魔族不误标为魔物');
+    assert.equal(instanceRaceCheck.wild?.primary, '野兽<测试>');
+    assert.equal(instanceRaceCheck.wild?.injectedTag, false, '< 特殊字符走纯文本节点不注入 HTML');
+    assert.equal(instanceRaceCheck.plain, null, '空种族不显示空标签');
+
+    await click('[data-tab="sandbox"]');
+    assert.match(await run(`${get('#unit-card')}.textContent`), /种族：东方龙裔（灵体 \/ 混血 \/ 龙类）/);
+    await run(`document.querySelector('#turn-order [data-unit-id="w1"]')?.click()`);
+    await until(async () => (await run(`${get('#unit-card')}.textContent`)).includes('深海锤头兽'), '切换查看深海锤头兽详情');
+    assert.match(await run(`${get('#unit-card')}.textContent`), /种族：魔物-深海锤头兽（魔物 \/ 深海锤头兽）/);
+    await run(`document.querySelector('#turn-order [data-unit-id="e_plain"]')?.click()`);
+    await until(async () => (await run(`${get('#unit-card')}.textContent`)).includes('路人哨兵'), '切换查看路人哨兵详情');
+    assert.doesNotMatch(await run(`${get('#unit-card')}.textContent`), /种族：/, '空种族单位详情不显示空种族标题');
+
+    // 3. F2 工作台局部提交、单批撤回、定向追问补修、版本切换与重开本场
+    await click('[data-tab="ai"]');
+    const skId = await run(`window.__fatedTacticalTavern.getState().units.p1.skills[0]`);
+    const mixedReply = JSON.stringify({
+      patch: [
+        { op: 'replace', path: `/skills/${skId}/power`, value: 95 },
+        { op: 'replace', path: '/units/p1/hp', value: 1200 },
+        { op: 'replace', path: '/units/p1/nonExistentBadField', value: 999 },
+      ],
+    });
+    await run(`(() => {
+      window.chatRequests = [];
+      window.generateRaw = async config => {
+        window.chatRequests.push(config.ordered_prompts);
+        if (window.nextChatReply) return window.nextChatReply;
+        return ${JSON.stringify('已为您生成混合调整补丁：\n```json\n' + mixedReply + '\n```')};
+      };
+      const ta = document.querySelector('[data-page="ai"] .fated-chat textarea');
+      ta.value = '请帮我调整圣光斩威力与当前生命';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[data-page="ai"] .fated-chat').requestSubmit();
+    })()`);
+    await until(() => run(`Boolean(document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-apply]:not([hidden])'))`), 'AI 回复生成并显示应用按钮');
+    await run(`document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-apply]').click()`);
+    await until(() => run(`Boolean(document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"] .fated-ai-patch-report:not([hidden])'))`), '局部补丁报告渲染');
+
+    const reportSnapshot = await run(`(() => {
+      const msg = document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"]');
+      const report = msg?.querySelector('.fated-ai-patch-report');
+      const applyBtn = msg?.querySelector('[data-ai-apply]');
+      const undoBtn = msg?.querySelector('[data-ai-undo]');
+      const repairBtn = msg?.querySelector('[data-ai-repair]');
+      const st = window.__fatedTacticalTavern.getState();
+      return {
+        reportState: report?.dataset.reportState,
+        text: report?.textContent ?? '',
+        applyHidden: applyBtn?.hidden,
+        undoHidden: undoBtn?.hidden,
+        undoText: undoBtn?.textContent,
+        repairHidden: repairBtn?.hidden,
+        repairText: repairBtn?.textContent,
+        power: st.skills[${JSON.stringify(skId)}]?.power,
+        maxHp: st.units.p1.maxHp,
+        hp: st.units.p1.hp,
+      };
+    })()`);
+    assert.equal(reportSnapshot.reportState, 'partial');
+    assert.match(reportSnapshot.text, /当前已应用 2 项（重开保留 1 \/ 仅本局 1）/);
+    assert.match(reportSnapshot.text, /未通过 1 项/);
+    assert.match(reportSnapshot.text, /\/units\/p1\/nonExistentBadField/);
+    assert.equal(reportSnapshot.applyHidden, true);
+    assert.equal(reportSnapshot.undoHidden, false);
+    assert.equal(reportSnapshot.undoText, '撤回已应用（2 项）');
+    assert.equal(reportSnapshot.repairHidden, false);
+    assert.equal(reportSnapshot.repairText, '补修未通过项（1 项）');
+    assert.equal(reportSnapshot.power, 95);
+    assert.equal(reportSnapshot.maxHp, 1400);
+    assert.equal(reportSnapshot.hp, 1200);
+
+    // 点击「补修未通过项（1 项）」：仅填入草稿框，不自动发送，且不含已通过的 /power 或 /hp
+    const reqCountBeforeRepair = await run('window.chatRequests.length');
+    await run(`document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-repair]').click()`);
+    const draftAfterClick1 = await run(`document.querySelector('[data-page="ai"] .fated-chat textarea').value`);
+    assert.equal(await run('window.chatRequests.length'), reqCountBeforeRepair, '点击补修按钮不得自动发送请求');
+    assert.match(draftAfterClick1, /nonExistentBadField/);
+    assert.doesNotMatch(draftAfterClick1, /\/units\/p1\/hp|\/power/, '补修草稿不夹带已通过 ops');
+    // 重复点击相同补修块不重复追加
+    await run(`document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-repair]').click()`);
+    assert.equal(await run(`document.querySelector('[data-page="ai"] .fated-chat textarea').value`), draftAfterClick1);
+
+    // 手动发送补修请求并应用修正后的单条补丁
+    await run(`(() => {
+      window.nextChatReply = ${JSON.stringify('已修正失败项：\n```json\n{"patch":[{"op":"replace","path":"/units/p1/armor","value":15}]}\n```')};
+      document.querySelector('[data-page="ai"] .fated-chat').requestSubmit();
+    })()`);
+    await until(() => run(`document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"]').length === 2 && !document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-apply]')[1].hidden`), '补修回复到达');
+    await run(`document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-apply]')[1].click()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState().units.p1.armor === 15`), '补修项单独应用成功');
+    const secondReport = await run(`(() => {
+      const msg2 = document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"]')[1];
+      return {
+        state: msg2.querySelector('.fated-ai-patch-report')?.dataset.reportState,
+        text: msg2.querySelector('.fated-ai-patch-report')?.textContent ?? '',
+        repairHidden: msg2.querySelector('[data-ai-repair]')?.hidden,
+      };
+    })()`);
+    assert.equal(secondReport.state, 'accepted');
+    assert.match(secondReport.text, /当前已应用 1 项（重开保留 1 \/ 仅本局 0）/);
+    assert.equal(secondReport.repairHidden, true);
+
+    // 撤回第一条消息的补丁：保留第二条消息对 armor=15 的无关修改，仅逆转第一条的 power/hp
+    await run(`document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-undo]')[0].click()`);
+    await until(() => run(`document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"] .fated-ai-patch-report')[0]?.dataset.reportState === 'undone'`), '第一条补丁撤回完成');
+    const afterUndoFirst = await run(`(() => {
+      const msg1 = document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"]')[0];
+      const st = window.__fatedTacticalTavern.getState();
+      return {
+        reportText: msg1.querySelector('.fated-ai-patch-report')?.textContent ?? '',
+        repairHidden: msg1.querySelector('[data-ai-repair]')?.hidden,
+        power: st.skills[${JSON.stringify(skId)}]?.power,
+        armor: st.units.p1.armor,
+        maxHp: st.units.p1.maxHp,
+        hp: st.units.p1.hp,
+      };
+    })()`);
+    assert.match(afterUndoFirst.reportText, /已撤回 2 项/);
+    assert.match(afterUndoFirst.reportText, /未通过 1 项/, '撤回后未通过项历史仍可查看');
+    assert.equal(afterUndoFirst.repairHidden, false);
+    assert.equal(afterUndoFirst.power, 60, '第一条修改的 power 已回滚');
+    assert.equal(afterUndoFirst.maxHp, 1400, 'maxHp 保持 1400');
+    assert.equal(afterUndoFirst.hp, 1400, '第一条修改的 hp 已回滚');
+    assert.equal(afterUndoFirst.armor, 15, '第二条无关修改 armor=15 完整保留');
+
+    // 重新应用第一条混合补丁后，点击 #reset-button 重开本场：验证永久模板保留（power=95, armor=15），仅本局的 hp=1200 重置回满血
+    await run(`document.querySelectorAll('[data-page="ai"] .fated-ai-message[data-role="assistant"] [data-ai-apply]')[0].click()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState().units.p1.hp === 1200`), '重新应用第一条混合补丁');
+    await click('[data-tab="sandbox"]');
+    await run(`document.querySelector('#reset-button').click()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState().units.p1.hp === 1400`), '重开本场后仅本局 HP 恢复开场基线');
+    const afterReset = await run(`(() => {
+      const st = window.__fatedTacticalTavern.getState();
+      return { power: st.skills[${JSON.stringify(skId)}]?.power, armor: st.units.p1.armor, hp: st.units.p1.hp, maxHp: st.units.p1.maxHp };
+    })()`);
+    assert.equal(afterReset.power, 95, '重开保留永久模板修改 power=95');
+    assert.equal(afterReset.armor, 15, '重开保留永久修改 armor=15');
+    assert.equal(afterReset.hp, 1400, '仅本局资源修改不污染重开基线');
+
+    // 4. 手机窄屏视口（390×850）验证：AI 补丁报告自动单列展示且不横向溢出
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 850, deviceScaleFactor: 1, mobile: true });
+    await click('[data-tab="ai"]');
+    const mobileAiLayout = await run(`(() => {
+      const report = document.querySelector('[data-page="ai"] .fated-ai-message[data-role="assistant"] .fated-ai-patch-report');
+      const cols = [...(report?.querySelectorAll('.fated-ai-patch-col') ?? [])].map(c => c.getBoundingClientRect());
+      return {
+        colCount: cols.length,
+        stackedVertically: cols.length >= 2 ? cols[1].top >= cols[0].bottom - 1 : true,
+        fitsViewport: report ? report.getBoundingClientRect().right <= window.innerWidth : false,
+      };
+    })()`);
+    assert.equal(mobileAiLayout.stackedVertically, true, '390px 窄屏下补丁报告两栏自动转为上下单列堆叠');
+    assert.equal(mobileAiLayout.fitsViewport, true, '390px 窄屏下补丁报告不横向溢出视口');
+    await send('Emulation.clearDeviceMetricsOverride');
+
+    // 5. F1 真实 playback 途中取证：A(1,1) -> B(2,1) 触发双守望 -> C(3,1)，以及 spawn 在同串 damage 前现身
+    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+    await until(() => run(`Boolean(window.FatedTacticalGame?.getBattleState?.())`), '独立战斗沙盘页面加载');
+    // 确保非 reduced-motion，使真实 playback 队列逐步执行并可由 MutationObserver + rAF 逐帧取样
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    const f1TraceResult = await run(`(async () => {
+      const game = window.FatedTacticalGame;
+      const base = structuredClone(game.getBattleState());
+      const mover = base.units.swordsman, a = base.units.scout, b = base.units.raider;
+      for (const u of Object.values(base.units)) {
+        if (![mover, a, b].includes(u)) {
+          u.hp = 0;
+          if (base.pools?.[u.pools?.hp]) base.pools[u.pools.hp].current = 0;
+          u.x = 9; u.y = 9;
+        }
+      }
+      base.grid = base.grid.map(row => row.map(() => ({ kind: 'floor', z: 0 })));
+      base.covers = {}; base.interactives = {}; base.zones = {};
+      base.round = 1;
+      base.order = ['swordsman', 'scout', 'raider'];
+      base.turn = 0;
+      Object.assign(mover, { x: 1, y: 1, ap: 2, used: { attack: 0, action: 0 }, move: 6, rawMove: 6, moveM: 12, moveSpentPermille: 0, moveCarryPermille: 0, statuses: {} });
+      for (const [w, wx] of [[a, 2], [b, 2]]) {
+        Object.assign(w, { x: wx, y: 2, reactionAvailable: true });
+        const itemId = 'watch_' + w.id;
+        base.items[itemId] = { id: itemId, templateId: 'watch_weapon', ownerId: w.id };
+        base.equipment.watch_weapon = {
+          name: '守望弓', kind: 'weapon', rangeType: 'ranged', range: 2,
+          accuracy: 100, damage: { count: 0, sides: 0, bonus: 10, type: 'true' },
+        };
+        w.mainHand = w.weapon = itemId;
+        w.mods = [{ flags: ['guaranteed_hit'] }];
+        w.statuses = {
+          overwatch: {
+            id: 'overwatch', templateId: 'overwatch', name: '守望', category: 'buff',
+            stacks: 1, remainingTurns: 1, durationType: 'battle_turns', stackMode: 'refresh',
+            ownerId: w.id, sourceId: w.id, vars: { watchRange: 1 },
+          },
+        };
+      }
+      game.createBattle({ kind: 'custom_state', state: base });
+
+      const board = document.querySelector('#board');
+      const samples = [];
+      const sampleNow = tag => {
+        const token = [...board.querySelectorAll('.axis-unit[data-unit-id]')].find(n => n.dataset.unitId === 'swordsman');
+        const cell = token?.closest('.tactical-cell');
+        const rect = token?.getBoundingClientRect();
+        const ribbon = document.querySelector('#action-ribbon');
+        const actorHpText = document.querySelector('#actor-card .ft-bar.hp b')?.textContent ?? '';
+        samples.push({
+          tag,
+          cellX: Number(cell?.dataset.x),
+          cellY: Number(cell?.dataset.y),
+          transform: token?.style.transform ?? '',
+          moving: token?.classList.contains('is-moving') ?? false,
+          centerX: rect ? rect.left + rect.width / 2 : null,
+          centerY: rect ? rect.top + rect.height / 2 : null,
+          ribbonHidden: ribbon?.hidden ?? true,
+          ribbonText: ribbon?.textContent ?? '',
+          actorHpText,
+        });
+      };
+
+      let active = true;
+      const obs = new MutationObserver(() => { if (active) sampleNow('mutation'); });
+      obs.observe(document.querySelector('.ft-app'), { childList: true, subtree: true, attributes: true, characterData: true });
+      const rafLoop = () => {
+        if (!active) return;
+        sampleNow('raf');
+        requestAnimationFrame(rafLoop);
+      };
+      sampleNow('before_play');
+      requestAnimationFrame(rafLoop);
+
+      // 通过真实 UI 点击触发 swordsman 从 (1,1) 移动到 (3,1)
+      document.querySelector('#board [data-x="3"][data-y="1"]').click();
+      await new Promise(r => setTimeout(r, 40));
+      const moveBtn = document.querySelector('#action-toolbar [data-action-type="move"]');
+      moveBtn?.click();
+      await new Promise(r => setTimeout(r, 40));
+      document.querySelector('#confirm-action')?.click();
+
+      // 等待 playback 队列播放完毕（app.dataset.busy 变回 'false'）
+      const t0 = performance.now();
+      while (document.querySelector('.ft-app')?.dataset.busy === 'true' && performance.now() - t0 < 15000) {
+        await new Promise(r => setTimeout(r, 50));
+      }
+      active = false;
+      obs.disconnect();
+      sampleNow('after_play');
+
+      const finalState = game.getBattleState();
+      const moveLogs = finalState.logs.filter(l => l.type === 'move' || l.type === 'overwatch' || l.type === 'damage');
+      return {
+        samples,
+        finalPos: { x: finalState.units.swordsman.x, y: finalState.units.swordsman.y, hp: finalState.units.swordsman.hp },
+        logSequence: moveLogs.map(l => ({ type: l.type, actor: l.actor, to: l.detail?.to, segment: l.detail?.segment, targetId: l.detail?.targetId })),
+      };
+    })()`);
+
+    // 验证后端日志顺序：第一段 move 到 (2,1) -> scout/raider 双守望 -> 第二段 move 到 (3,1)
+    const seqTypes = f1TraceResult.logSequence.map(l => l.type);
+    assert.equal(seqTypes[0], 'move', '首条日志必须是第一段移动');
+    assert.deepEqual(f1TraceResult.logSequence[0].to, { x: 2, y: 1, z: 0 }, '第一段移动终点为触发格 (2,1)');
+    assert.equal(f1TraceResult.logSequence.filter(l => l.type === 'overwatch').length, 2, '两名守望者按序依次触发');
+    assert.deepEqual(f1TraceResult.finalPos.x, 3);
+    assert.deepEqual(f1TraceResult.finalPos.y, 1);
+
+    // 验证前端播放途中取证：一旦第一段落位到 (2,1)，后续所有守望横幅与受击扣血帧的父格绝不退回 (1,1)，且落位帧 transform 为空
+    const firstLandedIdx = f1TraceResult.samples.findIndex(s => s.cellX === 2 && s.cellY === 1);
+    assert.ok(firstLandedIdx >= 0, '回放途中必须采集到棋子落位进入触发格 (2,1) 的 DOM 状态');
+    assert.equal(f1TraceResult.samples[firstLandedIdx].transform, '', 'B 段落位瞬间 style.transform 必须已清空');
+    const postLandingSamples = f1TraceResult.samples.slice(firstLandedIdx);
+    const snappedBackToStart = postLandingSamples.find(s => s.cellX === 1 && s.cellY === 1);
+    assert.equal(snappedBackToStart, undefined, '落位触发格 (2,1) 后在守望受击期间绝不能有任何一帧闪回起点 (1,1)');
+    const overwatchRibbonSamples = postLandingSamples.filter(s => !s.ribbonHidden && s.ribbonText.includes('守望射击！'));
+    assert.ok(overwatchRibbonSamples.length > 0, '回放途中必须展示「守望射击！」反应横幅');
+    for (const s of overwatchRibbonSamples) {
+      assert.deepEqual([s.cellX, s.cellY], [2, 1], '守望射击横幅与受击期间棋子稳居触发格 (2,1)');
+    }
+    const finalSample = f1TraceResult.samples.at(-1);
+    assert.deepEqual([finalSample.cellX, finalSample.cellY, finalSample.transform], [3, 1, ''], '播放结束后棋子稳居终点 (3,1) 且无 transform 残留');
+
+    // 6. 验证在触发格 B(2,1) 被定身时停在 (2,1) 无 C 段，且同事务 spawn (visualUnit) 在受击 damage 前已现身、item spawn 不造棋子
+    const spawnAndStopCheck = await run(`(async () => {
+      const game = window.FatedTacticalGame;
+      const st = structuredClone(game.getBattleState());
+      st.statusTemplates.pin_root = {
+        id: 'pin_root', name: '钉地定身', category: 'control', durationType: 'battle_turns',
+        remainingTurns: 1, stackMode: 'refresh', maxStacks: 1, mods: [{ locks: ['move'] }],
+      };
+      st.equipment.watch_weapon.rules = [{
+        id: 'pin_and_spawn', hook: 'after_hit', filter: 'attacker.id == self.id',
+        program: [
+          { op: 'apply_status', target: 'target', statusId: 'pin_root' },
+          { op: 'spawn', entityKind: 'item', spec: { templateId: 'watch_weapon', count: 1 } },
+          { op: 'spawn', entityKind: 'unit', at: { x: 5, y: 1 }, spec: { name: '超预算幻影', spawnPanel: { stats: { str: 20, agi: 20, con: 20, int: 20, spi: 20 } } } },
+          { op: 'spawn', entityKind: 'unit', out: 'doll', at: { x: 4, y: 1 }, spec: { name: '雷光灵偶', count: 1 } },
+          { op: 'damage', target: 'vars.doll', amount: 5, damageType: 'true' },
+        ],
+      }];
+      st.round = 1; st.turn = 0; st.order = ['swordsman', 'scout', 'raider']; st.logs = [];
+      Object.assign(st.units.swordsman, { x: 1, y: 1, ap: 2, used: { attack: 0, action: 0 }, moveSpentPermille: 0, statuses: {} });
+      Object.assign(st.units.scout, { x: 2, y: 2, reactionAvailable: true });
+      st.units.scout.statuses = {
+        overwatch: {
+          id: 'overwatch', templateId: 'overwatch', name: '守望', category: 'buff',
+          stacks: 1, remainingTurns: 1, durationType: 'battle_turns', stackMode: 'refresh',
+          ownerId: 'scout', sourceId: 'scout', vars: { watchRange: 1 },
+        },
+      };
+      st.units.raider.statuses = {};
+      game.createBattle({ kind: 'custom_state', state: st });
+
+      const board = document.querySelector('#board');
+      let dollSeenBeforeDamage = false;
+      let itemTokenCreated = false;
+      const obs = new MutationObserver(() => {
+        const tokens = [...board.querySelectorAll('.axis-unit[data-unit-id]')];
+        if (tokens.some(n => n.dataset.unitId?.startsWith('item') || n.textContent.includes('超预算幻影'))) itemTokenCreated = true;
+        const doll = tokens.find(n => n.textContent.includes('雷光灵偶') || n.querySelector('.token-name')?.textContent === '雷光灵偶');
+        if (doll) {
+          const cell = doll.closest('.tactical-cell');
+          if (Number(cell?.dataset.x) === 4 && Number(cell?.dataset.y) === 1) dollSeenBeforeDamage = true;
+        }
+      });
+      obs.observe(board, { childList: true, subtree: true });
+
+      document.querySelector('#board [data-x="3"][data-y="1"]').click();
+      await new Promise(r => setTimeout(r, 40));
+      document.querySelector('#action-toolbar [data-action-type="move"]')?.click();
+      await new Promise(r => setTimeout(r, 40));
+      document.querySelector('#confirm-action')?.click();
+
+      const t0 = performance.now();
+      while (document.querySelector('.ft-app')?.dataset.busy === 'true' && performance.now() - t0 < 15000) {
+        await new Promise(r => setTimeout(r, 50));
+      }
+      obs.disconnect();
+      const after = game.getBattleState();
+      const moveLogs = after.logs.filter(l => l.type === 'move');
+      const p1TokenCell = [...board.querySelectorAll('.axis-unit[data-unit-id]')].find(n => n.dataset.unitId === 'swordsman')?.closest('.tactical-cell');
+      return {
+        p1Final: { x: after.units.swordsman.x, y: after.units.swordsman.y },
+        p1DomCell: { x: Number(p1TokenCell?.dataset.x), y: Number(p1TokenCell?.dataset.y) },
+        moveLogCount: moveLogs.length,
+        dollSeenBeforeDamage,
+        itemTokenCreated,
+      };
+    })()`);
+    assert.deepEqual(spawnAndStopCheck.p1Final, { x: 2, y: 1 }, '在触发格 (2,1) 被定身时必须停在 (2,1)，不走 B->C');
+    assert.deepEqual(spawnAndStopCheck.p1DomCell, { x: 2, y: 1 }, 'DOM 棋子最终坐标与状态一致停在 (2,1)');
+    assert.equal(spawnAndStopCheck.moveLogCount, 1, '被定身打断后不产生第二段 B->C 移动日志');
+    assert.equal(spawnAndStopCheck.dollSeenBeforeDamage, true, 'spawn 单位在同事务受击前已在 (4,1) 格现身');
+    assert.equal(spawnAndStopCheck.itemTokenCreated, false, 'item spawn 不得创建棋盘单位 token');
+    assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors: [], consoleErrors: [] });
+  });
 });
