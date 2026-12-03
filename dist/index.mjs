@@ -22599,6 +22599,8 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
 .fated-toast-raw pre { margin:6px 0 0; padding:8px; max-height:min(12rem,35dvh); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); background:var(--field); border-radius:6px }
 .fated-toast footer { display:flex; justify-content:flex-end; gap:6px; margin-top:8px }
 .fated-toast footer:has(button:not([hidden])) { border-top:1px solid var(--line); padding-top:8px }
+.fated-toast footer button[data-toast-stop] { padding:4px 10px; font-size:.82em; border-color:rgb(224 108 117 / .55); background:rgb(224 108 117 / .16); color:var(--red-text) }
+.fated-toast footer button[data-toast-stop]:hover:not(:disabled) { border-color:var(--red-text); background:rgb(224 108 117 / .28) }
 
 /* ---------- switch ---------- */
 [data-fated-tavern-overlay] .switch { position:relative; flex:none; display:inline-flex; align-items:center; width:42px; height:22px; margin-left:auto; cursor:pointer }
@@ -23400,11 +23402,17 @@ function diagnoseApiError(rawText2, status) {
   const hint = /mixed content/i.test(detail) ? "HTTPS \u9875\u9762\u4E0D\u80FD\u8BF7\u6C42 HTTP \u63A5\u53E3\uFF0C\u8BF7\u4F7F\u7528 HTTPS \u5730\u5740" : { 401: "\u5BC6\u94A5\u65E0\u6548", 403: "\u65E0\u8BBF\u95EE\u6743\u9650", 404: "\u6A21\u578B\u6216\u63A5\u53E3\u5730\u5740\u9519\u8BEF", 429: "\u8BF7\u6C42\u9650\u6D41\u6216\u989D\u5EA6\u4E0D\u8DB3" }[status] || (status >= 500 ? "\u4E0A\u6E38\u670D\u52A1\u6545\u969C" : "API \u8BF7\u6C42\u5931\u8D25");
   return `${status ? `HTTP ${status}\uFF1A` : ""}${hint}${detail ? `\uFF08${detail.slice(0, 500)}\uFF09` : ""}`;
 }
-async function readSseStream(readableStream, extractDelta, onStreamChunk, trace = {}) {
+async function readSseStream(readableStream, extractDelta, onStreamChunk, trace = {}, signal) {
+  signal?.throwIfAborted();
   const reader = readableStream.getReader(), decoder = new TextDecoder();
   const start = Date.now();
   let buffer = "", content = "", args = "", heartbeatCount = 0;
   let jsonBody = null;
+  const onAbort = () => {
+    reader.cancel().catch(() => {
+    });
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
   function line(raw) {
     const s = raw.trim();
     if (trace.relay && (jsonBody !== null || !trace.events && s.startsWith("{"))) {
@@ -23436,7 +23444,9 @@ async function readSseStream(readableStream, extractDelta, onStreamChunk, trace 
   let ended = false;
   try {
     while (!ended) {
+      signal?.throwIfAborted();
       const { value, done } = await reader.read();
+      signal?.throwIfAborted();
       ended = done;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
@@ -23452,6 +23462,7 @@ async function readSseStream(readableStream, extractDelta, onStreamChunk, trace 
     }
     return content || args;
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     if (!ended) reader.cancel().catch(() => {
     });
     reader.releaseLock();
@@ -23591,7 +23602,7 @@ async function requestViaCustomApi(settings, messages, options = {}) {
     return deltas(source, event);
   };
   if (stream && res.body?.getReader && (trace.relay || !/application\/json/i.test(res.headers?.get?.("content-type") || ""))) {
-    text8 = await readSseStream(res.body, extract, options.onStreamChunk, trace);
+    text8 = await readSseStream(res.body, extract, options.onStreamChunk, trace, options.signal);
   } else {
     const data = await json2(res);
     if (data.error) throw new Error(diagnoseApiError(data.error.message || (settings.apiTransport === "tavern" ? "\u9152\u9986\u540E\u7AEF\u672A\u80FD\u751F\u6210\u56DE\u590D\uFF0C\u8BF7\u68C0\u67E5 API \u5730\u5740\u3001\u5BC6\u94A5\u548C\u9152\u9986\u540E\u7AEF\u7F51\u7EDC" : "")));
@@ -27532,16 +27543,12 @@ var SANDBOX_ENTRY_GATE = [
   "    sandbox_init: \u5373\u5C06\u8FDB\u5165\u660E\u786E\u654C\u5BF9\u4EA4\u950B\u7684\u5165\u53E3\uFF08\u6309<\u6218\u6597\u534F\u8BAE>\u7B2C\u4E00\u9636\u6BB5\u6267\u884C\uFF09",
   "    sandbox_report: \u5DF2\u63D0\u4F9B\u3010\u6218\u6597\u5F15\u64CE\u7ED3\u7B97\u4EA4\u4ED8\u3011\u65F6\u7684\u5165\u53E3\uFF08\u6309<\u6218\u6597\u534F\u8BAE>\u7B2C\u4E8C\u9636\u6BB5\u6267\u884C\uFF09"
 ].join("\n");
-var SANDBOX_ACTION_INFO = [
+var sandboxActionInfo = (opening) => [
   "- 2_action_info=[\u627F\u63A5Protocol Gate\u6216\u666E\u901APLAN\u65B0\u89E6\u53D1\u7684HANDOFF\uFF1ASANDBOX_INIT|SANDBOX_REPORT|CRAFT|NONE\uFF5C\u5165\u53E3ref]\uFF1B\u975ENONE\u65F6\u540C\u540DTRIGGER_COMMIT=REQUIRED\uFF0C\u5165\u53E3\u540E\u505C\u6B62\u666E\u901A\u89C4\u5212",
   "  - protocol=[SANDBOX_INIT\u2192<\u6218\u524D\u8D44\u6E90\u63A8\u6F14>\uFF5CSANDBOX_REPORT\u2192<\u6218\u6597\u534F\u8BAE>\uFF5CCRAFT\u2192<\u751F\u4EA7\u5236\u4F5C\u534F\u8BAE>\uFF5CNONE]\uFF1B\u975ENONE\u65F6\u4F9D\u6B21\u586B\u5199:",
-  "    - SCOPE_LOCK\uFF08\u4EC5\u9501\u5B9A\u6C99\u76D8\u521D\u59CB\u5316\u8303\u56F4\u4E0E\u751F\u4EA7\u8303\u56F4\uFF1B\u4E0D\u9884\u6F14\u6218\u6597\uFF09:",
-  "      - DICE_BLIND=[\u4EC5CRAFT\u5206\u652F\uFF1A\u672A\u8BFB\u53D6\u3001\u5F15\u7528\u3001\u6BD4\u8F83\u6216\u6309\u503C\u5206\u914D<\u9AB0\u5B50\u6C60>]",
-  "      - CRAFT_SCOPE=[\u4F9D<user>\u5DF2\u901A\u8FC7Step 1\u7684\u660E\u786E\u751F\u4EA7\u52A8\u4F5C\u9501\u5B9A`\u4E3B\u4F53ref>\u76EE\u6807ref;\u6570\u91CF;\u76EE\u6807\u54C1\u8D28`\uFF1B\u7F3A\u5931\u9879\u8BB0NONE\uFF0C\u4EA4<\u751F\u4EA7\u5236\u4F5C\u534F\u8BAE>\u5728{\u751F\u4EA7\u51C6\u5907}\u5904\u7406]",
-  "      - CRAFT_LOCK=CRAFT_SCOPE_LOCKED",
-  "      - LIMIT=[\u53EA\u5199\u51B3\u7B56\u6765\u6E90\u3001\u6743\u9650\u4E0E\u751F\u4EA7\u8303\u56F4ref\uFF1B\u4EFB\u610F\u66FF\u6362\u9AB0\u503C\uFF0C\u4EE5\u4E0A\u5185\u5BB9\u4E0D\u53D8\uFF1B\u6218\u6597\u7531\u6C99\u76D8\u7ED3\u7B97\uFF0C\u4E0D\u4F7F\u7528\u672C\u6B21<\u9AB0\u5B50\u6C60>\uFF1B\u751F\u4EA7\u9636\u6BB5\u51B3\u7B56\u4EA4\u7531gametxt\u5C40\u90E8\u6570\u636E\u5355\uFF0C\u8BA1\u7B97\u5728\u5BF9\u5E94\u9762\u677F\u4E2D\u5B8C\u6210]",
-  "    - DICE_LEDGER: [CRAFT\u65F6\u4E8ESCOPE_LOCK\u95ED\u5408\u540E\u5B8C\u6574\u5C55\u5F00\u672C\u6B21<\u9AB0\u5B50\u6C60>\uFF1B\u6218\u6597\u7531\u6C99\u76D8\u7ED3\u7B97\uFF0C\u4E0D\u5728\u6B64\u5C55\u5F00]",
-  "    - BODY_CONTRACT: [\u4ECE4_Entry Point\u8D77\u7B14\uFF1B\u5165\u53E3\u524D\u4F9D\u5E8F\u5448\u73B0\uFF0C\u5165\u53E3\u540E\u53EA\u6267\u884C\u5BF9\u5E94entry_gate\u534F\u8BAE\uFF1BCRAFT:`<!-- craftSheet:... -->`\u2192\u751F\u4EA7\u9762\u677F\uFF1B\u6BCF\u4E2A`<action_info>`\u540E\u7D27\u8DDF\u5BF9\u5E94\u53D9\u4E8B\u6BB5\u843D]",
+  "    - CRAFT_LOCK=[\u4EC5CRAFT\uFF1ADICE_BLIND(\u672A\u8BFB\u53D6/\u5F15\u7528/\u6BD4\u8F83/\u6309\u503C\u5206\u914D<\u9AB0\u5B50\u6C60>)\uFF5CCRAFT_SCOPE(`\u4E3B\u4F53ref>\u76EE\u6807ref;\u6570\u91CF;\u76EE\u6807\u54C1\u8D28`\uFF0C\u7F3A\u5931\u9879\u8BB0NONE\u4EA4<\u751F\u4EA7\u5236\u4F5C\u534F\u8BAE>\u5728{\u751F\u4EA7\u51C6\u5907}\u5904\u7406)\uFF5CCRAFT_SCOPE_LOCKED\uFF5CLIMIT(\u53EA\u5199\u51B3\u7B56\u6765\u6E90\u3001\u6743\u9650\u4E0E\u751F\u4EA7\u8303\u56F4ref\uFF1B\u4EFB\u610F\u66FF\u6362\u9AB0\u503C\uFF0C\u4EE5\u4E0A\u5185\u5BB9\u4E0D\u53D8)]",
+  "    - DICE_LEDGER: [CRAFT\u65F6\u4E8ECRAFT_LOCK\u95ED\u5408\u540E\u5B8C\u6574\u5C55\u5F00\u672C\u6B21<\u9AB0\u5B50\u6C60>\uFF1B\u6218\u6597\u7531\u6C99\u76D8\u7ED3\u7B97\uFF0C\u4E0D\u5728\u6B64\u5C55\u5F00]",
+  "    - BODY_CONTRACT: [" + opening + "\uFF1B\u5165\u53E3\u524D\u4F9D\u5E8F\u5448\u73B0\uFF0C\u5165\u53E3\u540E\u53EA\u6267\u884C\u5BF9\u5E94entry_gate\u534F\u8BAE\uFF1BCRAFT:`<!-- craftSheet:... -->`\u2192\u751F\u4EA7\u9762\u677F\uFF1B\u6BCF\u4E2A`<action_info>`\u540E\u7D27\u8DDF\u5BF9\u5E94\u53D9\u4E8B\u6BB5\u843D]",
   ""
 ].join("\n");
 var SANDBOX_BOUNDARY = "Boundary\uFF1A\u4E0D\u9884\u5199\u6B63\u6587\u3001\u89D2\u8272\u59D3\u540D\u3001\u5C40\u90E8\u6570\u636E\u5355\u6216\u9762\u677F\u8BA1\u7B97\uFF1BStep 2\u7684SCOPE_LOCK\u53EA\u9501\u6C99\u76D8\u521D\u59CB\u5316\u8303\u56F4\u4E0E\u751F\u4EA7\u8303\u56F4\uFF0C\u4E0D\u9884\u6392\u6218\u6597\uFF1B\u751F\u4EA7\u9AB0\u5E8F\u5217\u5728SCOPE_LOCK\u95ED\u5408\u540E\u624D\u5C55\u5F00";
@@ -27554,18 +27561,52 @@ var CRAFT_DICE = [
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-function sectionSpan(text8, key6) {
-  const startRe = new RegExp(`^${escapeRegExp(key6)}:[ \\t]*$`, "m");
-  const match = startRe.exec(text8);
-  if (!match) return null;
-  const afterStart = match.index + match[0].length;
-  const rest = text8.slice(afterStart);
-  const nextSection = /^[A-Za-z_&][\w&]*:[ \t]*$/m.exec(rest);
-  const closeMain = /^<\/gametxt_module_protocols>/m.exec(rest);
-  let endOffset = rest.length;
-  if (nextSection && nextSection.index < endOffset) endOffset = nextSection.index;
-  if (closeMain && closeMain.index < endOffset) endOffset = closeMain.index;
-  return [match.index, afterStart + endOffset];
+var MAIN_DOMAIN = /^[ \t]*<gametxt_module_protocols\b[^<>\r\n]*>[ \t]*\r?\n(?:(?!^[ \t]*<gametxt_module_protocols\b)[\s\S])*?^[ \t]*<\/gametxt_module_protocols>/gm;
+var legacyDifficulty = (value) => /<combat_command_protocols\b/.test(value);
+var DIFFICULTY_MACRO = "{{getvar::\u96BE\u5EA6\u6218\u6597}}";
+var SANDBOX_DIFFICULTY = "- \u654C\u4EBA\u4E0E\u5BF9\u624B\u5728\u7B26\u5408\u81EA\u8EAB\u667A\u529B\u3001\u89C6\u91CE\u3001\u6027\u683C\u4E0E\u60C5\u62A5\u4E0A\u9650\u7684\u524D\u63D0\u4E0B\u8BA4\u771F\u5E94\u6218\u3001\u5584\u7528\u5DF2\u77E5\u5730\u5F62\u4E0E\u914D\u5408\uFF08\u4E0D\u672A\u535C\u5148\u77E5\u3001\u4E0D\u65E0\u89C6\u5408\u7406\u7834\u7EFD\uFF09\uFF0C\u4F18\u52BF\u65F6\u4E58\u80DC\u65BD\u538B\u3001\u52A3\u52BF\u65F6\u61C2\u5F97\u64A4\u9000\u6216\u6C42\u63F4\uFF1B\u73AF\u5883\u4E0E\u4F24\u52BF\u5236\u7EA6\u7167\u5B9E\u751F\u6548\uFF0C\u4E0D\u523B\u610F\u653E\u6C34\u4E5F\u4E0D\u5F3A\u884C\u5F00\u6302";
+function difficultySpans(text8) {
+  const stack = [], spans = [];
+  for (const token of text8.matchAll(/\{\{#setvar[ \t]+([^{}\r\n]+)\}\}|\{\{\/setvar\}\}/g)) {
+    if (token[1]) {
+      for (const parent of stack) parent.nested = true;
+      stack.push({ name: token[1].trim(), start: token.index + token[0].length, nested: stack.length > 0 });
+    } else {
+      const open = stack.pop();
+      if (open && !open.nested && open.name === "\u96BE\u5EA6\u6218\u6597" && legacyDifficulty(text8.slice(open.start, token.index))) spans.push([open.start, token.index]);
+    }
+  }
+  return spans;
+}
+function stripDifficultyCombatText(text8, log) {
+  let out = text8;
+  for (const [start, end] of difficultySpans(text8).reverse()) {
+    const eol = text8.slice(start, end).includes("\r\n") ? "\r\n" : "\n";
+    out = out.slice(0, start) + eol + SANDBOX_DIFFICULTY + out.slice(end);
+    log.push("\u96BE\u5EA6\uFF1A\u66FF\u6362\u65E7\u6218\u6597\u534F\u8BAE\u5B8F\u4F53");
+  }
+  return out;
+}
+function mainSections(text8) {
+  const sections = [];
+  let fence = null, current;
+  for (const line of text8.matchAll(/^[^\r\n]+/gm)) {
+    const value = line[0];
+    const marker = /^[ \t]*(`{3,}|~{3,})/.exec(value)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length && /^[ \t]*(?:`+|~+)[ \t]*$/.test(value)) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const key6 = /^([\w&]+):/.exec(value)?.[1];
+    if (key6 || /^(?:---[ \t]*$|<\/gametxt_module_protocols>)/.test(value)) {
+      if (current) current.end = line.index;
+      current = key6 ? { key: key6, start: line.index, end: text8.length } : null;
+      if (current) sections.push(current);
+    }
+  }
+  return sections;
 }
 function stripXmlBlock(text8, openTag) {
   const re = new RegExp(`<${escapeRegExp(openTag)}\\b[^>]*>[\\s\\S]*?</${escapeRegExp(openTag)}>[ \\t]*\\r?\\n?\\s*`, "g");
@@ -27579,11 +27620,13 @@ function stripXmlBlock(text8, openTag) {
   return { text: next, count, firstIndex };
 }
 function extractDifficultySuffix(combatBlock) {
-  if (combatBlock.includes("{{getvar::\u96BE\u5EA6\u6218\u6597}}")) return "{{getvar::\u96BE\u5EA6\u6218\u6597}}";
-  const styleMatch = /^  style:[^\n]*(\n(?:    [^\n]*\n?)*)/m.exec(combatBlock);
-  if (!styleMatch) return "";
-  const continuation = styleMatch[1].replace(/\n+$/, "");
-  return continuation.trim() ? continuation : "";
+  const slot2 = /^(?:  style:|    - )[^\n]*?面板术语([^\n]*)(?:\n([ \t]*- [^\n]*))?/m.exec(combatBlock);
+  if (!slot2) return "";
+  if (slot2[1].includes(DIFFICULTY_MACRO)) return DIFFICULTY_MACRO;
+  if (legacyDifficulty(slot2[1]) || legacyDifficulty(slot2[2] ?? "")) return `
+${SANDBOX_DIFFICULTY}`;
+  return slot2[1] || (slot2[0].startsWith("  style:") && slot2[2] ? `
+${slot2[2]}` : "");
 }
 var COMBAT_COMMAND_BLOCK_RE = /^[ \t]*(?:System:[ \t]*)?<combat_command_protocols(?:\s+[^>]*>|>[ \t]*\r?\n)(?:(?!<combat_command_protocols\b)[\s\S])*?<\/combat_command_protocols>[ \t]*\r?\n?/gm;
 function scanJsBracePositions(code) {
@@ -27810,30 +27853,64 @@ function stripCombatGates(text8, log = [], where = "\u534F\u8BAE") {
   }
   return { text: out, changed: out !== orig };
 }
-function stripMainProtocolText(text8, log = []) {
-  const orig = text8;
+var missingOutput = "\u26A0 \u6B63\u6587\u534F\u8BAE\uFF1A\u672A\u751F\u6210 combat_sandbox_output\uFF08\u7F3A\u5C11\u53EF\u9A8C\u8BC1\u7684\u8F93\u51FA\u6BB5\uFF09";
+function warnMissingOutput(log) {
+  if (!log.includes(missingOutput)) log.unshift(missingOutput);
+}
+function stripMainProtocolText(text8, log = [], { template = false } = {}) {
+  const domains = [...text8.matchAll(MAIN_DOMAIN)];
+  if (!domains.length) {
+    if (/^\s*core_contract:.*(?:combat_output:|PRE_ROLL_LOCK)/m.test(text8)) warnMissingOutput(log);
+    return { text: text8, changed: false };
+  }
+  const prepared = stripCombatGates(text8, log, "\u6B63\u6587\u534F\u8BAE").text;
+  const result = prepared.replace(MAIN_DOMAIN, (domain, offset) => {
+    const indent = /^[ \t]*/.exec(domain)[0];
+    const eol = domain.includes("\r\n") ? "\r\n" : "\n";
+    const local = domain.split(eol).map((line) => line.startsWith(indent) ? line.slice(indent.length) : line).join("\n");
+    const washed = washMainDomain(local, log, template || prepared.slice(0, offset).includes("{{#setvar \u96BE\u5EA6\u6218\u6597}}"));
+    return washed === local ? domain : washed.split("\n").map((line) => indent + line).join(eol);
+  });
+  return { text: result, changed: result !== text8 };
+}
+function washMainDomain(text8, log, template) {
   let c = text8;
-  const ejsLogs = [];
-  c = stripCombatGates(c, ejsLogs, "\u6B63\u6587\u534F\u8BAE").text;
-  const preSpan = sectionSpan(c, "precombat_output");
-  if (preSpan) {
-    c = c.slice(0, preSpan[0]) + c.slice(preSpan[1]);
-    log.push("\u6B63\u6587\u534F\u8BAE\uFF1A\u5220\u9664 precombat_output \u6BB5");
+  const sections = mainSections(c);
+  const core = sections.find((row2) => row2.key === "core_contract");
+  const old = sections.filter((row2) => ["precombat_output", "combat_output"].includes(row2.key));
+  const target2 = sections.find((row2) => row2.key === "combat_sandbox_output");
+  if (!core) return text8;
+  const coreText = c.slice(core.start, core.end);
+  const legacyCore = /^    (?:precombat|combat):/m.test(coreText) || /^  pipeline: PRE_ROLL_LOCK/m.test(coreText);
+  if (!old.length && !legacyCore) return text8;
+  const craft = sections.filter((row2) => row2.key === "craft_output");
+  const info = sections.filter((row2) => ["info_output", "task_output"].includes(row2.key));
+  const seam = !old.length && craft.length === 1 && info.length === 1 && info[0].end <= craft[0].start && sections[sections.indexOf(craft[0]) - 1] === info[0] ? craft[0].start : null;
+  if (!target2 && !old.length && seam == null) {
+    warnMissingOutput(log);
+    return text8;
   }
-  const combatSpan = sectionSpan(c, "combat_output");
-  if (combatSpan) {
-    const oldBlock = c.slice(combatSpan[0], combatSpan[1]);
-    const suffix = extractDifficultySuffix(oldBlock);
-    const tail = c.slice(combatSpan[1]);
-    const sep = tail.trimStart().startsWith("---") ? "\n---\n" : "\n";
-    c = c.slice(0, combatSpan[0]) + SANDBOX_OUTPUT_PREFIX + suffix + sep + tail.replace(/^\n+/, "");
-    log.push("\u6B63\u6587\u534F\u8BAE\uFF1Acombat_output \u2192 combat_sandbox_output\uFF08\u53EA\u51FA <battle_init>\uFF09");
+  if (old.length || seam != null && !target2) {
+    const first = old[0]?.start ?? seam;
+    const combat = old.find((row2) => row2.key === "combat_output");
+    const suffix = template ? DIFFICULTY_MACRO : combat ? extractDifficultySuffix(c.slice(combat.start, combat.end)) : "";
+    const combined = old.length === 2 && /^[ \t\n-]*$/.test(c.slice(old[0].end, old[1].start));
+    const spans = combined ? [{ start: first, end: old[1].end }] : old.length ? old : [{ start: first, end: first }];
+    for (const span of [...spans].reverse()) {
+      const head2 = c.slice(0, span.start), tail2 = c.slice(span.end);
+      const left = /^---[ \t]*$/m.test(head2.trimEnd().split("\n").at(-1)) ? "" : "---\n";
+      const right = /^---[ \t]*$/m.test(tail2.trimStart().split("\n")[0]) ? "" : "---\n";
+      c = head2 + (!target2 && span.start === first ? left + SANDBOX_OUTPUT_PREFIX + suffix + "\n" + right : "") + tail2;
+    }
+    log.push(target2 ? "\u6B63\u6587\u534F\u8BAE\uFF1A\u5220\u9664\u5E76\u5B58\u7684\u65E7\u6218\u6597\u8F93\u51FA\u6BB5" : "\u6B63\u6587\u534F\u8BAE\uFF1A\u751F\u6210 combat_sandbox_output\uFF08\u53EA\u51FA <battle_init>\uFF09");
   }
+  const head = c.slice(0, core.start), tail = c.slice(core.end);
+  c = coreText;
   const pipeMatch = /^(  pipeline: )([^\n]*)$/m.exec(c);
   if (pipeMatch) {
     let pipe = pipeMatch[2].replace(/^PRE_ROLL_LOCK\s*->\s*DICE_LEDGER\s*->\s*/, "ENTRY_GATE -> ");
     pipe = pipe.replace("ENTRY_GATE -> ENTRY_GATE ->", "ENTRY_GATE ->");
-    if (c.includes("CRAFT") && !pipe.includes("CRAFT\u5206\u652F")) {
+    if ((c.includes("CRAFT") || /^    craft:/m.test(c)) && !pipe.includes("CRAFT\u5206\u652F")) {
       pipe += "\uFF1BCRAFT\u5206\u652F\u5728\u51FA\u9762\u677F\u524D\u989D\u5916\u6267\u884C SCOPE_LOCK -> DICE_LEDGER";
     }
     if (pipe !== pipeMatch[2]) {
@@ -27860,22 +27937,27 @@ function stripMainProtocolText(text8, log = []) {
   if (boundaryChanged) {
     log.push("\u6B63\u6587\u534F\u8BAE\uFF1Aboundary \u53BB\u6389\u300C\u4FDD\u7559\u672A\u5B8C\u56DE\u5408/\u9636\u6BB5\u300D");
   }
-  const allowMatch = /^(    allow: )([^\n]*)$/m.exec(c);
-  if (allowMatch && !allowMatch[2].includes("\u6C99\u76D8\u6218\u62A5")) {
-    const valEnd = allowMatch.index + allowMatch[0].length;
-    c = c.slice(0, valEnd) + "\u3001\u6C99\u76D8\u6218\u62A5" + c.slice(valEnd);
-    log.push("\u6B63\u6587\u534F\u8BAE\uFF1Asource_policy.allow += \u6C99\u76D8\u6218\u62A5");
-  }
+  c = c.replace(/^  source_policy:[^\n]*\n(?:^ {4,}[^\n]*\n)*/m, (policy) => policy.replace(
+    /^(    allow: )([^\n]*?)([ \t]+#[^\n]*)?$/m,
+    (line, prefix, value, comment = "") => {
+      if (value.includes("\u6C99\u76D8\u6218\u62A5")) return line;
+      const trimmed = value.trimEnd();
+      const sep = trimmed.split("\u3001").at(-1).includes("/") ? "/" : "\u3001";
+      log.push("\u6B63\u6587\u534F\u8BAE\uFF1Asource_policy.allow += \u6C99\u76D8\u6218\u62A5");
+      return prefix + trimmed + sep + "\u6C99\u76D8\u6218\u62A5" + value.slice(trimmed.length) + comment;
+    }
+  ));
   const targetBullet1 = "    - \u6BCF\u9762\u677F\u524D\u4EC5\u4E00\u4E2A\u5BF9\u5E94`<!-- ${item/task/char/craft/evolve}Sheet:... -->`\uFF08`<battle_init>`\u65E0\u9700\u524D\u7F6E\u6570\u636E\u5355\uFF09\uFF0C\u6309\u5176\u6A21\u677F\u586B\u5199\uFF1B\u6570\u636E\u51B2\u7A81\u6309\u6709\u6548\u6765\u6E90\u4E0E\u516C\u5F0F\u7EA0\u6B63";
-  let bullet1Changed = false;
-  c = c.replace(/^    - 继承已确定的`PRE_ROLL_LOCK`\/`DICE_LEDGER`[^\n]*$/m, (m) => {
-    if (m !== targetBullet1) bullet1Changed = true;
-    return targetBullet1;
+  c = c.replace(/^  output:[^\n]*\n(?:^ {4,}[^\n]*\n?)*/m, (output2) => {
+    const legacy = /^    - (?:继承已确定的`PRE_ROLL_LOCK`\/`DICE_LEDGER`|每面板前仅一个对应`<!-- \$\{item\/task\/char\/action\/craft\/evolve\}Sheet:)[^\n]*(\n|$)/gm;
+    let hasTarget = output2.split("\n").includes(targetBullet1);
+    return output2.replace(legacy, (_line, eol) => {
+      log.push("\u6B63\u6587\u534F\u8BAE\uFF1Aoutput \u2192 \u65E0\u6218\u6597\u524D\u7F6E\u6570\u636E\u5355");
+      if (hasTarget) return "";
+      hasTarget = true;
+      return targetBullet1 + eol;
+    });
   });
-  if (bullet1Changed) {
-    log.push("\u6B63\u6587\u534F\u8BAE\uFF1Aoutput bullet1 \u2192 \u65E0\u6218\u6597\u524D\u7F6E\u6570\u636E\u5355");
-  }
-  c = c.replace(/^(\s*- 每面板前仅一个对应`<!-- \$\{[^}]*\}\/char\/)action\//gm, "$1");
   c = c.replaceAll(
     "<!-- ${item/task/char/action/craft/evolve}Sheet:... -->",
     "<!-- ${item/task/char/craft/evolve}Sheet:... -->"
@@ -27885,8 +27967,7 @@ function stripMainProtocolText(text8, log = []) {
     "\uFF1B\u751F\u4EA7\u9762\u677F\u6309<\u751F\u4EA7\u5236\u4F5C\u534F\u8BAE>\u6A21\u677F\u5B8C\u6574\u8F93\u51FA\u4E00\u6B21\uFF0C\u4F9D\u6570\u636E\u5355\u7684\u9636\u6BB5\u3001\u6570\u503C\u4E0E\u9AB0\u503C\u9010\u884C\u4EE3\u5165\uFF0C\u6BCF\u884C\u53EA\u5199\u7B97\u5F0F\u4E0E\u7ED3\u679C\uFF0C\u4E0D\u91CD\u65B0\u51B3\u7B56\u3001\u63B7\u9AB0\u6216\u91CD\u590D\u7ED3\u7B97\uFF1B\u540C\u5F0F\u53EA\u5C55\u5F00\u4E00\u6B21\uFF0C\u7B97\u51FA\u7684\u7ED3\u679C\u5373\u4E3A\u5B9A\u8BBA"
   );
   c = c.replace(/^\s*- 战斗面板闭合后，先以一到两句叙事承接该槽[^\n]*\n/gm, "");
-  log.push(...ejsLogs);
-  return { text: c, changed: c !== orig };
+  return head + c + tail;
 }
 function stripWordcountText(text8, log = []) {
   const orig = text8;
@@ -27954,36 +28035,48 @@ function stripCotText(text8, log = [], where = "\u601D\u7EF4\u94FE") {
   let c = text8;
   const ejsLogs = [];
   c = stripCombatGates(c, ejsLogs, where).text;
-  const actionMatch = /^- 2_action_info=/m.exec(c);
-  if (actionMatch) {
-    const bodyStart = actionMatch.index + actionMatch[0].length;
-    const rest = c.slice(bodyStart);
-    const nxt = /^- 3_New Character Info/m.exec(rest) || /^- \d+_\w+/m.exec(rest);
-    const end = nxt ? bodyStart + nxt.index : c.length;
-    if (!c.slice(actionMatch.index, end).includes("SANDBOX_INIT")) {
-      c = c.slice(0, actionMatch.index) + SANDBOX_ACTION_INFO + c.slice(end);
-      log.push(`${where}\uFF1A2_action_info \u2192 \u6C99\u76D8\u7248\uFF08SCOPE_LOCK \u53EA\u9501\u521D\u59CB\u5316\u4E0E\u751F\u4EA7\uFF09`);
+  c = c.replace(/^- 2_action_info=[^\r\n]*\r?\n(?:^[ \t]+[^\r\n]*\r?\n|^\r?\n)*/gm, (block, offset, full) => {
+    const next = full.slice(offset + block.length);
+    if (!/^(?:- \d+_|<\/recorder_thinking>)/.test(next) || !/(?:PRE_ROLL_LOCK|PRECOMBAT\|COMBAT|SCOPE_LOCK（)/.test(block)) return block;
+    const opening = /^[ \t]*- BODY_CONTRACT: \[(从[^；\]\r\n]+起笔)；/m.exec(block)?.[1];
+    if (!opening && !/^[ \t]*- PRE_ROLL_LOCK:/m.test(block)) return block;
+    log.push(`${where}\uFF1A2_action_info \u2192 \u6C99\u76D8\u7248\uFF08\u4EC5\u751F\u4EA7\u9AB0\uFF09`);
+    return sandboxActionInfo(opening ?? "\u4ECE4_Entry Point\u8D77\u7B14").replaceAll("\n", block.includes("\r\n") ? "\r\n" : "\n");
+  });
+  c = c.replace(
+    /^([ \t]*- (?:\d+_)?(?:Protocol Gate(?::[ \t]*|=)|TRIGGER_COMMIT=)\[(?:依core_contract\.entry_gate：|HANDOFF：)?)PRECOMBAT\|COMBAT([^\r\n]*)/gm,
+    (_line, prefix, tail) => {
+      log.push(`${where}\uFF1A\u66F4\u65B0\u5165\u53E3\u679A\u4E3E`);
+      if (prefix.includes("Protocol Gate")) tail = tail.replace(/(规划=SKIP\|PREFIX\|NORMAL)[^\]\r\n]*(?=\])/, "$1");
+      return `${prefix}SANDBOX_INIT|SANDBOX_REPORT${tail}`;
     }
-  }
-  for (const [from, to] of [
-    ["PRECOMBAT|COMBAT|CRAFT", "SANDBOX_INIT|SANDBOX_REPORT|CRAFT"],
-    ["PRECOMBAT|COMBAT", "SANDBOX_INIT|SANDBOX_REPORT"],
-    ["PRECOMBAT\u2192", "SANDBOX_INIT\u2192"],
-    ["COMBAT\u2192", "SANDBOX_REPORT\u2192"],
-    ["COMBAT_BOUNDARY_LOCKED", "SANDBOX_SCOPE"]
-  ]) {
-    c = c.replaceAll(from, to);
-  }
+  );
   let boundaryChanged = false;
-  c = c.replace(/^Boundary：[^\n]*$/m, (m) => {
+  c = c.replace(/^Boundary：[^\r\n]*PRE_ROLL_LOCK[^\r\n]*/m, (m) => {
     if (m !== SANDBOX_BOUNDARY) boundaryChanged = true;
     return SANDBOX_BOUNDARY;
   });
   if (boundaryChanged) {
     log.push(`${where}\uFF1ABoundary \u53BB\u6389\u6218\u6597\u9884\u6392`);
   }
-  c = c.replace(/^(\s*- 5_Mode Style: \[)COMBAT(\/[^\]]*)\]/gm, "$1SANDBOX_INIT/SANDBOX_REPORT$2]");
-  c = c.replaceAll("actionSheet", "\u5BF9\u5E94\u6570\u636E\u5355");
+  c = c.replace(
+    /^([ \t]*- \d+_Mode Style:[ \t]*)\[(PRECOMBAT\/COMBAT\/CRAFT|COMBAT\/DAILY)([^\r\n]*)/gm,
+    (line, prefix, mode, tail) => {
+      let depth = 1, end = 0;
+      for (; end < tail.length && depth; end++) {
+        if (tail[end] === "[") depth++;
+        if (tail[end] === "]") depth--;
+      }
+      if (depth) return line;
+      log.push(`${where}\uFF1A\u66F4\u65B0 Mode Style`);
+      return mode === "COMBAT/DAILY" ? `${prefix}[SANDBOX_INIT/SANDBOX_REPORT/DAILY${tail}` : `${prefix}[SANDBOX_INIT/SANDBOX_REPORT/CRAFT\u5BF9\u5E94\u8868\u8FBE\uFF1B\u672A\u89E6\u53D1NONE]${tail.slice(end)}`;
+    }
+  );
+  c = c.replace(/^([ \t]*- \d+_Gametxt Inserts:[^\r\n]*?；)战前\/战斗\/生产只列模块，资源推演、逐槽决策与结算留到正文(?=\])/gm, (_line, prefix) => {
+    log.push(`${where}\uFF1A\u66F4\u65B0 Gametxt Inserts`);
+    return prefix + "\u6C99\u76D8/\u751F\u4EA7\u53EA\u5217\u6A21\u5757\uFF0C\u5177\u4F53\u6570\u636E\u4E0E\u7ED3\u7B97\u7559\u5230\u6B63\u6587";
+  });
+  c = c.replace(/^([ \t]*- \d+_Sheet:[^\r\n]*)actionSheet/gm, "$1\u5BF9\u5E94\u6570\u636E\u5355");
   log.push(...ejsLogs);
   return { text: c, changed: c !== orig };
 }
@@ -28080,7 +28173,7 @@ function hasFatedPresetFingerprint(text8) {
   COMBAT_COMMAND_BLOCK_RE.lastIndex = 0;
   if (COMBAT_COMMAND_BLOCK_RE.test(text8)) return true;
   if (text8.includes("Boundary\uFF1A") && text8.includes("PRE_ROLL_LOCK")) return true;
-  if (hasLegacyCombatXmlBlock(text8)) return true;
+  if (hasLegacyCombatXmlBlock(text8) || difficultySpans(text8).length) return true;
   return false;
 }
 var ALLOWED_COMBAT_ONLY_XML_TAGS = /* @__PURE__ */ new Set([
@@ -28155,6 +28248,7 @@ function washPromptText(text8, options = {}) {
     matchedFated = true;
     out = stripMainProtocolText(out, log).text;
   }
+  out = stripDifficultyCombatText(out, log);
   if (out.includes("<combat_pacing") || out.includes("<dice_integrity")) {
     matchedFated = true;
     out = stripWordcountText(out, log).text;
@@ -29085,7 +29179,8 @@ function mountTavernOverlay(options = {}) {
   }
   const aiSessions = createAiSessions(config.aiSessions, (value) => persistSettings({ aiSessions: value }));
   let disposed = false, gameMount = null, sources = {}, currentState = null, scanEpoch = 0, activeBattleKey = null;
-  let selectedMessageId = null, selectedBattleText = "", aiController = null, aiFinished, retryAI = null, aiPage = null;
+  let selectedMessageId = null, selectedBattleText = "", aiController = null, aiFinished, retryAI = null, stopAI = null, aiPage = null;
+  const manualStopBattles = /* @__PURE__ */ new Set();
   let characters = {}, scanStatus = "", duplicatePaths = /* @__PURE__ */ new Map();
   const groupId = (id4) => config.instances[id4]?.archetypeId ?? characters[id4]?.archetypeId ?? id4;
   const openingSources = /* @__PURE__ */ new Map();
@@ -29317,6 +29412,7 @@ function mountTavernOverlay(options = {}) {
   }
   const toast = el(doc, "aside", { class: "fated-toast", hidden: "", role: "status", "aria-live": "polite" });
   const noticeTitle = el(doc, "strong"), noticeBody = el(doc, "p");
+  const stopNorm = el(doc, "button", { type: "button", "data-toast-stop": "", "data-tone": "danger", hidden: "" }, "\u505C\u6B62\u6807\u51C6\u5316");
   const retry = el(doc, "button", { type: "button" }, "\u91CD\u8BD5");
   const dismiss = el(doc, "button", { type: "button" }, "\u5173\u95ED");
   const icon = el(doc, "span", { "aria-hidden": "true" });
@@ -29327,6 +29423,12 @@ function mountTavernOverlay(options = {}) {
   const actions = el(doc, "footer");
   actions.append(retry, dismiss);
   toast.append(heading, noticeBody, summary, actions);
+  on(stopNorm, "click", () => {
+    if (!stopAI || stopNorm.disabled) return;
+    stopNorm.disabled = true;
+    stopNorm.textContent = "\u6B63\u5728\u505C\u6B62\u2026";
+    stopAI();
+  });
   on(retry, "click", () => retryAI?.());
   on(dismiss, "click", () => {
     toast.hidden = true;
@@ -29432,8 +29534,9 @@ function mountTavernOverlay(options = {}) {
     }
   }
   let rawDetails;
-  function notify(title2, detail = "", onRetry = null, busy = false, { tone = "neutral", applied, unresolved = [], warningGroups: groups, raw = "" } = {}) {
+  function notify(title2, detail = "", onRetry = null, busy = false, { tone = "neutral", applied, unresolved = [], warningGroups: groups, raw = "", onStop = null, retryLabel = "\u91CD\u8BD5" } = {}) {
     retryAI = onRetry;
+    stopAI = busy && typeof onStop === "function" ? onStop : null;
     toast.dataset.tone = tone;
     icon.textContent = busy ? "\u2026" : tone === "success" ? "\u2713" : tone === "warning" ? "\u26A0" : tone === "error" ? "!" : "\u24D8";
     summary.hidden = applied == null;
@@ -29457,6 +29560,15 @@ function mountTavernOverlay(options = {}) {
     noticeTitle.textContent = title2;
     noticeBody.textContent = detail;
     noticeBody.hidden = !detail;
+    stopNorm.hidden = !stopAI;
+    if (stopAI) {
+      if (!stopNorm.parentElement) actions.append(stopNorm);
+    } else {
+      stopNorm.remove();
+      stopNorm.disabled = false;
+      stopNorm.textContent = "\u505C\u6B62\u6807\u51C6\u5316";
+    }
+    retry.textContent = retryLabel;
     retry.hidden = !onRetry;
     dismiss.hidden = busy;
     toast.hidden = false;
@@ -30032,6 +30144,10 @@ ${tag2.textContent || ""}
     if (normalizationProgress) {
       const { completed, total: total2 } = normalizationProgress;
       gameMount.setOpeningPreparation(`\u6B63\u5728\u6807\u51C6\u5316 \xB7 \u5DF2\u5B8C\u6210 ${completed} / ${total2} \u6279`);
+      return;
+    }
+    if (manualStopBattles.has(activeBattleKey)) {
+      gameMount.setOpeningPreparation("");
       return;
     }
     const enemies = new Set(Object.values(liveState()?.units ?? {}).filter((unit) => unit.team === "red").map((unit) => groupId(unit.id)));
@@ -30644,6 +30760,7 @@ ${tag2.textContent || ""}
     if (aiController || !activeBattleKey || !liveState()) return;
     syncSettings();
     const key6 = activeBattleKey;
+    manualStopBattles.delete(key6);
     const requestConfig = normalizationApiConfig(config);
     const pending = warningGroups().pending;
     const ids = [...new Set(unitIds.map(groupId))].filter((id4) => own23(characters, id4));
@@ -30663,14 +30780,20 @@ ${tag2.textContent || ""}
     });
     aiPage?.setBusy(true);
     renderInstances();
-    let applied = 0, completed = 0, failure;
+    let applied = 0, completed = 0, failure, manualStopped = false;
     const replies = [], unmatchedNotes = [], rejectedItems = [];
     const createdTemplates = /* @__PURE__ */ new Map();
+    const stopNormalization = () => {
+      if (controller2.signal.aborted) return;
+      manualStopped = true;
+      manualStopBattles.add(key6);
+      controller2.abort(new DOMException("\u73A9\u5BB6\u5DF2\u624B\u52A8\u505C\u6B62\u6807\u51C6\u5316", "AbortError"));
+    };
     const progress = (detail) => {
       if (disposed || key6 !== activeBattleKey || mount3 !== gameMount) return;
       normalizationProgress.completed = completed;
       updateOpeningPreparation();
-      notify("\u6B63\u5728\u6807\u51C6\u5316\u4E2D\u2026", detail ?? `\u5DF2\u5B8C\u6210 ${completed} / ${queue.length} \u6279`, null, true);
+      notify("\u6B63\u5728\u6807\u51C6\u5316\u4E2D\u2026", detail ?? `\u5DF2\u5B8C\u6210 ${completed} / ${queue.length} \u6279`, null, true, { onStop: stopNormalization });
     };
     const request = async (batch, index, correction) => {
       const snapshot = clone4(liveState());
@@ -30752,22 +30875,31 @@ ${tag2.textContent || ""}
       const unresolved = [...rejectedItems.map((item) => formatRejectedItem(item, liveState())), ...new Set(unmatchedNotes)];
       const followUp = groups.needsAttention.length + groups.nonCombat.length;
       const raw = replies.length ? JSON.stringify(replies.length === 1 ? replies[0] : replies, null, 2) : failure?.raw ?? "";
-      const aborted = failure?.name === "AbortError";
-      const partial = applied > 0 && (rejectedItems.length || failure || groups.pending.length);
-      const title2 = aborted ? "\u6807\u51C6\u5316\u5DF2\u4E2D\u6B62" : partial && rejectedItems.length ? `\u6807\u51C6\u5316\u90E8\u5206\u5B8C\u6210\uFF08\u5DF2\u751F\u6548 ${applied} \u9879\uFF0C${rejectedItems.length} \u9879\u62A5\u9519\u672A\u5E94\u7528\uFF09` : partial || !failure && groups.pending.length ? "\u6807\u51C6\u5316\u90E8\u5206\u5B8C\u6210" : failure ? "\u6807\u51C6\u5316\u5931\u8D25" : followUp ? `\u6807\u51C6\u5316\u5DF2\u5B8C\u6210\uFF08${followUp} \u9879\u9700\u786E\u8BA4\u6216\u5DF2\u8DF3\u8FC7\uFF09` : "\u6807\u51C6\u5316\u5B8C\u6210";
-      const detail = failure ? diagnosticText(failure.message ?? failure, "\u8BF7\u6C42\u6216\u8865\u4E01\u6821\u9A8C\u5931\u8D25\uFF0C\u672A\u8FD4\u56DE\u53EF\u8BFB\u7684\u9519\u8BEF\u8BF4\u660E") : "";
+      const aborted = failure?.name === "AbortError" && completed < queue.length;
+      if (!aborted || !manualStopped) manualStopBattles.delete(key6);
+      const partial = !aborted && applied > 0 && (rejectedItems.length || failure || groups.pending.length);
+      const title2 = aborted ? "\u6807\u51C6\u5316\u5DF2\u505C\u6B62" : partial && rejectedItems.length ? `\u6807\u51C6\u5316\u90E8\u5206\u5B8C\u6210\uFF08\u5DF2\u751F\u6548 ${applied} \u9879\uFF0C${rejectedItems.length} \u9879\u62A5\u9519\u672A\u5E94\u7528\uFF09` : partial || !failure && groups.pending.length ? "\u6807\u51C6\u5316\u90E8\u5206\u5B8C\u6210" : failure ? "\u6807\u51C6\u5316\u5931\u8D25" : followUp ? `\u6807\u51C6\u5316\u5DF2\u5B8C\u6210\uFF08${followUp} \u9879\u9700\u786E\u8BA4\u6216\u5DF2\u8DF3\u8FC7\uFF09` : "\u6807\u51C6\u5316\u5B8C\u6210";
+      const detail = aborted ? `\u5DF2\u5B8C\u6210 ${completed} / ${queue.length} \u6279${groups.pending.length ? `\uFF0C\u5269\u4F59 ${groups.pending.length} \u9879\u5F85\u7F16\u8BD1\u8BCD\u6761\u53EF\u7EE7\u7EED\u6807\u51C6\u5316\u6216\u76F4\u63A5\u5F00\u59CB\u6218\u6597` : ""}` : failure ? diagnosticText(failure.message ?? failure, "\u8BF7\u6C42\u6216\u8865\u4E01\u6821\u9A8C\u5931\u8D25\uFF0C\u672A\u8FD4\u56DE\u53EF\u8BFB\u7684\u9519\u8BEF\u8BF4\u660E") : "";
+      aiController = null;
+      normalizationProgress = null;
       if (!disposed && key6 === activeBattleKey) {
+        updateOpeningPreparation();
         const retry2 = () => key6 === activeBattleKey && runNormalize(ids, { includeScene });
         notify(
           title2,
           detail,
-          !aborted && groups.pending.length ? retry2 : null,
+          groups.pending.length ? retry2 : null,
           false,
-          { tone: aborted ? "neutral" : partial || groups.pending.length && !failure ? "warning" : failure ? "error" : "success", applied, unresolved, warningGroups: groups, raw }
+          {
+            tone: aborted ? "neutral" : partial || groups.pending.length && !failure ? "warning" : failure ? "error" : "success",
+            applied,
+            unresolved,
+            warningGroups: groups,
+            raw,
+            retryLabel: aborted ? "\u7EE7\u7EED\u6807\u51C6\u5316" : "\u91CD\u8BD5"
+          }
         );
       }
-      aiController = null;
-      normalizationProgress = null;
       if (!disposed) {
         aiPage?.setBusy(false);
         renderInstances();
@@ -31172,6 +31304,7 @@ ${tag2.textContent || ""}
         setSandboxStatus(`\u5DF2\u7EED\u63A5\u5F53\u524D\u6218\u5C40 \xB7 ${scanStatus}`);
         return;
       }
+      if (rehydrate && key6) manualStopBattles.delete(key6);
       if ((rehydrate || activeBattleKey !== key6) && aiController) {
         const finished = aiFinished;
         aiController.abort();
