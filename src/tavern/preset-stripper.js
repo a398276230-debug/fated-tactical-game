@@ -11,6 +11,7 @@ export const COMBAT_MARKERS = [
   'PRECOMBAT_BOUNDARY', 'PRECOMBAT_LIMIT', 'PRECOMBAT_STOP', 'COMBAT_BOUNDARY_LOCKED',
   '[FLOW]', '[END]', '<combat_pacing', '<dice_integrity', 'combat_output', 'precombat_output',
   '{战前资源推演}', '{战术动作}', '{攻击行动}', '{战况总览}', '{战斗结算}', 'isCombatActive',
+  '<combat_command_protocols', '[REFLECT]',
 ];
 
 export const ENTRY_FINGERPRINTS = [
@@ -33,16 +34,12 @@ const SANDBOX_ENTRY_GATE = [
   '    sandbox_report: 已提供【战斗引擎结算交付】时的入口（按<战斗协议>第二阶段执行）',
 ].join('\n');
 
-const SANDBOX_ACTION_INFO = [
+const sandboxActionInfo = opening => [
   '- 2_action_info=[承接Protocol Gate或普通PLAN新触发的HANDOFF：SANDBOX_INIT|SANDBOX_REPORT|CRAFT|NONE｜入口ref]；非NONE时同名TRIGGER_COMMIT=REQUIRED，入口后停止普通规划',
   '  - protocol=[SANDBOX_INIT→<战前资源推演>｜SANDBOX_REPORT→<战斗协议>｜CRAFT→<生产制作协议>｜NONE]；非NONE时依次填写:',
-  '    - SCOPE_LOCK（仅锁定沙盘初始化范围与生产范围；不预演战斗）:',
-  '      - DICE_BLIND=[仅CRAFT分支：未读取、引用、比较或按值分配<骰子池>]',
-  '      - CRAFT_SCOPE=[依<user>已通过Step 1的明确生产动作锁定`主体ref>目标ref;数量;目标品质`；缺失项记NONE，交<生产制作协议>在{生产准备}处理]',
-  '      - CRAFT_LOCK=CRAFT_SCOPE_LOCKED',
-  '      - LIMIT=[只写决策来源、权限与生产范围ref；任意替换骰值，以上内容不变；战斗由沙盘结算，不使用本次<骰子池>；生产阶段决策交由gametxt局部数据单，计算在对应面板中完成]',
-  '    - DICE_LEDGER: [CRAFT时于SCOPE_LOCK闭合后完整展开本次<骰子池>；战斗由沙盘结算，不在此展开]',
-  '    - BODY_CONTRACT: [从4_Entry Point起笔；入口前依序呈现，入口后只执行对应entry_gate协议；CRAFT:`<!-- craftSheet:... -->`→生产面板；每个`<action_info>`后紧跟对应叙事段落]',
+  '    - CRAFT_LOCK=[仅CRAFT：DICE_BLIND(未读取/引用/比较/按值分配<骰子池>)｜CRAFT_SCOPE(`主体ref>目标ref;数量;目标品质`，缺失项记NONE交<生产制作协议>在{生产准备}处理)｜CRAFT_SCOPE_LOCKED｜LIMIT(只写决策来源、权限与生产范围ref；任意替换骰值，以上内容不变)]',
+  '    - DICE_LEDGER: [CRAFT时于CRAFT_LOCK闭合后完整展开本次<骰子池>；战斗由沙盘结算，不在此展开]',
+  '    - BODY_CONTRACT: [' + opening + '；入口前依序呈现，入口后只执行对应entry_gate协议；CRAFT:`<!-- craftSheet:... -->`→生产面板；每个`<action_info>`后紧跟对应叙事段落]',
   '',
 ].join('\n');
 
@@ -63,18 +60,55 @@ export function normalizePromptName(name) {
   return String(name ?? '').split(/[@＠]/)[0].trim();
 }
 
-function sectionSpan(text, key) {
-  const startRe = new RegExp(`^${escapeRegExp(key)}:[ \\t]*$`, 'm');
-  const match = startRe.exec(text);
-  if (!match) return null;
-  const afterStart = match.index + match[0].length;
-  const rest = text.slice(afterStart);
-  const nextSection = /^[A-Za-z_&][\w&]*:[ \t]*$/m.exec(rest);
-  const closeMain = /^<\/gametxt_module_protocols>/m.exec(rest);
-  let endOffset = rest.length;
-  if (nextSection && nextSection.index < endOffset) endOffset = nextSection.index;
-  if (closeMain && closeMain.index < endOffset) endOffset = closeMain.index;
-  return [match.index, afterStart + endOffset];
+const MAIN_DOMAIN = /^[ \t]*<gametxt_module_protocols\b[^<>\r\n]*>[ \t]*\r?\n(?:(?!^[ \t]*<gametxt_module_protocols\b)[\s\S])*?^[ \t]*<\/gametxt_module_protocols>/gm;
+const legacyDifficulty = value => /<combat_command_protocols\b/.test(value);
+const DIFFICULTY_MACRO = '{{getvar::难度战斗}}';
+const SANDBOX_DIFFICULTY = '- 敌人与对手在符合自身智力、视野、性格与情报上限的前提下认真应战、善用已知地形与配合（不未卜先知、不无视合理破绽），优势时乘胜施压、劣势时懂得撤退或求援；环境与伤势制约照实生效，不刻意放水也不强行开挂';
+
+function difficultySpans(text) {
+  const stack = [], spans = [];
+  for (const token of text.matchAll(/\{\{#setvar[ \t]+([^{}\r\n]+)\}\}|\{\{\/setvar\}\}/g)) {
+    if (token[1]) {
+      for (const parent of stack) parent.nested = true;
+      stack.push({ name: token[1].trim(), start: token.index + token[0].length, nested: stack.length > 0 });
+    } else {
+      const open = stack.pop();
+      if (open && !open.nested && open.name === '难度战斗' && legacyDifficulty(text.slice(open.start, token.index))) spans.push([open.start, token.index]);
+    }
+  }
+  return spans;
+}
+
+function stripDifficultyCombatText(text, log) {
+  let out = text;
+  for (const [start, end] of difficultySpans(text).reverse()) {
+    const eol = text.slice(start, end).includes('\r\n') ? '\r\n' : '\n';
+    out = out.slice(0, start) + eol + SANDBOX_DIFFICULTY + out.slice(end);
+    log.push('难度：替换旧战斗协议宏体');
+  }
+  return out;
+}
+
+function mainSections(text) {
+  const sections = [];
+  let fence = null, current;
+  for (const line of text.matchAll(/^[^\r\n]+/gm)) {
+    const value = line[0];
+    const marker = /^[ \t]*(`{3,}|~{3,})/.exec(value)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length && /^[ \t]*(?:`+|~+)[ \t]*$/.test(value)) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const key = /^([\w&]+):/.exec(value)?.[1];
+    if (key || /^(?:---[ \t]*$|<\/gametxt_module_protocols>)/.test(value)) {
+      if (current) current.end = line.index;
+      current = key ? { key, start: line.index, end: text.length } : null;
+      if (current) sections.push(current);
+    }
+  }
+  return sections;
 }
 
 function stripXmlBlock(text, openTag) {
@@ -90,11 +124,11 @@ function stripXmlBlock(text, openTag) {
 }
 
 function extractDifficultySuffix(combatBlock) {
-  if (combatBlock.includes('{{getvar::难度战斗}}')) return '{{getvar::难度战斗}}';
-  const styleMatch = /^  style:[^\n]*(\n(?:    [^\n]*\n?)*)/m.exec(combatBlock);
-  if (!styleMatch) return '';
-  const continuation = styleMatch[1].replace(/\n+$/, '');
-  return continuation.trim() ? continuation : '';
+  const slot = /^(?:  style:|    - )[^\n]*?面板术语([^\n]*)(?:\n([ \t]*- [^\n]*))?/m.exec(combatBlock);
+  if (!slot) return '';
+  if (slot[1].includes(DIFFICULTY_MACRO)) return DIFFICULTY_MACRO;
+  if (legacyDifficulty(slot[1]) || legacyDifficulty(slot[2] ?? '')) return `\n${SANDBOX_DIFFICULTY}`;
+  return slot[1] || (slot[0].startsWith('  style:') && slot[2] ? `\n${slot[2]}` : '');
 }
 
 const COMBAT_COMMAND_BLOCK_RE = /^[ \t]*(?:System:[ \t]*)?<combat_command_protocols(?:\s+[^>]*>|>[ \t]*\r?\n)(?:(?!<combat_command_protocols\b)[\s\S])*?<\/combat_command_protocols>[ \t]*\r?\n?/gm;
@@ -353,38 +387,65 @@ export function stripCombatGates(text, log = [], where = '协议') {
   return { text: out, changed: out !== orig };
 }
 
-export function stripMainProtocolText(text, log = []) {
-  const orig = text;
+const missingOutput = '⚠ 正文协议：未生成 combat_sandbox_output（缺少可验证的输出段）';
+function warnMissingOutput(log) { if (!log.includes(missingOutput)) log.unshift(missingOutput); }
+
+export function stripMainProtocolText(text, log = [], { template = false } = {}) {
+  const domains = [...text.matchAll(MAIN_DOMAIN)];
+  if (!domains.length) {
+    if (/^\s*core_contract:.*(?:combat_output:|PRE_ROLL_LOCK)/m.test(text)) warnMissingOutput(log);
+    return { text, changed: false };
+  }
+  const prepared = stripCombatGates(text, log, '正文协议').text;
+  const result = prepared.replace(MAIN_DOMAIN, (domain, offset) => {
+    const indent = /^[ \t]*/.exec(domain)[0];
+    const eol = domain.includes('\r\n') ? '\r\n' : '\n';
+    const local = domain.split(eol).map(line => line.startsWith(indent) ? line.slice(indent.length) : line).join('\n');
+    const washed = washMainDomain(local, log, template || prepared.slice(0, offset).includes('{{#setvar 难度战斗}}'));
+    return washed === local ? domain : washed.split('\n').map(line => indent + line).join(eol);
+  });
+  return { text: result, changed: result !== text };
+}
+
+function washMainDomain(text, log, template) {
   let c = text;
-  const ejsLogs = [];
-
-  // Strip combat EJS gates first while EJS `{ ... }` scopes are lexically intact.
-  c = stripCombatGates(c, ejsLogs, '正文协议').text;
-
-  // a) Remove precombat_output section.
-  const preSpan = sectionSpan(c, 'precombat_output');
-  if (preSpan) {
-    c = c.slice(0, preSpan[0]) + c.slice(preSpan[1]);
-    log.push('正文协议：删除 precombat_output 段');
+  const sections = mainSections(c);
+  const core = sections.find(row => row.key === 'core_contract');
+  const old = sections.filter(row => ['precombat_output', 'combat_output'].includes(row.key));
+  const target = sections.find(row => row.key === 'combat_sandbox_output');
+  if (!core) return text;
+  const coreText = c.slice(core.start, core.end);
+  const legacyCore = /^    (?:precombat|combat):/m.test(coreText) || /^  pipeline: PRE_ROLL_LOCK/m.test(coreText);
+  if (!old.length && !legacyCore) return text;
+  const craft = sections.filter(row => row.key === 'craft_output');
+  const info = sections.filter(row => ['info_output', 'task_output'].includes(row.key));
+  const seam = !old.length && craft.length === 1 && info.length === 1 && info[0].end <= craft[0].start
+    && sections[sections.indexOf(craft[0]) - 1] === info[0] ? craft[0].start : null;
+  if (!target && !old.length && seam == null) { warnMissingOutput(log); return text; }
+  if (old.length || seam != null && !target) {
+    const first = old[0]?.start ?? seam;
+    const combat = old.find(row => row.key === 'combat_output');
+    const suffix = template ? DIFFICULTY_MACRO : combat ? extractDifficultySuffix(c.slice(combat.start, combat.end)) : '';
+    // Adjacent legacy spans may be separated by their own separator. Keep only the outer seams.
+    const combined = old.length === 2 && /^[ \t\n-]*$/.test(c.slice(old[0].end, old[1].start));
+    const spans = combined ? [{ start: first, end: old[1].end }] : old.length ? old : [{ start: first, end: first }];
+    for (const span of [...spans].reverse()) {
+      const head = c.slice(0, span.start), tail = c.slice(span.end);
+      const left = /^---[ \t]*$/m.test(head.trimEnd().split('\n').at(-1)) ? '' : '---\n';
+      const right = /^---[ \t]*$/m.test(tail.trimStart().split('\n')[0]) ? '' : '---\n';
+      c = head + (!target && span.start === first ? left + SANDBOX_OUTPUT_PREFIX + suffix + '\n' + right : '') + tail;
+    }
+    log.push(target ? '正文协议：删除并存的旧战斗输出段' : '正文协议：生成 combat_sandbox_output（只出 <battle_init>）');
   }
-
-  // b) Replace combat_output -> combat_sandbox_output.
-  const combatSpan = sectionSpan(c, 'combat_output');
-  if (combatSpan) {
-    const oldBlock = c.slice(combatSpan[0], combatSpan[1]);
-    const suffix = extractDifficultySuffix(oldBlock);
-    const tail = c.slice(combatSpan[1]);
-    const sep = tail.trimStart().startsWith('---') ? '\n---\n' : '\n';
-    c = c.slice(0, combatSpan[0]) + SANDBOX_OUTPUT_PREFIX + suffix + sep + tail.replace(/^\n+/, '');
-    log.push('正文协议：combat_output → combat_sandbox_output（只出 <battle_init>）');
-  }
+  const head = c.slice(0, core.start), tail = c.slice(core.end);
+  c = coreText;
 
   // c) pipeline: strip PRE_ROLL_LOCK -> DICE_LEDGER -> and note CRAFT branch.
   const pipeMatch = /^(  pipeline: )([^\n]*)$/m.exec(c);
   if (pipeMatch) {
     let pipe = pipeMatch[2].replace(/^PRE_ROLL_LOCK\s*->\s*DICE_LEDGER\s*->\s*/, 'ENTRY_GATE -> ');
     pipe = pipe.replace('ENTRY_GATE -> ENTRY_GATE ->', 'ENTRY_GATE ->');
-    if (c.includes('CRAFT') && !pipe.includes('CRAFT分支')) {
+    if ((c.includes('CRAFT') || /^    craft:/m.test(c)) && !pipe.includes('CRAFT分支')) {
       pipe += '；CRAFT分支在出面板前额外执行 SCOPE_LOCK -> DICE_LEDGER';
     }
     if (pipe !== pipeMatch[2]) {
@@ -417,24 +478,27 @@ export function stripMainProtocolText(text, log = []) {
   }
 
   // f) source_policy.allow += 沙盘战报
-  const allowMatch = /^(    allow: )([^\n]*)$/m.exec(c);
-  if (allowMatch && !allowMatch[2].includes('沙盘战报')) {
-    const valEnd = allowMatch.index + allowMatch[0].length;
-    c = c.slice(0, valEnd) + '、沙盘战报' + c.slice(valEnd);
-    log.push('正文协议：source_policy.allow += 沙盘战报');
-  }
+  c = c.replace(/^  source_policy:[^\n]*\n(?:^ {4,}[^\n]*\n)*/m, policy => policy.replace(/^(    allow: )([^\n]*?)([ \t]+#[^\n]*)?$/m,
+    (line, prefix, value, comment = '') => {
+      if (value.includes('沙盘战报')) return line;
+      const trimmed = value.trimEnd();
+      const sep = trimmed.split('、').at(-1).includes('/') ? '/' : '、';
+      log.push('正文协议：source_policy.allow += 沙盘战报');
+      return prefix + trimmed + sep + '沙盘战报' + value.slice(trimmed.length) + comment;
+    }));
 
   // g) output bullets cleanup
   const targetBullet1 = '    - 每面板前仅一个对应`<!-- ${item/task/char/craft/evolve}Sheet:... -->`（`<battle_init>`无需前置数据单），按其模板填写；数据冲突按有效来源与公式纠正';
-  let bullet1Changed = false;
-  c = c.replace(/^    - 继承已确定的`PRE_ROLL_LOCK`\/`DICE_LEDGER`[^\n]*$/m, m => {
-    if (m !== targetBullet1) bullet1Changed = true;
-    return targetBullet1;
+  c = c.replace(/^  output:[^\n]*\n(?:^ {4,}[^\n]*\n?)*/m, output => {
+    const legacy = /^    - (?:继承已确定的`PRE_ROLL_LOCK`\/`DICE_LEDGER`|每面板前仅一个对应`<!-- \$\{item\/task\/char\/action\/craft\/evolve\}Sheet:)[^\n]*(\n|$)/gm;
+    let hasTarget = output.split('\n').includes(targetBullet1);
+    return output.replace(legacy, (_line, eol) => {
+      log.push('正文协议：output → 无战斗前置数据单');
+      if (hasTarget) return '';
+      hasTarget = true;
+      return targetBullet1 + eol;
+    });
   });
-  if (bullet1Changed) {
-    log.push('正文协议：output bullet1 → 无战斗前置数据单');
-  }
-  c = c.replace(/^(\s*- 每面板前仅一个对应`<!-- \$\{[^}]*\}\/char\/)action\//gm, '$1');
   c = c.replaceAll(
     '<!-- ${item/task/char/action/craft/evolve}Sheet:... -->',
     '<!-- ${item/task/char/craft/evolve}Sheet:... -->',
@@ -447,8 +511,7 @@ export function stripMainProtocolText(text, log = []) {
   // h) Remove [REFLECT] combat-panel transition bullet.
   c = c.replace(/^\s*- 战斗面板闭合后，先以一到两句叙事承接该槽[^\n]*\n/gm, '');
 
-  log.push(...ejsLogs);
-  return { text: c, changed: c !== orig };
+  return head + c + tail;
 }
 
 export function stripWordcountText(text, log = []) {
@@ -528,32 +591,26 @@ export function stripCotText(text, log = [], where = '思维链') {
   c = stripCombatGates(c, ejsLogs, where).text;
 
   // a) Replace 2_action_info block.
-  const actionMatch = /^- 2_action_info=/m.exec(c);
-  if (actionMatch) {
-    const bodyStart = actionMatch.index + actionMatch[0].length;
-    const rest = c.slice(bodyStart);
-    const nxt = /^- 3_New Character Info/m.exec(rest) || /^- \d+_\w+/m.exec(rest);
-    const end = nxt ? bodyStart + nxt.index : c.length;
-    if (!c.slice(actionMatch.index, end).includes('SANDBOX_INIT')) {
-      c = c.slice(0, actionMatch.index) + SANDBOX_ACTION_INFO + c.slice(end);
-      log.push(`${where}：2_action_info → 沙盘版（SCOPE_LOCK 只锁初始化与生产）`);
-    }
-  }
+  c = c.replace(/^- 2_action_info=[^\r\n]*\r?\n(?:^[ \t]+[^\r\n]*\r?\n|^\r?\n)*/gm, (block, offset, full) => {
+    const next = full.slice(offset + block.length);
+    if (!/^(?:- \d+_|<\/recorder_thinking>)/.test(next) || !/(?:PRE_ROLL_LOCK|PRECOMBAT\|COMBAT|SCOPE_LOCK（)/.test(block)) return block;
+    const opening = /^[ \t]*- BODY_CONTRACT: \[(从[^；\]\r\n]+起笔)；/m.exec(block)?.[1];
+    if (!opening && !/^[ \t]*- PRE_ROLL_LOCK:/m.test(block)) return block;
+    log.push(`${where}：2_action_info → 沙盘版（仅生产骰）`);
+    return sandboxActionInfo(opening ?? '从4_Entry Point起笔').replaceAll('\n', block.includes('\r\n') ? '\r\n' : '\n');
+  });
 
-  // b) Enum renames.
-  for (const [from, to] of [
-    ['PRECOMBAT|COMBAT|CRAFT', 'SANDBOX_INIT|SANDBOX_REPORT|CRAFT'],
-    ['PRECOMBAT|COMBAT', 'SANDBOX_INIT|SANDBOX_REPORT'],
-    ['PRECOMBAT→', 'SANDBOX_INIT→'],
-    ['COMBAT→', 'SANDBOX_REPORT→'],
-    ['COMBAT_BOUNDARY_LOCKED', 'SANDBOX_SCOPE'],
-  ]) {
-    c = c.replaceAll(from, to);
-  }
+  // Rename only the declared gate/trigger enum, not examples elsewhere.
+  c = c.replace(/^([ \t]*- (?:\d+_)?(?:Protocol Gate(?::[ \t]*|=)|TRIGGER_COMMIT=)\[(?:依core_contract\.entry_gate：|HANDOFF：)?)PRECOMBAT\|COMBAT([^\r\n]*)/gm,
+    (_line, prefix, tail) => {
+      log.push(`${where}：更新入口枚举`);
+      if (prefix.includes('Protocol Gate')) tail = tail.replace(/(规划=SKIP\|PREFIX\|NORMAL)[^\]\r\n]*(?=\])/, '$1');
+      return `${prefix}SANDBOX_INIT|SANDBOX_REPORT${tail}`;
+    });
 
   // c) Boundary line.
   let boundaryChanged = false;
-  c = c.replace(/^Boundary：[^\n]*$/m, m => {
+  c = c.replace(/^Boundary：[^\r\n]*PRE_ROLL_LOCK[^\r\n]*/m, m => {
     if (m !== SANDBOX_BOUNDARY) boundaryChanged = true;
     return SANDBOX_BOUNDARY;
   });
@@ -561,11 +618,23 @@ export function stripCotText(text, log = [], where = '思维链') {
     log.push(`${where}：Boundary 去掉战斗预排`);
   }
 
-  // d) 5_Mode Style
-  c = c.replace(/^(\s*- 5_Mode Style: \[)COMBAT(\/[^\]]*)\]/gm, '$1SANDBOX_INIT/SANDBOX_REPORT$2]');
-
-  // e) Residual actionSheet wording.
-  c = c.replaceAll('actionSheet', '对应数据单');
+  c = c.replace(/^([ \t]*- \d+_Mode Style:[ \t]*)\[(PRECOMBAT\/COMBAT\/CRAFT|COMBAT\/DAILY)([^\r\n]*)/gm,
+    (line, prefix, mode, tail) => {
+      let depth = 1, end = 0;
+      for (; end < tail.length && depth; end++) {
+        if (tail[end] === '[') depth++;
+        if (tail[end] === ']') depth--;
+      }
+      if (depth) return line;
+      log.push(`${where}：更新 Mode Style`);
+      return mode === 'COMBAT/DAILY' ? `${prefix}[SANDBOX_INIT/SANDBOX_REPORT/DAILY${tail}`
+        : `${prefix}[SANDBOX_INIT/SANDBOX_REPORT/CRAFT对应表达；未触发NONE]${tail.slice(end)}`;
+    });
+  c = c.replace(/^([ \t]*- \d+_Gametxt Inserts:[^\r\n]*?；)战前\/战斗\/生产只列模块，资源推演、逐槽决策与结算留到正文(?=\])/gm, (_line, prefix) => {
+    log.push(`${where}：更新 Gametxt Inserts`);
+    return prefix + '沙盘/生产只列模块，具体数据与结算留到正文';
+  });
+  c = c.replace(/^([ \t]*- \d+_Sheet:[^\r\n]*)actionSheet/gm, '$1对应数据单');
 
   log.push(...ejsLogs);
   return { text: c, changed: c !== orig };
@@ -686,7 +755,7 @@ export function hasFatedPresetFingerprint(text) {
   COMBAT_COMMAND_BLOCK_RE.lastIndex = 0;
   if (COMBAT_COMMAND_BLOCK_RE.test(text)) return true;
   if (text.includes('Boundary：') && text.includes('PRE_ROLL_LOCK')) return true;
-  if (hasLegacyCombatXmlBlock(text)) return true;
+  if (hasLegacyCombatXmlBlock(text) || difficultySpans(text).length) return true;
   return false;
 }
 
@@ -773,6 +842,8 @@ export function washPromptText(text, options = {}) {
     out = stripMainProtocolText(out, log).text;
   }
 
+  out = stripDifficultyCombatText(out, log);
+
   // 3) Wordcount / dice integrity (<combat_pacing> / <dice_integrity>).
   if (out.includes('<combat_pacing') || out.includes('<dice_integrity')) {
     matchedFated = true;
@@ -805,14 +876,17 @@ export function washPromptText(text, options = {}) {
 export function checkResidueInText(text) {
   const hits = {};
   if (typeof text !== 'string' || !text) return hits;
+  const fields = [...text.matchAll(/^[ \t]*(?:-[ \t]*(?:(?:\d+_)?Protocol Gate|\d+_(?:Mode Style|TRIGGER_COMMIT|action_info)|BODY_CONTRACT|protocol)|Boundary：)[^\r\n]*/gm)].map(match => match[0]).join('\n');
   for (const marker of COMBAT_MARKERS) {
-    let count = 0;
-    let pos = 0;
-    while ((pos = text.indexOf(marker, pos)) >= 0) {
-      count++;
-      pos += marker.length;
-    }
+    const haystack = marker === '[REFLECT]' || marker === '<combat_command_protocols'
+      ? [fields, ...[...text.matchAll(new RegExp(COMBAT_COMMAND_BLOCK_RE.source, 'gm'))].map(match => match[0]),
+        ...difficultySpans(text).map(([start, end]) => text.slice(start, end))].join('\n') : text;
+    const count = haystack.split(marker).length - 1;
     if (count > 0) hits[marker] = count;
+  }
+  for (const marker of ['PRECOMBAT', 'COMBAT']) {
+    const count = [...fields.matchAll(new RegExp(`\\b${marker}\\b`, 'g'))].length;
+    if (count) hits[marker] = count;
   }
   return hits;
 }
@@ -927,12 +1001,18 @@ export function washPresetData(preset) {
     return { data: null, log: ['✗ 找不到含 core_contract / combat_output 的正文协议条目，放弃改造'] };
   }
 
-  const mainRes = stripMainProtocolText(main.content || '', log);
+  const mainRes = stripMainProtocolText(main.content || '', log, { template: true });
   if (mainRes.changed) main.content = mainRes.text;
   const touched = new Set([main.identifier]);
 
   for (const p of prompts) {
     const c = p?.content || '';
+    if (difficultySpans(c).length) {
+      touched.add(p.identifier);
+      const flags = (data.prompt_order ?? []).flatMap(profile => (profile.order ?? []).filter(row => row.identifier === p.identifier).map(row => row.enabled));
+      if (p.enabled !== false && flags.includes(true) && flags.includes(false)) log.push('⚠ 难度：多个 profile 的启用状态冲突，保留原文');
+      else if (p.enabled !== false && (!flags.length || !flags.every(flag => flag === false))) p.content = stripDifficultyCombatText(c, log);
+    }
     if (c.includes('<combat_pacing') || c.includes('<dice_integrity')) {
       const r = stripWordcountText(c, log);
       if (r.changed) p.content = r.text;

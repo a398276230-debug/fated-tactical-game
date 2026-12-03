@@ -127,6 +127,156 @@ combat_command:
 </combat_command_protocols>
 <%_ } } _%>`;
 
+const oldSheet = '    - 每面板前仅一个对应`<!-- ${item/task/char/action/craft/evolve}Sheet:... -->`，按模板填写';
+const oldLock = '    - 继承已确定的`PRE_ROLL_LOCK`/`DICE_LEDGER`；旧锁';
+const oldDifficulty = '<combat_command_protocols>的情报边界内认真应战';
+const difficulty = `{{#setvar 难度战斗}}\n- ${oldDifficulty}{{/setvar}}`;
+const mainSample = ({ pre = true, combat = true, bullets = [oldLock, oldSheet], sep = '---\n', allow = '信息/面板/结算' } = {}) => [
+  '<gametxt_module_protocols>', '---', 'core_contract:', '  pipeline: PRE_ROLL_LOCK -> DICE_LEDGER -> LOCAL_SHEET -> INFO_PANEL -> NARRATIVE',
+  '  entry_gate:', '    precombat: 旧入口', '    combat: 旧入口', '    craft: 生产', '    boundary: 旧边界',
+  '  source_policy:', `    allow: ${allow}`, '  output:', ...bullets, '---', 'info_output:', '  task: 保留',
+  ...(pre || combat ? ['---'] : []), ...(pre ? ['precombat_output: # old', '  format: |', '    combat_output: 示例'] : []),
+  ...(combat ? ['combat_output: scalar', '  rule:', '    - 不写面板术语{{getvar::难度战斗}}'] : []),
+  `${sep}craft_output:`, '  rule: 遵循<生产制作协议><战斗&生产规则>', '---', 'price_output:', '---', '---', 'beginning&ending_output:', '</gametxt_module_protocols>',
+].join('\n');
+
+test('A1: structural main protocol edits preserve the seams, sibling fields and line endings', () => {
+  for (const [pre, combat] of [[true, true], [true, false], [false, true], [false, false]]) {
+    for (const bullets of [[oldLock, oldSheet], [oldLock], [oldSheet]]) {
+      const source = mainSample({ pre, combat, bullets });
+      const washed = washPromptText(source).text;
+      assert.match(washed, /^    allow: 信息\/面板\/结算\/沙盘战报$/m);
+      assert.equal((washed.match(/每面板前仅一个对应/g) ?? []).length, 1);
+      assert.match(washed, /无需前置数据单/);
+      assert.match(washed, /task: 保留\n---\ncombat_sandbox_output:\n  format: .*<battle_init>.*\n  style: [^\n]+\n---\ncraft_output:/);
+      assert.match(washed, /price_output:\n---\n---\nbeginning&ending_output:/);
+      assert.ok(!washed.includes('combat_output: 示例'));
+      const log = [];
+      assert.equal(washPromptText(washed, { log }).text, washed);
+      assert.deepEqual(log, []);
+    }
+  }
+  const source = mainSample({ allow: '原文、信息 # 留注释', sep: '' }).split('\n').map(l => `  ${l}`).join('\r\n');
+  const washed = washPromptText(`    allow: 邻接\r\n${source}\r\n${source}`).text;
+  assert.ok(washed.startsWith('    allow: 邻接\r\n'));
+  assert.equal((washed.match(/allow: 原文、信息、沙盘战报 # 留注释/g) ?? []).length, 2);
+  assert.equal((washed.match(/^  combat_sandbox_output:/gm) ?? []).length, 2);
+  assert.ok(!/(^|[^\r])\n/.test(washed));
+  assert.ok(washed.endsWith('</gametxt_module_protocols>'));
+  const fragment = 'core_contract: {combat_output: x}';
+  const log = [];
+  assert.equal(washPromptText(fragment, { log }).text, fragment);
+  assert.match(log[0], /⚠.*未生成 combat_sandbox_output/);
+});
+
+test('A2: difficulty is rewritten only in a proven macro or combat slot, not reintroduced after ST expansion', () => {
+  const source = `{{#setvar 色彩}}冷{{/setvar}}${difficulty}{{trim}}`;
+  for (const options of [{ role: 'user' }, { requireFingerprint: true, preventDrop: true }]) {
+    const out = washPromptText(source, options).text;
+    assert.match(out, /^- 敌人与对手在符合自身智力/m);
+    assert.ok(out.startsWith('{{#setvar 色彩}}冷{{/setvar}}'));
+    assert.ok(out.endsWith('{{/setvar}}{{trim}}'));
+  }
+  for (const text of [source, difficulty.replace('{{/setvar}}', ''), '{{#setvar 难度战斗}}和平{{/setvar}}']) {
+    assert.equal(washPromptText(text, { role: text === source ? 'assistant' : 'system' }).text, text);
+  }
+  const expanded = mainSample().replace('{{getvar::难度战斗}}', `\n    - ${oldDifficulty}`);
+  const out = washPromptText(expanded).text;
+  assert.match(out, /^- 敌人与对手在符合自身智力/m);
+  assert.ok(!out.includes('getvar::难度战斗'));
+  assert.ok(!washPromptText(mainSample({ combat: false })).text.includes('getvar::难度战斗'));
+  const preset = { prompts: [{ identifier: 'm', content: mainSample() }, { identifier: 'h', name: '自定义名称', content: source },
+    { identifier: 'e', enabled: false, content: source }, { identifier: 'order', content: source }],
+    prompt_order: [{ order: [{ identifier: 'order', enabled: false }] }] };
+  const original = structuredClone(preset);
+  const { data } = washPresetData(preset);
+  assert.deepEqual(preset, original);
+  assert.match(data.prompts[1].content, /符合自身智力/);
+  assert.deepEqual(data.prompts.slice(2), original.prompts.slice(2));
+});
+
+test('B: CoT replaces only proven combat fields, preserving original step labels, macro tails and lore', () => {
+  for (const [model, gate, opening, suffix, inserts] of [
+    ['Gemini', '', '从4_Entry Point起笔', '{{getvar::甲}}{{getvar::乙}}{{getvar::丙}}{{getvar::丁}}', false],
+    ['Glm', '', '从4_Entry Point起笔', '', true],
+    ['Claude', '3_', '从4_Entry & Scene的起笔点起笔', '{{getvar::甲}}', false],
+    ['DeepSeek', '', '从4_Entry Point起笔', '', true],
+  ]) {
+    const keep = 'PRE_COMBAT_PARTICIPANT[INCLUDE=怪物,新集群]';
+    const source = [
+      `${model} COMBAT mechanics`, '- Boundary footnote: leave COMBAT alone',
+      `- ${gate}Protocol Gate: [依core_contract.entry_gate：PRECOMBAT|COMBAT|CRAFT|NONE｜依据｜规划=SKIP|PREFIX|NORMAL；只定入口；COMBAT 旧尾]{{getvar::规划}}`,
+      '- 1_TRIGGER_COMMIT=[PRECOMBAT|COMBAT|CRAFT|CHAR|CORE→NONE]',
+      '- 2_action_info=[SANDBOX_INIT|SANDBOX_REPORT|CRAFT|NONE]', '    - SCOPE_LOCK（旧）:',
+      `    - BODY_CONTRACT: [${opening}；旧面板]`, '- 3_Custom Step: KEEP',
+      `- 5_Mode Style: [PRECOMBAT/COMBAT/CRAFT对应表达；内层[REFLECT]后旧尾]${suffix}`,
+      ...(inserts ? ['- 2_Gametxt Inserts: [保留；战前/战斗/生产只列模块，资源推演、逐槽决策与结算留到正文]'] : []),
+      keep, keep, 'IF_ACTIVE=APPLY(对应战前/战斗/生产/计算)', '不得阻断战斗状态变量',
+      '<%_ if (getvar(\'系统核心\')) { _%>', '系统内容', '<%_ } _%>',
+    ].join('\r\n');
+    const out = washPromptText(source).text;
+    assert.ok(out.includes(`- ${gate}Protocol Gate: [依core_contract.entry_gate：SANDBOX_INIT|SANDBOX_REPORT|CRAFT|NONE｜依据｜规划=SKIP|PREFIX|NORMAL]{{getvar::规划}}`));
+    assert.ok(out.includes('- 1_TRIGGER_COMMIT=[SANDBOX_INIT|SANDBOX_REPORT|CRAFT|CHAR|CORE→NONE]'));
+    assert.ok(out.includes(`[${opening}；入口前依序呈现`));
+    assert.match(out, /CRAFT_LOCK=\[仅CRAFT：DICE_BLIND\(/);
+    assert.match(out, /DICE_LEDGER: \[CRAFT时于CRAFT_LOCK闭合后/);
+    assert.ok(out.includes(`- 3_Custom Step: KEEP\r\n- 5_Mode Style: [SANDBOX_INIT/SANDBOX_REPORT/CRAFT对应表达；未触发NONE]${suffix}\r\n`));
+    if (inserts) assert.ok(out.includes('保留；沙盘/生产只列模块，具体数据与结算留到正文]'));
+    assert.ok(out.endsWith(source.slice(source.indexOf(keep))));
+    assert.ok(!/(^|[^\r])\n/.test(out));
+    assert.deepEqual(checkResidueInText(out), {});
+    const log = [];
+    assert.equal(washPromptText(out, { log }).text, out);
+    assert.deepEqual(log, []);
+  }
+});
+
+test('B: residue is diagnostic and weak English markers are scoped to legacy fields', () => {
+  const source = '- 3_Protocol Gate: [PRECOMBAT|COMBAT|CRAFT|NONE；COMBAT]\n- 5_Mode Style: [PRECOMBAT/COMBAT/CRAFT；[REFLECT]<combat_command_protocols>]';
+  assert.deepEqual(checkResidueInText(source), { PRECOMBAT: 2, COMBAT: 3, '[REFLECT]': 1, '<combat_command_protocols': 1 });
+  assert.deepEqual(checkResidueInText('COMBAT mechanics, COMBATANT, non_combat, PRE_COMBAT_PARTICIPANT, `<combat_command_protocols>` and `[REFLECT]`'), {});
+  const truncated = '- 2_action_info=[PRECOMBAT|COMBAT|CRAFT|NONE]\n未知尾部不可吞';
+  assert.equal(washPromptText(truncated).text, truncated);
+});
+
+function expandEjsForTest(text, active) {
+  return text.replace(/^[ \t]*<%_\s*if \((!?)isCombatActive\) \{ _%>\r?\n([\s\S]*?)^[ \t]*<%_ \}(?: \})? _%>(?:\r?\n|$)/gm,
+    (_match, negated, body) => active !== Boolean(negated) ? body : '');
+}
+
+test('C: EJS-only and ST-expanded payloads preserve the correct difficulty representation', () => {
+  const source = mainSample().replace('precombat_output:', '<%_ if (!isCombatActive) { _%>\nprecombat_output:')
+    .replace('combat_output: scalar', '<%_ } _%>\n<%_ if (isCombatActive) { _%>\ncombat_output: scalar')
+    .replace('---\ncraft_output:', '<%_ } _%>\n---\ncraft_output:');
+  for (const active of [false, true]) for (const expanded of [false, true]) {
+    let payload = expandEjsForTest(source, active);
+    assert.equal(/^precombat_output:/m.test(payload), !active);
+    assert.equal(/^combat_output:/m.test(payload), active);
+    assert.equal(expandEjsForTest('<%_ if (isCombatActive) { _%>\n命令\n<%_ } _%>', active), active ? '命令\n' : '');
+    if (expanded) payload = payload.replace('{{getvar::难度战斗}}', `\n- ${oldDifficulty}`);
+    const prefix = expanded ? '' : `${difficulty}\n`;
+    const sourceText = prefix + payload;
+    const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } };
+    const part = { type: 'text', text: sourceText };
+    const assistant = { role: 'assistant', content: sourceText };
+    const chat = [{ role: 'system', content: [image, part] }, assistant];
+    const report = washChatMessages(chat);
+    assert.equal(report.modifiedCount, 1);
+    assert.equal(chat[0].content[0], image);
+    assert.equal(chat[0].content[1], part);
+    assert.equal(assistant.content, sourceText);
+    assert.equal(part.text, washPromptText(sourceText, { requireFingerprint: true, preventDrop: true }).text);
+    assert.equal(part.text.includes('{{getvar::难度战斗}}'), !expanded);
+    if (active && expanded) assert.match(part.text, /^- 敌人与对手在符合自身智力/m);
+    assert.deepEqual(checkResidueInText(part.text), {});
+    assert.deepEqual(washChatMessages(chat).actions, []);
+  }
+  const incomplete = { role: 'system', content: 'core_contract: {combat_output: 尚未闭合}' };
+  const report = washChatMessages([incomplete]);
+  assert.equal(report.modifiedCount, 0);
+  assert.match(report.actions[0], /^⚠ 正文协议/);
+});
+
 const SAMPLE_SANDBOX_WORLDBOOK_ENTRIES = [
   {
     role: 'system',
