@@ -699,6 +699,8 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
 .fated-toast-raw pre { margin:6px 0 0; padding:8px; max-height:min(12rem,35dvh); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); background:var(--field); border-radius:6px }
 .fated-toast footer { display:flex; justify-content:flex-end; gap:6px; margin-top:8px }
 .fated-toast footer:has(button:not([hidden])) { border-top:1px solid var(--line); padding-top:8px }
+.fated-toast footer button[data-toast-stop] { padding:4px 10px; font-size:.82em; border-color:rgb(224 108 117 / .55); background:rgb(224 108 117 / .16); color:var(--red-text) }
+.fated-toast footer button[data-toast-stop]:hover:not(:disabled) { border-color:var(--red-text); background:rgb(224 108 117 / .28) }
 
 /* ---------- switch ---------- */
 [data-fated-tavern-overlay] .switch { position:relative; flex:none; display:inline-flex; align-items:center; width:42px; height:22px; margin-left:auto; cursor:pointer }

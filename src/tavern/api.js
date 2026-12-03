@@ -65,11 +65,14 @@ export function diagnoseApiError(rawText, status) {
   return `${status ? `HTTP ${status}：` : ''}${hint}${detail ? `（${detail.slice(0, 500)}）` : ''}`;
 }
 
-export async function readSseStream(readableStream, extractDelta, onStreamChunk, trace = {}) {
+export async function readSseStream(readableStream, extractDelta, onStreamChunk, trace = {}, signal) {
+  signal?.throwIfAborted();
   const reader = readableStream.getReader(), decoder = new TextDecoder();
   const start = Date.now();
   let buffer = '', content = '', args = '', heartbeatCount = 0;
   let jsonBody = null;
+  const onAbort = () => { reader.cancel().catch(() => {}); };
+  signal?.addEventListener('abort', onAbort, { once: true });
   function line(raw) {
     const s = raw.trim();
     // A relay may forward a complete JSON response without its upstream MIME type.
@@ -99,7 +102,9 @@ export async function readSseStream(readableStream, extractDelta, onStreamChunk,
   let ended = false;
   try {
     while (!ended) {
+      signal?.throwIfAborted();
       const { value, done } = await reader.read();
+      signal?.throwIfAborted();
       ended = done;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
@@ -115,6 +120,7 @@ export async function readSseStream(readableStream, extractDelta, onStreamChunk,
     }
     return content || args;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     if (!ended) reader.cancel().catch(() => {});
     reader.releaseLock();
   }
@@ -258,7 +264,7 @@ export async function requestViaCustomApi(settings, messages, options = {}) {
     return deltas(source, event);
   };
   if (stream && res.body?.getReader && (trace.relay || !/application\/json/i.test(res.headers?.get?.('content-type') || ''))) {
-    text = await readSseStream(res.body, extract, options.onStreamChunk, trace);
+    text = await readSseStream(res.body, extract, options.onStreamChunk, trace, options.signal);
   } else {
     const data = await json(res);
     if (data.error) throw new Error(diagnoseApiError(data.error.message || (settings.apiTransport === 'tavern' ? '酒馆后端未能生成回复，请检查 API 地址、密钥和酒馆后端网络' : '')));

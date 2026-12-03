@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAiSessions } from '../src/tavern/ai-sessions.js';
 import { chatUndoChanges, chatInversePatch } from '../src/tavern/ai-patch-undo.js';
-import { fetchModels, requestViaCustomApi } from '../src/tavern/api.js';
+import { fetchModels, readSseStream, requestViaCustomApi } from '../src/tavern/api.js';
+import { runOrderedBatches } from '../src/tavern/normalization-batches.js';
 import { assembleMessages, DEFAULT_SLOTS, describeSlots, makeCustomSlot, resolveSlotContent } from '../src/tavern/prompts.js';
 
 import { validVmRule, vmHooks, vmSchema } from '../src/core/vm-schema.js';
@@ -677,5 +678,65 @@ test('元素物理特质、媒介区域、物理附着四态与陪玩提示词�
   }
 });
 
+test('多批标准化进行中触发停止信号保留已完成批、阻断后续排队批，且 readSseStream 立即释放流', async () => {
+  const controller = new AbortController();
+  const batches = [
+    { unitIds: ['u1'], warnings: ['w1'] },
+    { unitIds: ['u2'], warnings: ['w2'] },
+    { unitIds: ['u3'], warnings: ['w3'] },
+  ];
+  const requested = [];
+  const committed = [];
+  await assert.rejects(
+    runOrderedBatches(
+      batches,
+      1,
+      async (batch, index) => {
+        requested.push(index);
+        if (index === 0) return `reply-${index}`;
+        // 第 2 批进行中触发手动停止
+        await new Promise((_, reject) => {
+          controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+          queueMicrotask(() => controller.abort(new DOMException('玩家已手动停止标准化', 'AbortError')));
+        });
+      },
+      async (result, _batch, index) => {
+        if (result.error) throw result.error;
+        committed.push(result.value ?? index);
+      },
+      controller.signal,
+    ),
+    error => error?.name === 'AbortError',
+  );
+  assert.deepEqual(committed, ['reply-0'], '第 1 批已提交结果必须完整保留');
+  assert.deepEqual(requested, [0, 1], '排队的第 3 批不得再发起请求');
 
-
+  // 验证 readSseStream 在流式读取挂起时收到 signal abort 立即 cancel reader 并抛出 AbortError
+  const streamController = new AbortController();
+  let streamCancelled = false;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(c) {
+      c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"前半段"}}]}\n\n'));
+    },
+    cancel() {
+      streamCancelled = true;
+    },
+  });
+  const chunks = [];
+  await assert.rejects(
+    readSseStream(
+      stream,
+      ev => ev.choices?.[0]?.delta?.content ?? '',
+      text => {
+        chunks.push(text);
+        streamController.abort(new DOMException('停止流读取', 'AbortError'));
+      },
+      {},
+      streamController.signal,
+    ),
+    error => error?.name === 'AbortError',
+  );
+  assert.deepEqual(chunks, ['前半段']);
+  assert.equal(streamCancelled, true, 'abort 触发后必须立即调用 reader.cancel() 释放底层流');
+});

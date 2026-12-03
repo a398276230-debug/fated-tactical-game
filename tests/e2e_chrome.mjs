@@ -1997,6 +1997,154 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
     assert.equal(mobileAiLayout.fitsViewport, true, '390px 窄屏下补丁报告不横向溢出视口');
     await send('Emulation.clearDeviceMetricsOverride');
 
+    // 4b. 自动标准化浮窗「停止标准化」按钮：第 1 批落盘、第 2 批进行中点击停止 -> 中止请求、保留第 1 批、解锁 #start-battle、支持点击「继续标准化」续跑
+    await click('[data-tab="sandbox"]');
+    const stopNormBattle = [
+      '<battle_init>',
+      'battle|1|stop-norm-b1|停止标准化验收|flat|99',
+      'unit|p1|blue|mvu:主角|猎魔人|1,1',
+      'unit|e_boss|red|char_info|深渊督军|4,4',
+      '</battle_init>',
+    ].join('\n');
+    const stopNormChar = [
+      '<char_info>',
+      '姓名: 深渊督军',
+      '生命值: 600',
+      '技能:',
+      '  督军战吼:',
+      '    效果: 常驻被动。受击时获得督军战意护体。',
+      '</char_info>',
+    ].join('\n');
+    const stopNormMvu = {
+      ...raceMvu,
+      主角: {
+        ...raceMvu.主角,
+        装备: {
+          猎魔披风: {
+            类型: '防具',
+            位置: '防具',
+            效果: '常驻被动。穿戴者在疾风中闪避提升。',
+          },
+        },
+      },
+    };
+    await run(`(() => {
+      window.normCalls = [];
+      window.stoppedGenIds = [];
+      window.stopGenerationById = id => { window.stoppedGenIds.push(id); };
+      window.allowSecondBatch = false;
+      window.generateRaw = async config => {
+        window.normCalls.push(config);
+        const st = window.__fatedTacticalTavern.getState();
+        const warnings = st?.warnings ?? [];
+        const p1Warn = warnings.find(w => w.unitId === 'p1' && config.ordered_prompts.some(p => p.content.includes(JSON.stringify(w.message))));
+        const bossWarn = warnings.find(w => w.unitId === 'e_boss' && config.ordered_prompts.some(p => p.content.includes(JSON.stringify(w.message))));
+        if (p1Warn && !window.allowSecondBatch) {
+          return JSON.stringify({
+            patch: [{
+              op: 'add',
+              path: p1Warn.originPath + '/mods',
+              value: [{ stat: 'dodge', flat: 2 }],
+              resolves: [{ unitId: 'p1', originPath: p1Warn.originPath, message: p1Warn.message }],
+            }],
+            unresolved: [],
+            narrative: [],
+          });
+        }
+        if (!window.allowSecondBatch) {
+          return new Promise(resolve => { window.resolvePendingSecondBatch = resolve; });
+        }
+        if (bossWarn) {
+          return JSON.stringify({
+            patch: [{
+              op: 'add',
+              path: bossWarn.originPath + '/mods',
+              value: [{ stat: 'armor', flat: 5 }],
+              resolves: [{ unitId: 'e_boss', originPath: bossWarn.originPath, message: bossWarn.message }],
+            }],
+            unresolved: [],
+            narrative: [],
+          });
+        }
+        return JSON.stringify({ patch: [], unresolved: [], narrative: [] });
+      };
+      hostMessages.push({ message_id: 21, swipe_id: 0, role: 'assistant', message: ${JSON.stringify(stopNormChar + '\n' + stopNormBattle)} });
+      mvuEnvelopes[21] = { swipe_id: 0, stat_data: ${JSON.stringify(stopNormMvu)}, initialized_lorebooks: ['原卡'] };
+      void window.__fatedTacticalTavern.open();
+    })()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState()?.scenarioId === 'stop-norm-b1' && window.normCalls.length === 2`), '第 1 批完成并进入第 2 批标准化请求');
+    const runningToast = await run(`(() => {
+      const toast = document.querySelector('.fated-toast');
+      const stopBtn = toast?.querySelector('button[data-toast-stop]');
+      return {
+        title: toast?.querySelector('strong')?.textContent,
+        body: toast?.querySelector('p')?.textContent,
+        stopHidden: stopBtn?.hidden,
+        stopText: stopBtn?.textContent,
+        startDisabled: document.querySelector('#start-battle')?.disabled,
+      };
+    })()`);
+    assert.equal(runningToast.title, '正在标准化中…');
+    assert.equal(runningToast.stopHidden, false, '标准化进行中浮窗必须显示停止标准化按钮');
+    assert.equal(runningToast.stopText, '停止标准化');
+    assert.equal(runningToast.startDisabled, true, '标准化进行中锁定开始战斗按钮');
+
+    // 点击「停止标准化」按钮
+    await run(`document.querySelector('.fated-toast button[data-toast-stop]').click()`);
+    await until(() => run(`document.querySelector('.fated-toast strong')?.textContent === '标准化已停止'`), '点击停止后浮窗切换为标准化已停止');
+    const stoppedToast = await run(`(() => {
+      const toast = document.querySelector('.fated-toast');
+      const stopBtn = toast?.querySelector('button[data-toast-stop]');
+      const retryBtn = toast?.querySelector('footer button:first-of-type');
+      const dismissBtn = toast?.querySelector('footer button:nth-of-type(2)');
+      const st = window.__fatedTacticalTavern.getState();
+      const cloakMods = Object.values(st.equipment ?? {}).find(e => e.name === '猎魔披风')?.mods ?? [];
+      return {
+        title: toast?.querySelector('strong')?.textContent,
+        body: toast?.querySelector('p')?.textContent,
+        summary: toast?.querySelector('.fated-toast-summary')?.textContent,
+        stopHidden: !stopBtn || stopBtn.hidden,
+        retryHidden: retryBtn?.hidden,
+        retryText: retryBtn?.textContent,
+        dismissHidden: dismissBtn?.hidden,
+        startDisabled: document.querySelector('#start-battle')?.disabled,
+        openingStatus: document.querySelector('#battle-opening-status')?.textContent,
+        stoppedCount: window.stoppedGenIds.length,
+        normCallCount: window.normCalls.length,
+        cloakDodge: cloakMods[0]?.flat,
+      };
+    })()`);
+    assert.equal(stoppedToast.title, '标准化已停止');
+    assert.match(stoppedToast.body, /已完成 1 \/ 2 批/);
+    assert.equal(stoppedToast.summary, '已应用 1 项补丁');
+    assert.equal(stoppedToast.cloakDodge, 2, '第 1 批已完成的标准化结果完整保留在战局中');
+    assert.equal(stoppedToast.stoppedCount, 1, '正在进行的第 2 批请求已触发 stopGenerationById 中止');
+    assert.equal(stoppedToast.normCallCount, 2, '未额外发起第 3 次请求');
+    assert.equal(stoppedToast.stopHidden, true, '停止完成后隐藏停止按钮');
+    assert.equal(stoppedToast.retryHidden, false, '剩余待编译词条保留继续标准化按钮');
+    assert.equal(stoppedToast.retryText, '继续标准化');
+    assert.equal(stoppedToast.dismissHidden, false, '停止完成后显示关闭按钮');
+    assert.equal(stoppedToast.startDisabled, false, '方案 A：手动停止后立即解锁开始战斗按钮');
+
+    // 点击「继续标准化」按钮接续跑完剩余第 2 批
+    await run(`(() => {
+      window.allowSecondBatch = true;
+      document.querySelector('.fated-toast footer button:first-of-type').click();
+    })()`);
+    await until(() => run(`document.querySelector('.fated-toast strong')?.textContent === '标准化完成'`), '点击继续标准化后接续完成剩余批次');
+    const resumedState = await run(`(() => {
+      const st = window.__fatedTacticalTavern.getState();
+      const bossSkill = Object.values(st.skills ?? {}).find(s => s.name === '督军战吼');
+      return {
+        normCallCount: window.normCalls.length,
+        bossArmorFlat: bossSkill?.mods?.[0]?.flat,
+        startDisabled: document.querySelector('#start-battle')?.disabled,
+      };
+    })()`);
+    assert.equal(resumedState.normCallCount, 3, '继续标准化仅针对剩余未完成的第 2 批发起 1 次请求');
+    assert.equal(resumedState.bossArmorFlat, 5, '剩余批次补丁成功写入战局');
+    assert.equal(resumedState.startDisabled, false);
+
     // 5. F1 真实 playback 途中取证：A(1,1) -> B(2,1) 触发双守望 -> C(3,1)，以及 spawn 在同串 damage 前现身
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
     await until(() => run(`Boolean(window.FatedTacticalGame?.getBattleState?.())`), '独立战斗沙盘页面加载');

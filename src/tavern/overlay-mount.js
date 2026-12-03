@@ -159,7 +159,8 @@ export function mountTavernOverlay(options = {}) {
   const aiSessions = createAiSessions(config.aiSessions, value => persistSettings({ aiSessions: value }));
 
   let disposed = false, gameMount = null, sources = {}, currentState = null, scanEpoch = 0, activeBattleKey = null;
-  let selectedMessageId = null, selectedBattleText = '', aiController = null, aiFinished, retryAI = null, aiPage = null;
+  let selectedMessageId = null, selectedBattleText = '', aiController = null, aiFinished, retryAI = null, stopAI = null, aiPage = null;
+  const manualStopBattles = new Set();
   let characters = {}, scanStatus = '', duplicatePaths = new Map();
   const groupId = id => config.instances[id]?.archetypeId ?? characters[id]?.archetypeId ?? id;
   const openingSources = new Map();
@@ -382,6 +383,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   }
   const toast = el(doc, 'aside', { class: 'fated-toast', hidden: '', role: 'status', 'aria-live': 'polite' });
   const noticeTitle = el(doc, 'strong'), noticeBody = el(doc, 'p');
+  const stopNorm = el(doc, 'button', { type: 'button', 'data-toast-stop': '', 'data-tone': 'danger', hidden: '' }, '停止标准化');
   const retry = el(doc, 'button', { type: 'button' }, '重试');
   const dismiss = el(doc, 'button', { type: 'button' }, '关闭');
   const icon = el(doc, 'span', { 'aria-hidden': 'true' });
@@ -390,6 +392,12 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   const summary = el(doc, 'p', { class: 'fated-toast-summary' });
   const actions = el(doc, 'footer'); actions.append(retry, dismiss);
   toast.append(heading, noticeBody, summary, actions);
+  on(stopNorm, 'click', () => {
+    if (!stopAI || stopNorm.disabled) return;
+    stopNorm.disabled = true;
+    stopNorm.textContent = '正在停止…';
+    stopAI();
+  });
   on(retry, 'click', () => retryAI?.());
   on(dismiss, 'click', () => { toast.hidden = true; });
   const warningDisplay = warning => warning.userSummary || diagnosticText(warning.message);
@@ -476,8 +484,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     }
   }
   let rawDetails;
-  function notify(title, detail = '', onRetry = null, busy = false, { tone = 'neutral', applied, unresolved = [], warningGroups: groups, raw = '' } = {}) {
+  function notify(title, detail = '', onRetry = null, busy = false, { tone = 'neutral', applied, unresolved = [], warningGroups: groups, raw = '', onStop = null, retryLabel = '重试' } = {}) {
     retryAI = onRetry;
+    stopAI = busy && typeof onStop === 'function' ? onStop : null;
     toast.dataset.tone = tone;
     icon.textContent = busy ? '…' : tone === 'success' ? '✓' : tone === 'warning' ? '⚠' : tone === 'error' ? '!' : 'ⓘ';
     summary.hidden = applied == null;
@@ -501,6 +510,15 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     noticeTitle.textContent = title;
     noticeBody.textContent = detail;
     noticeBody.hidden = !detail;
+    stopNorm.hidden = !stopAI;
+    if (stopAI) {
+      if (!stopNorm.parentElement) actions.append(stopNorm);
+    } else {
+      stopNorm.remove();
+      stopNorm.disabled = false;
+      stopNorm.textContent = '停止标准化';
+    }
+    retry.textContent = retryLabel;
     retry.hidden = !onRetry;
     dismiss.hidden = busy;
     toast.hidden = false;
@@ -981,6 +999,10 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     if (normalizationProgress) {
       const { completed, total } = normalizationProgress;
       gameMount.setOpeningPreparation(`正在标准化 · 已完成 ${completed} / ${total} 批`);
+      return;
+    }
+    if (manualStopBattles.has(activeBattleKey)) {
+      gameMount.setOpeningPreparation('');
       return;
     }
     const enemies = new Set(Object.values(liveState()?.units ?? {})
@@ -1489,6 +1511,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     if (aiController || !activeBattleKey || !liveState()) return;
     syncSettings();
     const key = activeBattleKey;
+    manualStopBattles.delete(key);
     const requestConfig = normalizationApiConfig(config);
     const pending = warningGroups().pending;
     const ids = [...new Set(unitIds.map(groupId))].filter(id => own(characters, id));
@@ -1504,14 +1527,20 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     aiFinished = new Promise(resolve => { finish = resolve; });
     aiPage?.setBusy(true);
     renderInstances();
-    let applied = 0, completed = 0, failure;
+    let applied = 0, completed = 0, failure, manualStopped = false;
     const replies = [], unmatchedNotes = [], rejectedItems = [];
     const createdTemplates = new Map();
+    const stopNormalization = () => {
+      if (controller.signal.aborted) return;
+      manualStopped = true;
+      manualStopBattles.add(key);
+      controller.abort(new DOMException('玩家已手动停止标准化', 'AbortError'));
+    };
     const progress = detail => {
       if (disposed || key !== activeBattleKey || mount !== gameMount) return;
       normalizationProgress.completed = completed;
       updateOpeningPreparation();
-      notify('正在标准化中…', detail ?? `已完成 ${completed} / ${queue.length} 批`, null, true);
+      notify('正在标准化中…', detail ?? `已完成 ${completed} / ${queue.length} 批`, null, true, { onStop: stopNormalization });
     };
     const request = async (batch, index, correction) => {
       const snapshot = clone(liveState());
@@ -1588,20 +1617,31 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const unresolved = [...rejectedItems.map(item => formatRejectedItem(item, liveState())), ...new Set(unmatchedNotes)];
       const followUp = groups.needsAttention.length + groups.nonCombat.length;
       const raw = replies.length ? JSON.stringify(replies.length === 1 ? replies[0] : replies, null, 2) : failure?.raw ?? '';
-      const aborted = failure?.name === 'AbortError';
-      const partial = applied > 0 && (rejectedItems.length || failure || groups.pending.length);
-      const title = aborted ? '标准化已中止' : partial && rejectedItems.length
+      const aborted = failure?.name === 'AbortError' && completed < queue.length;
+      if (!aborted || !manualStopped) manualStopBattles.delete(key);
+      const partial = !aborted && applied > 0 && (rejectedItems.length || failure || groups.pending.length);
+      const title = aborted ? '标准化已停止' : partial && rejectedItems.length
         ? `标准化部分完成（已生效 ${applied} 项，${rejectedItems.length} 项报错未应用）`
         : partial || (!failure && groups.pending.length) ? '标准化部分完成' : failure ? '标准化失败'
           : followUp ? `标准化已完成（${followUp} 项需确认或已跳过）` : '标准化完成';
-      const detail = failure ? diagnosticText(failure.message ?? failure, '请求或补丁校验失败，未返回可读的错误说明') : '';
-      if (!disposed && key === activeBattleKey) {
-        const retry = () => key === activeBattleKey && runNormalize(ids, { includeScene });
-        notify(title, detail, !aborted && groups.pending.length ? retry : null,
-          false, { tone: aborted ? 'neutral' : partial || groups.pending.length && !failure ? 'warning' : failure ? 'error' : 'success', applied, unresolved, warningGroups: groups, raw });
-      }
+      const detail = aborted
+        ? `已完成 ${completed} / ${queue.length} 批${groups.pending.length ? `，剩余 ${groups.pending.length} 项待编译词条可继续标准化或直接开始战斗` : ''}`
+        : failure ? diagnosticText(failure.message ?? failure, '请求或补丁校验失败，未返回可读的错误说明') : '';
       aiController = null;
       normalizationProgress = null;
+      if (!disposed && key === activeBattleKey) {
+        updateOpeningPreparation();
+        const retry = () => key === activeBattleKey && runNormalize(ids, { includeScene });
+        notify(title, detail, groups.pending.length ? retry : null,
+          false, {
+            tone: aborted ? 'neutral' : partial || groups.pending.length && !failure ? 'warning' : failure ? 'error' : 'success',
+            applied,
+            unresolved,
+            warningGroups: groups,
+            raw,
+            retryLabel: aborted ? '继续标准化' : '重试',
+          });
+      }
       if (!disposed) { aiPage?.setBusy(false); renderInstances(); }
       finish();
     }
@@ -1958,6 +1998,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
         setSandboxStatus(`已续接当前战局 · ${scanStatus}`);
         return;
       }
+      if (rehydrate && key) manualStopBattles.delete(key);
       if ((rehydrate || activeBattleKey !== key) && aiController) {
         const finished = aiFinished;
         aiController.abort();
