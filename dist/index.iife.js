@@ -4688,10 +4688,10 @@ var FatedTactical = (() => {
     return evaluateExpr(raw, context);
   };
   var hasScopedTaunt = (template) => template?.mods?.some((mod2) => mod2.flags?.includes("taunted")) || template?.controlPolicy?.mindControl === "charm" || template?.controlPolicy?.forbidTargetSource === true;
-  var finite2 = (value, fallback, strict, label) => {
+  var finite2 = (value, fallback2, strict, label) => {
     if (Number.isFinite(value)) return value;
     if (strict) throw new Error(`\u65E0\u6548\u72B6\u6001${label}`);
-    return fallback;
+    return fallback2;
   };
   function resolveStatusApplication(state, target2, statusId3, input = {}, { strict = false } = {}) {
     const template = getStatusTemplate(state, statusId3);
@@ -4787,7 +4787,7 @@ var FatedTactical = (() => {
   var CHECK_TIERS = ["miss", "hit", "crit"];
   var ratingFloor = /* @__PURE__ */ new Map([["miss", 0], ["\u5931\u624B", 0], ["hit", 1], ["\u64E6\u4F24", 1], ["\u52C9\u5F3A", 1], ["\u6709\u6548", 1], ["crit", 2], ["\u5E73\u66B4\u51FB", 2], ["\u5F3A\u66B4\u51FB", 2], ["\u8D85\u66B4\u51FB", 2]]);
   var bounded2 = (value, min, max) => Math.min(max, Math.max(min, Math.floor(value)));
-  var evaluate2 = (expression, context, fallback) => expression === void 0 ? fallback : evaluateExpr(expression, context);
+  var evaluate2 = (expression, context, fallback2) => expression === void 0 ? fallback2 : evaluateExpr(expression, context);
   var live2 = (unit) => unit?.hp > 0 && !unit.fled;
   function operation({ state, frame, op, context, select }, native, selector2) {
     const targets2 = selector2 === void 0 ? [context.target ?? context.self] : select(selector2);
@@ -8089,10 +8089,10 @@ var FatedTactical = (() => {
       actor.id,
       modifierEvent(actor, strike)
     ), self: actor, target: target2 };
-    const resolve = (stat3, fallback) => {
-      const base = evaluateExpr(template[stat3] ?? fallback, scope);
-      const value = modStat(state, actor, stat3, Number.isFinite(base) ? base : fallback, strike);
-      return Number.isFinite(value) ? value : fallback;
+    const resolve = (stat3, fallback2) => {
+      const base = evaluateExpr(template[stat3] ?? fallback2, scope);
+      const value = modStat(state, actor, stat3, Number.isFinite(base) ? base : fallback2, strike);
+      return Number.isFinite(value) ? value : fallback2;
     };
     const power = template.power != null || template.damage ? Math.max(0, resolve("power", template.damage ? 20 : 0)) : null;
     const hits = template.damage ? clamp4(Math.floor(resolve("hits", 1)), 1, 20) : 1;
@@ -8569,6 +8569,10 @@ var FatedTactical = (() => {
     const forbidden = (target2) => alive5(target2) && !target2.fled && forbiddenTargetIds.has(target2.id);
     const forbiddenTargetError = "\u53D7\u9B45\u60D1\u5F71\u54CD\uFF0C\u65E0\u6CD5\u653B\u51FB\u65BD\u672F\u8005";
     if (type === "lock_on") {
+      if (!center) {
+        const cells3 = living(state).filter((t) => t.team !== unit.team && visibleUnit(state, unit, t)).map((t) => pos(t.x, t.y));
+        return cells3.length ? { ...common, name: "\u5B9A\u4F4D", cells: cells3 } : fail2("\u6CA1\u6709\u53EF\u5B9A\u4F4D\u7684\u654C\u65B9\u5355\u4F4D", { cells: cells3 });
+      }
       const target2 = locateUnit(state, center, action.targetId, (u) => u.team !== unit.team);
       if (!target2 || target2.team === unit.team || !sameCell(target2, center)) return fail2("\u5B9A\u4F4D\u5FC5\u987B\u6307\u5B9A\u654C\u65B9\u5355\u4F4D");
       return { ...common, name: "\u5B9A\u4F4D", maneuver: "lock_on", targetId: target2.id };
@@ -8592,6 +8596,10 @@ var FatedTactical = (() => {
     }
     if (["grapple", "disarm", "trip", "push"].includes(type)) {
       const allowed = (t) => t.id !== unit.id && (targeting.allowFriendlyTarget || t.team !== unit.team);
+      if (!center) {
+        const cells3 = living(state).filter((t) => allowed(t) && gridDistance(unit, t) <= 1 && clearSight(state, unit, t) && (type !== "disarm" || (t.mainHand ?? t.weapon))).map((t) => pos(t.x, t.y));
+        return cells3.length ? { ...common, name: { grapple: "\u64D2\u62B1", disarm: "\u7F34\u68B0", trip: "\u7ECA\u6454", push: "\u63A8\u649E" }[type], cells: cells3 } : fail2("\u6CA1\u6709\u53EF\u8FDB\u884C\u6218\u672F\u5BF9\u6297\u7684\u76EE\u6807", { cells: cells3 });
+      }
       const target2 = locateUnit(state, center, action.targetId, allowed);
       if (target2 && sameCell(target2, center) && forbidden(target2)) return fail2(forbiddenTargetError);
       if (!target2 || !allowed(target2) || !sameCell(target2, center)) return fail2("\u6218\u672F\u5BF9\u6297\u5FC5\u987B\u6307\u5B9A\u654C\u65B9\u5355\u4F4D");
@@ -11265,23 +11273,23 @@ var FatedTactical = (() => {
         damageByUnit.set(id3, (damageByUnit.get(id3) ?? 0) + expectedDamage);
       }
     }
-    let score2 = 0;
+    let score = 0;
     for (const [id3, damage2] of damageByUnit) {
       const target2 = state.units[id3];
       const value = Math.min(target2.hp, damage2) * (protocol2 ? 20 / target2.maxHp : 1);
       const friendlyPenalty = damage2 >= target2.hp ? 10 : 4;
-      score2 += isEnemy(target2) ? value + (damage2 >= target2.hp ? 6 : 0) : -friendlyPenalty * value;
+      score += isEnemy(target2) ? value + (damage2 >= target2.hp ? 6 : 0) : -friendlyPenalty * value;
     }
-    return score2;
+    return score;
   }
   function tactics(state, actor, action, plan, { isEnemy } = targetingPolicy(state, actor)) {
     if (!plan?.ok) return -Infinity;
     if (action.type === "interact" && plan.kind === "altar") return 4 + Math.min(8, healthGap(actor)) * 0.95 + Math.min(5, actor.maxMp - actor.mp) * 0.55;
-    let score2 = 0;
+    let score = 0;
     for (const profile of plan.targets ?? []) {
       if (profile.kind === "cover") {
         const cover = state.covers[profile.id];
-        score2 += 0.5 + Math.min(cover.hp, profile.expectedDamage) * 0.12;
+        score += 0.5 + Math.min(cover.hp, profile.expectedDamage) * 0.12;
         continue;
       }
       const target2 = state.units[profile.recipientId ?? profile.id];
@@ -11293,17 +11301,17 @@ var FatedTactical = (() => {
       const locks = aggregateModifiers(state, target2.id).locks;
       const controlled = unitSkipped(state, target2) || Object.values(locks).some(Boolean);
       const statusValue3 = (controlled ? enemy ? 8 : -8 : 0) + Object.values(target2.statuses ?? {}).filter((status) => status.durationType === "battle_turns").length;
-      score2 += sign3 * (Math.min(target2.hp, damage2) + kill * 6 + statusValue3);
+      score += sign3 * (Math.min(target2.hp, damage2) + kill * 6 + statusValue3);
       if (profile.heal) {
         const healing = (profile.heal[0] + profile.heal[1]) / 2;
-        score2 -= sign3 * (Math.min(healthGap(target2), healing) * 0.9 + (profile.healingShield?.[0] ?? 0) * (shieldTotal(target2) ? 0.14 : 0.34));
+        score -= sign3 * (Math.min(healthGap(target2), healing) * 0.9 + (profile.healingShield?.[0] ?? 0) * (shieldTotal(target2) ? 0.14 : 0.34));
       }
     }
     for (const { id: id3, heal, shieldGain } of plan.support ?? []) {
       const target2 = state.units[id3];
       if (!target2) continue;
       const sign3 = isEnemy(target2) ? -1 : 1;
-      score2 += sign3 * (heal * 0.9 + Math.min(shieldGain, target2.maxHp) * 0.5);
+      score += sign3 * (heal * 0.9 + Math.min(shieldGain, target2.maxHp) * 0.5);
     }
     const skill2 = action.type === "skill" ? actionSkill(state, actor, action.skillId) : null;
     const programs = (skill2?.rules ?? []).filter((rule2) => rule2.enabled !== false && ["active", "after_hit"].includes(rule2.hook)).flatMap((rule2) => rule2.program).filter((op) => op.enabled !== false);
@@ -11311,32 +11319,32 @@ var FatedTactical = (() => {
       const targetAtAction = Number.isFinite(action.x) && Number.isFinite(action.y) ? Object.values(state.units).find((unit) => unit.x === action.x && unit.y === action.y) : null;
       const targets2 = op.target === "self" ? [actor] : (plan.targets ?? []).map((profile) => state.units[profile.recipientId ?? profile.id]).filter(Boolean);
       if (!targets2.length && targetAtAction) targets2.push(targetAtAction);
-      if (op.op === "spawn") score2 += op.entityKind === "unit" ? 4 : 2;
+      if (op.op === "spawn") score += op.entityKind === "unit" ? 4 : 2;
       for (const target2 of targets2) {
         const enemy = isEnemy(target2);
         const status = getStatusTemplate(state, op.statusId);
         const control = op.op === "apply_status" && status?.category === "control";
         const profile = (plan.targets ?? []).find((row2) => (row2.recipientId ?? row2.id) === target2.id);
         if (control && profile?.expectedDamage > 0 && !target2.statuses[op.statusId]) {
-          score2 += enemy ? 7 + (target2.used.attack ? 2 : 0) : -7;
+          score += enemy ? 7 + (target2.used.attack ? 2 : 0) : -7;
         }
-        if (op.op === "remove_status" && Object.values(target2.statuses ?? {}).some((value) => ["debuff", "control", "dot"].includes(value.category))) score2 += enemy ? -4 : 8;
+        if (op.op === "remove_status" && Object.values(target2.statuses ?? {}).some((value) => ["debuff", "control", "dot"].includes(value.category))) score += enemy ? -4 : 8;
       }
     }
     if (programs.some((op) => op.op === "spawn" && ["zone", "terrain", "cover"].includes(op.entityKind))) {
-      score2 += Object.values(state.units).some((unit) => isEnemy(unit) && unit.hp > 0 && !unit.fled) ? 2 : 0;
+      score += Object.values(state.units).some((unit) => isEnemy(unit) && unit.hp > 0 && !unit.fled) ? 2 : 0;
     }
-    score2 += surfaceTactics(state, plan, isEnemy);
-    return score2 / (plan.ap === 2 ? 1.35 : 1) - plan.mp * 0.35 - plan.sp * 0.25;
+    score += surfaceTactics(state, plan, isEnemy);
+    return score / (plan.ap === 2 ? 1.35 : 1) - plan.mp * 0.35 - plan.sp * 0.25;
   }
   function protocolTactics(state, actor, plan, { isEnemy }) {
     const impact = plan.ruleImpact;
     const nativeRecipients = /* @__PURE__ */ new Set();
-    let score2 = 0;
+    let score = 0;
     for (const profile of plan.targets ?? []) {
       if (profile.kind === "cover") {
         const cover = state.covers[profile.id];
-        if (cover) score2 += Math.min(2, 2 * (profile.expectedDamage ?? 0) / cover.hp);
+        if (cover) score += Math.min(2, 2 * (profile.expectedDamage ?? 0) / cover.hp);
         continue;
       }
       const target2 = state.units[profile.recipientId ?? profile.id];
@@ -11348,10 +11356,10 @@ var FatedTactical = (() => {
       const defeat = (profile.damageMin ?? 0) >= target2.hp && !profile.preserveLife && !profile.downed && !profile.lethalPrevented ? hit : 0;
       const shieldDamage = Math.min(target2.maxHp, profile.expectedShieldDamage ?? 0);
       const impactValue = 20 * damage2 / target2.maxHp + 14 * shieldDamage / target2.maxHp + 6 * defeat;
-      score2 += enemy ? impactValue : -5 * impactValue;
+      score += enemy ? impactValue : -5 * impactValue;
       if (!impact && profile.heal) {
         const healing = Math.min(healthGap(target2), (profile.heal[0] + profile.heal[1]) / 2);
-        score2 += (enemy ? -1 : 1) * 28 * healing / target2.maxHp;
+        score += (enemy ? -1 : 1) * 28 * healing / target2.maxHp;
       }
     }
     const confidence = impact?.conditional ? 0.8 : 1;
@@ -11363,17 +11371,17 @@ var FatedTactical = (() => {
       const survived = target2.hp + effect.hp > 0;
       const statusValue3 = 3 * (effect.cleared - effect.control) + 3.2 * (effect.buff + effect.hot) - 3.2 * (effect.debuff + effect.dot);
       const defeatValue = effect.preserveLife || effect.downed || effect.lethalPrevented ? 0 : target2.hp > 0 && hp <= -target2.hp ? 6 : 0;
-      score2 += confidence * direction * ((adjustedHp > 0 ? 28 : 20) * adjustedHp / target2.maxHp + 8 * effect.shield / target2.maxHp + (survived ? statusValue3 : 0) - defeatValue);
+      score += confidence * direction * ((adjustedHp > 0 ? 28 : 20) * adjustedHp / target2.maxHp + 8 * effect.shield / target2.maxHp + (survived ? statusValue3 : 0) - defeatValue);
     }
     if (impact?.summons) {
       const defeated = new Set(impact.units.filter((effect) => state.units[effect.id].hp + effect.hp <= 0).map((effect) => effect.id));
       const remainingEnemy = Object.values(state.units).some((unit) => isEnemy(unit) && unit.hp > 0 && !unit.fled && !defeated.has(unit.id));
-      if (remainingEnemy) score2 += confidence * Math.min(12, 4 * impact.summons);
+      if (remainingEnemy) score += confidence * Math.min(12, 4 * impact.summons);
     }
     const fraction = (cost2, pool) => (cost2 ?? 0) / Math.max(1, pool ?? 0);
     const cost = 12 * fraction(plan.hp, actor.hp) + 5 * (fraction(plan.mp, actor.maxMp ?? 1) + fraction(plan.sp, actor.maxSp ?? 1));
-    if (!impact) score2 += surfaceTactics(state, plan, isEnemy, true);
-    return score2 / (plan.ap === 2 ? 1.35 : 1) - cost;
+    if (!impact) score += surfaceTactics(state, plan, isEnemy, true);
+    return score / (plan.ap === 2 ? 1.35 : 1) - cost;
   }
   function aimedOptions(state, actor, attacksOnly = false) {
     const units = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled).sort(byId4);
@@ -11383,7 +11391,7 @@ var FatedTactical = (() => {
     const vmAimBudget = attacksOnly ? 2 : 6;
     const policy = targetingPolicy(state, actor);
     const { isAlly, isEnemy } = policy;
-    const score2 = (action, plan) => protocol2 && plan.kind !== "altar" ? protocolTactics(state, actor, plan, policy) : tactics(state, actor, action, plan, policy);
+    const score = (action, plan) => protocol2 && plan.kind !== "altar" ? protocolTactics(state, actor, plan, policy) : tactics(state, actor, action, plan, policy);
     const offensiveProgram = (program2) => (program2 ?? []).some((op) => {
       if (op.enabled === false) return false;
       if (op.op === "damage" || op.op === "resource" && ["sub", "sub_max"].includes(op.mode) && op.pool === "hp") return true;
@@ -11404,7 +11412,7 @@ var FatedTactical = (() => {
     }) || (plan.surfaceImpact?.secondaryTargets ?? []).some(({ id: id3, expectedDamage }) => expectedDamage > 0 && isEnemy(state.units[id3]));
     function consider(action, plan = preview(state, action, { actingUnit: actor })) {
       const skill2 = action.type === "skill" ? actionSkill(state, actor, action.skillId) : null;
-      if (plan.ok && !(isOffensiveAreaSkill(skill2) && !hitsEnemy(plan))) choices.push({ action, plan, score: score2(action, plan) });
+      if (plan.ok && !(isOffensiveAreaSkill(skill2) && !hitsEnemy(plan))) choices.push({ action, plan, score: score(action, plan) });
     }
     const enemies = units.filter((u) => isEnemy(u) && visibleUnit(state, actor, u));
     for (const target2 of [...enemies, ...attacksOnly ? [] : covers]) consider({ type: "attack", x: target2.x, y: target2.y, ...target2.id ? { targetId: target2.id } : {} });
@@ -11414,7 +11422,7 @@ var FatedTactical = (() => {
       for (const type of ["push", "trip", "grapple", "disarm"]) {
         const action = { type, targetId: target2.id, x: target2.x, y: target2.y };
         const plan = preview(state, action, { actingUnit: actor });
-        if (plan.ok) choices.push({ action, plan, score: score2(action, plan) + (type === "push" ? 2 : 1) });
+        if (plan.ok) choices.push({ action, plan, score: score(action, plan) + (type === "push" ? 2 : 1) });
       }
     }
     const items = Object.entries(actor.inventory ?? {}).filter(([id3, count]) => count > 0 && state.skills[id3]?.backpackItem);
@@ -11457,7 +11465,7 @@ var FatedTactical = (() => {
             const unit = state.units[target2.recipientId ?? target2.id];
             return value + (unit && isEnemy(unit) ? 2 : unit && isAlly(unit) ? -3 : 0);
           }, 0) : -Infinity;
-          const native = plan.ok ? score2(action, plan) : -Infinity;
+          const native = plan.ok ? score(action, plan) : -Infinity;
           const rank = Number.isFinite(covered) ? (Math.abs(native) > 1e-8 ? native : covered) + 1 / (1 + proximity) : -Infinity;
           return { candidate, rank };
         }).filter((entry2) => Number.isFinite(entry2.rank)).sort((a, b) => b.rank - a.rank || a.candidate.y - b.candidate.y || a.candidate.x - b.candidate.x).slice(0, vmAimBudget).map((entry2) => entry2.candidate);
@@ -11499,10 +11507,10 @@ var FatedTactical = (() => {
     if (pathToAttack?.steps === 0) return [];
     let best, bestValue = Infinity;
     for (const spot of spots) {
-      const score2 = Math.min(...enemies.map((enemy) => dist(spot, enemy) + Math.abs(elevation(state, spot) - elevation(state, enemy)) * 0.7)) + spot.steps * 0.025;
-      if (score2 < bestValue) {
+      const score = Math.min(...enemies.map((enemy) => dist(spot, enemy) + Math.abs(elevation(state, spot) - elevation(state, enemy)) * 0.7)) + spot.steps * 0.025;
+      if (score < bestValue) {
         best = spot;
-        bestValue = score2;
+        bestValue = score;
       }
     }
     return best?.path ?? [];
@@ -11520,8 +11528,8 @@ var FatedTactical = (() => {
       const match = text8.match(/self\.team\s*==\s*['\"]([^'\"]+)['\"]/);
       return !match || unit.team === match[1];
     };
-    const walk = (program2, seen = /* @__PURE__ */ new Set()) => (program2 ?? []).reduce((score3, op) => {
-      if (!scopeAllows(op)) return score3;
+    const walk = (program2, seen = /* @__PURE__ */ new Set()) => (program2 ?? []).reduce((score2, op) => {
+      if (!scopeAllows(op)) return score2;
       let value = 0;
       if (op.op === "damage" || op.op === "resource" && ["sub", "sub_max"].includes(op.mode) && op.pool === "hp") value = -26;
       else if (op.op === "heal") value = 14;
@@ -11536,22 +11544,22 @@ var FatedTactical = (() => {
         value = op.condition === true || op.when === true ? thenScore : op.condition === false || op.when === false ? elseScore : (thenScore + elseScore) / 2;
       } else if (op.op === "check") value = (walk(op.onPass, seen) + walk(op.onFail, seen)) / 2;
       else if (op.op === "for_each") value = walk(op.body, seen);
-      return score3 + value;
+      return score2 + value;
     }, 0);
-    let score2 = (zone.rules ?? []).reduce((total2, rule2) => total2 + walk(rule2.program), 0);
+    let score = (zone.rules ?? []).reduce((total2, rule2) => total2 + walk(rule2.program), 0);
     for (const mod2 of zone.mods ?? []) {
-      if (mod2.locks?.length || mod2.forbidAction === true) score2 += hostile ? -24 : 12;
+      if (mod2.locks?.length || mod2.forbidAction === true) score += hostile ? -24 : 12;
       const flat = Number(typeof mod2.flat === "number" ? mod2.flat : 0), additivePercent = Number(typeof mod2.additivePercent === "number" ? mod2.additivePercent : 0), mult = Number(typeof mod2.mult === "number" ? mod2.mult : 1);
       const negative = mod2.stat === "incomingDamageMult" && (mult > 1 || additivePercent > 0) || ["movement", "dodge", "checkBonus", "damageReduction", "dr"].includes(mod2.stat) && (flat < 0 || additivePercent < 0) || mod2.stat === "incomingAccuracy" && flat > 0;
       const positive = ["damageReduction", "dr", "damageMult", "armor"].includes(mod2.stat) && (flat > 0 || additivePercent > 0 || mult > 1) || mod2.flags?.some((flag) => ["hidden", "untargetableSingle", "intercept"].includes(flag));
-      score2 += negative ? hostile ? -14 : 0 : positive ? hostile ? 0 : 12 : 0;
+      score += negative ? hostile ? -14 : 0 : positive ? hostile ? 0 : 12 : 0;
     }
-    return score2 + (zone.medium === "ice" ? hostile ? -8 : -2 : 0) + (zone.medium === "smoke" && zone.blocksLOS && hostile ? -7 : 0);
+    return score + (zone.medium === "ice" ? hostile ? -8 : -2 : 0) + (zone.medium === "smoke" && zone.blocksLOS && hostile ? -7 : 0);
   }
   function zoneCellScore(state, unit, cell = unit) {
-    return Object.values(state.zones ?? {}).reduce((score2, zone) => {
-      if (!zoneContains(state, zone, { ...cell, z: cell.z ?? elevation(state, cell) })) return score2;
-      return score2 + zoneOperationScore(state, zone, { ...unit, x: cell.x, y: cell.y });
+    return Object.values(state.zones ?? {}).reduce((score, zone) => {
+      if (!zoneContains(state, zone, { ...cell, z: cell.z ?? elevation(state, cell) })) return score;
+      return score + zoneOperationScore(state, zone, { ...unit, x: cell.x, y: cell.y });
     }, 0);
   }
   function coverQuality(state, destination, enemies) {
@@ -11563,6 +11571,7 @@ var FatedTactical = (() => {
     const plan = (action) => preview(state, action, { actingUnit: actor });
     if (!actor.ap && !plan({ type: "move" }).ok) return { ...END };
     const { isEnemy } = targetingPolicy(state, actor);
+    const score = (action, plan2) => state.ruleset === "protocol" && plan2.kind !== "altar" ? protocolTactics(state, actor, plan2, { isEnemy }) : tactics(state, actor, action, plan2, { isEnemy });
     const enemies = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && isEnemy(u)).sort(byId4);
     if (!enemies.length) return { ...END };
     const bankStep = (move2) => move2.cells?.find((cell) => cell.bankedProgress > (actor.moveCarryPermille ?? 0));
@@ -14108,8 +14117,9 @@ var FatedTactical = (() => {
         const unstarted = anchorId !== owner.id && !state.vm?.sharedTurn?.started?.includes(anchorId);
         const ap = ended ? 0 : unstarted ? unit.apMax ?? 2 : unit.ap;
         const remaining = !ended && move2.ok ? move2.moveRemaining ?? 0 : 0;
-        button.disabled = ended || unit.hp <= 0 || unit.fled;
-        button.className = `game-button${ended ? " is-ended" : ""}`;
+        const skipped = unit.statuses?.downed || unitSkipped(state, unit);
+        button.disabled = ended || skipped || unit.hp <= 0 || unit.fled;
+        button.className = `game-button${ended ? " is-ended" : ""}${skipped ? " is-skipped" : ""}`;
         button.replaceChildren(el2("span", "chip-face", Array.from(unit.name)[0]), el2("span", "", `${unit.name} \xB7 ${ap} AP \xB7 \u79FB ${remaining} \u683C`));
         return button;
       });
@@ -15279,7 +15289,8 @@ var FatedTactical = (() => {
       if (status.textContent !== message) status.textContent = message;
     }
     const active3 = (s = state) => s?.units[s.order[s.turn]];
-    const mayActManually = (s, unit = active3(s)) => Boolean(!waitingToStart() && unit && !s.outcome && !isAiControlled(s, active3(s)) && !isAiControlled(s, unit));
+    const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
+    const mayActManually = (s, unit = active3(s)) => Boolean(!waitingToStart() && actorEligible(s, unit) && !s.outcome && !isAiControlled(s, active3(s)) && !isAiControlled(s, unit));
     const routed = (command) => actorId && command.actorId === void 0 && !["answer", "end"].includes(command.type) ? { ...command, actorId } : command;
     const previewSelected = (command) => game.previewAction(routed(command));
     const TARGETED = /* @__PURE__ */ new Set(["attack", "skill", "lock_on", "free_ally", "help", "suppress", "grapple", "disarm", "trip", "push", "shield_bash"]);
@@ -15782,7 +15793,7 @@ ${height2}\uFF0C${sight}`;
       const units = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && u.x === at3.x && u.y === at3.y);
       const clickedToken = input?.target?.closest?.(".tactical-cell-units > [data-unit-id]");
       const clickedUnitId = clickedToken?.dataset.unitId;
-      if (clickedUnitId && clickedUnitId !== actor?.id && !bagAim && [...$("linked-squad").children].some((button) => button.dataset.actorId === clickedUnitId)) {
+      if (clickedUnitId && clickedUnitId !== actor?.id && !bagAim && [...$("linked-squad").children].some((button) => button.dataset.actorId === clickedUnitId) && actorEligible(state, state.units[clickedUnitId])) {
         selectActor(clickedUnitId);
         return;
       }
@@ -16485,6 +16496,9 @@ ${height2}\uFF0C${sight}`;
         if (at3 && (!before || at3.x !== before.x || at3.y !== before.y)) hoverPoint(at3);
       }, { signal });
       board.addEventListener("pointerleave", () => hoverPoint(null), { signal });
+      $("target-actions").addEventListener("pointerenter", () => {
+        if (!pinnedAction) hoverPoint(null);
+      }, { signal });
       board.addEventListener("focusin", (e) => {
         const at3 = pointFrom(e.target);
         if (at3) hoverPoint(at3);
@@ -18644,6 +18658,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const paint = (x, y, kind, z) => {
         const [a, b] = transform(x, y);
         const [px, py] = layout & 4 ? [b, a] : [a, b];
+        if (!inGrid2(px, py)) return;
         if (kind !== "wall" || !occupied.has(`${px},${py}`)) grid[py][px] = { kind, z };
       };
       const cx = Math.floor(width / 2), cy = Math.floor(boardHeight / 2);
@@ -18736,12 +18751,12 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   var object3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
   var asObject = (v) => object3(v) ? v : {};
   var finite3 = (v) => typeof v === "number" && Number.isFinite(v);
-  var number2 = (v, fallback = 0) => {
+  var number2 = (v, fallback2 = 0) => {
     if (finite3(v)) return v;
     if (typeof v === "string" && v.trim() && Number.isFinite(Number(v))) return Number(v);
-    return fallback;
+    return fallback2;
   };
-  var integer3 = (v, fallback = 0) => Math.round(number2(v, fallback));
+  var integer3 = (v, fallback2 = 0) => Math.round(number2(v, fallback2));
   var text3 = (v) => typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
   var clone = (v) => structuredClone(v);
   var QUALITY_NAMES = /* @__PURE__ */ new Set([...Object.keys(QUALITY_TIER), "\u552F\u4E00"]);
@@ -19108,10 +19123,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   }
   var attrNames = ["str", "agi", "con", "int", "spi"];
   var statAliases = { strength: "str", dexterity: "agi", agility: "agi", constitution: "con", intelligence: "int", spirit: "spi", wisdom: "spi", \u529B\u91CF: "str", \u654F\u6377: "agi", \u4F53\u8D28: "con", \u667A\u529B: "int", \u7CBE\u795E: "spi" };
-  function findValue(record3, names, fallback) {
+  function findValue(record3, names, fallback2) {
     const r = asObject(record3);
     for (const name of names) if (own17(r, name)) return r[name];
-    return fallback;
+    return fallback2;
   }
   function statsOf(record3) {
     const r = asObject(record3), nested = asObject(r.stats && Object.keys(r.stats).length ? r.stats : r.attributes && Object.keys(r.attributes).length ? r.attributes : r.\u5C5E\u6027);
@@ -19142,7 +19157,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     for (const name of aliases3) if (own17(nested, name)) return { value: nested[name], key: name };
     return { value: void 0, key: null };
   }
-  function resource(record3, key6, fallback, warnings) {
+  function resource(record3, key6, fallback2, warnings) {
     const r = asObject(record3), aliases3 = RESOURCE_ALIASES[key6] ?? [], { value } = resourceValue(r, key6);
     const numeric2 = (raw) => {
       const parsed = number2(raw, NaN);
@@ -19154,7 +19169,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const currentRaw = currentKey === void 0 ? void 0 : value[currentKey];
       const currentValue2 = currentKey === void 0 ? null : numeric2(currentRaw);
       if (currentValue2 === null) warn("\u5F53\u524D", currentRaw ?? value);
-      const current2 = currentValue2 ?? fallback;
+      const current2 = currentValue2 ?? fallback2;
       const upperKey = ["max", "maximum", "\u4E0A\u9650"].find((name) => own17(value, name));
       if (upperKey === void 0) {
         const outerMaxKey = (RESOURCE_MAX_ALIASES[key6] ?? []).find((name) => own17(r, name));
@@ -19163,7 +19178,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
           if (outerMax !== null) return { current: current2, max: outerMax };
           warn("\u4E0A\u9650", r[outerMaxKey]);
         } else warn("\u4E0A\u9650", void 0);
-        return { current: current2, max: fallback };
+        return { current: current2, max: fallback2 };
       }
       const upper = value[upperKey];
       let max = null;
@@ -19180,11 +19195,11 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         max = numeric2(upper);
         if (max === null) warn("\u4E0A\u9650", upper);
       }
-      return { current: current2, max: max ?? fallback };
+      return { current: current2, max: max ?? fallback2 };
     }
     const currentValue = value === void 0 ? null : numeric2(value);
     if (value !== void 0 && currentValue === null) warn("\u5F53\u524D", value);
-    const current = currentValue ?? fallback;
+    const current = currentValue ?? fallback2;
     const maxName = (RESOURCE_MAX_ALIASES[key6] ?? []).find((name) => own17(r, name));
     const maxRaw = maxName === void 0 ? void 0 : r[maxName];
     const maxValue = maxName === void 0 ? current : numeric2(maxRaw);
@@ -19203,10 +19218,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   function sourceName(record3, key6 = "") {
     return text3(findValue(record3, ["name", "displayName", "characterName", "\u89D2\u8272\u540D", "\u59D3\u540D", "\u540D\u79F0"], key6));
   }
-  function tierNumber(value, fallback = 1) {
+  function tierNumber(value, fallback2 = 1) {
     if (Number.isFinite(Number(value))) return Number(value);
     const match = text3(value).match(/[一二三四五六七]层级?/);
-    return match ? "\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03".indexOf(match[0][0]) + 1 : fallback;
+    return match ? "\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03".indexOf(match[0][0]) + 1 : fallback2;
   }
   function sourceId(record3, key6 = "") {
     return text3(findValue(record3, ["id", "uid", "characterId", "instanceId", "ID"], key6));
@@ -19347,10 +19362,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const key6 = text3(value);
     return key6 === "suppressed" || key6 === STATUSES.suppressed.name ? "suppressed" : null;
   }
-  var bound = (value, min, max, fallback = min) => Math.max(min, Math.min(max, integer3(value, fallback)));
-  function statusTurns(value, fallback) {
+  var bound = (value, min, max, fallback2 = min) => Math.max(min, Math.min(max, integer3(value, fallback2)));
+  function statusTurns(value, fallback2) {
     const turns = typeof value === "string" ? value.match(/^\s*(\d+)\s*(?:回合|轮)\s*$/)?.[1] ?? value : value;
-    return bound(turns, 1, 100, fallback);
+    return bound(turns, 1, 100, fallback2);
   }
   var WARNING_SCOPES = Object.freeze(["effect", "status", "resource", "state", "terrain", "field", "scene"]);
   function warningSink(warnings, unitId, source, scope, originPath) {
@@ -19684,7 +19699,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (parts.some((part) => !part?.[2] || Number(part[1]) <= 0 || Number(part[1]) > 1e3)) return [];
     return parts.map(([, percent3, type]) => damageOp(type, powerAmount(Number(percent3))));
   }
-  function normalizeDice(raw, customElements, fallback = "physical") {
+  function normalizeDice(raw, customElements, fallback2 = "physical") {
     const dice4 = asObject(raw);
     const stat3 = own17(statAliases, dice4.stat) ? statAliases[dice4.stat] : dice4.stat;
     const count = bound(dice4.count, 0, 1e6, 1);
@@ -19694,7 +19709,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       bonus: bound(dice4.bonus, -1e9, 1e9, 0),
       ...attrNames.includes(stat3) ? { stat: stat3 } : {},
       ...finite3(dice4.multiplier) ? { multiplier: Math.max(0, Math.min(8, dice4.multiplier)) } : {},
-      type: resolveDamageType(dice4.type, customElements) ?? fallback
+      type: resolveDamageType(dice4.type, customElements) ?? fallback2
     };
   }
   function areaFields(raw, warnings, name) {
@@ -19944,9 +19959,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return 1.7;
   }
   function mergeBattleParticipant(record3, participant, battle) {
-    const fallback = asObject(record3), inline = asObject(participant);
+    const fallback2 = asObject(record3), inline = asObject(participant);
     const battleEquipment = battleEquipmentRecord(participant, battle), battleSkills = battleSkillsRecord(participant, battle);
-    const merged = { ...fallback };
+    const merged = { ...fallback2 };
     if (!(merged.equipment ?? merged.equipments ?? merged.items ?? merged.\u88C5\u5907) && battleEquipment) merged.equipment = battleEquipment;
     if (!(merged.skills ?? merged.abilities ?? merged.\u6280\u80FD) && battleSkills) merged.skills = battleSkills;
     const fields4 = {
@@ -20065,9 +20080,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       return true;
     });
   }
-  function teamOf(value, fallback = "red") {
+  function teamOf(value, fallback2 = "red") {
     const t = text3(value).toLowerCase();
-    return ["blue", "player", "ally", "\u53CB\u65B9", "\u6211\u65B9"].includes(t) ? "blue" : ["red", "enemy", "foe", "\u654C\u65B9"].includes(t) ? "red" : fallback;
+    return ["blue", "player", "ally", "\u53CB\u65B9", "\u6211\u65B9"].includes(t) ? "blue" : ["red", "enemy", "foe", "\u654C\u65B9"].includes(t) ? "red" : fallback2;
   }
   function xyzOf(value, board, warnings) {
     const xyz = Array.isArray(value) ? value : [value.x, value.y, value.z];
@@ -21116,16 +21131,16 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   var warningKey = (w) => JSON.stringify([w.source, w.scope, w.originPath ?? "", w.message]);
   var subject = (message) => typeof message !== "string" ? void 0 : message.match(/待标准化「([^」]+)」/)?.[1]?.trim() ?? message.match(/已忽略[：:]\s*([^：:，。]+)/)?.[1]?.trim() ?? message.match(/^(?:效果|状态)\s+(.+?)\s*已拒绝/)?.[1]?.trim();
   var nonempty2 = (value) => typeof value === "string" && value.trim() !== "";
-  function diagnosticText(value, fallback = "\u6A21\u578B\u8FD4\u56DE\u4E86\u7ED3\u6784\u5316\u6570\u636E\uFF0C\u672A\u63D0\u4F9B\u6587\u5B57\u8BF4\u660E") {
-    if (!nonempty2(value)) return fallback;
+  function diagnosticText(value, fallback2 = "\u6A21\u578B\u8FD4\u56DE\u4E86\u7ED3\u6784\u5316\u6570\u636E\uFF0C\u672A\u63D0\u4F9B\u6587\u5B57\u8BF4\u660E") {
+    if (!nonempty2(value)) return fallback2;
     const text8 = value.trim();
     const payload = text8.search(/```|\{\s*(?:["'}]|$)|\[\s*(?:["{\[]|\]|(?:-?\d|true|false|null)[^\]]*\s*,)/);
     if (payload !== -1) {
       const prefix = text8.slice(0, payload).trim().replace(/[（(：:]\s*$/, "").trim();
-      return prefix ? `${prefix}\uFF08\u7ED3\u6784\u5316\u8BE6\u60C5\u5DF2\u7701\u7565\uFF09` : fallback;
+      return prefix ? `${prefix}\uFF08\u7ED3\u6784\u5316\u8BE6\u60C5\u5DF2\u7701\u7565\uFF09` : fallback2;
     }
     try {
-      if (typeof JSON.parse(text8) === "object") return fallback;
+      if (typeof JSON.parse(text8) === "object") return fallback2;
     } catch {
     }
     return text8;
@@ -21349,9 +21364,9 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   }
   var mechanismKeywords = (value) => mechanismTerms(typeof value === "string" ? value : JSON.stringify(value ?? ""));
   function normalizationLimit(config, key6) {
-    const { fallback, max } = normalizationLimits[key6];
+    const { fallback: fallback2, max } = normalizationLimits[key6];
     const value = config[key6];
-    return Number.isInteger(value) && value >= 1 && value <= max ? value : fallback;
+    return Number.isInteger(value) && value >= 1 && value <= max ? value : fallback2;
   }
   function planNormalizationBatches(unitIds, warnings, state, { maxWarnings = normalizationLimits.normalizationWarningsPerBatch.fallback, maxUnits = 1, rawSources = {}, includeScene = true } = {}) {
     const units = [...new Set(unitIds)];
@@ -22829,8 +22844,8 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
     for (const [id3, type, name] of entries3) {
       const record3 = overrides2.get(`${type}::${name}`);
       if (record3?.source_type === "removed") continue;
-      const fallback = type === "player" ? persona : Object.hasOwn(chat?.status?.externalAvatars?.partners ?? {}, name) ? chat.status.externalAvatars.partners[name]?.url : "";
-      const candidates = [...new Set([imageUrl(record3?.value, base), imageUrl(fallback, base)].filter(Boolean))];
+      const fallback2 = type === "player" ? persona : Object.hasOwn(chat?.status?.externalAvatars?.partners ?? {}, name) ? chat.status.externalAvatars.partners[name]?.url : "";
+      const candidates = [...new Set([imageUrl(record3?.value, base), imageUrl(fallback2, base)].filter(Boolean))];
       if (candidates.length) portraits[id3] = candidates;
       else if (type === "partner" && sourceMap[id3]?.path?.[0] === "\u5173\u7CFB\u5217\u8868") missing.push([id3, name]);
     }
@@ -24132,14 +24147,14 @@ ${variables2.warnings()}` : "");
       renderApiTab(page, ctx);
       if (focused && control?.name) page.querySelector(`[name="${control.name}"]`)?.focus({ preventScroll: true });
     }
-    function field2(grid, key6, title, inputEl, fallback, disabled = false, wide = false) {
+    function field2(grid, key6, title, inputEl, fallback2, disabled = false, wide = false) {
       const wrap = make("div", wide ? "field wide" : "field");
       const label = make("label", "", title);
       inputEl.name = key6;
       inputEl.disabled = disabled;
       const checkbox = inputEl.type === "checkbox";
-      if (checkbox) inputEl.checked = settings[key6] ?? fallback;
-      else inputEl.value = settings[key6] ?? fallback;
+      if (checkbox) inputEl.checked = settings[key6] ?? fallback2;
+      else inputEl.value = settings[key6] ?? fallback2;
       inputEl.onchange = () => {
         if (inputEl.type === "number" && (!inputEl.reportValidity() || !Number.isFinite(inputEl.valueAsNumber))) return;
         ctx.save({ [key6]: checkbox ? inputEl.checked : inputEl.type === "number" ? inputEl.valueAsNumber : inputEl.value });
@@ -24384,8 +24399,8 @@ ${variables2.warnings()}` : "");
     field2(sampling, "temperature", "\u6E29\u5EA6 (temperature)", input("number", { step: "any", required: true }), 0.8);
     field2(sampling, "max_tokens", "\u6700\u5927\u8F93\u51FA\u957F\u5EA6 (max_tokens)", input("number", { min: "1", step: "1", required: true }), 32e3);
     for (const [key6, label] of [["normalizationConcurrency", "\u6807\u51C6\u5316\u6700\u5927\u5E76\u53D1\u8BF7\u6C42\u6570"], ["normalizationWarningsPerBatch", "\u6807\u51C6\u5316\u6BCF\u6279\u8B66\u544A\u6570"]]) {
-      const { fallback, max } = normalizationLimits[key6];
-      field2(sampling, key6, label, input("number", { min: "1", max: String(max), step: "1", required: true }), fallback);
+      const { fallback: fallback2, max } = normalizationLimits[key6];
+      field2(sampling, key6, label, input("number", { min: "1", max: String(max), step: "1", required: true }), fallback2);
     }
     const streamRow = makeSwitchRow("\u6D41\u5F0F\u54CD\u5E94 (stream)", {
       name: "stream",
@@ -24544,6 +24559,117 @@ ${variables2.warnings()}` : "");
     };
   }
 
+  // src/tavern/crypto.js
+  var K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  var rotr = (x, n) => x >>> n | x << 32 - n;
+  function fallback(bytes) {
+    const bitLength = bytes.length * 8, total2 = Math.ceil((bytes.length + 9) / 64) * 64;
+    const data = new Uint8Array(total2);
+    data.set(bytes);
+    data[bytes.length] = 128;
+    const view = new DataView(data.buffer);
+    view.setUint32(total2 - 8, Math.floor(bitLength / 4294967296));
+    view.setUint32(total2 - 4, bitLength >>> 0);
+    const h = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
+    const w = new Uint32Array(64);
+    for (let offset = 0; offset < total2; offset += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let [a, b, c, d, e, f, g, j] = h;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25), ch = e & f ^ ~e & g, t1 = j + S1 + ch + K[i] + w[i] >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22), maj = a & b ^ a & c ^ b & c, t2 = S0 + maj >>> 0;
+        [j, g, f, e, d, c, b, a] = [g, f, e, d + t1 >>> 0, c, b, a, t1 + t2 >>> 0];
+      }
+      h[0] = h[0] + a >>> 0;
+      h[1] = h[1] + b >>> 0;
+      h[2] = h[2] + c >>> 0;
+      h[3] = h[3] + d >>> 0;
+      h[4] = h[4] + e >>> 0;
+      h[5] = h[5] + f >>> 0;
+      h[6] = h[6] + g >>> 0;
+      h[7] = h[7] + j >>> 0;
+    }
+    return [...h].map((n) => n.toString(16).padStart(8, "0")).join("");
+  }
+  async function sha256Hex(value) {
+    const bytes = new TextEncoder().encode(value);
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    return fallback(bytes);
+  }
+
   // src/tavern/char-snapshots.js
   var transient = /* @__PURE__ */ new Set(["x", "y", "z", "xyz", "position", "pos", "coordinates", "facing", "ap", "used", "round", "turn", "initiativeRoll", "reactionAvailable", "moved", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "\u4F4D\u7F6E", "\u5750\u6807", "\u884C\u52A8\u70B9", "\u56DE\u5408", "\u671D\u5411"]);
   var clean = (record3) => Object.fromEntries(Object.entries(record3 ?? {}).filter(([key6]) => !transient.has(key6) && !key6.startsWith("__source")));
@@ -24584,11 +24710,9 @@ ${variables2.warnings()}` : "");
       };
       const entryHashes = {};
       for (const [entryKey, value] of Object.entries(entryValues)) {
-        const bytes2 = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(ordered(value))));
-        entryHashes[entryKey] = Array.from(new Uint8Array(bytes2), (b) => b.toString(16).padStart(2, "0")).join("");
+        entryHashes[entryKey] = await sha256Hex(JSON.stringify(ordered(value)));
       }
-      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(ordered(raw))));
-      return [unit.id, { raw, sourceKind, entryHashes, entryValues, hash: Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("") }];
+      return [unit.id, { raw, sourceKind, entryHashes, entryValues, hash: await sha256Hex(JSON.stringify(ordered(raw))) }];
     }));
     return Object.fromEntries(rows2);
   }
@@ -25664,12 +25788,12 @@ ${snippet}`;
   function text5(value) {
     return value == null ? "" : String(value);
   }
-  function parseJSON(value, fallback = null) {
+  function parseJSON(value, fallback2 = null) {
     if (value && typeof value === "object") return value;
     try {
       return JSON.parse(String(value));
     } catch (_) {
-      return fallback;
+      return fallback2;
     }
   }
   function balancedJSONObjects(source) {
@@ -26827,15 +26951,15 @@ ${snippet}`;
   function text6(value) {
     return value == null ? "" : String(value);
   }
-  function parseJSON2(value, fallback = null) {
+  function parseJSON2(value, fallback2 = null) {
     if (value && typeof value === "object") return value;
     try {
       return JSON.parse(String(value));
     } catch (_) {
-      return fallback;
+      return fallback2;
     }
   }
-  var TAVERN_VERSION = "0.6.5";
+  var TAVERN_VERSION = "0.6.6";
   var LARGE_CONFIG_KEYS = ["charSnapshots", "normalizationBatches", "narrativeExemptions", "unresolvedNotes"];
   var separateConfigKey = (key6, field2) => `${key6}/${field2}`;
   var DEFAULT_CONFIG = {
@@ -26871,7 +26995,7 @@ ${snippet}`;
     normalizationBatches: {},
     narrativeExemptions: {},
     unresolvedNotes: {},
-    ...Object.fromEntries(Object.entries(normalizationLimits).map(([key6, { fallback }]) => [key6, fallback])),
+    ...Object.fromEntries(Object.entries(normalizationLimits).map(([key6, { fallback: fallback2 }]) => [key6, fallback2])),
     slots: describeSlots(),
     extraText: "",
     aiSessions: { sessions: [], activeId: null },
@@ -27092,8 +27216,7 @@ ${snippet}`;
     return JSON.parse(storage.getItem(key6) || "null");
   }
   async function outcomeDigest(patch) {
-    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(patch)));
-    return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+    return sha256Hex(JSON.stringify(patch));
   }
   var counter = /^(.+?[:：]\s*)(\d+)(\s*[/／]\s*(\d+))?$/u;
   function project(old, end, latest, path2, cap) {
@@ -28607,7 +28730,7 @@ ${slot2[2]}` : "");
     }
     return { rawTags: [], source: "jsdelivr", error: failures.join("; ") };
   }
-  async function fetchWorldbookManifest(fetchImpl, repo, fallback) {
+  async function fetchWorldbookManifest(fetchImpl, repo, fallback2) {
     for (const base of [`https://raw.githubusercontent.com/${repo}/master`, `https://cdn.jsdelivr.net/gh/${repo}@master`, `https://testingcf.jsdelivr.net/gh/${repo}@master`]) {
       try {
         const data = await fetchJSON(fetchImpl, `${base}/worldbook-version.json`);
@@ -28617,7 +28740,7 @@ ${slot2[2]}` : "");
       } catch (_) {
       }
     }
-    return { version: parseVersion(fallback) ?? parseVersion(BUILTIN_WORLDBOOK_VERSION), minimum: null, source: "builtin" };
+    return { version: parseVersion(fallback2) ?? parseVersion(BUILTIN_WORLDBOOK_VERSION), minimum: null, source: "builtin" };
   }
   async function checkVersions({ fetch: fetchImpl = globalThis.fetch, storage, now = Date.now(), scriptVersion, worldbookVersion, repo, host, readWorldbook = hostWorldbookEntries } = {}) {
     const repository = String(repo ?? "").trim().replace(/^\/+|\/+$/g, "") || DEFAULT_CHECK_REPO;
@@ -28660,8 +28783,8 @@ ${slot2[2]}` : "");
     }
     return cleaned || DEFAULT_CDN_REPO;
   }
-  function encodeCdnFilePath(filePath, fallback = DEFAULT_CDN_FILE_PATH) {
-    const raw = String(filePath ?? "").trim().replace(/^\/+/, "") || fallback;
+  function encodeCdnFilePath(filePath, fallback2 = DEFAULT_CDN_FILE_PATH) {
+    const raw = String(filePath ?? "").trim().replace(/^\/+/, "") || fallback2;
     return raw.split("/").filter(Boolean).map((segment) => {
       try {
         return encodeURIComponent(decodeURIComponent(segment));
@@ -28670,9 +28793,9 @@ ${slot2[2]}` : "");
       }
     }).join("/");
   }
-  function normalizeCdnRef(rawVer, { fallback = "" } = {}) {
+  function normalizeCdnRef(rawVer, { fallback: fallback2 = "" } = {}) {
     const trimmed = String(rawVer ?? "").trim().replace(/^[@#]+/, "").trim();
-    if (!trimmed) return fallback;
+    if (!trimmed) return fallback2;
     if (/^V\d/.test(trimmed)) return `v${trimmed.slice(1)}`;
     return trimmed;
   }
@@ -29184,12 +29307,12 @@ ${slot2[2]}` : "");
     if (content != null) n.textContent = content;
     return n;
   }
-  function parseJSON3(value, fallback = null) {
+  function parseJSON3(value, fallback2 = null) {
     if (value && typeof value === "object") return value;
     try {
       return JSON.parse(String(value));
     } catch (_) {
-      return fallback;
+      return fallback2;
     }
   }
   function mountTavernOverlay(options = {}) {
@@ -30729,11 +30852,11 @@ ${tag2.textContent || ""}
     }
     function settingsContext() {
       syncSettings();
-      const readPref = (key6, fallback) => {
+      const readPref = (key6, fallback2) => {
         try {
-          return storage?.getItem(key6) ?? fallback;
+          return storage?.getItem(key6) ?? fallback2;
         } catch (_) {
-          return fallback;
+          return fallback2;
         }
       };
       return {
