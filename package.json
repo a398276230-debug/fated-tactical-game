@@ -1,6 +1,6 @@
 {
   "name": "fated-tactical-game",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "private": false,
   "type": "module",
   "main": "./dist/index.iife.js",
@@ -16,7 +16,10 @@
     "build": "node build.mjs",
     "dev": "node scripts/dev.mjs",
     "test": "node tests/unit_tests.mjs",
-    "test:e2e": "node tests/e2e_chrome.mjs"
+    "test:l1": "node tests/run_tests.mjs --tier=L1",
+    "test:l2": "node tests/run_tests.mjs --tier=L2",
+    "test:e2e": "node tests/e2e_chrome.mjs",
+    "test:e2e:grid": "node tests/e2e_scale_grid_chrome.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
