@@ -1,3 +1,4 @@
+// @tier L1 | module: spatial
 import assert from 'node:assert/strict';
 import { aoeCells, canStep, coverBetween, distance3D, facingArc, facingToward, findPath, flankPosition,
   hasLOS, isFlanked, movementOptions, reachableCells, supercoverLine } from '../src/core/spatial.js';

@@ -1,6 +1,6 @@
 const TAG_PATTERN = /^[vV]?(\d+)\.(\d+)\.(\d+)$/;
 export const VERSION_CACHE_KEY = 'fated-tactical/version-check';
-const BUILTIN_WORLDBOOK_VERSION = 'v0.5.0';
+export const BUILTIN_WORLDBOOK_VERSION = 'v0.5.0';
 
 export function parseVersion(value) {
   if (value && typeof value === 'object' && Number.isInteger(value.major) && Number.isInteger(value.minor) && Number.isInteger(value.patch)) return value;

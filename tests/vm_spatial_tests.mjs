@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_spatial
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answerVM, newEvent, startVM, stepVM } from '../src/core/tactical-vm.js';

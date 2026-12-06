@@ -1,3 +1,4 @@
+// @tier L2 | module: scale_runtime
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScenario } from '../src/presets/scenarios.js';

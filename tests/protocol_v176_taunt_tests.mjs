@@ -1,3 +1,4 @@
+// @tier L1 | module: protocol_v176_taunt
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveTauntState, templateHasTauntFlag, isHostilePair } from '../src/core/combat-actions.js';

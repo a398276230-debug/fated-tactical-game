@@ -1,3 +1,4 @@
+// @tier L2 | module: field_effect_descriptor
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';

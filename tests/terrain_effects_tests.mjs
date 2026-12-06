@@ -1,3 +1,4 @@
+// @tier L1 | module: terrain_effects
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hydrateFromSources } from '../src/tavern/converter.js';

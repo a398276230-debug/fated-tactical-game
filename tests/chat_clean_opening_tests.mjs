@@ -1,3 +1,4 @@
+// @tier L2 | module: chat_clean_opening
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hydrateFromSources } from '../src/tavern/converter.js';

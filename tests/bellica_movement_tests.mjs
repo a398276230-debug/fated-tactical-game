@@ -1,3 +1,4 @@
+// @tier L2 | module: bellica_movement
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startVM, stepVM } from '../src/core/tactical-vm.js';

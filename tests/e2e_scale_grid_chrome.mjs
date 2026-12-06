@@ -1,3 +1,4 @@
+// @tier L3 | module: e2e_scale_grid_chrome
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';

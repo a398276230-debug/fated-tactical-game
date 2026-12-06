@@ -1,3 +1,4 @@
+// @tier L2 | module: chat_patch_partition
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as patches from '../src/tavern/overlay-patch.js';

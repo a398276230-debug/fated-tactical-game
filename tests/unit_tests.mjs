@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createGameAPI, calculatePrebattleResources, protocolDistance } from '../src/api/game_api.js';
 import { bodySizeLabel } from '../src/core/combat_protocol.js';
@@ -78,6 +81,32 @@ import './element_emergence_converter_tests.mjs';
 import './preset_stripper_tests.mjs';
 import './start_battle_tests.mjs';
 import './version_check_tests.mjs';
+import './ai_melee_approach_tests.mjs';
+import './ai_tactical_regression_tests.mjs';
+import './ai_taunt_selection_tests.mjs';
+import './chat_clean_opening_tests.mjs';
+import './chat_patch_partition_tests.mjs';
+import './creature_type_pipeline_tests.mjs';
+import './live_battle_patch_tests.mjs';
+import './movement_reaction_segments_tests.mjs';
+import './normalization_quality_gate_tests.mjs';
+import './protocol_check_merge_tests.mjs';
+import './protocol_v176_combat_tests.mjs';
+import './protocol_v176_quality_tests.mjs';
+import './protocol_v176_reactive_tests.mjs';
+import './protocol_v176_status_tests.mjs';
+import './protocol_v176_taunt_tests.mjs';
+import './shared_turn_victory_tests.mjs';
+import './six_topics_prompt_contract_tests.mjs';
+import './bugfix_audit_20261206_tests.mjs';
+
+test('all active test modules are registered in the unified entry point', () => {
+  const source = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  const registered = new Set([...source.matchAll(/import ['"]\.\/([^'"]+_tests\.mjs)['"]/g)].map(match => match[1]));
+  const testsDir = path.dirname(fileURLToPath(import.meta.url));
+  const orphaned = fs.readdirSync(testsDir).filter(name => name.endsWith('_tests.mjs') && name !== 'unit_tests.mjs' && name !== 'run_tests.mjs' && !registered.has(name));
+  assert.deepEqual(orphaned, []);
+});
 
 
 const boot = (request = 'ruins') => { const a = createGameAPI(); a.createBattle(typeof request === 'string' ? {scenarioId:request, ruleset:'sandbox'} : {...request, ruleset:'sandbox'}); return a; };

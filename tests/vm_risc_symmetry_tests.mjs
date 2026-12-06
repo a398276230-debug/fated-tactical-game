@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_risc_symmetry
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validVmOpcode, validVmSelector, validVmStatMod } from '../src/core/vm-schema.js';

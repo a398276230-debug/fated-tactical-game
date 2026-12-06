@@ -1,3 +1,4 @@
+// @tier L2 | module: normalization_quality_gate
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { auditQualityBudget, auditControlEconomy } from '../src/core/quality-gates.js';

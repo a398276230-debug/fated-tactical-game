@@ -1,3 +1,4 @@
+// @tier L1 | module: elements_core
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BUILTIN_DAMAGE_TYPES, elementTraits, inferElementTraits, validateCustomElements, elementMitigationCategory, resolveElementAlias } from '../src/core/elements.js';

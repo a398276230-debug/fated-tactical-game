@@ -1,3 +1,4 @@
+// @tier L1 | module: opportunity
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyAction, beginBattle, grantStatus, preview } from '../src/core/combat.js';

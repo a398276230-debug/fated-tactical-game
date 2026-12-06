@@ -1,3 +1,4 @@
+// @tier L1 | module: z_interaction
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {parseBattleInit, hydrateFromSources} from '../src/tavern/converter.js';

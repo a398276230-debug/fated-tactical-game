@@ -1,3 +1,4 @@
+// @tier L2 | module: element_emergence_converter
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatBattleReportText } from '../src/api/battle_report.js';

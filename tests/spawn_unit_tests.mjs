@@ -1,3 +1,4 @@
+// @tier L1 | module: spawn_unit
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameAPI } from '../src/api/game_api.js';

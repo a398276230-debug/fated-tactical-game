@@ -1,3 +1,4 @@
+// @tier L2 | module: instance_card
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fillInstance, ruleSummary, skillDisplay } from '../src/tavern/instance-card.js';

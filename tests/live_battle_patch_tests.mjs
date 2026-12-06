@@ -1,3 +1,4 @@
+// @tier L2 | module: live_battle_patch
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as runtime from '../src/core/vm-runtime.js';

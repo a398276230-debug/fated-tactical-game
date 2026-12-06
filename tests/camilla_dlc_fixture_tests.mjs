@@ -1,3 +1,4 @@
+// @tier L2 | module: camilla_dlc_fixture
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hydrateFromSources } from '../src/tavern/converter.js';

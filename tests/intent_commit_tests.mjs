@@ -1,3 +1,4 @@
+// @tier L1 | module: intent_commit
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyAction } from '../src/core/combat.js';

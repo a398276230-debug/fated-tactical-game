@@ -1,3 +1,4 @@
+// @tier L1 | module: enmosolen_stage1
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';

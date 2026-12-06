@@ -1,3 +1,4 @@
+// @tier L1 | module: orthogonal_control_spatial
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameAPI } from '../src/api/game_api.js';

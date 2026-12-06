@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_carriers
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { evaluateExpr as evaluateScalar } from '../src/core/formula.js';

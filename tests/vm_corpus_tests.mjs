@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_corpus
 import assert from 'node:assert/strict';
 import { buildScenario } from '../src/presets/scenarios.js';
 import { commitVMEffect, dispatchVMHook, resolveVMAction } from '../src/core/vm-runtime.js';

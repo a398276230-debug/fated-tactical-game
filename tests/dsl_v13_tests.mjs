@@ -1,3 +1,4 @@
+// @tier L1 | module: dsl_v13
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildScenario } from '../src/presets/scenarios.js';

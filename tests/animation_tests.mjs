@@ -1,3 +1,4 @@
+// @tier L1 | module: animation
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPlayback } from '../src/ui/animation.js';

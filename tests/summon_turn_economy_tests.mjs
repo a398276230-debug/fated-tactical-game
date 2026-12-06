@@ -1,3 +1,4 @@
+// @tier L2 | module: summon_turn_economy
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGameAPI } from '../src/api/game_api.js';

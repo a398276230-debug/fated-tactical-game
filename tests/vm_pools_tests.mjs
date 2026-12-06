@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_pools
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {

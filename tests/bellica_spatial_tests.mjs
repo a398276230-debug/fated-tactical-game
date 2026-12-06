@@ -1,3 +1,4 @@
+// @tier L2 | module: bellica_spatial
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildScenario } from '../src/presets/scenarios.js';

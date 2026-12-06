@@ -1,3 +1,4 @@
+// @tier L2 | module: report_intent
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameAPI } from '../src/api/game_api.js';

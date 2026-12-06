@@ -1,3 +1,4 @@
+// @tier L2 | module: mvu_utils
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyJsonPatch } from '../src/tavern/mvu-utils.js';

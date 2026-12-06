@@ -1,3 +1,4 @@
+// @tier L1 | module: protocol_v176_reactive
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { reactionBlocked } from '../src/core/vm-carriers.js';

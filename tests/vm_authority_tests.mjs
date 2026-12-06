@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_authority
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { authorityContest, authorityFor, resolveAuthorityRank } from '../src/core/vm-authority.js';

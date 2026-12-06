@@ -1,3 +1,4 @@
+// @tier L2 | module: normalization_batches
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

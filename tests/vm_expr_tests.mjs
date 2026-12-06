@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_expr
 import { resolvePoint } from '../src/core/vm-select.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

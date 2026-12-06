@@ -1,3 +1,4 @@
+// @tier L1 | module: unit_pools_runtime
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { equipmentTemplate, statusTemplate, validateState, zoneValue } from '../src/api/validation.js';

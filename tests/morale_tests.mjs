@@ -1,3 +1,4 @@
+// @tier L1 | module: morale
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseBattleDescriptor } from '../src/tavern/descriptor.js';

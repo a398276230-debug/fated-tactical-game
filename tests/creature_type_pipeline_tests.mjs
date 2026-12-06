@@ -1,3 +1,4 @@
+// @tier L2 | module: creature_type_pipeline
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hydrateFromSources } from '../src/tavern/converter.js';

@@ -1,3 +1,4 @@
+// @tier L2 | module: movement_reaction_segments
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, grantStatus, preview } from '../src/core/combat.js';

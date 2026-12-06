@@ -1,3 +1,4 @@
+// @tier L1 | module: field_effect_pipeline
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateState } from '../src/api/validation.js';

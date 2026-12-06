@@ -1,3 +1,4 @@
+// @tier L1 | module: api_expansion
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameAPI, buildScenario, defineStatus } from '../src/index.js';

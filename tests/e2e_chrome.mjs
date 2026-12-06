@@ -1,3 +1,4 @@
+// @tier L3 | module: e2e_chrome
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
@@ -7,6 +8,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
+import { fixtureWorldbookVersion } from './_helpers/versions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -16,13 +18,13 @@ const installVersionFixture = send => send('Page.addScriptToEvaluateOnNewDocumen
     window.fetch = (input, init) => {
       const url = new URL(input?.url ?? input, document.baseURI);
       if (url.origin === 'https://raw.githubusercontent.com' && url.pathname === '/a398276230-debug/fated-tactical-game/master/worldbook-version.json') {
-        return Promise.resolve(Response.json({ worldbookVersion: 'v0.5.0' }));
+        return Promise.resolve(Response.json({ worldbookVersion: ${JSON.stringify(fixtureWorldbookVersion)} }));
       }
       if (url.origin === 'https://data.jsdelivr.com' && url.pathname === '/v1/package/gh/a398276230-debug/fated-tactical-game') {
         return Promise.resolve(Response.json({ tags: { latest: '0.5.7' }, versions: ['0.5.7', '0.5.4'] }));
       }
       if (url.origin === 'https://api.github.com' && url.pathname === '/repos/a398276230-debug/fated-tactical-game/tags') {
-        return Promise.resolve(Response.json([{ name: 'v0.5.7' }, { name: 'worldbook-v0.5.0' }]));
+        return Promise.resolve(Response.json([{ name: 'v0.5.7' }, { name: 'worldbook-' + ${JSON.stringify(fixtureWorldbookVersion)} }]));
       }
       return nativeFetch(input, init);
     };

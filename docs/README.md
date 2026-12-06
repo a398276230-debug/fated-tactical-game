@@ -28,7 +28,7 @@ npm run test:e2e
 node tests/e2e_scale_grid_chrome.mjs
 ```
 
-`npm test` 运行 `tests/unit_tests.mjs`，该入口加载全部测试集合。Chrome 测试要求本机可启动 Chrome。
+`npm run test:l1` 运行标记为 L1 的快速核心测试；`npm run test:l2` 运行 L2 集成测试；`npm test` 通过 `tests/unit_tests.mjs` 运行全部活跃 L1/L2 测试，并执行活跃 `*_tests.mjs` 注册防漏检。L3 浏览器测试通过 `npm run test:e2e` 与 `npm run test:e2e:grid` 运行。退场测试移入 `tests/archive/` 并附归档说明。Chrome 测试要求本机可启动 Chrome。
 
 ## 已删除的旧概念
 

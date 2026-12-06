@@ -1,3 +1,4 @@
+// @tier L1 | module: element_impulse
 import assert from 'node:assert/strict';
 import { previewSpatialImpulse, resolveSpatialImpulse, continueSpatialImpulse } from '../src/core/element-impulse.js';
 import { mediumZone } from '../src/core/element-media.js';

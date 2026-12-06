@@ -1,3 +1,4 @@
+// @tier L1 | module: combat_protocol
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ASCENSION_AUTHORITY, BL_SIZE_TABLE, DISTANCE_TABLE, INTENTS, MORALE, SHAPE_COVERAGE, areaResolution, damagePipeline, distanceTier, initiative, intentCheck, maxOneWithMinNeg, meleeMultiplier, mergeCappedSources, moraleResult, nonLethalHp, ratingFor, resolveAuthorityRank, sizeFor, sizeHitModifier, stanceFor, topThreeSum } from '../src/core/combat_protocol.js';

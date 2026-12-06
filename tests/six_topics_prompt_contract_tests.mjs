@@ -1,3 +1,4 @@
+// @tier L2 | module: six_topics_prompt_contract
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

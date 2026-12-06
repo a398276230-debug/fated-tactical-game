@@ -1,3 +1,4 @@
+// @tier L1 | module: orthogonal_action
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyAction, preview } from '../src/core/combat.js';

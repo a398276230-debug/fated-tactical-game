@@ -1,3 +1,4 @@
+// @tier L2 | module: ai_taunt_selection
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aimedOptions, chooseAction } from '../src/core/ai.js';

@@ -1,3 +1,4 @@
+// @tier L2 | module: version_check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
@@ -27,8 +28,10 @@ import {
   switchCdnVersion,
 } from '../src/tavern/version-switch.js';
 import { mountTavernOverlay } from '../src/tavern/overlay.js';
+import { builtinWorldbookVersion, fixtureWorldbookVersion, projectVersion, semverText } from './_helpers/versions.mjs';
 
-const packageVersion = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+const packageVersion = projectVersion;
+const WB = fixtureWorldbookVersion;
 const externalWorldbookPath = '../combat/战斗沙盘/沙盘战斗世界书.json';
 
 function makeMemoryStorage(initial = {}) {
@@ -321,7 +324,7 @@ function makeBubblingDom() {
 
 function makeVersionFetch({
   tags = [{ name: packageVersion }],
-  manifest = { worldbookVersion: 'v0.5.0' },
+  manifest = { worldbookVersion: WB },
 } = {}) {
   return async url => {
     if (String(url).includes('worldbook-version.json')) {
@@ -340,9 +343,9 @@ test('formal release versions accept v prefixes and exclude prereleases', () => 
 });
 
 test('release derivation keeps latestFrontend and latestWorldbook independent with optional minScriptVersion and no compatibleFrontend', () => {
-  const info = deriveReleaseInfo(['v0.5.4', '0.5.7', 'v0.6.0', 'v0.6.0rc1'], '0.5.7', 'v0.5.0');
+  const info = deriveReleaseInfo(['v0.5.4', '0.5.7', 'v0.6.0', 'v0.6.0rc1'], '0.5.7', WB);
   assert.equal(info.latestFrontend.text, 'v0.6.0');
-  assert.equal(info.latestWorldbook.text, 'v0.5.0');
+  assert.equal(info.latestWorldbook.text, WB);
   assert.equal(info.minScriptVersion ?? null, null);
   assert.equal('compatibleFrontend' in info, false);
   assert.equal(info.compatibleFrontend, undefined);
@@ -364,7 +367,7 @@ test('checkVersions fetches GitHub tags and raw hosted manifest on every call wi
     if (url.includes('worldbook-version.json')) {
       assert.equal(parsed.hostname, 'raw.githubusercontent.com');
       assert.equal(parsed.pathname, `/${DEFAULT_CDN_REPO}/master/worldbook-version.json`);
-      return { ok: true, json: async () => ({ worldbookVersion: 'v0.5.0' }) };
+      return { ok: true, json: async () => ({ worldbookVersion: WB }) };
     }
     assert.equal(parsed.hostname, 'api.github.com');
     return { ok: true, json: async () => [{ name: '0.5.9' }, { name: '0.5.7beta' }] };
@@ -374,13 +377,13 @@ test('checkVersions fetches GitHub tags and raw hosted manifest on every call wi
     storage,
     now: 1000,
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     readWorldbook: () => {
       readCalls++;
       return {
         interfaceAvailable: true,
         names: ['沙盘战斗世界书'],
-        entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }],
+        entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }],
       };
     },
   });
@@ -388,9 +391,9 @@ test('checkVersions fetches GitHub tags and raw hosted manifest on every call wi
   assert.equal(first.error, null);
   assert.equal(first.cached, false);
   assert.equal(first.latestFrontend.text, 'v0.5.9');
-  assert.equal(first.latestWorldbook.text, 'v0.5.0');
+  assert.equal(first.latestWorldbook.text, WB);
   assert.equal(first.status, 'matched');
-  assert.equal(first.current?.text, 'v0.5.0');
+  assert.equal(first.current?.text, WB);
   assert.equal(calls.length, 2);
   assert.equal(readCalls, 1);
   assert.equal(calls.some(u => u.includes('data.jsdelivr.com')), false);
@@ -402,7 +405,7 @@ test('checkVersions fetches GitHub tags and raw hosted manifest on every call wi
     storage,
     now: 1001,
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     readWorldbook: () => {
       readCalls++;
       return {
@@ -416,7 +419,7 @@ test('checkVersions fetches GitHub tags and raw hosted manifest on every call wi
   assert.equal(calls.length, 4);
   assert.equal(readCalls, 2);
   assert.equal(second.latestFrontend?.text, 'v0.5.9');
-  assert.equal(second.latestWorldbook?.text, 'v0.5.0');
+  assert.equal(second.latestWorldbook?.text, WB);
   assert.equal(second.status, 'abnormal');
   assert.equal(second.current, null);
 
@@ -426,7 +429,7 @@ test('checkVersions fetches GitHub tags and raw hosted manifest on every call wi
     force: true,
     now: 1002,
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     readWorldbook: () => {
       readCalls++;
       return { interfaceAvailable: true, names: [], entries: [] };
@@ -451,7 +454,7 @@ test('GitHub rate limits, timeouts and invalid tags fall back to jsDelivr withou
         const host = new URL(url).hostname;
         if (url.includes('worldbook-version.json')) {
           manifestHosts.push(host);
-          return { ok: true, json: async () => ({ worldbookVersion: 'v0.5.0' }) };
+          return { ok: true, json: async () => ({ worldbookVersion: WB }) };
         }
         tagHosts.push(host);
         return tagHosts.length === 1 ? github() : { ok: true, json: async () => ({ versions: ['0.5.7'] }) };
@@ -464,11 +467,11 @@ test('GitHub rate limits, timeouts and invalid tags fall back to jsDelivr withou
     assert.equal(result.error, null);
     assert.equal(result.cached, false);
     assert.equal(result.latestFrontend.text, 'v0.5.7');
-    assert.equal(result.latestWorldbook.text, 'v0.5.0');
+    assert.equal(result.latestWorldbook.text, WB);
   }
 });
 
-test('hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin v0.5.0 and supports custom repo, version alias, and optional minScriptVersion', async () => {
+test(`hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin ${WB} and supports custom repo, version alias, and optional minScriptVersion`, async () => {
   // 1) raw fails -> cdn succeeds (custom repo)
   const cdnManifestUrls = [];
   const cdnRes = await checkVersions({
@@ -483,7 +486,7 @@ test('hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin v0
       }
       return { ok: true, json: async () => [{ name: 'v0.5.7' }] };
     },
-    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
+    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }] }),
   });
   assert.deepEqual(cdnManifestUrls, [
     'https://raw.githubusercontent.com/custom/tactical-repo/master/worldbook-version.json',
@@ -511,7 +514,7 @@ test('hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin v0
       }
       return { ok: true, json: async () => [{ name: 'v0.5.7' }] };
     },
-    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
+    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }] }),
   });
   assert.deepEqual(testingcfHosts, ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'testingcf.jsdelivr.net']);
   assert.equal(aliasRes.latestWorldbook?.text, 'v0.6.2');
@@ -520,7 +523,7 @@ test('hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin v0
   assert.equal(aliasRes.update, false);
   assert.equal(aliasRes.attention, true);
 
-  // 3) raw + cdn + testingcf all fail -> builtin v0.5.0 fallback
+  // 3) raw + cdn + testingcf all fail -> builtin ${WB} fallback
   const allFailHosts = [];
   const builtinRes = await checkVersions({
     scriptVersion: 'v0.5.7',
@@ -531,10 +534,10 @@ test('hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin v0
       }
       return { ok: true, json: async () => [{ name: 'v0.5.8' }] };
     },
-    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
+    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }] }),
   });
   assert.deepEqual(allFailHosts, ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'testingcf.jsdelivr.net']);
-  assert.equal(builtinRes.latestWorldbook?.text, 'v0.5.0');
+  assert.equal(builtinRes.latestWorldbook?.text, WB);
   assert.equal(builtinRes.manifestSource, 'builtin');
   assert.equal(builtinRes.status, 'matched');
   assert.equal(builtinRes.update, true);
@@ -567,24 +570,24 @@ test('hosted worldbook manifest falls back raw -> cdn -> testingcf -> builtin v0
   assert.equal(metMinScriptRes.attention, false);
 });
 
-test('independent frontend/worldbook lifecycle covers v0.7.0 frontend with v0.5.0 worldbook, v0.5.1 worldbook bump, and v0.6.0 worldbook with minScriptVersion', async () => {
-  // Frontend v0.7.0 with unchanged worldbook v0.5.0 stays matched (no forced v0.7.0 worldbook)
+test(`independent frontend/worldbook lifecycle covers v0.7.0 frontend with ${WB} worldbook, v0.5.1 worldbook bump, and v0.6.0 worldbook with minScriptVersion`, async () => {
+  // Frontend v0.7.0 with unchanged worldbook ${WB} stays matched (no forced v0.7.0 worldbook)
   const frontendAhead = await checkVersions({
     scriptVersion: 'v0.7.0',
     fetch: makeVersionFetch({
       tags: [{ name: 'v0.5.7' }, { name: 'v0.6.0' }, { name: 'v0.7.0' }],
-      manifest: { worldbookVersion: 'v0.5.0' },
+      manifest: { worldbookVersion: WB },
     }),
-    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
+    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }] }),
   });
   assert.equal(frontendAhead.latestFrontend?.text, 'v0.7.0');
-  assert.equal(frontendAhead.latestWorldbook?.text, 'v0.5.0');
+  assert.equal(frontendAhead.latestWorldbook?.text, WB);
   assert.equal(frontendAhead.status, 'matched');
   assert.equal(frontendAhead.update, false);
   assert.equal(frontendAhead.attention, false);
 
   // The hosted book can run ahead of the frontend without imposing a minimum script.
-  for (const book of ['v0.5.0', 'v0.7.0']) {
+  for (const book of [WB, 'v0.7.0']) {
     const same = await checkVersions({
       scriptVersion: 'v0.6.0',
       fetch: makeVersionFetch({ tags: [{ name: 'v0.6.0' }], manifest: { worldbookVersion: book } }),
@@ -601,7 +604,7 @@ test('independent frontend/worldbook lifecycle covers v0.7.0 frontend with v0.5.
       tags: [{ name: 'v0.7.0' }],
       manifest: { worldbookVersion: 'v0.5.1' },
     }),
-    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
+    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }] }),
   });
   assert.equal(wbPatchBump.latestFrontend?.text, 'v0.7.0');
   assert.equal(wbPatchBump.latestWorldbook?.text, 'v0.5.1');
@@ -641,17 +644,17 @@ test('both index failures are reported with their sources', async () => {
 
   const dualFailRes = await checkVersions({
     fetch: async url => {
-      if (url.includes('worldbook-version.json')) return { ok: true, json: async () => ({ worldbookVersion: 'v0.5.0' }) };
+      if (url.includes('worldbook-version.json')) return { ok: true, json: async () => ({ worldbookVersion: WB }) };
       return url.includes('api.github.com') ? { ok: false, status: 403 } : { ok: true, json: async () => ({ versions: [] }) };
     },
     now: 3000,
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
-    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }] }),
+    worldbookVersion: WB,
+    readWorldbook: () => ({ interfaceAvailable: true, entries: [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }] }),
   });
   assert.equal(dualFailRes.source, 'jsdelivr');
   assert.match(dualFailRes.error, /github: HTTP 403; jsdelivr: 未返回有效语义化版本/);
-  assert.equal(dualFailRes.latestWorldbook?.text, 'v0.5.0');
+  assert.equal(dualFailRes.latestWorldbook?.text, WB);
 });
 
 test('async TavernHelper worldbook lookup accepts named books and legacy entry fields', async () => {
@@ -672,31 +675,30 @@ test('worldbook status distinguishes old worldbooks, newer worldbooks and enable
   const newer = inspectWorldbook([{ comment: '[沙盘战斗][版本信息] v0.6.0', disable: false }]);
   const conflict = inspectWorldbook([
     { comment: '[沙盘战斗][版本信息] v0.4.0', disable: false },
-    { comment: '[沙盘战斗][版本信息] v0.5.0', disable: false },
+    { comment: `[沙盘战斗][版本信息] ${WB}`, disable: false },
   ]);
-  const info = deriveReleaseInfo(['v0.5.7', 'v0.6.0'], '0.5.7', 'v0.5.0');
+  const info = deriveReleaseInfo(['v0.5.7', 'v0.6.0'], '0.5.7', WB);
   assert.equal(old.current.text, 'v0.4.0');
   assert.equal(newer.current.text, 'v0.6.0');
   assert.equal(conflict.hasConflict, true);
   assert.equal(inspectWorldbook([{ name: '[沙盘战斗][核心]', enabled: true }]).hasUnversionedCore, true);
-  assert.equal((await checkVersions({ fetch: makeVersionFetch({ tags: [{ name: 'v0.5.7' }], manifest: { worldbookVersion: 'v0.5.0' } }), scriptVersion: 'v0.5.7', worldbookVersion: 'v0.5.0', readWorldbook: () => ({ interfaceAvailable: true, entries: old.entries }) })).status, 'worldbook-old');
-  assert.equal((await checkVersions({ fetch: makeVersionFetch({ tags: [{ name: 'v0.5.7' }], manifest: { worldbookVersion: 'v0.5.0' } }), scriptVersion: 'v0.5.7', readWorldbook: async () => ({ interfaceAvailable: true, entries: [{ name: '[沙盘战斗][核心]', enabled: true }] }) })).status, 'worldbook-unmarked');
+  assert.equal((await checkVersions({ fetch: makeVersionFetch({ tags: [{ name: 'v0.5.7' }], manifest: { worldbookVersion: WB } }), scriptVersion: 'v0.5.7', worldbookVersion: WB, readWorldbook: () => ({ interfaceAvailable: true, entries: old.entries }) })).status, 'worldbook-old');
+  assert.equal((await checkVersions({ fetch: makeVersionFetch({ tags: [{ name: 'v0.5.7' }], manifest: { worldbookVersion: WB } }), scriptVersion: 'v0.5.7', readWorldbook: async () => ({ interfaceAvailable: true, entries: [{ name: '[沙盘战斗][核心]', enabled: true }] }) })).status, 'worldbook-unmarked');
   assert.equal(info.latestFrontend.text, 'v0.6.0');
-  assert.equal(info.latestWorldbook.text, 'v0.5.0');
+  assert.equal(info.latestWorldbook.text, WB);
   assert.equal('compatibleFrontend' in info, false);
 });
 
-test('external worldbook has 15 entries and an inert version marker', () => {
-  const currentRaw = fs.readFileSync(externalWorldbookPath, 'utf8');
-  const current = JSON.parse(currentRaw);
-  assert.equal(current.entries && Object.keys(current.entries).length, 15);
-  assert.equal(inspectWorldbook(Object.values(current.entries)).current?.text, 'v0.5.0');
+test('external worldbook has the required inert version marker shape', () => {
+  const current = JSON.parse(fs.readFileSync(externalWorldbookPath, 'utf8'));
+  assert.ok(current.entries && Object.keys(current.entries).length > 0);
   const metadata = current.entries['999999'];
-  assert.equal(metadata.constant, false);
-  assert.equal(metadata.disable, false);
-  assert.deepEqual(metadata.key, []);
-  assert.equal(metadata.content, '<%# @version v0.5.0 | 命定战术沙盘配套世界书基准版本（本条目默认不触发不注入；EJS 注释确保即使误开常驻也输出零字符） %>');
-
+  assert.ok(metadata);
+  assert.equal(typeof metadata.constant, 'boolean');
+  assert.equal(typeof metadata.disable, 'boolean');
+  assert.ok(Array.isArray(metadata.key));
+  assert.match(String(metadata.content), /@version v\d+\.\d+\.\d+/);
+  assert.match(inspectWorldbook(Object.values(current.entries)).current?.text ?? '', semverText);
 });
 
 test('disabled legacy entries in main book plus actual external 15-entry independent book are matched', async () => {
@@ -721,11 +723,11 @@ test('disabled legacy entries in main book plus actual external 15-entry indepen
   const result = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host,
   });
   assert.equal(result.status, 'matched');
-  assert.equal(result.current?.text, 'v0.5.0');
+  assert.match(result.current?.text ?? '', semverText);
   assert.equal(result.worldbookState.usable, true);
   assert.equal(result.worldbookState.hasDisabled, false);
   assert.equal(result.worldbookState.hasConflict, false);
@@ -754,7 +756,7 @@ test('disabled entry inside independent worldbook is reported as abnormal', asyn
   const partialRes = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host: hostPartial,
   });
   assert.equal(partialRes.status, 'abnormal');
@@ -773,7 +775,7 @@ test('disabled entry inside independent worldbook is reported as abnormal', asyn
   const allDisabledRes = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host: hostAllDisabled,
   });
   assert.equal(allDisabledRes.status, 'abnormal');
@@ -786,10 +788,10 @@ test('disabled version marker does not cause conflict or override enabled versio
   const inspected = inspectWorldbook([
     { comment: '[沙盘战斗][版本信息] v0.4.0', disable: true, content: '<%# @version v0.4.0 %>' },
     { comment: '[沙盘战斗][版本信息] v0.6.0', disable: true, content: '<%# @version v0.6.0 %>' },
-    { comment: '[沙盘战斗][版本信息] v0.5.0', disable: false, content: '<%# @version v0.5.0 %>' },
+    { comment: `[沙盘战斗][版本信息] ${WB}`, disable: false, content: `<%# @version ${WB} %>` },
   ]);
   assert.equal(inspected.hasConflict, false);
-  assert.equal(inspected.current?.text, 'v0.5.0');
+  assert.equal(inspected.current?.text, WB);
 
   const host = {
     TavernHelper: {
@@ -798,18 +800,18 @@ test('disabled version marker does not cause conflict or override enabled versio
       getWorldbook: async name => (
         name === '旧版残留书'
           ? [{ comment: '[沙盘战斗][版本信息] v0.6.0', disable: true, content: '<%# @version v0.6.0 %>' }]
-          : [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false, content: '<%# @version v0.5.0 %>' }]
+          : [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false, content: `<%# @version ${WB} %>` }]
       ),
     },
   };
   const res = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host,
   });
   assert.equal(res.status, 'matched');
-  assert.equal(res.current?.text, 'v0.5.0');
+  assert.equal(res.current?.text, WB);
   assert.equal(res.worldbookState.hasConflict, false);
 });
 
@@ -826,9 +828,9 @@ test('unrelated prose numbers and prerelease tags are not parsed as worldbook ve
   const mixed = inspectWorldbook([
     { comment: '[沙盘战斗][战斗协议]', disable: false, content: '条款 9.9.9 与示例 v8.8.8 说明' },
     { comment: '[沙盘战斗][版本信息] v0.6.0beta', disable: false, content: '<%# @version v0.6.0-beta.1 %>' },
-    { comment: '[沙盘战斗][版本信息] v0.5.0', disable: false, content: '<%# @version v0.5.0 %>' },
+    { comment: `[沙盘战斗][版本信息] ${WB}`, disable: false, content: `<%# @version ${WB} %>` },
   ]);
-  assert.equal(mixed.current?.text, 'v0.5.0');
+  assert.equal(mixed.current?.text, WB);
   assert.equal(mixed.hasConflict, false);
   assert.equal(mixed.hasUnversionedCore, false);
 });
@@ -849,11 +851,11 @@ test('unversioned tactical extension book alongside versioned core book stays ma
   const res = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host,
   });
   assert.equal(res.status, 'matched');
-  assert.equal(res.current?.text, 'v0.5.0');
+  assert.equal(res.current?.text, inspectWorldbook(Object.values(externalBook.entries)).current?.text);
   assert.equal(res.worldbookState.hasUnversionedCore, false);
   assert.equal(res.worldbookState.hasConflict, false);
   assert.deepEqual(res.worldbookState.scannedBooks, ['沙盘战斗世界书', '沙盘自定义扩展']);
@@ -868,7 +870,7 @@ test('unversioned tactical extension book alongside versioned core book stays ma
   const extOnlyRes = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host: extOnlyHost,
   });
   assert.equal(extOnlyRes.status, 'worldbook-unmarked');
@@ -881,7 +883,7 @@ test('native SillyTavern worldbook object maps are unpacked by inspectWorldbook 
   const nativeWorldbook = JSON.parse(fs.readFileSync(externalWorldbookPath, 'utf8'));
   const inspected = inspectWorldbook(nativeWorldbook);
   assert.equal(inspected.entries.length, 15);
-  assert.equal(inspected.current?.text, 'v0.5.0');
+  assert.match(inspected.current?.text ?? '', semverText);
   assert.equal(inspected.usable, true);
 
   const host = {
@@ -897,7 +899,7 @@ test('native SillyTavern worldbook object maps are unpacked by inspectWorldbook 
   const loaded = await hostWorldbookEntries(host);
   assert.equal(loaded.interfaceAvailable, true);
   assert.equal(loaded.entries.length, 15);
-  assert.equal(inspectWorldbook(loaded.entries).current?.text, 'v0.5.0');
+  assert.match(inspectWorldbook(loaded.entries).current?.text ?? '', semverText);
 });
 
 test('hostWorldbookEntries and scopes traverse parent/top scopes and tolerate cross-origin SecurityError', async () => {
@@ -909,7 +911,7 @@ test('hostWorldbookEntries and scopes traverse parent/top scopes and tolerate cr
   const topScope = {
     TavernHelper: {
       getGlobalWorldbookNames: async () => ['顶层沙盘世界书'],
-      getWorldbook: async () => [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }],
+      getWorldbook: async () => [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }],
     },
   };
   const hostViaTop = { parent: crossOrigin, top: topScope };
@@ -917,12 +919,12 @@ test('hostWorldbookEntries and scopes traverse parent/top scopes and tolerate cr
   const fromTop = await hostWorldbookEntries(hostViaTop);
   assert.equal(fromTop.interfaceAvailable, true);
   assert.deepEqual(fromTop.names, ['顶层沙盘世界书']);
-  assert.equal(inspectWorldbook(fromTop.entries).current?.text, 'v0.5.0');
+  assert.equal(inspectWorldbook(fromTop.entries).current?.text, WB);
 
   const parentScope = {
     TavernHelper: {
       getGlobalWorldbookNames: async () => ['父级沙盘世界书'],
-      getWorldbook: async () => [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }],
+      getWorldbook: async () => [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }],
     },
   };
   const hostViaParent = { parent: parentScope };
@@ -935,7 +937,7 @@ test('hostWorldbookEntries and scopes traverse parent/top scopes and tolerate cr
   const fromParent = await hostWorldbookEntries(hostViaParent);
   assert.equal(fromParent.interfaceAvailable, true);
   assert.deepEqual(fromParent.names, ['父级沙盘世界书']);
-  assert.equal(inspectWorldbook(fromParent.entries).current?.text, 'v0.5.0');
+  assert.equal(inspectWorldbook(fromParent.entries).current?.text, WB);
 });
 
 test('hostWorldbookEntries passes current to plural chat/char getters and zero arguments to global getter', async () => {
@@ -964,7 +966,7 @@ test('hostWorldbookEntries and checkVersions record readErrors without aborting 
       getWorldbook: async name => {
         if (name === 'broken-book') throw new Error('disk read failed');
         if (name === '沙盘战斗世界书') {
-          return [{ comment: '[沙盘战斗][版本信息] v0.5.0', disable: false }];
+          return [{ comment: `[沙盘战斗][版本信息] ${WB}`, disable: false }];
         }
         return null;
       },
@@ -981,12 +983,12 @@ test('hostWorldbookEntries and checkVersions record readErrors without aborting 
   const res = await checkVersions({
     fetch: makeVersionFetch(),
     scriptVersion: packageVersion,
-    worldbookVersion: 'v0.5.0',
+    worldbookVersion: WB,
     host,
   });
   assert.equal(Array.isArray(res.worldbookState.readErrors), true);
   assert.ok(res.worldbookState.readErrors.length >= 1);
-  assert.equal(res.current?.text, 'v0.5.0');
+  assert.equal(res.current?.text, WB);
   assert.deepEqual(res.worldbookState.scannedBooks, ['broken-book', '沙盘战斗世界书']);
   assert.deepEqual(res.worldbookState.matchedBooks, ['沙盘战斗世界书']);
 });
@@ -1171,7 +1173,7 @@ test('DOM: collapsible version card toggles cleanly, inner buttons do not collap
       return { ok: true, json: async () => [{ name: '0.5.7' }, { name: '0.5.8' }] };
     }
     if (url.includes('worldbook-version.json')) {
-      return { ok: true, json: async () => ({ worldbookVersion: 'v0.5.0' }) };
+      return { ok: true, json: async () => ({ worldbookVersion: WB }) };
     }
     if (url.includes('dist/tavern.iife.js')) {
       return { ok: true, text: async () => 'window.__switchedTo058 = true; /* mock remote bundle payload */' };

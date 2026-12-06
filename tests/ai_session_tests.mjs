@@ -1,3 +1,4 @@
+// @tier L2 | module: ai_session
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAiSessions } from '../src/tavern/ai-sessions.js';

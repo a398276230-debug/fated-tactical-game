@@ -1,3 +1,4 @@
+// @tier L2 | module: ai_melee_approach
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseAction } from '../src/core/ai.js';

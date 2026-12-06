@@ -1,3 +1,4 @@
+// @tier L2 | module: dsl
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyAction, corpses, currentUnit, equippedActiveSkills, living, preview } from '../src/core/combat.js';

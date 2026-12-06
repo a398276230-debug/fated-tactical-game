@@ -1,3 +1,4 @@
+// @tier L1 | module: element_surface_ai
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aimedOptions, chooseAction } from '../src/core/ai.js';

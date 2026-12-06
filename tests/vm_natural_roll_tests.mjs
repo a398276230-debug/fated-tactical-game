@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_natural_roll
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildScenario } from '../src/presets/scenarios.js';

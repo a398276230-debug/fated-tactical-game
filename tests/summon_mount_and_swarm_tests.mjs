@@ -1,3 +1,4 @@
+// @tier L1 | module: summon_mount_and_swarm
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameAPI } from '../src/api/game_api.js';

@@ -1,3 +1,4 @@
+// @tier L1 | module: protocol_v176_status
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aggregateModifiers } from '../src/core/vm-carriers.js';

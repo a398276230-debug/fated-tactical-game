@@ -1,3 +1,4 @@
+// @tier L2 | module: scale_grid_tavern
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseBattleDescriptor } from '../src/tavern/descriptor.js';

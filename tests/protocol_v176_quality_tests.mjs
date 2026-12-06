@@ -1,3 +1,4 @@
+// @tier L1 | module: protocol_v176_quality
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QUALITY_BUDGET_TABLE, QUALITY_DURATION_TABLE, QUALITY_FLAT_MOD_TABLE, PERCENT_BAND_FACTORS, RESOURCE_BAND_FACTORS, SAVE_DC_TIERS, saveDcFor, auditQualityBudget, auditControlEconomy } from '../src/core/quality-gates.js';

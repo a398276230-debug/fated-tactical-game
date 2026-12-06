@@ -1,3 +1,4 @@
+// @tier L2 | module: tavern
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateState } from '../src/api/validation.js';

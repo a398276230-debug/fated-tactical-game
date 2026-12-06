@@ -1,3 +1,4 @@
+// @tier L1 | module: vm_stage4_batch_a
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { evaluateExpr } from '../src/core/formula.js';

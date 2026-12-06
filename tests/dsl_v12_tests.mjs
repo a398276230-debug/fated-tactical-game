@@ -1,3 +1,4 @@
+// @tier L1 | module: dsl_v12
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyAction, currentUnit, preview } from '../src/core/combat.js';
