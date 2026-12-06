@@ -366,6 +366,8 @@ export function chooseAction(state, actor = currentUnit(state)) {
   const plan = action => preview(state, action, { actingUnit: actor });
   if (!actor.ap && !plan({ type: 'move' }).ok) return { ...END };
   const { isEnemy } = targetingPolicy(state, actor);
+  const score = (action, plan) => state.ruleset === 'protocol' && plan.kind !== 'altar'
+    ? protocolTactics(state, actor, plan, { isEnemy }) : tactics(state, actor, action, plan, { isEnemy });
   const enemies = Object.values(state.units).filter(u => u.hp > 0 && !u.fled && isEnemy(u)).sort(byId);
   if (!enemies.length) return { ...END };
   const bankStep = move => move.cells?.find(cell => cell.bankedProgress > (actor.moveCarryPermille ?? 0));

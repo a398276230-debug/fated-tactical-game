@@ -1,5 +1,6 @@
 import { collectMvu } from './converter.js';
 import { resolveCharPanel, resolveSummonSource, sourceId } from './converter-parse.js';
+import { sha256Hex } from './crypto.js';
 
 // Strip combat cursor/placement at the character boundary only: a skill's AP cost is source data.
 const transient = new Set(['x','y','z','xyz','position','pos','coordinates','facing','ap','used','round','turn','initiativeRoll','reactionAvailable','moved','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','位置','坐标','行动点','回合','朝向']);
@@ -33,11 +34,9 @@ export async function characterRecords(sources, hydrated) {
       ...(hydrated?.entrySources?.[unit.id] ?? {}) };
     const entryHashes = {};
     for (const [entryKey, value] of Object.entries(entryValues)) {
-      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(ordered(value))));
-      entryHashes[entryKey] = Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('');
+      entryHashes[entryKey] = await sha256Hex(JSON.stringify(ordered(value)));
     }
-    const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(ordered(raw))));
-    return [unit.id,{raw,sourceKind,entryHashes,entryValues,hash:Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('')}];
+    return [unit.id,{raw,sourceKind,entryHashes,entryValues,hash:await sha256Hex(JSON.stringify(ordered(raw)))}];
   }));
   return Object.fromEntries(rows);
 }

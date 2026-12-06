@@ -6,6 +6,7 @@ import { equippedActiveSkills, isAiControlled, isPassiveSkill, switchableWeapons
 import { placeTargetCard } from './target_card.js';
 import { coverBetween, distance3D, elevation, hasLOS } from '../core/spatial.js';
 import { requestBattleAi } from '../core/battle-ai.js';
+import { unitSkipped } from '../core/vm-carriers.js';
 
 const THEMES = ['amethyst', 'night-gold', 'frost-silver'];
 const TARGETLESS = ['end_encounter','switch_weapon','stance_mode', 'brace', 'block', 'charge', 'scan', 'flee', 'use_item', 'reload', 'dip', 'overwatch', 'end'];
@@ -65,7 +66,8 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     if (status.textContent !== message) status.textContent = message;
   }
   const active = (s = state) => s?.units[s.order[s.turn]];
-  const mayActManually = (s, unit = active(s)) => Boolean(!waitingToStart() && unit && !s.outcome
+  const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
+  const mayActManually = (s, unit = active(s)) => Boolean(!waitingToStart() && actorEligible(s, unit) && !s.outcome
     && !isAiControlled(s, active(s)) && !isAiControlled(s, unit));
   const routed = command => actorId && command.actorId === undefined && !['answer', 'end'].includes(command.type) ? { ...command, actorId } : command;
   const previewSelected = command => game.previewAction(routed(command));
@@ -514,7 +516,8 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     const clickedToken = input?.target?.closest?.('.tactical-cell-units > [data-unit-id]');
     const clickedUnitId = clickedToken?.dataset.unitId;
     if (clickedUnitId && clickedUnitId !== actor?.id && !bagAim
-      && [...$('linked-squad').children].some(button => button.dataset.actorId === clickedUnitId)) {
+      && [...$('linked-squad').children].some(button => button.dataset.actorId === clickedUnitId)
+      && actorEligible(state, state.units[clickedUnitId])) {
       selectActor(clickedUnitId);
       return;
     }
@@ -1123,6 +1126,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       if (at && (!before || at.x !== before.x || at.y !== before.y)) hoverPoint(at);
     }, { signal });
     board.addEventListener('pointerleave', () => hoverPoint(null), { signal });
+    $('target-actions').addEventListener('pointerenter', () => { if (!pinnedAction) hoverPoint(null); }, { signal });
     board.addEventListener('focusin', e => { const at = pointFrom(e.target); if (at) hoverPoint(at); }, { signal });
     board.addEventListener('focusout', e => { if (!board.contains(e.relatedTarget)) hoverPoint(null); }, { signal });
 

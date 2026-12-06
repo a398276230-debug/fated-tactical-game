@@ -1,4 +1,5 @@
 import { readWritebackTarget, writeBattleVariables } from './host.js';
+import { sha256Hex } from './crypto.js';
 
 const field = (key, suffix) => `fated-tactical/${key}/mvu-${suffix}`;
 const branch = id => id != null && /^\d+$/.test(String(id)) ? Number(id) : NaN;
@@ -15,8 +16,7 @@ function at(root, path) {
 }
 function read(storage, key) { return JSON.parse(storage.getItem(key) || 'null'); }
 export async function outcomeDigest(patch) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(patch)));
-  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+  return sha256Hex(JSON.stringify(patch));
 }
 const counter = /^(.+?[:：]\s*)(\d+)(\s*[/／]\s*(\d+))?$/u;
 function project(old, end, latest, path, cap) {

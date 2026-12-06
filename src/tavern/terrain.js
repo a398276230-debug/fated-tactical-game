@@ -52,6 +52,7 @@ export function createBattleGrid(battle, seed, units, warnings) {
     const paint = (x, y, kind, z) => {
       const [a, b] = transform(x, y);
       const [px, py] = layout & 4 ? [b, a] : [a, b];
+      if (!inGrid(px, py)) return;
       if (kind !== 'wall' || !occupied.has(`${px},${py}`)) grid[py][px] = { kind, z };
     };
     const cx = Math.floor(width / 2), cy = Math.floor(boardHeight / 2);

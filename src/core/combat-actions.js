@@ -1542,6 +1542,10 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   const forbidden = target => alive(target) && !target.fled && forbiddenTargetIds.has(target.id);
   const forbiddenTargetError = '受魅惑影响，无法攻击施术者';
   if (type === 'lock_on') {
+    if (!center) {
+      const cells = living(state).filter(t => t.team !== unit.team && visibleUnit(state, unit, t)).map(t => pos(t.x, t.y));
+      return cells.length ? { ...common, name: '定位', cells } : fail('没有可定位的敌方单位', { cells });
+    }
     const target = locateUnit(state, center, action.targetId, u => u.team !== unit.team);
     if (!target || target.team === unit.team || !sameCell(target, center)) return fail('定位必须指定敌方单位');
     return { ...common, name: '定位', maneuver: 'lock_on', targetId: target.id };
@@ -1566,6 +1570,11 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   }
   if (['grapple','disarm','trip','push'].includes(type)) {
     const allowed = t => t.id !== unit.id && (targeting.allowFriendlyTarget || t.team !== unit.team);
+    if (!center) {
+      const cells = living(state).filter(t => allowed(t) && near(unit, t) <= 1 && clearSight(state, unit, t)
+        && (type !== 'disarm' || (t.mainHand ?? t.weapon))).map(t => pos(t.x, t.y));
+      return cells.length ? { ...common, name: ({ grapple:'擒抱', disarm:'缴械', trip:'绊摔', push:'推撞' })[type], cells } : fail('没有可进行战术对抗的目标', { cells });
+    }
     const target = locateUnit(state, center, action.targetId, allowed);
     if (target && sameCell(target, center) && forbidden(target)) return fail(forbiddenTargetError);
     if (!target || !allowed(target) || !sameCell(target, center)) return fail('战术对抗必须指定敌方单位');
