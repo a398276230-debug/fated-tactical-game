@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScenario } from '../src/presets/scenarios.js';
 import { applyAction, preview } from '../src/core/combat.js';
-import { chooseAction } from '../src/core/ai.js';
+import { chooseAction, aimedOptions } from '../src/core/ai.js';
 import { createGameAPI } from '../src/api/game_api.js';
 
 const actorOf = state => state.units[state.order[state.turn]];
@@ -17,6 +17,39 @@ const reset = (state, actor, enemy) => {
   Object.assign(enemy, { x: 4, y: 1, hp: enemy.maxHp });
   for (const unit of Object.values(state.units)) if (unit !== actor && unit !== enemy) unit.hp = 0;
 };
+
+test('AI 复用敌人普攻预览，每个可见敌人只进行一次整战模拟', () => {
+  const state = buildScenario('ruins'); const actor = actorOf(state); const first = enemyOf(state, actor); reset(state, actor, first);
+  const second = Object.values(state.units).find(unit => unit !== actor && unit !== first && unit.team !== actor.team);
+  Object.assign(second, { hp: second.maxHp, x: 1, y: 2 });
+  Object.assign(first, { x: 2, y: 1 });
+  Object.assign(actor, { skills: [], inventory: {}, gear: [], mainHand: null, offHand: null, shield: null, weapon: null,
+    rules: [{ id: 'count-preview', hook: 'before_action', program: [{ op: 'let', scope: 'owner', name: 'observed', value: 1 }] }] });
+  const before = structuredClone(state), nativeClone = globalThis.structuredClone;
+  let simulations = 0, choices;
+  globalThis.structuredClone = value => { if (value === state) simulations++; return nativeClone(value); };
+  try { choices = aimedOptions(state, actor); } finally { globalThis.structuredClone = nativeClone; }
+  assert.equal(choices.length, 2);
+  assert.equal(simulations, 2, '两个可见敌人的普攻应各模拟一次，而不是先 consider 再 preview');
+  assert.deepEqual(state, before, 'AI 候选枚举不得修改战局或 RNG');
+});
+
+test('AI 行动槽专用枚举与完整枚举后过滤的结果一致', () => {
+  const state = buildScenario('ruins'); const actor = actorOf(state); const enemy = enemyOf(state, actor); reset(state, actor, enemy);
+  Object.assign(actor, { skills: ['action_probe', 'attack_probe'], inventory: {}, gear: [], mainHand: null, offHand: null, shield: null, weapon: null });
+  state.skills.action_probe = { id: 'action_probe', name: '行动探针', ap: 1, slot: 'action', range: 0, shape: 'single', target: 'self',
+    rules: [{ id: 'probe', hook: 'active', program: [{ op: 'let', scope: 'owner', name: 'probeRuns', value: 1 }] }] };
+  state.skills.attack_probe = { id: 'attack_probe', name: '攻击探针', ap: 1, slot: 'attack', range: 3, shape: 'single', target: 'enemy',
+    damage: { count: 1, sides: 4, stat: 'int', type: 'arcane' } };
+  const before = structuredClone(state);
+  const expected = aimedOptions(state, actor).filter(choice => choice.action.type === 'skill' && state.skills[choice.action.skillId]?.slot === 'action');
+  const actual = aimedOptions(state, actor, false, true);
+  const project = choices => choices.map(({ action, score, plan }) => ({ action, score, ok: plan.ok, ruleImpact: plan.ruleImpact }));
+  assert.ok(actual.length > 0);
+  assert.ok(actual.every(choice => choice.action.type === 'skill' && state.skills[choice.action.skillId]?.slot === 'action'));
+  assert.deepEqual(project(actual), project(expected));
+  assert.deepEqual(state, before, '两种枚举模式都必须是只读查询');
+});
 
 // 1. Graystone-style mixed terrain: legal preview, progress and no immediate ping-pong.
 test('A4.1.1 grey-stone village movement and repeated attacks', () => {

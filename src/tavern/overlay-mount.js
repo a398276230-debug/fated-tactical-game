@@ -666,7 +666,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   const separateSettings = new Set(['aiSessions', ...LARGE_CONFIG_KEYS]);
   function syncSettings() {
     if (!storage) return;
-    const { aiSessions: _savedSessions, ...latest } = configFor(storage, configKey);
+    const { aiSessions: _savedSessions, ...latest } = configFor(storage, configKey, { loadAiSessions: false });
     for (const [field, value] of Object.entries(latest)) {
       if (!unsavedSettings.has(separateSettings.has(field) ? field : configKey)) config[field] = value;
     }

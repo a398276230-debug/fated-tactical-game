@@ -236,12 +236,27 @@ test('配置只从独立键读取大对象，不裁剪豁免表', () => {
     [key, JSON.stringify({ hideLauncher: true, instances: { inline: true }, charSnapshots: { inline: true },
       aiSessions: { activeId: 'inline' }, narrativeExemptions: { inline: [] }, nonCombatPersistenceScope: 'chat' })],
     [`${key}/narrativeExemptions`, JSON.stringify(ledger)],
+    [`${key}/ai-sessions`, '{"sessions":[{"id":"s"}]}'],
   ]));
+  const sessionKey = `${key}/ai-sessions`;
+  let sessionReads = 0, sessionParses = 0;
+  const countedStorage = { getItem(value) { if (value === sessionKey) sessionReads++; return storage.getItem(value); } };
+  const savedParse = JSON.parse;
+  JSON.parse = function (...args) { if (args[0] === '{"sessions":[{"id":"s"}]}') sessionParses++; return savedParse.apply(this, args); };
+  try {
+    configFor(countedStorage, key, { loadAiSessions: false });
+    assert.equal(sessionReads, 0);
+    assert.equal(sessionParses, 0);
+    configFor(countedStorage, key);
+    assert.equal(sessionReads, 1);
+    assert.equal(sessionParses, 1);
+  } finally { JSON.parse = savedParse; }
   const config = configFor(storage, key);
   assert.equal(config.hideLauncher, true);
   assert.equal(config.instances, undefined);
   assert.equal(config.nonCombatPersistenceScope, undefined);
   assert.equal(config.aiSessions.activeId, null);
+  assert.equal(configFor(storage, key, { loadAiSessions: false }).aiSessions.activeId, null);
   assert.deepEqual(config.charSnapshots, {});
   assert.deepEqual(config.narrativeExemptions, ledger);
 });

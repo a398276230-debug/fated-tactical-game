@@ -150,7 +150,7 @@ function protocolTactics(state, actor, plan, { isEnemy }) {
   return score / (plan.ap === 2 ? 1.35 : 1) - cost;
 }
 
-export function aimedOptions(state, actor, attacksOnly = false) {
+export function aimedOptions(state, actor, attacksOnly = false, actionSlotOnly = false) {
   const units = Object.values(state.units).filter(u => u.hp > 0 && !u.fled).sort(byId);
   const covers = Object.values(state.covers).filter(c => c.hp > 0).sort(byId);
   const choices = [];
@@ -188,9 +188,15 @@ export function aimedOptions(state, actor, attacksOnly = false) {
     if (plan.ok && !(isOffensiveAreaSkill(skill) && !hitsEnemy(plan))) choices.push({ action, plan, score: score(action, plan) });
   }
   const enemies = units.filter(u => isEnemy(u) && visibleUnit(state, actor, u));
-  for (const target of [...enemies, ...(attacksOnly ? [] : covers)]) consider({ type: 'attack', x: target.x, y: target.y, ...(target.id ? { targetId: target.id } : {}) });
-  if (!attacksOnly) for (const target of enemies) {
-    const attackPlan = preview(state, { type:'attack', targetId:target.id, x:target.x, y:target.y }, { actingUnit:actor });
+  const enemyAttackPlans = new Map();
+  for (const target of [...(actionSlotOnly ? [] : enemies), ...(attacksOnly || actionSlotOnly ? [] : covers)]) {
+    const action = { type: 'attack', x: target.x, y: target.y, ...(target.id ? { targetId: target.id } : {}) };
+    const plan = preview(state, action, { actingUnit: actor });
+    if (target.id && enemies.includes(target)) enemyAttackPlans.set(target.id, plan);
+    consider(action, plan);
+  }
+  if (!attacksOnly && !actionSlotOnly) for (const target of enemies) {
+    const attackPlan = enemyAttackPlans.get(target.id);
     if (attackPlan.ok) continue;
     for (const type of ['push', 'trip', 'grapple', 'disarm']) {
       const action = { type, targetId: target.id, x: target.x, y: target.y };
@@ -200,9 +206,10 @@ export function aimedOptions(state, actor, attacksOnly = false) {
   }
   const items = Object.entries(actor.inventory ?? {}).filter(([id, count]) => count > 0 && state.skills[id]?.backpackItem);
   const templates = new Map([...actor.skills.map(id => [id, state.skills[id]]), ...items.map(([id]) => [id, state.skills[id]]), ...equippedActiveSkills(state, actor)]);
+  if (actionSlotOnly) for (const [id, skill] of templates) if (skill?.slot !== 'action') templates.delete(id);
   for (const skillId of [...templates.keys()].sort()) {
     const skill = templates.get(skillId);
-    if (!skill || isPassiveSkill(skill) || attacksOnly && skill.slot !== 'attack') continue;
+    if (!skill || isPassiveSkill(skill) || attacksOnly && skill.slot !== 'attack' || actionSlotOnly && skill.slot !== 'action') continue;
     // The greedy planner cannot guarantee progress on a free skill unless it
     // exhausts a budget. Filters could skip consumption, so do not rely on them.
     if (skill.ap === 0 && !skill.backpackItem && !skill.rules?.some(rule => rule.hook === 'active' && rule.enabled !== false
@@ -509,9 +516,7 @@ export function chooseAction(state, actor = currentUnit(state)) {
       const attackFollowup = !moved.used.attack
         ? aimedOptions(shadow, moved, true).map(choice => choice.score) : [];
       const actionFollowup = !moved.used.action && moved.used.attack
-        ? aimedOptions(shadow, moved).filter(choice => choice.action.type === 'skill'
-          && actionSkill(shadow, moved, choice.action.skillId)?.slot === 'action'
-          && choice.score >= 10).map(choice => choice.score) : [];
+        ? aimedOptions(shadow, moved, false, true).filter(choice => choice.score >= 10).map(choice => choice.score) : [];
       const attackValue = Math.max(0, ...attackFollowup);
       const actionValue = Math.max(0, ...actionFollowup);
       const followup = Math.max(attackValue, actionValue);

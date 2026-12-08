@@ -35,12 +35,12 @@ const DEFAULT_CONFIG = {
   ...Object.fromEntries(Object.entries(normalizationLimits).map(([key, { fallback }]) => [key, fallback])),
   slots: describeSlots(), extraText: '', aiSessions: { sessions: [], activeId: null }, debugPrompts: false, apiSource: 'openai', stream: true, timeoutMs: 240000,
 };
-export function configFor(storage, key) {
+export function configFor(storage, key, { loadAiSessions = true } = {}) {
   try {
     const saved = parseJSON(storage?.getItem(key), {});
     const settings = Object.fromEntries(Object.entries(saved ?? {}).filter(([field]) =>
       field !== 'instances' && field !== 'aiSessions' && field !== 'nonCombatPersistenceScope' && !LARGE_CONFIG_KEYS.includes(field)));
-    const separateSessions = parseJSON(storage?.getItem(`${key}/ai-sessions`), null);
+    const separateSessions = loadAiSessions ? parseJSON(storage?.getItem(`${key}/ai-sessions`), null) : null;
     const separateLarge = Object.fromEntries(LARGE_CONFIG_KEYS.flatMap(field => {
       const value = parseJSON(storage?.getItem(separateConfigKey(key, field)), null);
       return value == null ? [] : [[field, value]];
