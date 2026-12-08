@@ -13185,6 +13185,32 @@ var FatedTacticalTavern = (() => {
   </dialog>
 </div>`;
 
+  // src/ui/preview-cache.js
+  function commandKey(command) {
+    return JSON.stringify(command, (_key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
+  }
+  function createScopedPreviewCache(preview2, limit = 512) {
+    let scope;
+    let entries3 = /* @__PURE__ */ new Map();
+    return (nextScope, command) => {
+      if (!Object.is(scope, nextScope)) {
+        scope = nextScope;
+        entries3 = /* @__PURE__ */ new Map();
+      }
+      const key6 = commandKey(command);
+      if (entries3.has(key6)) {
+        const value2 = entries3.get(key6);
+        entries3.delete(key6);
+        entries3.set(key6, value2);
+        return value2;
+      }
+      const value = preview2(nextScope, command);
+      entries3.set(key6, value);
+      if (entries3.size > limit) entries3.delete(entries3.keys().next().value);
+      return value;
+    };
+  }
+
   // src/ui/narrate.js
   var DAMAGE_TYPES = Object.freeze(Object.fromEntries(BUILTIN_DAMAGE_TYPES.map((type) => [type, elementLabel(type)])));
   var STAT_NAMES = Object.freeze({ str: "\u529B\u91CF", agi: "\u654F\u6377", con: "\u4F53\u8D28", int: "\u667A\u529B", spi: "\u7CBE\u795E" });
@@ -13826,8 +13852,10 @@ var FatedTacticalTavern = (() => {
     }
     return [...byType].map(([type, row2]) => `${elementLabel(type, customElements)} ${row2.immunity ? "\u514D\u75AB" : row2.vulnerability ? `\u6613\u4F24 +${pct2(row2.vulnerability)}` : `\u6297\u6027 ${pct2(row2.resistance)}`}`);
   };
-  function createRenderer(root2, portraitFor = () => []) {
+  function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
     const doc = root2.ownerDocument;
+    const previewCached = createScopedPreviewCache((scope, command) => preview2(scope.state, command));
+    let previewScope;
     const $ = (id3) => root2.querySelector(`[id="${id3}"]`);
     const el2 = (tag2, cls, text8) => {
       const n = doc.createElement(tag2);
@@ -13942,19 +13970,19 @@ var FatedTacticalTavern = (() => {
       }
       return map;
     }
-    function renderBoard(state, { selected: selected2, action, hover, preview: preview2, current, askLocked, askCells, entityChoices, taunterSet, actionTaunterSet }) {
+    function renderBoard(state, { selected: selected2, action, hover, preview: preview3, current, askLocked, askCells, entityChoices, taunterSet, actionTaunterSet }) {
       initBoard(state);
       const moving = ["move", "sprint", "disengage", "jump"].includes(action?.type);
       const unitsAt2 = group(values4(state.units).filter((u) => u.hp > 0 && !u.fled));
       const bodiesAt = group(corpses(state)), coversAt = group(values4(state.covers)), itemsAt = group(values4(state.interactives));
-      const tauntBlockedCells = !moving && preview2?.ok === false && preview2?.tauntBlocked && Array.isArray(preview2.cells) ? preview2.cells : [];
+      const tauntBlockedCells = !moving && preview3?.ok === false && preview3?.tauntBlocked && Array.isArray(preview3.cells) ? preview3.cells : [];
       const isTauntBlockedAoe = tauntBlockedCells.length > 0;
-      const affected = new Set((!moving && (preview2?.ok ? preview2.cells : tauntBlockedCells) || []).map((p) => key5(p.x, p.y)));
-      const reactions = preview2?.ok ? preview2.surfaceImpact?.reactions ?? [] : [];
+      const affected = new Set((!moving && (preview3?.ok ? preview3.cells : tauntBlockedCells) || []).map((p) => key5(p.x, p.y)));
+      const reactions = preview3?.ok ? preview3.surfaceImpact?.reactions ?? [] : [];
       const reactionsAt = group(reactions.flatMap(({ label, cells: cells3 }) => cells3.map((cell) => ({ ...cell, label }))));
       const mediaAt = group(values4(state.zones).filter(isMedium).flatMap((zone) => mediaCells(state, zone).map((at3) => ({ ...at3, medium: zone.medium, name: zone.name }))));
-      const path2 = new Set((moving && preview2?.ok && preview2.path || []).map((p) => key5(p.x, p.y)));
-      const risks = new Set((moving && preview2?.opportunities || []).map((o) => key5(o.from.x, o.from.y)));
+      const path2 = new Set((moving && preview3?.ok && preview3.path || []).map((p) => key5(p.x, p.y)));
+      const risks = new Set((moving && preview3?.opportunities || []).map((o) => key5(o.from.x, o.from.y)));
       const hoverKey = hover ? key5(hover.x, hover.y) : null;
       const origin = state.units[selected2] ?? current;
       const originZ = origin ? elevation(state, origin) : 0;
@@ -13978,7 +14006,7 @@ var FatedTacticalTavern = (() => {
           ...edges.map((c) => `cliff-${c}`),
           chosen ? "is-selected" : "",
           isHover ? "is-hovered" : "",
-          isHover && preview2?.ok === false ? "is-invalid" : "",
+          isHover && preview3?.ok === false ? "is-invalid" : "",
           reach ? "is-reachable" : "",
           (action?.type === "interact" ? baseline.interact : baseline.attack).has(xy4) || item && baseline.interact.has(xy4) ? "is-in-range" : "",
           reach && (tile.kind === "slope" || tile.z !== originZ) ? "is-elevated-reach" : "",
@@ -14420,7 +14448,8 @@ var FatedTacticalTavern = (() => {
       const action = ui.action ?? null, hover = ui.hover ?? null;
       const actor = get3(state.units, ui.actorId) ?? current;
       const canAct = !ui.waitingToStart && !ui.busy && !ui.askLocked && current && !state.outcome && !isAiControlled(state, current) && !isAiControlled(state, actor);
-      const run = (cmd) => canAct ? preview(state, { ...cmd, actorId: actor.id }) : null;
+      if (!previewScope || previewScope.state !== state || previewScope.revision !== ui.revision) previewScope = { state, revision: ui.revision };
+      const run = (cmd) => canAct ? previewCached(previewScope, { ...cmd, actorId: actor.id }) : null;
       const fresh = last?.state !== state;
       const actorChanged = last?.actorId !== actor?.id;
       if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {
@@ -14992,16 +15021,16 @@ var FatedTacticalTavern = (() => {
         positions.clear();
         homes.clear();
         const visible = structuredClone(before);
-        show(visible, { busy: true });
+        show(visible, { busy: true, invalidate: true });
         const ctx = { crit: false };
         for (const log of logs) {
           if (mine !== generation || skipping) break;
           const isMove = MOVE_TYPES.has(log.type);
           if (!isMove) {
             applyVisualLog(visible, log, after);
-            show(visible, { busy: true });
+            show(visible, { busy: true, invalidate: true });
           } else {
-            show(visible, { busy: true });
+            show(visible, { busy: true, invalidate: true });
           }
           await stage(log, stageState(visible, after), ctx);
           if (mine !== generation || skipping) break;
@@ -15010,7 +15039,7 @@ var FatedTacticalTavern = (() => {
             const moverId = moverIdFor(log, d);
             commitVisualLanding(visible, moverId, d);
             if (moverId) clearMovingToken(moverId);
-            show(visible, { busy: true });
+            show(visible, { busy: true, invalidate: true });
           }
           if (log.type === "turn") ctx.crit = false;
         }
@@ -15241,7 +15270,6 @@ var FatedTacticalTavern = (() => {
     const saveError = "\u6D4F\u89C8\u5668\u5B58\u50A8\u7A7A\u95F4\u4E0D\u8DB3\u6216\u5DF2\u5173\u95ED\uFF1B\u8BF7\u4E0B\u8F7D\u5FEB\u7167\u4FDD\u5B58\u6218\u5C40\u3002";
     const $ = (id3) => root2.querySelector(`[id="${id3}"]`);
     let portraits = {};
-    const view = createRenderer(root2, (id3) => Object.hasOwn(portraits, id3) ? portraits[id3] : []);
     const scenario = $("scenario-select"), seed = $("seed-input");
     const storage = {
       getItem: (key6) => {
@@ -15268,6 +15296,7 @@ var FatedTacticalTavern = (() => {
     };
     let bagAim = null, bagMenuOpen = false, pinnedAction = null;
     let state, live3, selectedId, action, hover, target2, sprint = false, timer, pending, carry, inspectedId, busy = false;
+    let renderRevision = 0;
     let menuButtons = /* @__PURE__ */ new Map(), openDrawer = null, seenLogs = 0, battleAiBusy = false;
     let visibleAsk = null, askCells = null, entityChoices = null;
     let hoverFrame = 0, queuedHover;
@@ -15287,7 +15316,13 @@ var FatedTacticalTavern = (() => {
     const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
     const mayActManually = (s, unit = active3(s)) => Boolean(!waitingToStart() && actorEligible(s, unit) && !s.outcome && !isAiControlled(s, active3(s)) && !isAiControlled(s, unit));
     const routed = (command) => actorId && command.actorId === void 0 && !["answer", "end"].includes(command.type) ? { ...command, actorId } : command;
-    const previewSelected = (command) => game.previewAction(routed(command));
+    const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(routed(command)));
+    const previewSelected = (command) => previewCached(live3, command);
+    const view = createRenderer(
+      root2,
+      (id3) => Object.hasOwn(portraits, id3) ? portraits[id3] : [],
+      (source, command) => source === live3 ? previewSelected(command) : preview(source, command)
+    );
     const TARGETED = /* @__PURE__ */ new Set(["attack", "skill", "lock_on", "free_ally", "help", "suppress", "grapple", "disarm", "trip", "push", "shield_bash"]);
     let snapshotSaveFailed = false;
     const error2 = (value) => {
@@ -15318,6 +15353,7 @@ var FatedTacticalTavern = (() => {
       askLocked: !!pendingAsk(),
       askCells,
       entityChoices,
+      revision: renderRevision,
       ...extra
     });
     const app = root2.querySelector(".ft-app");
@@ -15456,6 +15492,7 @@ var FatedTacticalTavern = (() => {
     const playback = createPlayback(root2, {
       show(next, opts) {
         busy = !!opts?.busy;
+        if (opts?.invalidate) renderRevision++;
         show(next);
       },
       onIdle: finishPlayback
