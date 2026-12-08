@@ -1,5 +1,7 @@
 # Tactical VM DSL
 
+核对基线：v0.6.6（2026-12-08）
+
 现行效果协议是 RISC 风格的战术 VM。规则由 hook、条件、程序和正交指令组成；业务词汇通过组合 `mods`、`rules`、资源、锁和事件实现，不新增业务宏。
 
 权威源码：`src/core/vm-schema.js`、`src/core/vm-rules.js`、`src/core/vm-runtime.js`、`src/core/vm-carriers.js`、`src/core/formula.js`。辅助 AI 看到的协议由 `src/tavern/vm-effect-protocol.js` 注入。
@@ -8,21 +10,48 @@
 
 ```json
 {
-  "hook": "before_check",
-  "when": "target.team != self.team",
+  "id": "intercept_spell",
+  "hook": "before_action",
+  "filter": "attacker.team != self.team && event.mpCost > 0 && self.resource.reaction >= 1",
+  "listenScope": "board",
+  "usesPerRound": 1,
   "program": [
-    { "op": "check", "chance": 50, "onPass": [{ "op": "mutate_event", "patch": { "cancel": true } }] }
+    { "op": "resource", "target": "self", "pool": "reaction", "mode": "sub", "amount": 1, "requireFull": true },
+    { "op": "mutate_event", "patch": { "cancel": true } }
   ]
 }
 ```
 
-规则可携带 `id`、`enabled`、`source`、`tags`、`tier`、`mods`、`locks`、`flags`、`controlPolicy` 和 `shareRulesTo`。状态、技能、装备、区域是 VM 载体；单位状态实例在 `vars` 中保存运行时数据。
+上例让存活的旁观者每轮最多花一次反应拦截敌方耗蓝动作。规则必填 `id`、`hook`、`program`；同载体内 ID 唯一。可选 `label`、`enabled`、`priority`、`dedupeKey`、`filter`、`listenScope`、`usesPerBattle`、`usesPerTurn`、`usesPerRound`、`cooldownTurns`。按优先级从高到低派发，在即将进入规则时判断 `filter`（必须为 `true`），因此能看到先执行规则的事件修改。限次在进入时记账，不等程序成功；`cooldownTurns` 按大轮差计算。
+
+不要混淆三层：`filter` 属于规则；`tags`、`tier`、`vars`、`mods`、`rules`、`shareRulesTo` 属于载体；`when`、`locks`、行为 `flags` 和 `controlPolicy` 属于 `mods[]` 项。载体顶层 `flags` 只接受 `undispellable`、`concept_immune`。
+
+| 载体 | `self` 与来源过滤 |
+| --- | --- |
+| 单位、装备 | 常规 `self` 为持有者。进攻限定 `attacker.id == self.id`，受击限定 `target.id == self.id`；仅限本武器时再比 `event.weaponTemplateId == item.templateId`。持有枚举包括 `bagWeapons`。 |
+| 技能 | `active` 随本次施放进入；持有技能的其他 hook 和 mods 并非只在使用本技能时生效。仅限本技能的事件需比 `event.skillId == skill.id`。 |
+| 状态 | `self` 是受众，`source` 通常是施加者，`status` 是规则所在实例；待施加状态看 `event.statusId`。 |
+| 区域 | `self` 是受影响单位。按区域覆盖判定；`after_move` 还考虑移动者途经的格子。初始区域未必有创建者，不要假定 `source.team` 是敌方。 |
+
+`shareRulesTo` 用纯选择器扩展规则和修饰的受众；共享后 `self` 指受众，`let` 的 `scope:"owner"` 仍写原载体。技能变量按持有者与技能 ID 隔离。
 
 ## 2. Hooks（26）
 
 `active`、`before_action`、`before_target`、`before_check`、`after_natural_roll`、`after_check`、`before_commit`、`before_status`、`on_lethal_p1`、`on_lethal_p2`、`after_action`、`after_move`、`after_hit`、`after_damage`、`after_heal`、`after_status_applied`、`after_status_removed`、`on_status_immunized`、`on_summon_evict`、`on_death`、`on_ally_death`、`on_kill`、`turn_start`、`turn_end`、`round_start`、`round_end`。
 
-hook 的可写事件字段由 schema 针对每个 hook 限定。`before_check` 可改检定，`before_commit` 可改最终值或取消，`before_status` 可阻止状态，致命结算使用 `on_lethal_p1/p2` 两阶段。
+`mutate_event.patch` 至少一个键，且只能取下表当前行的键；嵌套分支也不能越权。其余 19 个 hook 对事件只读，不等于禁止执行其他指令。
+
+| hook | 可写键 |
+| --- | --- |
+| `before_action` | `cancel`、`consumeCostOnCancel`、`costScale`、`origin`、`ignoreLOS` |
+| `before_target` | `cancel`、`redirectTarget`（改整个目标列表）、`replaceTarget`（`{from,to}` 仅换一人）、`damageScale` |
+| `before_check` | `dcDelta`、`bonusDelta`、`advantageDelta`、`ignoreDodge`、`ratingDelta`、`minRating`、`forceOutcome`（`pass/fail/hit/miss/crit`）；不能写 `cancel` |
+| `after_natural_roll` | `replaceNaturalRoll` |
+| `before_commit` | `cancel`、`finalAmount`、`preserveLife`、`damageType`、`shareTo`、`shareRatio`；先用 `event.commitKind` 区分伤害、治疗、资源提交 |
+| `before_status` | `cancel` |
+| `on_lethal_p2` | `preventDeath`；p1 可用 `heal` 等抢救，仍濒死才进入 p2 |
+
+参与者不是固定的两个人：`after_move`、轮首尾默认通知全场存活单位；`on_lethal_p1/p2` 针对同命池成员并跨成员去重，`on_ally_death` 通知存活友军，`on_kill` 通知击杀者。`listenScope:"board"` 扩大候选监听者，但不让载体的 mods 广播给全场。
 
 `before_action` / `after_action` 不限于打击，也覆盖移动、装填、互动等动作；结束回合、结束战斗与回答挂起选择仍走独立路径。规则缺省监听参与者（`listenScope: "participants"`）；第三方反制可用 `listenScope: "board"`、`usesPerRound: 1`，并用 `resource` 从 `reaction` 伪池扣 1（`requireFull: true` 时没有反应则中止当前规则）。
 
@@ -40,13 +69,17 @@ hook 的可写事件字段由 schema 针对每个 hook 限定。`before_check` �
 | `resource` | 资源池 add/sub/set 及 max 操作 |
 | `link_pool` | 合并或拆分单位资源池 |
 | `apply_status` | 施加 VM 状态，支持免疫穿透裁定 |
-| `remove_status` | 按 selector/where 移除状态，强制驱散需 `force` |
+| `remove_status` | `target` 选持有者、必填 `where` 筛状态；常驻或不可驱散状态需 `force:true`，不等于无条件成功 |
 | `mutate_event` | 改写当前允许字段 |
 | `move` | 移动、推拉、瞬移和高度 |
 | `spawn` | 生成 unit、zone、terrain、cover 或 item |
 | `despawn` | 清除指定 VM 实体 |
 | `revive` | 复活并遵守 `blockRevive` |
-| `perform` | 压入独立技能或 replay 动作 |
+| `perform` | `actionKind` 为 `attack`、`skill`（需 `skillId`）或 `replay`（需 `tapeRecord`），压入子动作 |
+
+- `let.name`、`for_each.bind`、`out`、`outCount` 定义时写裸名，读取写 `vars.<名>`。owner 写入改从 `item/skill/status/zone/self.vars.<名>` 读取。`for_each` 省略 `bind` 时，单位候选成为子帧 `target`；提供 `bind` 则保留原目标。
+- `check.kind` 必填，可选 `chance/save/contest/d20/attack`。例如 `{"op":"check","kind":"chance","dc":50}` 用 d100 与阈值比较；没有 `chance:50` 字段。`rawNatural:true` 忽略自然骰面替换，不是重掷。
+- `ask` 必填 `chooser/kind/prompt/out/aiPolicy`。`entity/cell` 用 `select`，`option` 用 `options:[{id,label}]`，`number` 用 `min/max`。各类均支持 `first`；此外 entity 可用 `highest_threat`，cell 可用 `best_offensive_cell/safest_cell`，number 可用 `min/max`。仅 entity 可用 `maxSelect` 多选，再用 `from:"vars.<名>"` 遍历。
 
 每个 opcode 都必须在 `vm-schema.js` 的 `opNotes` 有中文用途与易错点说明；缺注释的节点不会生成 schema。
 
@@ -61,12 +94,12 @@ hook 的可写事件字段由 schema 针对每个 hook 限定。`before_check` �
 - multiplier stats：`incomingDamageMult`、`damageMult`、`finalDamageMult`、`healingMult`、`incomingHealMult`、`costMult`。
 - 控制锁：`attack`、`action`、`move`、`cast`、`reaction`、`fly`、`teleport`。
 - `movement` 在单位自身层级的基础移动值上结算，再换算为战场格数。`resource(self, 'move')` 读取本回合剩余整格，与寻路预览共用预算。`resource` 节点对 `pool: 'move'` 使用整数 `add`、`sub` 或 `set`。例如在 `turn_start` 中使用 `add` 追加当回合移动格。
-- flags：`preserveLife`、`blockRevive`、`blockResourceRestore`、`untargetableSingle`、`harmless`、`guaranteed_hit`、`guaranteed_crit`、`hidden`、`intercept`、`taunted`、`infiniteAmmo`、`trueSight`（无视目标隐身）。
+- flags：`preserveLife`、`blockRevive`、`blockResourceRestore`、`untargetableSingle`、`harmless`、`guaranteed_hit`、`guaranteed_crit`、`guaranteed_miss`（受击方强制失手）、`hidden`、`intercept`、`taunted`、`infiniteAmmo`、`trueSight`（无视目标隐身）。
 - 动作准入：`forbidAction: true` 可配 `when` 与 `forbidReason`（1…120 字符），在扣费前拦截动作并给出理由。例如 `when: "event.mpCost > 0"` 拦截最终仍需法力的动作，`when: "event.isRanged"` 禁远程，`when: "has_tag(event, 'fire')"` 禁火系。
 - 资源消耗：`pool` 按 ID 限定修饰作用的资源池，`costFlat` 先加减，`costMult` 再乘算，结果向下取整且最低为 0。基础消耗为 0 时，只有明确指定该池的 `costFlat` 能增加费用。`costRedirect: {from, to, ratio}` 在逐池缩放后按原账单单跳代扣；同一来源池取首个生效项，`ratio` 缺省为 1，改扣额向上取整，转扣 HP 至少保留 1 HP。
 - 控场：`controlPolicy.mindControl` 取 `berserk`（狂乱无差别）或 `charm`（魅惑倒戈），由 AI 代打且不修改持久阵营；`controlPolicy.forbidTargetSource: true` 禁止敌对行动命中施术者，魅惑自带该限制。
 
-`aggregateModifiers()` 汇总每个单位在事件上下文中的 stats、locks、flags、controlPolicy。表达式型 `flat`/`mult`/`additivePercent` 在 carrier scope 中求值；同一载体声明按模板和索引去重。
+`aggregateModifiers()` 汇总每个单位在事件上下文中的 stats、locks、flags、controlPolicy。表达式型 `flat`/`mult`/`additivePercent` 在 carrier scope 中求值；按载体去重前缀与声明索引去重，持有者穿戴的两件同模板实例可以分别生效。一般数值合成为 `(基值 + Σflat) × (1 + ΣadditivePercent) × Πmult`；协议检定、减伤等还按来源归并。比例 stat 禁 `additivePercent`，其数值字面量 `flat` 取 −1…1；倍率 stat 禁 `flat`。`independent` 只适用于 `checkBonus/dodge/initiativeFlat`。`controlPolicy` 另支持 `intentLock`、`allowFriendlyTarget`、`moraleLock:"steady"`。
 
 ## 4.1 资源池作用域
 
@@ -82,7 +115,7 @@ hook 的可写事件字段由 schema 针对每个 hook 限定。`before_check` �
 }
 ```
 
-初始化时同一单位的同名声明合并为一个池，当前值默认 `initial ?? 0`。跨载体规则用 `self.resource.<poolId>` 或 `resource(self, "<poolId>")` 读取和修改；技能的 `resourceCost: {"resource":"<poolId>","amount":N}` 也按单位池扣费。标准化 AI 必须读取 roster 末尾的 `<role_readonly_index>`，复用其中 `sharedPoolLedger` 已登记的 `poolId`、名称和语义；不要把共享池写成 equipment `pools`，也不要为同一资源重新命名。
+初始化时同一单位的同名声明的 `cap` 与 `initial` 分别取最大值，不累加；未填 `initial` 按 0，余额不超过上限。`self.resource.<poolId>` 或 `resource(self, "<poolId>")` 只读；写入用 `resource` 指令。技能 `resourceCost: {"resource":"<poolId>","amount":N}` 可消耗命名单位池，关联装备有同名实例池时优先用实例池。标准化 AI 必须读取 roster 末尾的 `<role_readonly_index>`，复用其中 `sharedPoolLedger` 已登记的 `poolId`、名称和语义；不要把共享池写成 equipment `pools`，也不要为同一资源重新命名。
 
 MVU 角色原本存在并被转换器绑定的单位池带有 `mvuBound` 语义，战斗结束的净变化按 `sourceMap` 写回原 MVU 路径。没有对应 MVU 字段的单位池只在本场战斗中生效，战后不会生成 MVU 写回补丁。标准化 AI 修改池的 `cap` 时应复用已有 `poolId`，不能覆盖整张 `unitPools` 表。
 
@@ -90,7 +123,7 @@ MVU 角色原本存在并被转换器绑定的单位池带有 `mvuBound` 语义�
 
 `damageType` 统一表示内置和自定义伤害类型。14 种内置类型为 `physical`（物理）、`energy`（能量）、`mental`（精神）、`true`（真实）、`fire`（火焰）、`cold`（冰霜）、`lightning`（雷电）、`thunder`（雷鸣）、`acid`（酸蚀）、`poison`（毒素）、`necrotic`（暗蚀）、`radiant`（光耀）、`force`（力场）和 `psychic`（心灵）。`fire`、`cold`、`lightning`、`thunder`、`acid`、`poison`、`necrotic`、`radiant`、`force` 默认按能量类减伤，`psychic` 按精神类减伤。
 
-持久自定义元素登记在 `customElements`，键必须是合法 ASCII ID，值至少包含同名 `id` 与展示用 `name`，可选 `aliases`、`category`（`physical`、`energy` 或 `mental`）与 `traits`（1 至 4 项不重复物理特质，枚举：`heat`、`ignite`、`cold`、`wet`、`shock`、`corrode`、`flammable`、`gust`）。自定义元素仍使用 `damageType`，例如 `{ "damageType": "void" }`，不增加平行的 `element` 字段。`before_commit` 支持写入 `damageType`，引擎会按新的类型重新计算尚未显式覆盖的最终伤害。
+持久自定义元素登记在 `customElements`，键必须是合法 ASCII ID，值至少包含同名 `id` 与展示用 `name`，可选 `aliases`、`category`（`physical`、`energy` 或 `mental`）与 `traits`（1 至 4 项不重复物理特质，枚举：`heat`、`ignite`、`cold`、`wet`、`shock`、`corrode`、`flammable`、`gust`）。自定义元素仍使用 `damageType`，例如 `{ "damageType": "void" }`，不增加平行的 `element` 字段。`before_commit` 支持写入 `damageType`，同一 patch 未写 `finalAmount` 时会按新类型重算。注意 v0.6.6 的执行差异：`vm-rules.js` 执行 `mutate_event` 时只传 `{hook}` 复验，未传 `customElements`；直接 `damage` 可用已注册自定义类型，但不要靠 `before_commit` 把类型改为自定义 ID。
 
 内置元素默认带物理特质（`fire` 为 `heat`+`ignite`、`cold` 为 `cold`、`lightning` 为 `shock`、`thunder` 为 `gust`、`acid` 为 `corrode`），装备与技能的 `tags` 也可附带上述特质名；转换器自动注册自定义元素时会按中文词根推断默认 `traits`。当 `state.elementalPhysics !== "off"`（`battle_init` 首行可写 `|元素交互=关` 关闭）时，动作落点、直接伤害与新生成的媒介区域会自动结算物理相变、四连通水体导电与油面/毒瘴燃爆，并按需维护 `PHYSICAL_STATUSES` 四项基础物理附着态（`wet` 潮湿、`oiled` 覆油、`burning` 灼烧、`chilled` 霜滞）。此外，原生战术动作维护 `TACTICAL_STATUSES` 四项内置战术状态（`dipped` 武器蘸取附魔、`overwatch` 警戒守望、`downed` 重伤倒地、`wounded` 重伤虚弱）。`getStatusTemplate` 按 `state.statusTemplates → STATUSES（9 个内核状态）→ PHYSICAL_STATUSES → TACTICAL_STATUSES` 顺序解析，允许用户状态模板同名覆写物理与战术状态。
 
@@ -106,7 +139,9 @@ MVU 角色原本存在并被转换器绑定的单位池带有 `mvuBound` 语义�
 
 ## 5. Selector、spawn 和状态引用
 
-selector 使用 `from`、`options`、`of`、`area`、`where`、`pick`、`flags`、`origin`、`sort` 等 schema 字段；纯 selector 才能用于载体共享规则。`event.<field>` 只允许 `vm-schema.js` 导出的 `EVENT_SCALAR_KEYS` 闭合白名单，未知字段在 schema 阶段拒绝；表达式运行时仍对缺失字段返回 `null`。`spawn` 的 `entityKind` 决定 spec：unit 支持 `templateId/copyOf/spawnPanel/count`，zone/terrain/cover 使用区域和剩余回合，item 支持模板与数量。生成 ID 由已用数字后缀确定性递增。
+selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/source/attacker/target`、`units/action_targets/statuses/zones/covers/terrain/cells/tape` 或 `vars.<名>`，也可用 `options` 枚举 ID。`units` 不预筛敌我、生死或自身；例如 `{"from":"units","where":"candidate.alive && candidate.team != self.team","pick":{"nearest":1}}`。`of` 用于 `statuses`，默认取 target 的状态。先按 `area`（`origin/center` 在此层，默认 self）、再按 `where` 过滤，最后 `pick`：`all`、`{first:N}`、`{nearest:N}`（相对 self）或 `{random:N}`（状态 RNG 不放回）。共享载体用纯 selector，不能随机。没有顶层 `flags/origin/sort`。
+
+`event.<field>` 只允许 `vm-schema.js` 导出的 `EVENT_SCALAR_KEYS` 闭合白名单，未知字段在 schema 阶段拒绝；表达式运行时仍对缺失字段返回 `null`。`spawn` 的 `entityKind` 决定 spec：unit 支持 `templateId/copyOf/spawnPanel/count`，zone/terrain/cover 使用区域和剩余回合，item 支持模板与数量。生成 ID 由已用数字后缀确定性递增。
 
 区域 `zone` 除通用载体字段外，还支持可选物理媒介字段：`layer`（`"surface"` 地表层或 `"cloud"` 云雾层）、`medium`（地表层：`water`、`ice`、`oil`、`fire`、`acid`、`electrified_water`；云雾层：`steam`、`smoke`、`poison_cloud`、`electrified_steam`；声明 `medium` 时必须匹配对应 `layer`）、`blocksLOS`（布尔值，阻断非 `trueSight` 单位的视线）和 `moveCost`（`1..4` 整数，增加 `altitude == 0` 地面移动的每步消耗，飞行单位无视）。同层同格写入新媒介时自动裁剪旧媒介格点，高 `tier` 或带 `undispellable` / `concept_immune` 的高位格媒介区域不受低位格冲量覆盖；未声明 `layer` 的普通法术区域互不裁剪。
 
@@ -115,7 +150,7 @@ selector 使用 `from`、`options`、`of`、`area`、`where`、`pick`、`flags`�
 `state.summonTemplates[id]` 存放静态蓝图，至少声明 `name`。蓝图引用的技能和装备必须先在 `skills` 与 `equipment` 登记。酒馆标准化补丁可写 `/summonTemplates/<id>`，并从 `sharedSummonLedger` 查取已有蓝图。`spawn` 的 `templateId` 可以和 `spawnPanel` 同时使用，面板中的字段覆盖蓝图字段。`copyOf` 与这两个字段互斥。
 
 - `summoner` 默认取 `self`，指定另一单位时用该单位的阵营、层级和预算。`at` 独立控制落点。状态挂在敌人身上时可用 `summoner: "source"` 与 `at: "self"` 在敌人位置生成己方单位。
-- 省略 `group` 时按施术者、技能、规则和召唤形态分组。显式 `group` 可由同一施术者的多个规则共享。`stackPolicy` 默认 `replace`（顶替旧批），`fifo` 优先驱逐最早入场的成员，`cap` 保留旧成员并截断新批。`fifo` 和 `cap` 默认上限 12，可用 `maxActive` 修改。每次执行同组召唤时，回收已阵亡的旧实体及其装备。
+- 省略 `group` 时按施术者、技能、规则和召唤形态分组。显式 `group` 可由同一施术者的多个规则共享。`stackPolicy` 默认 `replace`（顶替旧批），`fifo` 优先驱逐最早入场的成员，`cap` 保留旧成员并截断新批。`fifo` 和 `cap` 默认上限 12，可用 `maxActive` 修改。同组召唤时会清理已阵亡且未带 `blockRevive` 的旧成员及其装备。
 - `turnMode` 默认 `independent`（独立回合）。`linked_group` 随锚点行动，组员各有独立移动预算，共享攻槽与动槽。`linked_each` 随锚点行动，各用自己的槽。`none` 没有自主行动槽。`turnAnchor` 缺省取召唤者。附随单位在锚点阶段开始与结束时运行自己的回合钩子和状态计时。玩家同一阶段可用 `action.actorId` 指定同阵营附随单位，`end` 结束整个阶段。
 - 省略 `remainingTurns` 时持续到退场。默认 `durationUnit: "rounds"` 在轮末递减。`"anchor_turns"` 在 `durationAnchor` 的回合末递减，缺省锚点取 `turnAnchor` 或召唤者。`remainingTurns: 1` 可在当前锚点回合结束时到期。失去计时锚点后按大轮递减。到期触发 `on_summon_evict` 与死亡事件。
 - `spawnPanel.stats` 各维可用公式。有效层级 `T = min(召唤者 tier, spec.tier ?? 7)`，关联属性 `A` 由 `attribute` 指定，省略时取智力与精神的较大值。单项上限为 `min(A, [8,10,12,14,16,18,20][T-1])`，总和上限为 `max(T*5, A*5-30)`。
@@ -146,7 +181,7 @@ selector 使用 `from`、`options`、`of`、`area`、`where`、`pick`、`flags`�
 
 ### 分伤、牵引与连击
 
-- `move.ignoreLocks: true` 可让规则牵引跳过被牵引者的移动或瞬移锁。
+- `move.ignoreLocks: true` 用于 `step/teleport` 牵引，不豁免落点校验。`distance` 默认按格；原词条位移档位用 `distanceUnit:"position"`，由施放载体换算。
 - `before_commit` 可以通过 `shareTo` 和 `shareRatio` 为伤害指定代承单位和 `[0,1]` 的比例。代承份额保留原攻击者，经过代承者自己的防御与护盾。`event.shared` 标识派生伤害，派生伤害只分担一次。`event.isSingle`、`event.isArea` 可区分单体与范围打击。`event.isRanged`、`event.moveKind`、`event.steps` 分别用于读取远程判定、位移类型和步数。
 - `attackDistanceOffset` 与受击侧 `incomingDistanceOffset` 相加后修正攻击距离，距离下限为 0。`power` 修饰器只改变威力项，属性基数和武器攻击分别结算。技能模板的 `power` 和技能或武器模板的 `hits` 支持数值与公式。`hits` 默认 1，加上修饰后限制在 1 至 20。同一目标只检定一次，每段分别提交伤害并触发命中事件，有一方阵亡就结束后续段数。
 
@@ -158,17 +193,15 @@ selector 使用 `from`、`options`、`of`、`area`、`where`、`pick`、`flags`�
 
 `src/core/formula.js` 的 `validExpr`、`compileExpr`、`evaluateExpr` 只接受解析器支持的表达式，不执行任意 JavaScript。当前查询函数包括：
 
-`min`、`max`、`floor`、`ceil`、`abs`、`cells_m`、`scale_cells`、`clamp`、`distance`、`facing_arc`、`has_los`、`resource`、`has_status`、`has_tag`、`in_zone`、`is_immune`、`any_unit_has_status`、`count_units`、`count`、`sum`。
+`min`、`max`、`floor`、`ceil`、`abs`、`cells_m`、`scale_cells`、`clamp`、`distance`、`facing_arc`、`has_los`、`resource`、`has_creature_type`、`has_status`、`has_tag`、`in_zone`、`is_immune`、`any_unit_has_status`、`count_units`、`count`、`sum`。
 
-其中 `has_los(observer, point)` 检查两个实体或坐标间视线是否通畅（计入地形墙体、`blocksLOS` 云雾区域及观察者 `trueSight`）。公式上下文提供 `self`、`attacker`、`target`、`source`、`candidate`、`status`、`zone`、`skill`、`item`、`event`、`vars`、`round`、`turn`、`timeOfDay`、`cellM`、棋盘尺寸和资源/层数/变量引用。单位作用域公开 `altitude`、`sourceId`、`summonGroup`、`sourceSkillId`、`level` 和 `reactionAvailable`，可用 `count_units("candidate.alive && candidate.summonGroup != null && candidate.summonGroup == self.summonGroup")` 统计存活同组成员。
+`cells_m(meters)` 把明确米数换算为格；`scale_cells(n)` 换算载体层级对应的档位距离。`opponent` 是当前受众在事件中的对手；例如 `has_creature_type(opponent, '魔物')` 查物种，不用名字或标签猜测。查标签用 `has_tag`。缺值为 `null`；需要兜底时写 `x == null ? 0 : x`（`x` 换成注册路径），不能调用任意 JS 方法。
+
+`has_los(observer, point)` 检查两个实体或坐标间视线是否通畅（计入地形墙体、`blocksLOS` 云雾区域及观察者 `trueSight`）。公式上下文提供 `self`、`attacker`、`target`、`source`、`candidate`、`status`、`zone`、`skill`、`item`、`event`、`vars`、`round`、`turn`、`timeOfDay`、`cellM`、棋盘尺寸和资源/层数/变量引用。单位作用域公开 `altitude`、`sourceId`、`summonGroup`、`sourceSkillId`、`level` 和 `reactionAvailable`，可用 `count_units("candidate.alive && candidate.summonGroup != null && candidate.summonGroup == self.summonGroup")` 统计存活同组成员。
 
 ## 7. 校验与执行
 
-1. `vm-schema.js` 进行闭合字段、枚举、范围、hook 和 opcode 结构校验。
-2. `validation.js` 校验模板、实例、单位、资源池和完整 state。
-3. `tactical-vm.js` 负责 frame、hook 调度和可序列化 VM host。
-4. `vm-runtime.js` 收集当前 hook 的规则并创建 frame。
-5. `vm-rules.js` 逐步执行 frame；`ask` 可挂起且恢复不会重掷或重复扣费。
-5. `vm-commit.js` 事务性写回并记录日志。
-
-旧的 `effect_schema.js`、`effects.js`、`effect-protocol.js` 不属于现行 DSL；旧输入只在酒馆 converter 的兼容摄取路径中转成 VM 结构。
+1. 酒馆 `src/tavern/prompts.js` 注入 `vm-effect-protocol.js`：指令字段、hook 可写键、spawn spec 来自 schema，函数签名来自公式注册表；提示词不是另一个解释器。`src/tavern/converter-effects.js` 检查摄取的声明，`src/api/validation.js` 用当前状态的注册表验证规则、载体、模板与引用。定位错误用 `vmRuleError` / `vmStatModError`（如 `program/0/patch`）。
+2. `src/core/vm-runtime.js` 提供 host、动作入口和限次记账；`vm-carriers.js` 收集非 active 监听者、排序去重并汇总 mods；当前动作的 active 规则由 host 加入。`vm-action.js` 推进动作阶段。
+3. `src/core/tactical-vm.js` 调度事件并逐步执行可序列化帧；保存的是栈、事件、寄存器与 `pendingAsk`，不是 host 函数。玩家选择用 `answer` 恢复原帧，无需重掷或重新执行前序指令；预览在状态副本上按策略回答。步数 2000、栈深 64，超限记录 `vm_halt` 并停止余下结算，不是回滚。
+4. `src/core/vm-rules.js` 处理检定、事件改写与状态；`vm-commit.js` 处理伤疗、资源落盘与两阶段致死；`vm-spatial-ops.js` 处理位移、生成和退场。不要在 UI 或酒馆提示词另写一套结算。

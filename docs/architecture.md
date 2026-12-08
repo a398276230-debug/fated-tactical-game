@@ -1,5 +1,7 @@
 # 架构与模块边界
 
+核对基线：v0.6.6（2026-12-08）
+
 ## 1. 入口和产物
 
 | 产物 | 源入口 | 格式 |
@@ -29,7 +31,7 @@
 
 - `combat-actions.js`：状态、修饰、几何预览、回合推进和动作执行的当前统一实现节点。
 
-所有旧调用仍从 `combat.js` 加载；门面不得改变导出名或 DOM/宿主契约。
+对外导出从 `combat.js` 查起；内部也有直连实现的依赖，例如 `vm-commit.js` 从 `combat-actions.js` 取移动预算与元素冲量。拆分时须同时核对两类调用者。
 
 ### Converter
 
@@ -50,9 +52,10 @@ MVU 是数值、装备和技能权威；battle_init 只负责站位、朝向、�
 - `overlay-sources.js`：宿主消息读取、开场来源组装与配置。
 - `mvu-utils.js`：零依赖的数据工具，集中处理克隆、深合并、JSON Pointer 解码与 patch 回放；战局校验使用严格模式，拒绝不存在的中间路径。
 - `overlay-diagnostics-view.js`：来源包和诊断导出。
-- `overlay-mount.js`：宿主挂载与 DOM 编排。
+- `overlay-mount.js`：宿主挂载与 DOM 编排；`overlay-storage.js` 处理战场存储清理、来源持久化形状与容量诊断。
+- `preset-stripper.js`：酒馆预设过滤，由 `overlay.js` 再导出。标准化补丁的验收与修复入口在 `normalization-commit.js`。
 
-`opening-source` 缓存该入口楼层的开场来源，不代表玩家已开打。尚无战斗进度时，重新打开同一入口会重读该楼 MVU；已有进度时，普通重开续接棋盘，不用后续跑文的血蓝覆盖存档。手动「从当前聊天重新水合」才会用变化后的来源重建开场。
+`opening-source` 缓存该入口楼层的开场来源，不代表玩家已开打。请求刷新来源且尚无战斗进度时，可重读该楼 MVU；已有进度时，普通重开续接棋盘，不用后续跑文的血蓝覆盖存档。手动重新水合可重建开场；若已有 `mvu-pre-writeback` 保护标记，仍优先用缓存的开场来源，避免把战后数值当成战前值。
 
 拆分不改变既有元素 `id`、`class`、`data-*` 选择器、宿主事件总线事件名或入口正则。
 
@@ -60,17 +63,17 @@ MVU 是数值、装备和技能权威；battle_init 只负责站位、朝向、�
 
 `state` 的核心表包括 `units`、`items`、`equipment`、`skills`、`statusTemplates`、`zones`、`covers`、`interactives`、`grid`、`logs`、`order`、`round`、`turn` 和 `rng`。状态通过 `validateState` 校验；VM 状态实例使用 `templateId`、`ownerId`、`sourceId`、`vars`、`mods`、`rules`、`flags`、`expireOn` 和时长/层数字段。
 
-命令事务在 clone 上模拟，校验通过后提交并递增 revision；历史帧支持撤销。battle snapshot 包含 origin、state 和 journal，恢复会重放并比较结果。跨战快照只携带 persistent 状态、装备和允许的资源数据。
+命令事务在 clone 上模拟，校验通过后提交并递增 revision；历史帧支持撤销。battle snapshot 包含 origin、state 和 journal，恢复会重放并比较结果。`exportPersistentCarryOver()` 不导出整局：按单位保留 persistent 状态与 `weapon`、`gear`，并带出 `items`、`pools` 和非空的 `statusTemplates`、`customElements`。
 
 ## 5. VM 运行链
 
 1. `vm-carriers.js` 枚举单位、状态、技能、装备、区域载体。
 2. `aggregateModifiers()` 按事件筛选 `mods`，汇总 `stats`、`locks`、`flags` 和 `controlPolicy`。
-3. `vm-runtime.js` 收集 hook，创建可挂起的 VM frame。
-4. `vm-rules.js` 解释 `let`、`if`、`check`、`ask`、伤害/治疗/资源、状态、移动、生成和动作指令。
-5. `vm-commit.js` 将 frame 结果写回 state 并记录结构化日志。
+3. `vm-runtime.js` 装配 `vmHost`；`tactical-vm.js` 的 `scheduleHooks()` 调用宿主收集规则，`stepVM()` 推进可挂起的 frame。
+4. `tactical-vm.js` 直接执行 `let`、`if`、`for_each`、`ask`，其余指令经 `vmHost.ops` 分发：检定和状态在 `vm-rules.js`，伤害、治疗与资源在 `vm-commit.js`，空间操作在 `vm-spatial-ops.js`，`perform` 在 `vm-action.js`。
+5. 伤害等提交经 `vm-commit.js` 落盘并记录结构化日志；不是所有指令都要经过这个模块。
 6. `combat.js` 的预览与动作路径共同消费 VM 结果，避免预览与实战双轨。
 
 ## 6. 事件与日志
 
-VM 日志包含 `targetId`、`sourceId`、状态/载体标识和可审计 detail。战报文本是 `src/api/battle_report.js` 对结构化日志的纯投影；状态日志只投影 VM `mods`、`locks`、`flags`、`rules` 和 `expireOn`，不读取旧状态修饰对象。
+VM 日志按事件记录 `targetId`、`sourceId`、状态/载体标识等 detail。`src/api/battle_report.js` 将结构化日志投影为战报文本；状态说明取自实例的 `vars`、层数、时长、`mods`、锁、标志、规则与解除条件，不另行结算状态。

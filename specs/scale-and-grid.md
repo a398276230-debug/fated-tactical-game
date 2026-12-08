@@ -1,8 +1,10 @@
 # SPEC：动态棋盘尺寸、战场比例尺与全尺度同格贴身系统（Scale & Multi-Unit Grid）
 
-> **文档性质**：架构定案与实现交接说明书（供实现方直接落地编码与编写测试）。
+核对基线：v0.6.6（2026-12-08）
+
+> **阅读约定**：保留原架构定案、表格、伪代码与验收清单。下文的「必须改」「新增」及示例角色描述属于历史设计，不是待办、执行记录或现行 API；各节 **现行核对** 给出实现及差异。
 > **前置基线**：建立在已落地的 Tactical RISC-VM（`src/core/tactical-vm.js`、`vm-*.js`、`formula.js`）之上。
-> **📌 工作树提示**：仓库 `.gitignore` 忽略了 `specs/` 目录；若新建 `git worktree` 隔离开发，请直接按绝对路径读取本文件（`F:\hermescache\hermes-workspace\roming\fated-tactical-game\specs\scale-and-grid.md` 或 WSL `/mnt/f/hermescache/hermes-workspace/roming/fated-tactical-game/specs/scale-and-grid.md`）。
+> **定位**：本文件已受 Git 跟踪，可在工作树内按 `specs/scale-and-grid.md` 读取。
 
 ---
 
@@ -69,6 +71,8 @@ export const QUALITY_AUTHORITY = Object.freeze({
 | **T6** | Lv.21–24 | 神话(6) | **`250m`** | `3km × 3km` | `500–1000m` |
 | **T7** | Lv.25 | *(常规最高神话6；唯一/登神随角色)* | **`1000m` (`1km`)** | `12km × 12km` | `2000–3750m` |
 
+**现行核对**：尺度、品质常量及移动曲线见 `src/core/combat_protocol.js:17-56`；等级范围是世界书对照，不是按等级选盘的算法。酒馆转换取已生成单位的 `tier` 并分别处理显式声明，见 `src/tavern/converter-unit.js:916-931`。
+
 **开战时确定尺度；不改变任何单位自身层级**：
 - 两项都省略：取初始参战单位最低层级（缺失按 1），由 `TIER_CELL_M[anchorTier]` 取单格米数。低阶成员不会因高阶单位入场失去走位，纯高阶队也不会退回室内尺度。
 - 只声明层级：按声明取层级并查表取米数。只声明米数：保留米数；≤2 米为一阶，(2,15) 米为三阶，此后在 15、50、250、1000 米处分别升至四至七阶。二阶与一阶都是 2 米，需区分时显式声明层级。
@@ -76,7 +80,7 @@ export const QUALITY_AUTHORITY = Object.freeze({
 
 ### 1.2 `state.scale` 状态结构与校验（`src/api/validation.js`）
 
-在 `state` 顶层新增必填对象（旧预设初始化时自动补默认 `{ cellM: 2, width: 10, height: 10, anchorTier: 1 }`）：
+**现行核对**：酒馆转换生成下面的 `scale`；对状态校验器它并非无条件必填：`10×10` 可省略，其他尺寸必须提供，存在时宽高必须匹配实际网格，`explicit` 可选。校验不负责补默认值（`src/api/validation.js:489,508-516`）。
 
 ```js
 state.scale = {
@@ -93,6 +97,8 @@ state.scale = {
 - 改为传入 `state`（或网格宽高 `w, h`）的边界校验：`inGrid(state, x, y)` 要求 `int(x, 0, state.grid[0].length - 1) && int(y, 0, state.grid.length - 1)`；网格行数 `int(state.grid.length, 8, 20)`，每行列数一致且 `int(cols, 8, 20)`。
 
 ### 1.3 `src/tavern/descriptor.js` 与 `terrain.js` 解析规则
+
+**现行核对**：以下首行仅列尺度相关示例，其他选项见 `docs/battle-types.md`。尺寸、米数、层级及 seed：`src/tavern/descriptor.js:15-67`；坐标、阵营、效果范围：`:5-13,70-133`。同格声明在解析阶段只数单位行；`cover/interact` 不得占用前面任何已登记的位置，后写的 `unit` 只查人数（`:171-201,205-254`）。转换阶段再按体长容量安置，必要时顺次换格，不保证按声明原地落盘（`src/tavern/converter-unit.js:696-712,951-955`）。地形锚点与矩形生成见 `src/tavern/terrain.js:5-66`。
 
 `battle_init` 首行格式（尾部键值参数顺序无关，全部可选）：
 ```text
@@ -120,8 +126,10 @@ battle|1|<ID>|<场景标题>|flat或terrain[|<seed>][|棋盘=<W>x<H>][|战场层
 
 令 `r = TIER_CELL_M[effectiveTier] / state.scale.cellM`。当 `r <= 5` 时保留线性换算；否则 `effRatio = 5 + sqrt(r - 5)`。以下 `sandboxCells` 指 `X × effRatio`（在线性区即 `X × r`）。表达式 `scale_cells(X)` 返回未取整的同一结果。
 
-#### 权威 `effectiveTier` 结算函数（必改 `src/tavern/converter.js` 品质解析！）
-> **⚠️ 现状坑点提示**：当前 `src/tavern/converter.js:755` 将技能 `quality` 硬编码写死了 `'普通'`！必须改为真实提取 `quality / 品质` 以及 `meta` 数组中的品级词（`唯一 | 普通 | 优良 | 稀有 | 史诗 | 传说 | 神话`，例如 `反派角色.json` 扎托克斯的 `meta: ["唯一", "被动"]` / `["神话", "被动"]`），缺失时记为 `undefined`（如登神长阶能力 `要素/权能/法则/神位/神国` 按规则本来就无品质字段！），严禁静默填 `'普通'`——否则既会算错跨阶射程，又会把神话/唯一技能在 §2.4 的对抗位格误降成 1 阶普通！
+#### `effectiveTier` 结算函数与品质摄取
+
+**现行核对**：下方「现状坑点」是历史问题，已非现状。识别 `quality/品质`、`meta/元数据`、品质标签见 `src/tavern/converter-parse.js:41-54`；技能按识别结果有条件写品质（`src/tavern/converter-unit.js:477`）。有效层级、倍率、按持有者缩放模板与几何上限见 `src/core/combat_protocol.js:57-67,78-100`；装备主动及背包技能按物品处理（`src/core/combat-actions.js:688-692`）。
+> **历史问题记录（旧行号）**：当时 `src/tavern/converter.js:755` 将技能 `quality` 硬编码写死了 `'普通'`！必须改为真实提取 `quality / 品质` 以及 `meta` 数组中的品级词（`唯一 | 普通 | 优良 | 稀有 | 史诗 | 传说 | 神话`，例如 `反派角色.json` 扎托克斯的 `meta: ["唯一", "被动"]` / `["神话", "被动"]`），缺失时记为 `undefined`（如登神长阶能力 `要素/权能/法则/神位/神国` 按规则本来就无品质字段！），严禁静默填 `'普通'`——否则既会算错跨阶射程，又会把神话/唯一技能在 §2.4 的对抗位格误降成 1 阶普通！
 
 ```js
 export function resolveEffectiveTier(carrierKind, quality, unitTier) {
@@ -153,7 +161,11 @@ export function resolveEffectiveTier(carrierKind, quality, unitTier) {
 5. **有效距离 `range` 落盘**：
    - 目标为 `'self'` 时固定 `range = 0`；其余 `range = clamp(Math.floor(sandboxCells + 1e-9), 0, 64)`（解除旧 15 格死上限；`range = 0` 完全合法）。徒手的缩放射程至多 1 格；近战借机威胁距离还不能超过原始武器距离向下取整（该上限至少 1 格），不能把放大后的普攻射程当成缠斗圈。
 
-### 2.2 距离命中修正（`src/core/combat_protocol.js`）
+**现行核对（标签）**：斜杠拆分的是距离序列，不是所有范围几何；多距离武器取第一项普攻，主动效果按索引取后续项（`src/tavern/area-tags.js:10-40`、`src/tavern/converter-effects.js:420-438`）。`radius < 0.5` 的落点仍须通过视线与瞄准检查（`src/core/spatial.js:224-232`）。VM 只有 `distanceUnit:'position'` 才按有效层级换算距离（`src/core/vm-spatial-ops.js:105-114`）。
+
+### 2.2 距离命中修正（历史方案与现行裁定）
+
+**现行核对**：下列两条为原设计。实际用三维攻击距离；距离为零时普通距离档 `+4`，远程武器为 `−4`、带 `closeQuarters` 的远程武器为 `0`，之后还有姿态修正。武器或有射程的非近战技能带 `rawRange` 时，查档距离为 `distance / max(6, effectiveRange) × 6`，**不先四舍五入**；否则用实际距离。正距离不足 1 按近程，其余向下取整查档。见 `src/core/combat-actions.js:1112-1124`、`src/core/combat_protocol.js:148-156`。
 
 1. **同格贴身（`dist === 0`）**：
    - 若使用的是**纯远程非近身武器**（`weapon?.ranged === true && !weapon?.closeQuarters`）：处于敌方贴身缠斗压制下，不享受 `+4` 贴身红利，改为承受 **`hit: -4`（贴身受迫）**！
@@ -162,6 +174,8 @@ export function resolveEffectiveTier(carrierKind, quality, unitTier) {
    - 对远程武器/技能，以**换算前的原始档位小数值 `rawRange`（或按当前 `effectiveRange` 归一化 `lookupDist = Math.round((dist / Math.max(6, effectiveRange)) * 6)`）**查 `DISTANCE_TABLE`，确保高阶技能在被放大到小比例尺地图时不会在自身正常射程内白吃超距惩罚。
 
 ### 2.3 单位移动力与「跨回合亚格累积槽 `moveCarryPermille`」
+
+**现行核对**：显式移动读取、入盘换算见 `src/tavern/converter-unit.js:544-546,946-950`，召唤见 `src/core/vm-spatial-ops.js:350-354,533-535`。预算按路径成本扣，不总是每步一格（地面介质可提高成本）；原地蓄步还要求本回合未走动且有可增加的余数。T5–T7 禁原地蓄步，不禁已有整格预算的移动。见 `src/core/combat-actions.js:695-730,1244,2211-2260`、`src/core/spatial.js:116-145`。
 
 1. **单位物理移速 `unit.moveM`（米/回合）统一按小数值 × 自身层级尺度推演**：
    - 显式 `move / 移动` 优先。省略时调用 `defaultMoveFromAgi(agi, tier = 1)`：用单位自身层级而非战场层级选行，`tier` 按 `Math.max(1, Math.min(7, Math.trunc(Number(tier) || 1)))` 取整夹取。`agi` 为 `null`、`undefined` 或转成数字后非有限时，各阶一律返回 3；`0` 是有效敏捷，不走缺省分支。
@@ -198,6 +212,8 @@ export function resolveEffectiveTier(carrierKind, quality, unitTier) {
 为彻底解决“无视免疫”撞上“免疫一切 / 无视无视免疫”、“不可移除”撞上“抹除一切”时的死锁，确立全引擎唯一的**三级对抗优先级法则**：
 
 $$\textbf{载体品级位格（技能/装备层级）} \;>\; \textbf{角色层级（unit.tier）} \;>\; \textbf{同层对抗检定（Contest）}$$
+
+**现行核对（以下伪代码及案例保留为设计）**：实际先复用合法 `authorityRank + sourceTier` 快照，否则依次取唯一、`ascensionTier`、常规品质、数值位格/载体层级/角色层级。登神位格含 `4.5/5/5.5/6/6.5/7/7.5/7.8`，不能用下面的整数伪代码替代（`src/core/combat_protocol.js:43-47,68-77`）。三级比较及 dry run 见 `src/core/vm-authority.js:15-18,63-86`：同层总值相等攻方胜。`is_immune` 是只读状态取消规则查询，不模拟穿透对抗或返回 `conditional`（`src/core/vm-immunity.js:29-78`）。
 
 #### 1. 载体对抗位格 `resolveAuthorityRank`（注意：`唯一 = 8` 大于所有！）
 
@@ -237,6 +253,8 @@ export function resolveAuthorityRank(carrier, ownerUnit) {
      - 进攻方胜出则本次穿透生效，否则守护方拦截成功；战斗日志输出可读中文裁定过程（严禁静默吞没或输出裸 JSON）。
      - 在纯函数只读查询 `is_immune()` 与 UI 悬停预览 `dryRun` 中：第一、二顺位直接返回确定布尔结果；落入第三顺位同层对抗时，不推进战局 RNG，预览标记 `conditional: true`。
 
+**现行核对（接入范围）**：普通取消与显式 `ignoreImmunity` 见 `src/core/vm-rules.js:98-105,267-287`。`force` 也适用于常驻及 `mechanism` 状态；自己强制解除自己来源的状态跳过对抗（同文件 `:355-378`）。概念保护由 `concept_immune` 载体触发；显式 `instantDeath`、削减池上限、命中后的 `kill/concept` 意图分别走 `src/core/vm-commit.js:171-187,244-259`、`src/core/combat-actions.js:1889-1906`。普通致死不自动触发；拦下意图不等于取消命中。下列 `out_ranks`、`lockEnemyIntent` 等是原设计备选，不是上述实现的调用方式。
+
 #### 3. 在 Tactical VM 中的三处接入点（`vm-schema.js` / `vm-rules.js` / `vm-commit.js`）
 
 1. **状态免疫 vs 无视免疫（`apply_status` ↔ `before_status`）**：
@@ -259,10 +277,12 @@ export function resolveAuthorityRank(carrier, ownerUnit) {
 
 ### 3.1 单格容量预算与 ZOC 阻滞（`src/core/spatial.js`）
 
+**现行核对**：容量按点数，不按人数；同格不按高度拆容量。二维 `gridDistance` 为零不等于三维距离为零（`src/core/spatial.js:11-42`）。ZOC 判断见同文件 `:132-148`。借机威胁并非固定 `≤1`，还要求可见、可反应且在实际射程与原始武器距离上限内（`src/core/combat-actions.js:987-993,2225-2229`）。单体支持显式 ID，也保留坐标回退；范围按格掩膜和单位筛选（同文件 `:636-640,1363-1384,1679-1691`）；AI 候选与零射程见 `src/core/ai.js:191-196,232,273-276`。多目标瞬移先核对全组容量和各自落点再一起迁移（`src/core/vm-spatial-ops.js:116-140`）。
+
 1. **单格容量上限 `MAX_CELL_CAPACITY = 4`**：
    - 单位占格体积成本 `unitCellCost(state, unit)`：
      - `ratio = (unit.bodyLengthM ?? 1.7) / state.scale.cellM`
-     - `ratio <= 0.5` → 占 **`1`** 容量（常规人类在 `2m` 盘最多 4 人同格；`160m` 巨龙在 `1km` 神战盘也只占 `1` 容量）；
+     - `ratio <= 0.5` → 占 **`1`** 容量（体长不超过 1m 的单位在 `2m` 盘最多 4 人同格；默认 1.7m 的人占 2 点，最多 2 人；`160m` 巨龙在 `1km` 神战盘也只占 `1` 容量）；
      - `0.5 < ratio <= 1.0` → 占 **`2`** 容量；
      - `ratio > 1.0`（超单格巨物，如 `2m` 巷战盘里的 `15m` 巨龙）→ 占 **`4`** 容量（独占整格，他人不可挤入）。
    - 目标格 `(x, y)` 可容纳 `unit` 的充要条件：
@@ -289,7 +309,9 @@ export function resolveAuthorityRank(carrier, ownerUnit) {
 
 ### 3.5 初始战场区域落盘与标准化
 
-- 转换器将 `效果` 行落盘为 `state.zones[id]`：保留 `id`、`name` 和 `area`，并初始化 `sourceId: null`、`team: null`、`follow: false`、`persistent: true`、`remainingTurns: 1`、`tags: ['scene_effect']`、`mods: []`、`rules: []`。`persistent: true` 表示整场常驻，不受初始 `remainingTurns: 1` 影响。
+**现行核对**：下列默认字段与警告适用于普通叙事效果。全体、精确命中内建介质名称且没有不同描述时，改走介质蓝图，不自动建常驻叙事区或生成该警告（`src/tavern/converter-unit.js:646-693`）。区域补丁允许的子路径还包括 `layer/medium/blocksLOS/moveCost`；场景分批与只读索引见 `src/tavern/normalization-batches.js:4-5,197-204`、`src/tavern/prompts.js:254`。
+
+- 转换器将普通叙事 `效果` 行落盘为 `state.zones[id]`：保留 `id`、`name` 和 `area`，并初始化 `sourceId: null`、`team: null`、`follow: false`、`persistent: true`、`remainingTurns: 1`、`tags: ['scene_effect']`、`mods: []`、`rules: []`。`persistent: true` 表示整场常驻，不受初始 `remainingTurns: 1` 影响。
 - 生成 `scope: 'scene'`、`unitId: null`、`originPath: '/zones/<id>'` 的待标准化警告，携带叙事效果描述、阵营及范围；指定阵营时在补丁规则的 `filter` 或修饰的 `when` 写 `self.team` 条件，不改写 `zone.team`，也不引用没有创建者的 `source.team`。
 - 场景使用独立标准化批次（`unitIds: []`）。只能增量修改现有区域的 `/zones/<id>/(rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns)`，不能新建或整块替换区域，也不能改写空间和身份字段。其他批次的区域通过只读 `sharedZoneLedger` 提供给 `in_zone(unit, zoneIdOrTag)` 联动查询，不允许修改或核销。纯叙事氛围可用非战斗豁免账本跳过。
 
@@ -298,6 +320,8 @@ export function resolveAuthorityRank(carrier, ownerUnit) {
 ## 4. 掩体与地形的尺度自适应（解决大比例尺掩体无用）
 
 ### 4.1 障碍掩体 vs 区域地形遮蔽（`spatial.js`）
+
+**现行核对**：小尺度占格阻挡见 `src/core/spatial.js:22-25`；`coverBetween` 对同格直接返回空。体长上限只检查**受击者驻留的区域掩体**，不是忽略所有沿途掩体；沿途或目标迎击侧相邻掩体另判视线与高差（同文件 `:262-287`）。命中计算只在非近战时扣掩体值（`src/core/combat-actions.js:1103-1104`）。
 
 掩体根据当前战场单格尺度 `state.scale.cellM` 自动呈现正确的物理形态：
 
@@ -316,7 +340,7 @@ export function resolveAuthorityRank(carrier, ownerUnit) {
 
 ### 4.2 掩体耐久随战场尺度自动缩放（`converter.js`）
 
-废除 `converter.js` 将所有掩体硬编码为 `hp: 10` 的旧逻辑。未显式指定 `hp` 时，按当前战场 `cellM` 查尺度耐久曲线计算默认 `hp / maxHp`：
+**现行核对**：下方为历史拟议曲线，指数与注释样值不一致，勿用于计算。实际半/全基数为 `10/25`，`cellM≤2` 时倍率为 1，否则为 `round((cellM/2) ** (log(100)/log(25)))`；50 米盘全掩体为 2500 HP。显式 `hp/maxHp` 优先。见 `src/tavern/converter-parse.js:34-39`、`src/tavern/converter-unit.js:581-589`。
 
 ```js
 export function defaultCoverHp(cellM, isFullCover = false) {
@@ -334,11 +358,15 @@ export function defaultCoverHp(cellM, isFullCover = false) {
 ## 5. VM 公式与前端 UI 适配要求
 
 ### 5.1 `src/core/formula.js` 变量与纯函数注册
-向受控表达式注册表新增以下只读战场尺度上下文（自动同步至 `formulaReference`）：
+**现行核对**：变量及 `cells_m`、`scale_cells` 见 `src/core/formula.js:181-186,241-246`。前者除以单格米数，后者按有效层级乘 §2.1 的倍率；都保留小数。
+
+原设计向受控表达式注册表新增以下只读战场尺度上下文（自动同步至 `formulaReference`）：
 - 变量：`cellM`（单格米数）、`boardW`（棋盘列数）、`boardH`（棋盘行数）、`distanceM`（`distance3D * cellM` 物理米距）。
 - 纯函数：`cells_m(meters)` → 返回 `meters / cellM`（供 VM `move` / `spawn(zone)` 等需要按物理米数动态折算格数时直接调用）。
 
 ### 5.2 前端棋盘渲染与同格选人交互（`src/ui/`）
+
+**现行核对**：以下为历史 UI 需求，不是待修改行号或像素级承诺。徽标见 `src/ui/render.js:665`；同文件 `:207-215,243-255` 已按完整 `stack` 设置数量、渲染各棋子。点击读取具体棋子 ID（`src/ui/main.js:516,1094`），动画可取单位节点中心（`src/ui/animation.js:39-50`）。浏览器验收入口见 §7。
 
 1. **顶栏比例尺与全域尺寸徽标（`render.js` / `template.js`）**：
    - 在顶栏 `.ft-round` 文本中追加简洁物理尺度说明，例如：
@@ -358,6 +386,8 @@ export function defaultCoverHp(cellM, isFullCover = false) {
 
 ## 6. 主模型提示词协议更新（遵守规则 #218 / #262）
 
+> **现行核对**：本节是给主模型的编写建议，不是引擎自动选盘算法。实际解析与默认尺寸见 `src/tavern/descriptor.js:15-35`，效果行见同文件 `:98-133,192-201`。
+>
 > **受众隔离红线**：主模型（酒馆跑文）只接收极简声明语法，**严禁**向主模型暴露 VM Opcode 或内部换算公式。
 
 在主模型 `<战前资源推演>` / `battle_init` 格式说明中，使用以下可选声明（**武器和技能词条写法完全不变，继续沿用原有小数值！**）：
@@ -373,9 +403,11 @@ export function defaultCoverHp(cellM, isFullCover = false) {
 
 ---
 
-## 7. 必测验收用例清单（`tests/scale_grid_tests.mjs`）
+## 7. 历史验收清单（保留九组原始场景）
 
-实现完成后须新增专项自动化测试覆盖以下 8 组核心场景，并确保原有全部单测与 Chrome E2E 全绿：
+以下是设计时的验收目标，不是九组均已自动验证或命名角色卡已实现的报告。第 5 组「4 名标准单位」须按 §3.1 的体长成本解读；第 9 组须有 §2.4 对应触发器，不能仅凭技能名称生效。
+
+**现行用例入口**：矩形声明、比例尺与摄取见 `tests/scale_grid_tavern_tests.mjs:9-130`；同格点名、掩体、移动余数与高阶威胁见 `tests/scale_runtime_tests.mjs:52-119,159-191,234-308`；位格见 `tests/vm_authority_tests.mjs:11-101`。第 8 组对应 `tests/e2e_scale_grid_chrome.mjs:15`（`npm run test:e2e:grid`），不是通用 Chrome 用例本身。以下保留原验收输入与预期，当前契约以各节核对为准：
 
 1. **动态长方形棋盘与两位坐标解析**：
    - 解析 `battle|1|bridge|断魂桥阻击|flat|7|棋盘=16x8|比例尺=10m`，单位部署在 `(15, 7)` 合法通过，`(16, 7)` 或 `(15, 8)` 准确报错；`atBattleEdge` 准确识别 `x=15` 与 `y=7` 边界逃跑格。
