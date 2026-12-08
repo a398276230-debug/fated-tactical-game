@@ -1018,6 +1018,22 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await until(() => run('!!window.FatedTacticalGame && document.querySelectorAll("#board .tactical-cell").length === 100'), '100 格棋盘加载');
   await click('#auto-ai');
   await click('#start-battle');
+  const hoverWrites = await run(`(async () => {
+    const cells = [...document.querySelectorAll('#board .tactical-cell')];
+    const originals = cells.map(cell => cell.setAttribute);
+    let writes = 0;
+    cells.forEach((cell, index) => { cell.setAttribute = function (...args) { writes++; return originals[index].apply(this, args); }; });
+    for (let i = 0; i < 5; i++) {
+      const event = new Event('pointerover', { bubbles:true });
+      Object.defineProperty(event, 'relatedTarget', { value:i ? cells[i - 1] : null });
+      cells[i].dispatchEvent(event);
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    cells.forEach((cell, index) => { cell.setAttribute = originals[index]; });
+    return { writes, hovered:cells.filter(cell => cell.classList.contains('is-hovered')).map(cell => cell.dataset.x) };
+  })()`);
+  assert.ok(hoverWrites.writes <= 20, `同一帧连续 hover 应合并渲染，实际属性写入 ${hoverWrites.writes} 次`);
+  assert.deepEqual(hoverWrites.hovered, ['4'], '合并后只保留最后一次 hover 格');
   // 逐格断言 DOM 的步骤关闭演出；演出本身在自动敌方回合处单独验证
   await select('#anim-speed', '0');
   const multi = await run(`(() => {

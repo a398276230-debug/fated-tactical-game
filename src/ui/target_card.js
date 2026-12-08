@@ -9,7 +9,8 @@ export function placeTargetCard(card, anchor, viewport = window.visualViewport) 
   const top = (viewport?.offsetTop ?? 0) + gutter;
   const right = left + (viewport?.width ?? document.documentElement.clientWidth) - 2 * gutter;
   const bottom = top + (viewport?.height ?? window.innerHeight) - 2 * gutter;
-  card.style.maxWidth = `${Math.max(0, right - left)}px`;
+  const maxWidth = `${Math.max(0, right - left)}px`;
+  if (card.style.maxWidth !== maxWidth) card.style.maxWidth = maxWidth;
   const viewportHeight = Math.max(0, bottom - top);
   const a = anchor.getBoundingClientRect();
   const { width, height: renderedHeight } = card.getBoundingClientRect();
@@ -19,6 +20,7 @@ export function placeTargetCard(card, anchor, viewport = window.visualViewport) 
   const listOverflow = list ? Math.max(0, list.scrollHeight - list.clientHeight) : 0;
   const height = Math.min(viewportHeight, card.scrollHeight + renderedHeight - card.clientHeight + listOverflow);
   let maxHeight = viewportHeight;
+  let finalHeight = Math.min(viewportHeight, height);
   const room = { right: right - a.right - gap, left: a.left - left - gap,
     below: bottom - a.bottom - gap, above: a.top - top - gap };
   const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
@@ -33,10 +35,11 @@ export function placeTargetCard(card, anchor, viewport = window.visualViewport) 
     const available = below ? room.below : room.above;
     if (available < height && available >= 80) {
       maxHeight = available;
+      finalHeight = available;
       if (!below) y = a.top - gap - available;
     }
   }
   card.style.maxHeight = `${maxHeight}px`;
   card.style.left = `${clamp(x, left, right - width)}px`;
-  card.style.top = `${clamp(y, top, bottom - card.getBoundingClientRect().height)}px`;
+  card.style.top = `${clamp(y, top, bottom - finalHeight)}px`;
 }

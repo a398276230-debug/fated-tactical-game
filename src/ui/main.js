@@ -52,6 +52,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   let state, live, selectedId, action, hover, target, sprint = false, timer, pending, carry, inspectedId, busy = false;
   let menuButtons = new Map(), openDrawer = null, seenLogs = 0, battleAiBusy = false;
   let visibleAsk = null, askCells = null, entityChoices = null;
+  let hoverFrame = 0, queuedHover;
   let toggleEntityChoice;
 
   let actorId, autoCollaborate = false;
@@ -79,8 +80,8 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     node.hidden = !node.textContent;
   };
   const safely = fn => { try { error(''); return fn(); } catch (e) { error(e.message); return undefined; } };
-  const draw = () => view.render(state, { selectedId, action, hover: hover ?? (action?.x != null && action?.y != null ? { x: action.x, y: action.y, targetId: action.targetId } : null) ?? target, sprint, target, inspectedId, busy, actorId, autoCollaborate,
-    waitingToStart: waitingToStart(), askLocked: !!pendingAsk(), askCells, entityChoices });
+  const draw = (extra = {}) => view.render(state, { selectedId, action, hover: hover ?? (action?.x != null && action?.y != null ? { x: action.x, y: action.y, targetId: action.targetId } : null) ?? target, sprint, target, inspectedId, busy, actorId, autoCollaborate,
+    waitingToStart: waitingToStart(), askLocked: !!pendingAsk(), askCells, entityChoices, ...extra });
 
   // ---------- 屏幕适配 ----------
   // HUD 高度随换行、横竖屏变化，实测后写回 CSS 变量，棋盘据此留白并计算格子尺寸。
@@ -309,6 +310,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
 
   // ---------- 测距 ----------
   const measurement = [$('measure-origin'), $('measure-target')];
+  let measurementState = null, measurementSignature = '';
   function measure() {
     const [from, to] = measurement.map(input => state.units[input.value]);
     if (!from || !to) { $('measure-readout').textContent = '没有可测距的单位。'; return; }
@@ -319,15 +321,20 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   }
   function refreshMeasurement() {
     const living = Object.values(state.units).filter(u => u.hp > 0);
-    for (const [i, input] of measurement.entries()) {
-      const old = input.value;
-      input.replaceChildren(...living.map(u => {
-        const option = new window.Option(`${u.name}（${u.x}, ${u.y}）`, u.id);
-        option.dataset.faction = u.team;
-        return option;
-      }));
-      input.value = living.some(u => u.id === old) ? old : (i ? living.find(u => u.team === 'red') : active())?.id ?? living.at(-1)?.id ?? '';
-      input.dataset.faction = state.units[input.value]?.team ?? '';
+    const signature = JSON.stringify(living.map(u => [u.id, u.name, u.x, u.y, u.team]));
+    if (state !== measurementState || signature !== measurementSignature) {
+      measurementState = state;
+      measurementSignature = signature;
+      for (const [i, input] of measurement.entries()) {
+        const old = input.value;
+        input.replaceChildren(...living.map(u => {
+          const option = new window.Option(`${u.name}（${u.x}, ${u.y}）`, u.id);
+          option.dataset.faction = u.team;
+          return option;
+        }));
+        input.value = living.some(u => u.id === old) ? old : (i ? living.find(u => u.team === 'red') : active())?.id ?? living.at(-1)?.id ?? '';
+        input.dataset.faction = state.units[input.value]?.team ?? '';
+      }
     }
     measure();
   }
@@ -1104,6 +1111,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     const hoverPoint = point => {
       if (pendingAsk()) return;
       hover = point;
+      let previewResult;
       if (point && target && action && pinnedAction && !TARGETLESS.includes(action.type)) {
         const actor = state.units[actorId] ?? active();
         const hoverUnits = Object.values(state.units).filter(u => u.hp > 0 && !u.fled && u.x === point.x && u.y === point.y);
@@ -1112,23 +1120,28 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
         if (preferred && TARGETED.has(action.type)) nextCmd.targetId = preferred.id;
         else delete nextCmd.targetId;
         action = nextCmd;
-        const plan = previewSelected(nextCmd);
+        const plan = previewResult = previewSelected(nextCmd);
         const confirm = $('confirm-action');
         if (confirm) {
           confirm.hidden = !plan.ok;
           if (plan.ok) confirm.textContent = `确认${pinnedAction.label ?? plan.name ?? ACTION_LABELS[action.type] ?? ''}`;
         }
       }
-      draw();
+      draw({ previewResult });
+    };
+    const queueHover = point => {
+      queuedHover = point;
+      if (hoverFrame) return;
+      hoverFrame = window.requestAnimationFrame(() => { hoverFrame = 0; hoverPoint(queuedHover); });
     };
     board.addEventListener('pointerover', e => {
       const at = pointFrom(e.target), before = pointFrom(e.relatedTarget);
-      if (at && (!before || at.x !== before.x || at.y !== before.y)) hoverPoint(at);
+      if (at && (!before || at.x !== before.x || at.y !== before.y)) queueHover(at);
     }, { signal });
-    board.addEventListener('pointerleave', () => hoverPoint(null), { signal });
-    $('target-actions').addEventListener('pointerenter', () => { if (!pinnedAction) hoverPoint(null); }, { signal });
-    board.addEventListener('focusin', e => { const at = pointFrom(e.target); if (at) hoverPoint(at); }, { signal });
-    board.addEventListener('focusout', e => { if (!board.contains(e.relatedTarget)) hoverPoint(null); }, { signal });
+    board.addEventListener('pointerleave', () => queueHover(null), { signal });
+    $('target-actions').addEventListener('pointerenter', () => { if (!pinnedAction) queueHover(null); }, { signal });
+    board.addEventListener('focusin', e => { const at = pointFrom(e.target); if (at) queueHover(at); }, { signal });
+    board.addEventListener('focusout', e => { if (!board.contains(e.relatedTarget)) queueHover(null); }, { signal });
 
     root.addEventListener('click', e => {
       const opener = e.target.closest('[data-open-drawer]');
@@ -1208,6 +1221,6 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     exportBattleReportText: () => game.exportBattleReportText(),
     exportMvuPatch: () => ({ kind: 'battle', state: game.getBattleState() }),
     api: game,
-    destroy() { window.clearTimeout(timer); playback.reset(); closeDrawer(); if (typeof unsubscribe === 'function') unsubscribe(); },
+    destroy() { window.cancelAnimationFrame(hoverFrame); hoverFrame = 0; window.clearTimeout(timer); playback.reset(); closeDrawer(); if (typeof unsubscribe === 'function') unsubscribe(); },
   };
 }

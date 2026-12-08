@@ -1,4 +1,5 @@
 import { classifyWarnings, diagnosticText, diagnosticTitle, remainingDiagnostics, normalizationCandidates, isSceneZoneWarning, hasPendingSceneWarnings, warningEntryKey, warningKey } from './resolved-warnings.js';
+import { createMutationBatch } from './mutation-batch.js';
 import { hydrateFromSources as hydrateBattleState, parseBattleInit, parseSimpleYaml, warningsForUnit } from './converter.js';
 import { semanticExemptionKey } from './exemption-ledger.js';
 import { activeNarrativeExemptions, normalizationLimit, normalizationLimits, normalizationPath, planNormalizationBatches, runOrderedBatches, warningReference } from './normalization-batches.js';
@@ -2520,7 +2521,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
   bindEventBus();
   foldBattleEntries();
   if (typeof MutationObserver === 'function' && doc.body) {
-    battleObserver = new MutationObserver(() => foldBattleEntries());
+    battleObserver = new MutationObserver(createMutationBatch(() => foldBattleEntries()));
     battleObserver.observe(doc.body, { childList: true, subtree: true });
   }
   const api = { version: TAVERN_VERSION, open, close: closePanel, dispose, scan, getConfig: () => clone(config), getDiagnostics: () => clone({ ...diagnostics, presetWash: currentPresetWashDiagnostics() }), buildAIRequest, requestAI, parseAIResponse, parseJSONPatch, extractJsonBlocks, getSources: () => clone(sources), getState: () => { const state = clone(liveState()); if (state) Object.defineProperty(state,'warnings',{value:clone(sources.warnings ?? [])}); return state; } };

@@ -214,14 +214,25 @@ export function createRenderer(root, portraitFor = () => []) {
       const answerable = askCells?.has(xy) || entityOption;
       const hasRequiredTaunter = stack.some(u => actionTaunterSet?.has(u.id));
       const isCovered = affected.has(xy);
-      cell.disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
-      cell.className = ['tactical-cell', tile.kind !== 'floor' ? `terrain-${tile.kind}` : tile.z ? 'terrain-plateau' : '', ...edges.map(c => `cliff-${c}`),
+      const className = ['tactical-cell', tile.kind !== 'floor' ? `terrain-${tile.kind}` : tile.z ? 'terrain-plateau' : '', ...edges.map(c => `cliff-${c}`),
         chosen ? 'is-selected' : '', isHover ? 'is-hovered' : '', isHover && preview?.ok === false ? 'is-invalid' : '',
         reach ? 'is-reachable' : '', (action?.type === 'interact' ? baseline.interact : baseline.attack).has(xy) || (item && baseline.interact.has(xy)) ? 'is-in-range' : '',
         reach && (tile.kind === 'slope' || tile.z !== originZ) ? 'is-elevated-reach' : '',
         isCovered ? 'axis-covered' : '', hasRequiredTaunter ? 'is-taunt-required' : '', reactionNames.length ? 'is-surface-impact' : '',
         path.has(xy) ? 'is-path' : '', risks.has(xy) ? 'is-opportunity' : '',
         answerable ? 'is-ask-option' : '', entitySelected ? 'is-ask-selected' : ''].filter(Boolean).join(' ');
+      const disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
+      const label = [`(${xy}) ${terrainLabel(tile)}`, edges.length ? '陡崖边' : '',
+        stack.length ? stack.map(u => `${side(u.team)}${u.name}，生命 ${u.hp}/${u.maxHp}`).join('；') : '',
+        cover ? coverText(cover) : '', item ? interactiveText(item) : '', ...media.map(zone => zone.name), ...reactionNames,
+        reach ? '可以走到这里' : '', answerable ? '可选择此格' : ''].filter(Boolean).join(' · ');
+      if (isHover) inspection = label;
+      const bodies = bodiesAt.get(xy) ?? [];
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map(zone => [zone.medium, zone.name]), className, disabled, label, answerable]);
+      if (slot.signature === signature) continue;
+      slot.signature = signature;
+      cell.disabled = disabled;
+      cell.className = className;
       if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = '2';
       else delete cell.dataset.rangePattern;
       cell.dataset.terrainType = tile.kind;
@@ -231,18 +242,9 @@ export function createRenderer(root, portraitFor = () => []) {
         if (v) cell.dataset[name] = v; else delete cell.dataset[name];
       }
       cell.setAttribute('aria-pressed', String(entityChoices ? !!entitySelected : chosen));
-      const label = [`(${xy}) ${terrainLabel(tile)}`, edges.length ? '陡崖边' : '',
-        stack.length ? stack.map(u => `${side(u.team)}${u.name}，生命 ${u.hp}/${u.maxHp}`).join('；') : '',
-        cover ? coverText(cover) : '', item ? interactiveText(item) : '', ...media.map(zone => zone.name), ...reactionNames,
-        reach ? '可以走到这里' : '', answerable ? '可选择此格' : ''].filter(Boolean).join(' · ');
       cell.setAttribute('aria-label', label);
       if (answerable) cell.setAttribute('aria-describedby', 'pending-ask-prompt');
       else cell.removeAttribute('aria-describedby');
-      if (isHover) inspection = label;
-      const bodies = bodiesAt.get(xy) ?? [];
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map(zone => [zone.medium, zone.name])]);
-      if (slot.signature === signature) continue;
-      slot.signature = signature;
       slot.z.textContent = tile.kind !== 'wall' && tile.z ? `z${sign(tile.z)}` : '';
       const dead = bodies.map(body => {
         const { node } = token(body.name, '†', tile.z, 'tactical-corpse', body.team);
@@ -622,8 +624,8 @@ export function createRenderer(root, portraitFor = () => []) {
     }
     const range = action ? run({ type: action.type, ...(action.skillId ? { skillId: action.skillId } : {}) }) : null;
     const aimed = ['move', 'sprint', 'disengage', 'jump', 'help', 'attack', 'skill', 'interact', 'lock_on', 'grapple', 'disarm', 'trip', 'push', 'shield_bash', 'suppress'].includes(action?.type);
-    let result = null;
-    if (aimed && hover) {
+    let result = ui.previewResult ?? null;
+    if (aimed && hover && !result) {
       const sameCell = action.x === hover.x && action.y === hover.y;
       let nextTargetId = sameCell ? action.targetId : hover.targetId;
       if (!sameCell && !nextTargetId && actor) {
