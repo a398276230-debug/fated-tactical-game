@@ -11363,7 +11363,7 @@ var FatedTacticalTavern = (() => {
     if (!impact) score += surfaceTactics(state, plan, isEnemy, true);
     return score / (plan.ap === 2 ? 1.35 : 1) - cost;
   }
-  function aimedOptions(state, actor, attacksOnly = false) {
+  function aimedOptions(state, actor, attacksOnly = false, actionSlotOnly = false) {
     const units = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled).sort(byId4);
     const covers = Object.values(state.covers).filter((c) => c.hp > 0).sort(byId4);
     const choices = [];
@@ -11395,9 +11395,15 @@ var FatedTacticalTavern = (() => {
       if (plan.ok && !(isOffensiveAreaSkill(skill2) && !hitsEnemy(plan))) choices.push({ action, plan, score: score(action, plan) });
     }
     const enemies = units.filter((u) => isEnemy(u) && visibleUnit(state, actor, u));
-    for (const target2 of [...enemies, ...attacksOnly ? [] : covers]) consider({ type: "attack", x: target2.x, y: target2.y, ...target2.id ? { targetId: target2.id } : {} });
-    if (!attacksOnly) for (const target2 of enemies) {
-      const attackPlan = preview(state, { type: "attack", targetId: target2.id, x: target2.x, y: target2.y }, { actingUnit: actor });
+    const enemyAttackPlans = /* @__PURE__ */ new Map();
+    for (const target2 of [...actionSlotOnly ? [] : enemies, ...attacksOnly || actionSlotOnly ? [] : covers]) {
+      const action = { type: "attack", x: target2.x, y: target2.y, ...target2.id ? { targetId: target2.id } : {} };
+      const plan = preview(state, action, { actingUnit: actor });
+      if (target2.id && enemies.includes(target2)) enemyAttackPlans.set(target2.id, plan);
+      consider(action, plan);
+    }
+    if (!attacksOnly && !actionSlotOnly) for (const target2 of enemies) {
+      const attackPlan = enemyAttackPlans.get(target2.id);
       if (attackPlan.ok) continue;
       for (const type of ["push", "trip", "grapple", "disarm"]) {
         const action = { type, targetId: target2.id, x: target2.x, y: target2.y };
@@ -11407,9 +11413,12 @@ var FatedTacticalTavern = (() => {
     }
     const items = Object.entries(actor.inventory ?? {}).filter(([id3, count]) => count > 0 && state.skills[id3]?.backpackItem);
     const templates2 = new Map([...actor.skills.map((id3) => [id3, state.skills[id3]]), ...items.map(([id3]) => [id3, state.skills[id3]]), ...equippedActiveSkills(state, actor)]);
+    if (actionSlotOnly) {
+      for (const [id3, skill2] of templates2) if (skill2?.slot !== "action") templates2.delete(id3);
+    }
     for (const skillId of [...templates2.keys()].sort()) {
       const skill2 = templates2.get(skillId);
-      if (!skill2 || isPassiveSkill(skill2) || attacksOnly && skill2.slot !== "attack") continue;
+      if (!skill2 || isPassiveSkill(skill2) || attacksOnly && skill2.slot !== "attack" || actionSlotOnly && skill2.slot !== "action") continue;
       if (skill2.ap === 0 && !skill2.backpackItem && !skill2.rules?.some((rule2) => rule2.hook === "active" && rule2.enabled !== false && (rule2.filter === void 0 || rule2.filter === true) && (rule2.usesPerTurn || rule2.usesPerRound || rule2.usesPerBattle || rule2.cooldownTurns))) continue;
       const query2 = preview(state, { type: "skill", skillId }, { actingUnit: actor });
       if (!query2.ok) continue;
@@ -11683,7 +11692,7 @@ var FatedTacticalTavern = (() => {
         };
         const shadow = { ...state, units: { ...state.units, [actor.id]: moved } };
         const attackFollowup = !moved.used.attack ? aimedOptions(shadow, moved, true).map((choice) => choice.score) : [];
-        const actionFollowup = !moved.used.action && moved.used.attack ? aimedOptions(shadow, moved).filter((choice) => choice.action.type === "skill" && actionSkill(shadow, moved, choice.action.skillId)?.slot === "action" && choice.score >= 10).map((choice) => choice.score) : [];
+        const actionFollowup = !moved.used.action && moved.used.attack ? aimedOptions(shadow, moved, false, true).filter((choice) => choice.score >= 10).map((choice) => choice.score) : [];
         const attackValue = Math.max(0, ...attackFollowup);
         const actionValue = Math.max(0, ...actionFollowup);
         const followup = Math.max(attackValue, actionValue);
@@ -26998,11 +27007,11 @@ ${snippet}`;
     stream: true,
     timeoutMs: 24e4
   };
-  function configFor(storage, key6) {
+  function configFor(storage, key6, { loadAiSessions = true } = {}) {
     try {
       const saved = parseJSON2(storage?.getItem(key6), {});
       const settings = Object.fromEntries(Object.entries(saved ?? {}).filter(([field2]) => field2 !== "instances" && field2 !== "aiSessions" && field2 !== "nonCombatPersistenceScope" && !LARGE_CONFIG_KEYS.includes(field2)));
-      const separateSessions = parseJSON2(storage?.getItem(`${key6}/ai-sessions`), null);
+      const separateSessions = loadAiSessions ? parseJSON2(storage?.getItem(`${key6}/ai-sessions`), null) : null;
       const separateLarge = Object.fromEntries(LARGE_CONFIG_KEYS.flatMap((field2) => {
         const value = parseJSON2(storage?.getItem(separateConfigKey(key6, field2)), null);
         return value == null ? [] : [[field2, value]];
@@ -30058,7 +30067,7 @@ ${slot2[2]}` : "");
     const separateSettings = /* @__PURE__ */ new Set(["aiSessions", ...LARGE_CONFIG_KEYS]);
     function syncSettings() {
       if (!storage) return;
-      const { aiSessions: _savedSessions, ...latest } = configFor(storage, configKey);
+      const { aiSessions: _savedSessions, ...latest } = configFor(storage, configKey, { loadAiSessions: false });
       for (const [field2, value] of Object.entries(latest)) {
         if (!unsavedSettings.has(separateSettings.has(field2) ? field2 : configKey)) config[field2] = value;
       }
