@@ -4,6 +4,7 @@ const effectLabel = rule => rule.label ?? rule.id;
 import { preview as rulesPreview, corpses, unitStandingStats, movementBudget, isAiControlled } from '../core/combat.js';
 import { elevation } from '../core/spatial.js';
 import { linkedUnitsOf, sharedSquadUnits } from '../core/turn-routing.js';
+import { createScopedPreviewCache } from './preview-cache.js';
 import { unitSkipped } from '../core/vm-carriers.js';
 import { zoneContains } from '../core/vm-select.js';
 import { bodySizeLabel, moraleLabels, moraleTypes, stanceLabel } from '../core/combat_protocol.js';
@@ -70,8 +71,10 @@ const typedDefenseText = (unit, customElements) => {
   return [...byType].map(([type, row]) => `${elementLabel(type, customElements)} ${row.immunity ? '免疫' : row.vulnerability ? `易伤 +${pct(row.vulnerability)}` : `抗性 ${pct(row.resistance)}`}`);
 };
 
-export function createRenderer(root, portraitFor = () => []) {
+export function createRenderer(root, portraitFor = () => [], preview = rulesPreview) {
   const doc = root.ownerDocument;
+  const previewCached = createScopedPreviewCache((scope, command) => preview(scope.state, command));
+  let previewScope;
   const $ = id => root.querySelector(`[id="${id}"]`);
   const el = (tag, cls, text) => {
     const n = doc.createElement(tag);
@@ -609,7 +612,8 @@ export function createRenderer(root, portraitFor = () => []) {
     const actor = get(state.units, ui.actorId) ?? current;
     const canAct = !ui.waitingToStart && !ui.busy && !ui.askLocked && current && !state.outcome
       && !isAiControlled(state, current) && !isAiControlled(state, actor);
-    const run = cmd => canAct ? rulesPreview(state, { ...cmd, actorId: actor.id }) : null;
+    if (!previewScope || previewScope.state !== state || previewScope.revision !== ui.revision) previewScope = { state, revision: ui.revision };
+    const run = cmd => canAct ? previewCached(previewScope, { ...cmd, actorId: actor.id }) : null;
     const fresh = last?.state !== state;
     const actorChanged = last?.actorId !== actor?.id;
     if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {

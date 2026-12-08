@@ -2,7 +2,8 @@ import { createGameAPI } from '../api/game_api.js';
 import { SCENARIOS } from '../presets/scenarios.js';
 import { createRenderer, ACTION_LABELS, ACTION_HINTS } from './render.js';
 import { createPlayback } from './animation.js';
-import { equippedActiveSkills, isAiControlled, isPassiveSkill, switchableWeapons, visibleEnemy } from '../core/combat.js';
+import { equippedActiveSkills, isAiControlled, isPassiveSkill, switchableWeapons, visibleEnemy, preview as rulesPreview } from '../core/combat.js';
+import { createScopedPreviewCache } from './preview-cache.js';
 import { placeTargetCard } from './target_card.js';
 import { coverBetween, distance3D, elevation, hasLOS } from '../core/spatial.js';
 import { requestBattleAi } from '../core/battle-ai.js';
@@ -33,7 +34,6 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   const saveError = '浏览器存储空间不足或已关闭；请下载快照保存战局。';
   const $ = id => root.querySelector(`[id="${id}"]`);
   let portraits = {};
-  const view = createRenderer(root, id => Object.hasOwn(portraits, id) ? portraits[id] : []);
   const scenario = $('scenario-select'), seed = $('seed-input');
   const storage = {
     getItem: key => { try { return rawStorage?.getItem(key) ?? null; } catch { return null; } },
@@ -50,6 +50,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   // state：屏幕上正在展示的战局（演出时会落后于真实战局）；live：规则层的真实战局。
   let bagAim = null, bagMenuOpen = false, pinnedAction = null;
   let state, live, selectedId, action, hover, target, sprint = false, timer, pending, carry, inspectedId, busy = false;
+  let renderRevision = 0;
   let menuButtons = new Map(), openDrawer = null, seenLogs = 0, battleAiBusy = false;
   let visibleAsk = null, askCells = null, entityChoices = null;
   let hoverFrame = 0, queuedHover;
@@ -71,7 +72,10 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   const mayActManually = (s, unit = active(s)) => Boolean(!waitingToStart() && actorEligible(s, unit) && !s.outcome
     && !isAiControlled(s, active(s)) && !isAiControlled(s, unit));
   const routed = command => actorId && command.actorId === undefined && !['answer', 'end'].includes(command.type) ? { ...command, actorId } : command;
-  const previewSelected = command => game.previewAction(routed(command));
+  const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(routed(command)));
+  const previewSelected = command => previewCached(live, command);
+  const view = createRenderer(root, id => Object.hasOwn(portraits, id) ? portraits[id] : [],
+    (source, command) => source === live ? previewSelected(command) : rulesPreview(source, command));
   const TARGETED = new Set(['attack', 'skill', 'lock_on', 'free_ally', 'help', 'suppress', 'grapple', 'disarm', 'trip', 'push', 'shield_bash']);
   let snapshotSaveFailed = false;
   const error = value => {
@@ -81,7 +85,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   };
   const safely = fn => { try { error(''); return fn(); } catch (e) { error(e.message); return undefined; } };
   const draw = (extra = {}) => view.render(state, { selectedId, action, hover: hover ?? (action?.x != null && action?.y != null ? { x: action.x, y: action.y, targetId: action.targetId } : null) ?? target, sprint, target, inspectedId, busy, actorId, autoCollaborate,
-    waitingToStart: waitingToStart(), askLocked: !!pendingAsk(), askCells, entityChoices, ...extra });
+    waitingToStart: waitingToStart(), askLocked: !!pendingAsk(), askCells, entityChoices, revision: renderRevision, ...extra });
 
   // ---------- 屏幕适配 ----------
   // HUD 高度随换行、横竖屏变化，实测后写回 CSS 变量，棋盘据此留白并计算格子尺寸。
@@ -196,7 +200,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     }
   }
   const playback = createPlayback(root, {
-    show(next, opts) { busy = !!opts?.busy; show(next); },
+    show(next, opts) { busy = !!opts?.busy; if (opts?.invalidate) renderRevision++; show(next); },
     onIdle: finishPlayback,
   });
 

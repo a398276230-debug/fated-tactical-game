@@ -410,16 +410,16 @@ export function createPlayback(root, { show, onIdle } = {}) {
       current = after;
       positions.clear(); homes.clear();
       const visible = structuredClone(before);
-      show(visible, { busy: true });
+      show(visible, { busy: true, invalidate: true });
       const ctx = { crit: false };
       for (const log of logs) {
         if (mine !== generation || skipping) break;
         const isMove = MOVE_TYPES.has(log.type);
         if (!isMove) {
           applyVisualLog(visible, log, after);
-          show(visible, { busy: true });
+          show(visible, { busy: true, invalidate: true });
         } else {
-          show(visible, { busy: true });
+          show(visible, { busy: true, invalidate: true });
         }
         await stage(log, stageState(visible, after), ctx);
         if (mine !== generation || skipping) break;
@@ -428,7 +428,7 @@ export function createPlayback(root, { show, onIdle } = {}) {
           const moverId = moverIdFor(log, d);
           commitVisualLanding(visible, moverId, d);
           if (moverId) clearMovingToken(moverId);
-          show(visible, { busy: true });
+          show(visible, { busy: true, invalidate: true });
         }
         if (log.type === 'turn') ctx.crit = false;
       }
