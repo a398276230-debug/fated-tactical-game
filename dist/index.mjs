@@ -13634,7 +13634,8 @@ function placeTargetCard(card, anchor, viewport = window.visualViewport) {
   const top = (viewport?.offsetTop ?? 0) + gutter;
   const right = left + (viewport?.width ?? document.documentElement.clientWidth) - 2 * gutter;
   const bottom = top + (viewport?.height ?? window.innerHeight) - 2 * gutter;
-  card.style.maxWidth = `${Math.max(0, right - left)}px`;
+  const maxWidth = `${Math.max(0, right - left)}px`;
+  if (card.style.maxWidth !== maxWidth) card.style.maxWidth = maxWidth;
   const viewportHeight = Math.max(0, bottom - top);
   const a = anchor.getBoundingClientRect();
   const { width, height: renderedHeight } = card.getBoundingClientRect();
@@ -13642,6 +13643,7 @@ function placeTargetCard(card, anchor, viewport = window.visualViewport) {
   const listOverflow = list4 ? Math.max(0, list4.scrollHeight - list4.clientHeight) : 0;
   const height2 = Math.min(viewportHeight, card.scrollHeight + renderedHeight - card.clientHeight + listOverflow);
   let maxHeight = viewportHeight;
+  let finalHeight = Math.min(viewportHeight, height2);
   const room = {
     right: right - a.right - gap,
     left: a.left - left - gap,
@@ -13660,12 +13662,13 @@ function placeTargetCard(card, anchor, viewport = window.visualViewport) {
     const available = below ? room.below : room.above;
     if (available < height2 && available >= 80) {
       maxHeight = available;
+      finalHeight = available;
       if (!below) y = a.top - gap - available;
     }
   }
   card.style.maxHeight = `${maxHeight}px`;
   card.style.left = `${clamp5(x, left, right - width)}px`;
-  card.style.top = `${clamp5(y, top, bottom - card.getBoundingClientRect().height)}px`;
+  card.style.top = `${clamp5(y, top, bottom - finalHeight)}px`;
 }
 
 // src/ui/render.js
@@ -13926,8 +13929,7 @@ function createRenderer(root2, portraitFor = () => []) {
       const answerable = askCells?.has(xy4) || entityOption;
       const hasRequiredTaunter = stack.some((u) => actionTaunterSet?.has(u.id));
       const isCovered = affected.has(xy4);
-      cell.disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
-      cell.className = [
+      const className = [
         "tactical-cell",
         tile.kind !== "floor" ? `terrain-${tile.kind}` : tile.z ? "terrain-plateau" : "",
         ...edges.map((c) => `cliff-${c}`),
@@ -13945,16 +13947,7 @@ function createRenderer(root2, portraitFor = () => []) {
         answerable ? "is-ask-option" : "",
         entitySelected ? "is-ask-selected" : ""
       ].filter(Boolean).join(" ");
-      if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = "2";
-      else delete cell.dataset.rangePattern;
-      cell.dataset.terrainType = tile.kind;
-      cell.dataset.terrainZ = tile.z;
-      cell.dataset.terrainElev = tile.z < 0 ? "neg" : tile.z >= 2 ? "pos2" : "pos1";
-      for (const [name, v] of [["unitId", unit?.id], ["coverId", cover?.id], ["interactiveId", item?.id]]) {
-        if (v) cell.dataset[name] = v;
-        else delete cell.dataset[name];
-      }
-      cell.setAttribute("aria-pressed", String(entityChoices ? !!entitySelected : chosen));
+      const disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
       const label = [
         `(${xy4}) ${terrainLabel(tile)}`,
         edges.length ? "\u9661\u5D16\u8FB9" : "",
@@ -13966,14 +13959,26 @@ function createRenderer(root2, portraitFor = () => []) {
         reach ? "\u53EF\u4EE5\u8D70\u5230\u8FD9\u91CC" : "",
         answerable ? "\u53EF\u9009\u62E9\u6B64\u683C" : ""
       ].filter(Boolean).join(" \xB7 ");
+      if (isHover) inspection = label;
+      const bodies = bodiesAt.get(xy4) ?? [];
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map((zone) => [zone.medium, zone.name]), className, disabled, label, answerable]);
+      if (slot2.signature === signature) continue;
+      slot2.signature = signature;
+      cell.disabled = disabled;
+      cell.className = className;
+      if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = "2";
+      else delete cell.dataset.rangePattern;
+      cell.dataset.terrainType = tile.kind;
+      cell.dataset.terrainZ = tile.z;
+      cell.dataset.terrainElev = tile.z < 0 ? "neg" : tile.z >= 2 ? "pos2" : "pos1";
+      for (const [name, v] of [["unitId", unit?.id], ["coverId", cover?.id], ["interactiveId", item?.id]]) {
+        if (v) cell.dataset[name] = v;
+        else delete cell.dataset[name];
+      }
+      cell.setAttribute("aria-pressed", String(entityChoices ? !!entitySelected : chosen));
       cell.setAttribute("aria-label", label);
       if (answerable) cell.setAttribute("aria-describedby", "pending-ask-prompt");
       else cell.removeAttribute("aria-describedby");
-      if (isHover) inspection = label;
-      const bodies = bodiesAt.get(xy4) ?? [];
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map((zone) => [zone.medium, zone.name])]);
-      if (slot2.signature === signature) continue;
-      slot2.signature = signature;
       slot2.z.textContent = tile.kind !== "wall" && tile.z ? `z${sign2(tile.z)}` : "";
       const dead = bodies.map((body) => {
         const { node } = token(body.name, "\u2020", tile.z, "tactical-corpse", body.team);
@@ -14387,8 +14392,8 @@ function createRenderer(root2, portraitFor = () => []) {
     }
     const range3 = action ? run({ type: action.type, ...action.skillId ? { skillId: action.skillId } : {} }) : null;
     const aimed = ["move", "sprint", "disengage", "jump", "help", "attack", "skill", "interact", "lock_on", "grapple", "disarm", "trip", "push", "shield_bash", "suppress"].includes(action?.type);
-    let result = null;
-    if (aimed && hover) {
+    let result = ui.previewResult ?? null;
+    if (aimed && hover && !result) {
       const sameCell2 = action.x === hover.x && action.y === hover.y;
       let nextTargetId = sameCell2 ? action.targetId : hover.targetId;
       if (!sameCell2 && !nextTargetId && actor) {
@@ -15222,6 +15227,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
   let state, live3, selectedId, action, hover, target2, sprint = false, timer, pending, carry, inspectedId, busy = false;
   let menuButtons = /* @__PURE__ */ new Map(), openDrawer = null, seenLogs = 0, battleAiBusy = false;
   let visibleAsk = null, askCells = null, entityChoices = null;
+  let hoverFrame = 0, queuedHover;
   let toggleEntityChoice;
   let actorId, autoCollaborate = false;
   const waitingToStart = () => game.isWaitingToStart();
@@ -15255,7 +15261,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
       return void 0;
     }
   };
-  const draw = () => view.render(state, {
+  const draw = (extra = {}) => view.render(state, {
     selectedId,
     action,
     hover: hover ?? (action?.x != null && action?.y != null ? { x: action.x, y: action.y, targetId: action.targetId } : null) ?? target2,
@@ -15268,7 +15274,8 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
     waitingToStart: waitingToStart(),
     askLocked: !!pendingAsk(),
     askCells,
-    entityChoices
+    entityChoices,
+    ...extra
   });
   const app = root2.querySelector(".ft-app");
   function fitLayout() {
@@ -15520,6 +15527,7 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
     return true;
   }
   const measurement = [$("measure-origin"), $("measure-target")];
+  let measurementState = null, measurementSignature = "";
   function measure() {
     const [from, to] = measurement.map((input) => state.units[input.value]);
     if (!from || !to) {
@@ -15535,15 +15543,20 @@ ${height2}\uFF0C${sight}`;
   }
   function refreshMeasurement() {
     const living2 = Object.values(state.units).filter((u) => u.hp > 0);
-    for (const [i, input] of measurement.entries()) {
-      const old = input.value;
-      input.replaceChildren(...living2.map((u) => {
-        const option = new window2.Option(`${u.name}\uFF08${u.x}, ${u.y}\uFF09`, u.id);
-        option.dataset.faction = u.team;
-        return option;
-      }));
-      input.value = living2.some((u) => u.id === old) ? old : (i ? living2.find((u) => u.team === "red") : active3())?.id ?? living2.at(-1)?.id ?? "";
-      input.dataset.faction = state.units[input.value]?.team ?? "";
+    const signature = JSON.stringify(living2.map((u) => [u.id, u.name, u.x, u.y, u.team]));
+    if (state !== measurementState || signature !== measurementSignature) {
+      measurementState = state;
+      measurementSignature = signature;
+      for (const [i, input] of measurement.entries()) {
+        const old = input.value;
+        input.replaceChildren(...living2.map((u) => {
+          const option = new window2.Option(`${u.name}\uFF08${u.x}, ${u.y}\uFF09`, u.id);
+          option.dataset.faction = u.team;
+          return option;
+        }));
+        input.value = living2.some((u) => u.id === old) ? old : (i ? living2.find((u) => u.team === "red") : active3())?.id ?? living2.at(-1)?.id ?? "";
+        input.dataset.faction = state.units[input.value]?.team ?? "";
+      }
     }
     measure();
   }
@@ -16420,6 +16433,7 @@ ${height2}\uFF0C${sight}`;
     const hoverPoint = (point4) => {
       if (pendingAsk()) return;
       hover = point4;
+      let previewResult;
       if (point4 && target2 && action && pinnedAction && !TARGETLESS.includes(action.type)) {
         const actor = state.units[actorId] ?? active3();
         const hoverUnits = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && u.x === point4.x && u.y === point4.y);
@@ -16428,29 +16442,37 @@ ${height2}\uFF0C${sight}`;
         if (preferred && TARGETED.has(action.type)) nextCmd.targetId = preferred.id;
         else delete nextCmd.targetId;
         action = nextCmd;
-        const plan = previewSelected(nextCmd);
+        const plan = previewResult = previewSelected(nextCmd);
         const confirm = $("confirm-action");
         if (confirm) {
           confirm.hidden = !plan.ok;
           if (plan.ok) confirm.textContent = `\u786E\u8BA4${pinnedAction.label ?? plan.name ?? ACTION_LABELS[action.type] ?? ""}`;
         }
       }
-      draw();
+      draw({ previewResult });
+    };
+    const queueHover = (point4) => {
+      queuedHover = point4;
+      if (hoverFrame) return;
+      hoverFrame = window2.requestAnimationFrame(() => {
+        hoverFrame = 0;
+        hoverPoint(queuedHover);
+      });
     };
     board.addEventListener("pointerover", (e) => {
       const at3 = pointFrom(e.target), before = pointFrom(e.relatedTarget);
-      if (at3 && (!before || at3.x !== before.x || at3.y !== before.y)) hoverPoint(at3);
+      if (at3 && (!before || at3.x !== before.x || at3.y !== before.y)) queueHover(at3);
     }, { signal });
-    board.addEventListener("pointerleave", () => hoverPoint(null), { signal });
+    board.addEventListener("pointerleave", () => queueHover(null), { signal });
     $("target-actions").addEventListener("pointerenter", () => {
-      if (!pinnedAction) hoverPoint(null);
+      if (!pinnedAction) queueHover(null);
     }, { signal });
     board.addEventListener("focusin", (e) => {
       const at3 = pointFrom(e.target);
-      if (at3) hoverPoint(at3);
+      if (at3) queueHover(at3);
     }, { signal });
     board.addEventListener("focusout", (e) => {
-      if (!board.contains(e.relatedTarget)) hoverPoint(null);
+      if (!board.contains(e.relatedTarget)) queueHover(null);
     }, { signal });
     root2.addEventListener("click", (e) => {
       const opener = e.target.closest("[data-open-drawer]");
@@ -16537,6 +16559,8 @@ ${height2}\uFF0C${sight}`;
     exportMvuPatch: () => ({ kind: "battle", state: game.getBattleState() }),
     api: game,
     destroy() {
+      window2.cancelAnimationFrame(hoverFrame);
+      hoverFrame = 0;
       window2.clearTimeout(timer);
       playback.reset();
       closeDrawer();
@@ -27144,6 +27168,19 @@ var DIAGNOSTIC_GROUPS = Object.freeze([
   ["nonCombat", "\u975E\u6218\u6597"]
 ]);
 
+// src/tavern/mutation-batch.js
+function createMutationBatch(callback2, enqueue = queueMicrotask) {
+  let queued = false;
+  return () => {
+    if (queued) return;
+    queued = true;
+    enqueue(() => {
+      queued = false;
+      callback2();
+    });
+  };
+}
+
 // src/tavern/mvu-writeback.js
 var field = (key6, suffix) => `fated-tactical/${key6}/mvu-${suffix}`;
 var branch = (id3) => id3 != null && /^\d+$/.test(String(id3)) ? Number(id3) : NaN;
@@ -32042,7 +32079,7 @@ ${tag2.textContent || ""}
   bindEventBus();
   foldBattleEntries();
   if (typeof MutationObserver === "function" && doc.body) {
-    battleObserver = new MutationObserver(() => foldBattleEntries());
+    battleObserver = new MutationObserver(createMutationBatch(() => foldBattleEntries()));
     battleObserver.observe(doc.body, { childList: true, subtree: true });
   }
   const api = { version: TAVERN_VERSION, open, close: closePanel, dispose, scan, getConfig: () => clone4(config), getDiagnostics: () => clone4({ ...diagnostics, presetWash: currentPresetWashDiagnostics() }), buildAIRequest, requestAI, parseAIResponse, parseJSONPatch, extractJsonBlocks, getSources: () => clone4(sources), getState: () => {
