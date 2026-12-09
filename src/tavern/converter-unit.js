@@ -12,7 +12,7 @@ import { canOccupy, elevation, zoneContains } from '../core/spatial.js';
 import { mediaCells, mediumZone, putMedium } from '../core/element-media.js';
 import { parseBattleDescriptor } from './descriptor.js';
 import { createBattleGrid } from './terrain.js';
-import { parseBattleTime } from '../core/battle_time.js';
+import { parseBattleTime, parseCalendarTime } from '../core/battle_time.js';
 import { parseAreaTags, tagEntries } from './area-tags.js';
 import { asObject, attrNames, bound, charSources, clone, collectMvu, defaultCoverHp, describe, deterministicId, dynamicTag, emptyEntry, extractUnitPoolEntries, findValue, hash, integer, narrativeEntries, number, object, own, parseBattleInit, parseCharInfo, protagonistAliases, qualityOf, rawTagValues, resolveParticipant, resolveSummonSource, resource, resourceValue, RESOURCE_ALIASES, RESOURCE_MAX_ALIASES, safeResource, samePath, sourceId, sourceName, staticProjection, statAliases, statsOf, statusId, statusTurns, text, tierNumber, unitPoolKeyFromLabel, warningSink, WARNING_SCOPES } from './converter-parse.js';
 import { activeRule, ammoCounter, appendRules, areaFields, attachAmmoPool, convertNarrative, damageTags, elementTags, finalizeEquipment, geometryFields, hitsFromTags, instructions, isAreaDamage, mapEffects, normalizeDice, normalizeEquipment, readCombatTags, readMods, readPools, readRules, resolveDamageType, skillCosts } from './converter-effects.js';
@@ -941,7 +941,8 @@ export function hydrateFromSources(input = {}, options = {}) {
     if (binding.current > pool.max) updatePoolMax(state, pool.id, 'set_max', binding.current);
     updatePoolCurrent(state, pool.id, 'set', binding.current);
   }
-  const time = parseBattleTime(source.task, source.battle, source.battleText, source.latestFloor, source.battleInit, source.battle_init);
+  const time = parseBattleTime(source.task, source.battle, source.battleText, source.latestFloor, source.battleInit, source.battle_init)
+    ?? parseCalendarTime((mvu?.stat_data ?? mvu?.statData ?? mvu)?.世界?.时间);
   if (time) state.time = time;
   for (const unit of Object.values(units)) {
     unit.moveM = unit.rawMove * TIER_CELL_M[unit.tier];

@@ -194,6 +194,28 @@ test('battle time hydrates from tp and a rule can branch on day or night', () =>
   for (const [clock, period] of [['04:59', 'night'], ['05:00', 'dawn'], ['07:59', 'dawn'], ['08:00', 'day'], ['16:59', 'day'], ['17:00', 'dusk'], ['19:29', 'dusk'], ['19:30', 'night']]) {
     assert.equal(parseBattleTime(tp(clock)).timeOfDay, period);
   }
+  assert.deepEqual(parseBattleTime('<tp>复兴纪元488年-11月-15日-星期六-21:50</tp>'), { raw: '复兴纪元488年-11月-15日-星期六-21:50', hour: 21, minute: 50, timeOfDay: 'night', calendar: '复兴纪元488年-11月-15日-星期六' });
+  assert.equal(parseBattleTime('正文时间 21:50'), null);
+  assert.equal(parseBattleTime('<tp>下午 3 点</tp>').hour, 15);
+  assert.equal(parseBattleTime('<tp>上午 12 点</tp>').hour, 0);
+  assert.equal(parseBattleTime('<tp>下午 12 点</tp>').hour, 12);
+  assert.equal(parseBattleTime('<tp>22：15</tp>').minute, 15);
+  assert.equal(parseBattleTime('<tp>123:45</tp>'), null);
+  assert.equal(parseBattleTime('<tp>11:</tp>'), null);
+  assert.equal(parseBattleTime('<tp>晚上 8 点</tp>').hour, 20);
+  assert.equal(parseBattleTime('<tp>上午 15 点</tp>'), null);
+  assert.equal(parseBattleTime('<tp>08:00 后续文本</tp>'), null);
+  assert.equal(parseBattleTime('<tp>正午</tp>').hour, 12);
+  assert.equal(parseBattleTime('<tp>午夜</tp>').hour, 0);
+  assert.equal(parseBattleTime('<tp>下午 3 点半</tp>').minute, 30);
+  assert.equal(parseBattleTime('&lt;tp&gt;08:00&lt;/tp&gt;<tp>21:50</tp><tp>99:99</tp>', '<tp>17:00</tp>').hour, 21);
+  assert.equal(parseBattleTime('&lt;tp&gt;08:00&lt;/tp&gt;').hour, 8);
+  assert.deepEqual(hydrateFromSources({ mvu: { 世界: { 时间: '复兴纪元488年-11月-15日-星期六-21:50' } } }).state.time,
+    { raw: '复兴纪元488年-11月-15日-星期六-21:50', hour: 21, minute: 50, timeOfDay: 'night', calendar: '复兴纪元488年-11月-15日-星期六' });
+  const fallback = hydrateFromSources({ task: '<tp>invalid 99:99</tp>', mvu: { 世界: { 时间: '复兴纪元488年-11月-15日-星期六-21:50' } } });
+  assert.equal(fallback.state.time.timeOfDay, 'night');
+  const priority = hydrateFromSources({ task: '<tp>复兴纪元488年-11月-15日-星期六-08:00</tp>', mvu: { 世界: { 时间: '复兴纪元488年-11月-15日-星期六-21:50' } } });
+  assert.equal(priority.state.time.timeOfDay, 'day');
   for (const [clock, amount] of [['11:25', 0], ['22:30', 2]]) {
     const fixture = battle();
     fixture.state.time = parseBattleTime(tp(clock));
