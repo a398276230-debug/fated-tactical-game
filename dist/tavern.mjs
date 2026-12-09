@@ -6640,6 +6640,7 @@ var vmHost = {
       actorId: source?.id ?? null,
       targetId: target2.id,
       weaponTemplateId: data.weaponTemplateId ?? null,
+      weaponId: data.weaponId ?? null,
       actionType: data.actionType ?? null,
       skillId: data.skillId ?? null,
       backstab: data.backstab ?? false,
@@ -9179,6 +9180,7 @@ function continueStrike({ state, frame, host, options }) {
     opportunityAttack: Boolean(frame.weapon && !frame.followup),
     weaponTemplateId: weapon2?.instance?.templateId ?? null,
     instanceId: weapon2?.instance?.id ?? null,
+    weaponId: weapon2?.instance?.id ?? null,
     damageType: profile.damageType,
     intent: profile.intent ?? "normal",
     isSingle: plan.isSingle ?? true,
@@ -10289,18 +10291,39 @@ var timeOfDay = (hour, minute) => {
   if (clock < 480) return "dawn";
   return clock < 1020 ? "day" : "dusk";
 };
+var decodeEntities = (value) => value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+function parseCalendarTime(value) {
+  if (typeof value !== "string" || value.length > 500) return null;
+  const raw = value.trim();
+  const match = raw.match(/(?:(上午|下午|早上|凌晨|中午|傍晚|晚上|夜间|正午|午夜)\s*)?(\d{1,2})(?:[:：]\s*(\d{2})|\s*[点时](?:\s*(?:(\d{1,2})\s*分?|半))?)$/);
+  let hour, minute, start;
+  if (match) {
+    const [, period, hours, clockMinutes, chineseMinutes] = match;
+    start = match.index;
+    const prefix = raw.slice(0, start);
+    if (prefix && !/[-\s年月日]$/.test(prefix)) return null;
+    hour = Number(hours);
+    minute = Number(clockMinutes ?? chineseMinutes ?? (raw.endsWith("\u534A") ? 30 : 0));
+    if (hour > 23 || minute > 59 || period && (hour < 1 || hour > 12)) return null;
+    if (["\u4E0A\u5348", "\u65E9\u4E0A", "\u51CC\u6668", "\u5348\u591C"].includes(period) && hour === 12) hour = 0;
+    else if (["\u4E0B\u5348", "\u4E2D\u5348", "\u508D\u665A", "\u665A\u4E0A", "\u591C\u95F4", "\u6B63\u5348"].includes(period) && hour < 12) hour += 12;
+  } else {
+    const named = raw.match(/(?:^|[-\s年月日])(正午|午夜)$/);
+    if (!named) return null;
+    start = raw.length - named[1].length;
+    hour = named[1] === "\u6B63\u5348" ? 12 : 0;
+    minute = 0;
+  }
+  return { raw, hour, minute, timeOfDay: timeOfDay(hour, minute), calendar: raw.slice(0, start).replace(/[-\s]+$/, "") };
+}
 function parseBattleTime(...sources) {
   for (const source of sources) {
     if (typeof source !== "string") continue;
-    const decoded = source.replaceAll("&lt;", "<").replaceAll("&gt;", ">");
-    for (const [, block] of [...decoded.matchAll(/<tp>\s*([\s\S]*?)<\/tp>/gi)].reverse()) {
-      const raw = block.split("@", 1)[0].trim();
-      const match = raw.match(/\b(\d{1,2}):(\d{2})\b/);
-      if (!match || raw.length > 500) continue;
-      const [, hours, minutes] = match;
-      const hour = Number(hours), minute = Number(minutes);
-      if (hour > 23 || minute > 59) continue;
-      return { raw, hour, minute, timeOfDay: timeOfDay(hour, minute), calendar: raw.slice(0, match.index).replace(/[-\s]+$/, "") };
+    const decoded = decodeEntities(source);
+    const blocks = [...decoded.matchAll(/<tp\b[^>]*>\s*([\s\S]*?)\s*<\/tp>/gi)].reverse();
+    for (const [, block] of blocks) {
+      const parsed = parseCalendarTime(block.split("@", 1)[0].trim());
+      if (parsed) return parsed;
     }
   }
   return null;
@@ -20861,7 +20884,7 @@ function hydrateFromSources(input = {}, options = {}) {
     if (binding.current > pool.max) updatePoolMax(state, pool.id, "set_max", binding.current);
     updatePoolCurrent(state, pool.id, "set", binding.current);
   }
-  const time = parseBattleTime(source.task, source.battle, source.battleText, source.latestFloor, source.battleInit, source.battle_init);
+  const time = parseBattleTime(source.task, source.battle, source.battleText, source.latestFloor, source.battleInit, source.battle_init) ?? parseCalendarTime((mvu?.stat_data ?? mvu?.statData ?? mvu)?.\u4E16\u754C?.\u65F6\u95F4);
   if (time) state.time = time;
   for (const unit of Object.values(units)) {
     unit.moveM = unit.rawMove * TIER_CELL_M[unit.tier];
@@ -21843,11 +21866,75 @@ async function readWritebackTarget(host, messageId) {
   const target2 = await exactEnvelope(host, messageId);
   return { statData: clone2(target2.statData), swipeId: target2.swipeId };
 }
-async function readBattleVariables(host, messageId) {
+var openingReads = /* @__PURE__ */ new WeakMap();
+var OPENING_CACHE_LIMIT = 64;
+function openingIdentity(host, id3) {
+  let context, chat;
   try {
-    return (await readWritebackTarget(host, messageId)).statData;
+    context = host?.SillyTavern?.getContext?.();
   } catch {
-    return {};
+  }
+  try {
+    chat = hostMethod(host, "getChatId")?.();
+  } catch {
+  }
+  const message = context?.chat?.[id3];
+  chat ??= context?.chatId;
+  const swipe = message ? Number(message.swipe_id ?? 0) : null;
+  const revision = message?.variables_revision;
+  return { chat, message, swipe, revision, variables: messageVariables(message) };
+}
+async function readBattleVariables(host, messageId, source = {}, suppliedVariables) {
+  if (suppliedVariables != null) return statData(suppliedVariables) ?? suppliedVariables;
+  const id3 = Number(messageId);
+  if (!Number.isInteger(id3) || id3 < 0) return {};
+  const before = openingIdentity(host, id3);
+  if (before.chat != null && source.chatId != null && String(before.chat) !== source.chatId || before.message && source.swipeId != null && before.swipe !== Number(source.swipeId)) return null;
+  const native = statData(before.variables);
+  if (native) return native;
+  let cache2 = openingReads.get(host);
+  if (!cache2 || cache2.chat !== before.chat) {
+    cache2 = { chat: before.chat, generation: 0, entries: /* @__PURE__ */ new Map(), pending: /* @__PURE__ */ new Map() };
+    openingReads.set(host, cache2);
+  }
+  const { entries: entries3, pending, generation } = cache2;
+  const revision = before.revision;
+  const versioned = before.chat != null && before.message && (typeof revision === "string" && revision.length > 0 || Number.isSafeInteger(revision));
+  const key6 = JSON.stringify([before.chat, id3, before.swipe ?? source.swipeId, revision]);
+  const matches2 = (entry3) => entry3?.message === before.message && entry3?.variables === before.variables;
+  const hit = entries3.get(key6);
+  if (versioned && matches2(hit)) {
+    entries3.delete(key6);
+    entries3.set(key6, hit);
+    return hit.value;
+  }
+  const current = pending.get(key6);
+  if (matches2(current)) return current.promise;
+  const entry2 = { message: before.message, variables: before.variables };
+  entry2.promise = (async () => {
+    const target2 = await exactEnvelope(host, id3).catch(() => null);
+    const after = openingIdentity(host, id3);
+    const expectedSwipe = source.swipeId ?? before.swipe;
+    if (openingReads.get(host) !== cache2 || cache2.generation !== generation || before.chat !== after.chat || before.message !== after.message || before.swipe !== after.swipe || before.revision !== after.revision || before.variables !== after.variables || expectedSwipe != null && target2?.swipeId != null && target2.swipeId !== Number(expectedSwipe)) return null;
+    if (!target2) return {};
+    if (versioned) {
+      entries3.delete(key6);
+      entries3.set(key6, { ...entry2, value: target2.statData });
+      if (entries3.size > OPENING_CACHE_LIMIT) entries3.delete(entries3.keys().next().value);
+    }
+    return target2.statData;
+  })().finally(() => {
+    if (pending.get(key6) === entry2) pending.delete(key6);
+  });
+  pending.set(key6, entry2);
+  return entry2.promise;
+}
+function invalidateBattleVariableReads(host) {
+  const cache2 = openingReads.get(host);
+  if (cache2) {
+    cache2.generation++;
+    cache2.entries.clear();
+    cache2.pending.clear();
   }
 }
 function probeMvuWriteCapability(host) {
@@ -21891,6 +21978,10 @@ async function writeBattleVariables(host, { messageId, expectedSwipeId, patch = 
     throw error2;
   }
   const id3 = Number(messageId), options = { type: "message", message_id: id3 }, errors = [];
+  const written = (receipt) => {
+    invalidateBattleVariableReads(host);
+    return receipt;
+  };
   for (const scope of hostScopes(host)) {
     try {
       if (typeof scope.Mvu?.isDuringExtraAnalysis === "function" && scope.Mvu.isDuringExtraAnalysis()) {
@@ -21909,7 +22000,7 @@ async function writeBattleVariables(host, { messageId, expectedSwipeId, patch = 
       if (!statData(current)) continue;
       const next = { ...clone2(current), stat_data: patched };
       await scope.Mvu.replaceMvuData(next, options);
-      return { ok: true, driver: "mvu", messageId: id3, swipeId: target2.swipeId, statData: clone2(patched) };
+      return written({ ok: true, driver: "mvu", messageId: id3, swipeId: target2.swipeId, statData: clone2(patched) });
     } catch (error2) {
       errors.push(error2);
     }
@@ -21918,7 +22009,7 @@ async function writeBattleVariables(host, { messageId, expectedSwipeId, patch = 
   if (updater) {
     try {
       await updater((variables2) => ({ ...clone2(variables2 ?? {}), stat_data: patched }), options);
-      return { ok: true, driver: "tavern_helper_updater", messageId: id3, swipeId: target2.swipeId, statData: clone2(patched) };
+      return written({ ok: true, driver: "tavern_helper_updater", messageId: id3, swipeId: target2.swipeId, statData: clone2(patched) });
     } catch (error2) {
       errors.push(error2);
     }
@@ -21929,7 +22020,7 @@ async function writeBattleVariables(host, { messageId, expectedSwipeId, patch = 
       const current = await (hostMethod(host, "getVariables")?.(options) ?? target2.envelope);
       const next = { ...clone2(current ?? {}), stat_data: patched };
       await replacer(next, options);
-      return { ok: true, driver: "tavern_helper_replace", messageId: id3, swipeId: target2.swipeId, statData: clone2(patched) };
+      return written({ ok: true, driver: "tavern_helper_replace", messageId: id3, swipeId: target2.swipeId, statData: clone2(patched) });
     } catch (error2) {
       errors.push(error2);
     }
@@ -21950,7 +22041,7 @@ async function writeBattleVariables(host, { messageId, expectedSwipeId, patch = 
     const save = context.saveChatConditional ?? context.saveChat;
     if (typeof save !== "function") throw new Error("SillyTavern \u6CA1\u6709\u53EF\u7528\u7684\u4FDD\u5B58\u63A5\u53E3");
     await save.call(context);
-    return { ok: true, driver: "st_context", messageId: id3, swipeId: Number(swipe), statData: clone2(patched) };
+    return written({ ok: true, driver: "st_context", messageId: id3, swipeId: Number(swipe), statData: clone2(patched) });
   } catch (error2) {
     errors.push(error2);
   }
@@ -27101,15 +27192,15 @@ function renderedMinFloorIndex(messages, doc = hostDocument()) {
   return messages.findIndex((message, index) => ids.has(messageMeta(message, index).messageId));
 }
 var entities = { lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", amp: "&" };
-function decodeEntities(value, pattern) {
+function decodeEntities2(value, pattern) {
   return value.replace(pattern, (entity, name) => {
     if (Object.hasOwn(entities, name)) return entities[name];
     const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code > 0 && code <= 1114111 ? String.fromCodePoint(code) : entity;
   });
 }
-var cleanMessage = (message) => stripMetaAndReasoning(decodeEntities(messageContent(message), /&(lt|gt|quot);/g));
-var comparableBattleText = (value) => decodeEntities(value, /&(#\d+|#[xX][0-9a-fA-F]+|lt|gt|quot|apos|nbsp|amp);/g).replace(/\s+/gu, " ").replace(/\s*([|,])\s*/gu, "$1").trim();
+var cleanMessage = (message) => stripMetaAndReasoning(decodeEntities2(messageContent(message), /&(lt|gt|quot);/g));
+var comparableBattleText = (value) => decodeEntities2(value, /&(#\d+|#[xX][0-9a-fA-F]+|lt|gt|quot|apos|nbsp|amp);/g).replace(/\s+/gu, " ").replace(/\s*([|,])\s*/gu, "$1").trim();
 function battleEntryIndex(messages, battleText) {
   const expected = comparableBattleText(extractTag(battleText, ["battle_init"]) || battleText);
   return expected ? messages.findLastIndex((message) => isBattleMessage(message) && comparableBattleText(extractTag(cleanMessage(message), ["battle_init"])) === expected) : -1;
@@ -27122,8 +27213,9 @@ function sourceBundle(variables2, messages, chat = "default", preferredMessageId
   const eligible = list4.filter((message, index) => isBattleMessage(message) && (preferredMessageId == null || messageMeta(message, index).messageId === String(preferredMessageId)));
   const tags = ["battle_init", "battle_in", "\u6218\u672F\u6C99\u76D8"];
   const battleSource = eligible.findLast((message) => extractTag(cleanMessage(message), tags));
-  const sourceIndex = battleSource ? list4.indexOf(battleSource) : list4.length - 1;
-  const allText = cleanMessage(battleSource ?? eligible.at(-1));
+  const sourceMessage = battleSource ?? eligible.at(-1);
+  const sourceIndex = sourceMessage == null ? list4.length - 1 : list4.indexOf(sourceMessage);
+  const allText = cleanMessage(sourceMessage);
   let battleRaw = extractTag(allText, tags);
   if (!battleRaw) {
     const legacy = allText.match(/\{\s*(?:battle_in|战术沙盘)\s*\}\s*[:：]?\s*([\s\S]+)/i);
@@ -27156,11 +27248,10 @@ function sourceBundle(variables2, messages, chat = "default", preferredMessageId
     return Array.isArray(value) ? value : value ? [value] : [parseLooseYaml(raw)];
   });
   const mvuData = statData(variables2) ?? variables2 ?? {};
-  const sourceMessage = battleSource ?? eligible.at(-1);
   const battleKey = battleInit ? battleKeyFor(chat, sourceMessage, battleInit, sourceIndex) : null;
   return {
     mvuData,
-    latestFloor: battleSource ? messageContent(battleSource) : latestFloor,
+    latestFloor: sourceMessage ? messageContent(sourceMessage) : latestFloor,
     battleInit,
     charInfo,
     battleRaw,
@@ -27168,6 +27259,9 @@ function sourceBundle(variables2, messages, chat = "default", preferredMessageId
     battleKey,
     source: sourceMessage ? { ...messageMeta(sourceMessage, sourceIndex), chatId: chat } : null
   };
+}
+function openingConverterInput({ mvuData, latestFloor, battleInit, charInfo, protagonistName }) {
+  return { mvu: mvuData, stat_data: mvuData, charInfo, battleInit, latestFloor, battleText: latestFloor, protagonistName };
 }
 
 // src/tavern/overlay-diagnostics-view.js
@@ -30232,6 +30326,9 @@ function mountTavernOverlay(options = {}) {
     bind("fated_tactical:open_ui", (entry2) => {
       openBattleEntry(entry2?.messageId, text7(entry2?.battleText)).catch(showError);
     });
+    for (const event of ["chat_changed", "message_deleted", "message_swiped", "message_edited", "message_updated"]) {
+      bind(event, () => invalidateBattleVariableReads(host));
+    }
     const boundEvents = [];
     const onPromptReady = (eventData) => {
       if (disposed) return;
@@ -31263,7 +31360,9 @@ ${tag2.textContent || ""}
     const opening = (protectedOpening || !rehydrate && (!refreshSource || preserveOpening)) && key6 && (openingSources.get(key6) ?? readBattleStorage(key6, "opening-source"));
     const nextSources = opening ? clone4(opening) : candidate;
     if (key6 && !opening) {
-      nextSources.mvuData = clone4(await readBattleVariables(host, Number(candidate.source?.messageId)));
+      const mvuData = await readBattleVariables(host, candidate.source?.messageId, candidate.source);
+      if (mvuData === null) return null;
+      nextSources.mvuData = mvuData;
       nextSources.protagonistName = tavernIdentity(host);
     }
     if (epoch !== scanEpoch || disposed) return null;
@@ -31279,8 +31378,7 @@ ${tag2.textContent || ""}
     let hydrated = null;
     let conversionError = null;
     if (typeof converter === "function") {
-      const { mvuData, charInfo, battleInit, protagonistName } = nextSources;
-      const input = { mvu: mvuData, stat_data: mvuData, charInfo, battleInit, protagonistName, customElements: loadCustomElements(storage) };
+      const input = { ...openingConverterInput(nextSources), customElements: loadCustomElements(storage) };
       try {
         hydrated = await converter(input, { throwOnValidation: true });
       } catch (error2) {
@@ -31304,7 +31402,7 @@ ${tag2.textContent || ""}
     sources.zoneEntries = hydrated?.zoneEntries ?? {};
     duplicatePaths = hydrated?.roster && hydrated.state ? duplicateMappings(hydrated.roster, hydrated.state) : /* @__PURE__ */ new Map();
     sources.seed = hydrated?.seed ?? hydrated?.state?.rng;
-    sources.input = { mvu: sources.mvuData, charInfo: sources.charInfo, battleInit: sources.battleInit, latestFloor: sources.latestFloor, battleText: sources.battleRaw, protagonistName: sources.protagonistName };
+    sources.input = openingConverterInput(sources);
     if (hydrated?.roster) sources.roster = JSON.stringify(hydrated.roster, null, 2);
     const roster = hydrated?.roster || hydrated?.instances || hydrated?.units || (sources.charInfo ? [sources.charInfo] : []);
     const nextInstances = {};
@@ -31652,9 +31750,11 @@ ${tag2.textContent || ""}
       const snapshot = key6 && readBattleStorage(key6, "fated-tactical/battle-v1");
       const savedBattle = snapshot?.kind === "battle";
       const previousOpening = rehydrate && key6 && (openingSources.get(key6) ?? readBattleStorage(key6, "opening-source"));
-      const { hydrated, openingSource } = await hydrate(epoch, candidate, rehydrate, refreshSource, snapshot) ?? {};
+      const result = await hydrate(epoch, candidate, rehydrate, refreshSource, snapshot);
+      if (key6 && !result) return;
+      const { hydrated, openingSource } = result ?? {};
       const latestOpening = openingSource ?? (key6 && openingSources.get(key6));
-      const openingInput = (opening) => [opening.battleInit, opening.mvuData, opening.charInfo, opening.protagonistName];
+      const openingInput = (opening) => [opening.battleInit, opening.mvuData, opening.charInfo, opening.protagonistName, opening.latestFloor];
       const unchangedOpening = previousOpening && latestOpening && stableSourceJson(openingInput(previousOpening)) === stableSourceJson(openingInput(latestOpening));
       if (epoch !== scanEpoch || disposed || chat !== chatId(host)) return;
       const nextState = hydrated?.state ?? null;
