@@ -209,7 +209,7 @@ export const vmHost = {
   prepareDamage(state, source, target, data) {
     const { damageType } = data;
     const event = { damageType, actorId: source?.id ?? null, targetId: target.id, weaponTemplateId: data.weaponTemplateId ?? null,
-      actionType: data.actionType ?? null, skillId: data.skillId ?? null, backstab: data.backstab ?? false,
+      weaponId: data.weaponId ?? null, actionType: data.actionType ?? null, skillId: data.skillId ?? null, backstab: data.backstab ?? false,
       melee: data.melee ?? false, critical: data.critical ?? false,
       ratingMultiplier: data.ratingMultiplier ?? 1,
       ...(typeof data.intent === 'string' && { intent: data.intent }) };

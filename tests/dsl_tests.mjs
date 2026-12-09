@@ -4,11 +4,12 @@ import { test } from 'node:test';
 import { applyAction, corpses, currentUnit, equippedActiveSkills, living, preview } from '../src/core/combat.js';
 import { aimedOptions, chooseAction } from '../src/core/ai.js';
 import { buildScenario } from '../src/presets/scenarios.js';
+import { createGameAPI } from '../src/api/game_api.js';
 import { validateState } from '../src/api/validation.js';
 import { hydrateFromSources } from '../src/tavern/converter.js';
 import { parseBattleTime } from '../src/core/battle_time.js';
 import { validExpr, evaluateExpr } from '../src/core/formula.js';
-import { getPool, updatePoolCurrent } from '../src/core/vm-pools.js';
+import { getPool, updatePoolCurrent, updatePoolMax } from '../src/core/vm-pools.js';
 import { isStatusImmune } from '../src/core/vm-immunity.js';
 import { carrierScope, collectRules } from '../src/core/vm-carriers.js';
 
@@ -323,6 +324,82 @@ test('native weapon and VM damage share flat and separate percentage mitigation'
     applyAction(state, spell);
     assert.equal(then - enemy.hp, expected(100));
   }
+});
+
+test('night damage modifier matches the striking weapon instance in preview and settlement', () => {
+  const results = [];
+  for (const clock of ['08:00','21:50',null]) {
+    const {state, actor, enemy} = battle();
+    state.ruleset = 'sandbox';
+    actor.skills = []; enemy.skills = []; enemy.armor = 0;
+    const hp = getPool(state, enemy.id, 'hp');
+    updatePoolMax(state, hp.id, 'set_max', 1000);
+    updatePoolCurrent(state, hp.id, 'set', 1000);
+    const id = actor.mainHand ?? actor.weapon;
+    const weapon = state.equipment[state.items[id].templateId];
+    Object.assign(weapon, { range: 3, damage: { count: 0, sides: 0, bonus: 100, type: 'true' } });
+    state.items[id].mods = [
+      { stat: 'damageMult', when: "timeOfDay == 'night' && event.weaponId == item.id", mult: 1.5 },
+    ];
+    actor.rules = [{ id: 'guaranteed-strike', hook: 'before_check', program: [{ op: 'mutate_event', patch: { forceOutcome: 'hit' } }] }];
+    if (clock) state.time = parseBattleTime(`<tp>${clock}</tp>`);
+    validateState(state);
+    const attack = { type: 'attack', x: enemy.x, y: enemy.y };
+    const before = enemy.hp, rng = state.rng;
+    const profile = preview(state, attack).targets[0];
+    chooseAction(state);
+    assert.equal(state.rng, rng);
+    assert.equal(profile.weaponId, id);
+    applyAction(state, attack);
+    const detail = state.logs.findLast(entry => entry.type === 'damage').detail;
+    const raw = detail.dice.value * detail.ratingMultiplier * detail.attackMultiplier * detail.intent.multiplier * detail.stanceScale;
+    assert.equal(before - enemy.hp, Math.floor(raw * (clock === '21:50' ? 1.5 : 1)));
+    results.push(profile.damage[0]);
+    if (clock === '21:50') assert.equal(before - enemy.hp, 300);
+  }
+  assert.equal(results[1], Math.floor(results[0] * 1.5));
+  assert.equal(results[2], results[0]);
+});
+
+test('same-template dual wield resolves the actual instance and replays identically', () => {
+  const { state, actor, enemy } = battle();
+  state.time = parseBattleTime('<tp>21:50</tp>');
+  state.ruleset = 'sandbox';
+  actor.skills = []; enemy.skills = [];
+  state.covers = {}; state.zones = {};
+  enemy.x = actor.x + 1; enemy.y = actor.y;
+  const hp = getPool(state, enemy.id, 'hp');
+  updatePoolMax(state, hp.id, 'set_max', 3000);
+  updatePoolCurrent(state, hp.id, 'set', 3000);
+  const main = actor.mainHand ?? actor.weapon, off = 'moon-off';
+  const templateId = state.items[main].templateId;
+  delete state.items[main].mods;
+  state.items[off] = { id: off, templateId, mods: [{ stat: 'damageMult', when: "timeOfDay == 'night' && event.weaponId == item.id", mult: 1.5 }] };
+  Object.assign(state.equipment[templateId], { hand: 'off_hand', range: 3, power: 20, damage: { count: 0, sides: 0, bonus: 100, type: 'true' } });
+  Object.assign(actor, { mainHand: main, offHand: off, stance: 'dual_wield' });
+  actor.rules = [{ id: 'guaranteed-strike', hook: 'before_check', program: [{ op: 'mutate_event', patch: { forceOutcome: 'hit' } }] }];
+  const attack = { type: 'attack', targetId: enemy.id, x: enemy.x, y: enemy.y };
+  const game = createGameAPI();
+  game.createBattle({ kind: 'custom_state', state });
+  const snapshot = JSON.parse(JSON.stringify(game.exportBattleSnapshot()));
+  const restored = createGameAPI();
+  restored.restoreBattleSnapshot(snapshot);
+  for (const current of [game, restored]) {
+    const result = current.playAction(attack);
+    assert.equal(result.ok, true, result.error);
+    const logs = current.getBattleState().logs;
+    assert.equal(logs.findLast(log => log.type === 'followup')?.detail.weaponId, off);
+    const hits = logs.filter(log => log.type === 'damage' && log.detail.targetId === enemy.id);
+    assert.equal(hits.length, 2);
+    for (const [index, { detail }] of hits.entries()) {
+      const raw = detail.dice.value * detail.ratingMultiplier * detail.attackMultiplier * detail.intent.multiplier * detail.stanceScale;
+      assert.equal(detail.amount, Math.floor(raw * (index === 1 ? 1.5 : 1)));
+    }
+  }
+  assert.deepEqual(game.exportBattleSnapshot(), restored.exportBattleSnapshot());
+  const switched = structuredClone(state);
+  applyAction(switched, { type: 'switch_weapon', itemId: off });
+  assert.equal(preview(switched, attack).targets[0].weaponId, off);
 });
 
 test('percentage piercing uses decimal fractions and clamps dynamic values on both damage paths', () => {

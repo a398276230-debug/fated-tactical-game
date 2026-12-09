@@ -1,6 +1,6 @@
 # Tactical VM DSL
 
-核对基线：v0.6.6（2026-12-08）
+核对基线：v0.6.6（2026-12-09）
 
 现行效果协议是 RISC 风格的战术 VM。规则由 hook、条件、程序和正交指令组成；业务词汇通过组合 `mods`、`rules`、资源、锁和事件实现，不新增业务宏。
 
@@ -196,6 +196,8 @@ selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/s
 `min`、`max`、`floor`、`ceil`、`abs`、`cells_m`、`scale_cells`、`clamp`、`distance`、`facing_arc`、`has_los`、`resource`、`has_creature_type`、`has_status`、`has_tag`、`in_zone`、`is_immune`、`any_unit_has_status`、`count_units`、`count`、`sum`。
 
 `cells_m(meters)` 把明确米数换算为格；`scale_cells(n)` 换算载体层级对应的档位距离。`opponent` 是当前受众在事件中的对手；例如 `has_creature_type(opponent, '魔物')` 查物种，不用名字或标签猜测。查标签用 `has_tag`。缺值为 `null`；需要兜底时写 `x == null ? 0 : x`（`x` 换成注册路径），不能调用任意 JS 方法。
+
+装备的条件伤害修正示例：`{"stat":"damageMult","when":"timeOfDay == 'night' && event.weaponId == item.id","mult":1.5}`。预览和实战的伤害修正均使用本次打击的武器实例 ID（副手追击使用副手的实例 ID），不是装备模板或当前主手。旧快照没有 `time` 时，夜间条件不成立。
 
 `has_los(observer, point)` 检查两个实体或坐标间视线是否通畅（计入地形墙体、`blocksLOS` 云雾区域及观察者 `trueSight`）。公式上下文提供 `self`、`attacker`、`target`、`source`、`candidate`、`status`、`zone`、`skill`、`item`、`event`、`vars`、`round`、`turn`、`timeOfDay`、`cellM`、棋盘尺寸和资源/层数/变量引用。单位作用域公开 `altitude`、`sourceId`、`summonGroup`、`sourceSkillId`、`level` 和 `reactionAvailable`，可用 `count_units("candidate.alive && candidate.summonGroup != null && candidate.summonGroup == self.summonGroup")` 统计存活同组成员。
 

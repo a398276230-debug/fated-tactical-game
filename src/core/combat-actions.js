@@ -2014,7 +2014,7 @@ export function continueStrike({ state, frame, host, options }) {
   const next = () => { frame.pc++; delete frame.phase; delete frame.profile; delete frame.awaitEvent; delete frame.preRolled; delete frame.intentOutcome; delete frame.hitIndex; };
   const detail = { actorId: actor.id, targetId: target?.id ?? null, skillId: action.skillId ?? null, actionType: action.type,
     melee: profile.melee, backstab: profile.backstab, arrow: profile.arrow, opportunityAttack: Boolean(frame.weapon && !frame.followup),
-    weaponTemplateId: weapon?.instance?.templateId ?? null, instanceId: weapon?.instance?.id ?? null, damageType: profile.damageType,
+    weaponTemplateId: weapon?.instance?.templateId ?? null, instanceId: weapon?.instance?.id ?? null, weaponId: weapon?.instance?.id ?? null, damageType: profile.damageType,
     intent: profile.intent ?? 'normal', isSingle: plan.isSingle ?? true, isArea: !(plan.isSingle ?? true), isRanged: profile.arrow || !profile.melee };
   if (!frame.phase) {
     if (!alive(target) || target.fled) { next(); return; }
