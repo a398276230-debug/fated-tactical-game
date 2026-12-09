@@ -130,14 +130,82 @@ async function exactEnvelope(host, messageId) {
   throw new Error(`找不到楼层 ${id} 的 MVU stat_data`);
 }
 
-/** Read exactly one floor. Unlike readBattleVariables this never falls back to floor -1. */
+/** Fresh, isolated exact-floor snapshot for writeback comparison. */
 export async function readWritebackTarget(host, messageId) {
   const target = await exactEnvelope(host, messageId);
   return { statData: clone(target.statData), swipeId: target.swipeId };
 }
 
-export async function readBattleVariables(host, messageId) {
-  try { return (await readWritebackTarget(host, messageId)).statData; } catch { return {}; }
+const openingReads = new WeakMap();
+const OPENING_CACHE_LIMIT = 64;
+
+function openingIdentity(host, id) {
+  let context, chat;
+  try { context = host?.SillyTavern?.getContext?.(); } catch { /* no native chat */ }
+  try { chat = hostMethod(host, 'getChatId')?.(); } catch { /* no helper chat ID */ }
+  const message = context?.chat?.[id];
+  chat ??= context?.chatId;
+  const swipe = message ? Number(message.swipe_id ?? 0) : null;
+  // Only an explicit MVU-variable revision is usable, not a message edit timestamp.
+  const revision = message?.variables_revision;
+  return { chat, message, swipe, revision, variables: messageVariables(message) };
+}
+
+/** Exact-floor opening input; callers must treat it as read-only. Null means the read became stale. */
+export async function readBattleVariables(host, messageId, source = {}, suppliedVariables) {
+  if (suppliedVariables != null) return statData(suppliedVariables) ?? suppliedVariables;
+  const id = Number(messageId);
+  if (!Number.isInteger(id) || id < 0) return {};
+  const before = openingIdentity(host, id);
+  if (before.chat != null && source.chatId != null && String(before.chat) !== source.chatId
+    || before.message && source.swipeId != null && before.swipe !== Number(source.swipeId)) return null;
+  const native = statData(before.variables);
+  if (native) return native;
+  let cache = openingReads.get(host);
+  if (!cache || cache.chat !== before.chat) {
+    cache = { chat: before.chat, generation: 0, entries: new Map(), pending: new Map() };
+    openingReads.set(host, cache);
+  }
+  const { entries, pending, generation } = cache;
+  const revision = before.revision;
+  const versioned = before.chat != null && before.message && ((typeof revision === 'string' && revision.length > 0) || Number.isSafeInteger(revision));
+  const key = JSON.stringify([before.chat, id, before.swipe ?? source.swipeId, revision]);
+  const matches = entry => entry?.message === before.message && entry?.variables === before.variables;
+  const hit = entries.get(key);
+  if (versioned && matches(hit)) {
+    entries.delete(key);
+    entries.set(key, hit);
+    return hit.value;
+  }
+  const current = pending.get(key);
+  if (matches(current)) return current.promise;
+  const entry = { message: before.message, variables: before.variables };
+  entry.promise = (async () => {
+    const target = await exactEnvelope(host, id).catch(() => null);
+    const after = openingIdentity(host, id);
+    const expectedSwipe = source.swipeId ?? before.swipe;
+    if (openingReads.get(host) !== cache || cache.generation !== generation || before.chat !== after.chat
+      || before.message !== after.message || before.swipe !== after.swipe || before.revision !== after.revision
+      || before.variables !== after.variables || (expectedSwipe != null && target?.swipeId != null && target.swipeId !== Number(expectedSwipe))) return null;
+    if (!target) return {};
+    if (versioned) {
+      entries.delete(key);
+      entries.set(key, { ...entry, value: target.statData });
+      if (entries.size > OPENING_CACHE_LIMIT) entries.delete(entries.keys().next().value);
+    }
+    return target.statData;
+  })().finally(() => { if (pending.get(key) === entry) pending.delete(key); });
+  pending.set(key, entry);
+  return entry.promise;
+}
+
+export function invalidateBattleVariableReads(host) {
+  const cache = openingReads.get(host);
+  if (cache) {
+    cache.generation++;
+    cache.entries.clear();
+    cache.pending.clear();
+  }
 }
 
 /** Report which write bridge will be used, without mutating the host. */
@@ -181,6 +249,7 @@ export async function writeBattleVariables(host, { messageId, expectedSwipeId, p
     throw error;
   }
   const id = Number(messageId), options = { type: 'message', message_id: id }, errors = [];
+  const written = receipt => { invalidateBattleVariableReads(host); return receipt; };
   for (const scope of hostScopes(host)) {
     try {
       if (typeof scope.Mvu?.isDuringExtraAnalysis === 'function' && scope.Mvu.isDuringExtraAnalysis()) {
@@ -195,14 +264,14 @@ export async function writeBattleVariables(host, { messageId, expectedSwipeId, p
       if (!statData(current)) continue;
       const next = { ...clone(current), stat_data: patched };
       await scope.Mvu.replaceMvuData(next, options);
-      return { ok: true, driver: 'mvu', messageId: id, swipeId: target.swipeId, statData: clone(patched) };
+      return written({ ok: true, driver: 'mvu', messageId: id, swipeId: target.swipeId, statData: clone(patched) });
     } catch (error) { errors.push(error); }
   }
   const updater = hostMethod(host, 'updateVariablesWith');
   if (updater) {
     try {
       await updater(variables => ({ ...clone(variables ?? {}), stat_data: patched }), options);
-      return { ok: true, driver: 'tavern_helper_updater', messageId: id, swipeId: target.swipeId, statData: clone(patched) };
+      return written({ ok: true, driver: 'tavern_helper_updater', messageId: id, swipeId: target.swipeId, statData: clone(patched) });
     } catch (error) { errors.push(error); }
   }
   const replacer = hostMethod(host, 'replaceVariables');
@@ -211,7 +280,7 @@ export async function writeBattleVariables(host, { messageId, expectedSwipeId, p
       const current = await (hostMethod(host, 'getVariables')?.(options) ?? target.envelope);
       const next = { ...clone(current ?? {}), stat_data: patched };
       await replacer(next, options);
-      return { ok: true, driver: 'tavern_helper_replace', messageId: id, swipeId: target.swipeId, statData: clone(patched) };
+      return written({ ok: true, driver: 'tavern_helper_replace', messageId: id, swipeId: target.swipeId, statData: clone(patched) });
     } catch (error) { errors.push(error); }
   }
   try {
@@ -230,7 +299,7 @@ export async function writeBattleVariables(host, { messageId, expectedSwipeId, p
     const save = context.saveChatConditional ?? context.saveChat;
     if (typeof save !== 'function') throw new Error('SillyTavern 没有可用的保存接口');
     await save.call(context);
-    return { ok: true, driver: 'st_context', messageId: id, swipeId: Number(swipe), statData: clone(patched) };
+    return written({ ok: true, driver: 'st_context', messageId: id, swipeId: Number(swipe), statData: clone(patched) });
   } catch (error) { errors.push(error); }
   return { ok: false, code: 'NO_WRITE_DRIVER', message: errors.at(-1)?.message ?? '没有可用的 MVU 写回接口', errors };
 }

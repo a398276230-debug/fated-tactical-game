@@ -9,7 +9,7 @@ import { refreshOpeningInitiative, refreshOutcome, replayOpeningBattle, syncEqui
 import { getPool } from '../core/vm-pools.js';
 import { battleReportToMvuPatch } from './converter-patch.js';
 import { outcomeDigest, rollbackBattleOutcome, writeBattleOutcome, writebackReceipt } from './mvu-writeback.js';
-import { hostMethod, probeMvuWriteCapability, readBattleVariables, readChatMessages, statData } from './host.js';
+import { hostMethod, invalidateBattleVariableReads, probeMvuWriteCapability, readBattleVariables, readChatMessages, statData } from './host.js';
 import { tavernTheme } from './theme.js';
 import { readBattlePortraits } from './portraits.js';
 import { assembleMessages, describeSlots, resolveSlotContent } from './prompts.js';
@@ -25,7 +25,7 @@ import { chatUndoChanges, chatInversePatch } from './ai-patch-undo.js';
 import { acceptNormalizationResponse, rejectedWarning, repairWarnings, runNormalizationRepair } from './normalization-commit.js';
 import { buildAIRequest, extractJsonBlocks, messageMeta, parseAIResponse, preferredJson, requestAI, requestTavernAI, safeKey } from './overlay-ai.js';
 import { applyPatch, fingerprintAt, formatRejectedItem, parseJSONPatch, prepareChatPatch, trialChatPatch } from './overlay-patch.js';
-import { LARGE_CONFIG_KEYS, TAVERN_VERSION, battleEntryIndex, chatId, configFor, isQuotaExceededError, putConfig, separateConfigKey, sourceBundle, tavernIdentity, tavernMessages } from './overlay-sources.js';
+import { LARGE_CONFIG_KEYS, TAVERN_VERSION, battleEntryIndex, chatId, configFor, isQuotaExceededError, openingConverterInput, putConfig, separateConfigKey, sourceBundle, tavernIdentity, tavernMessages } from './overlay-sources.js';
 import { style, isAutoAdjustedDiagnostic, normalizeDiagnosticsBuckets } from './overlay-diagnostics-view.js';
 import { computeStorageDiagnostics, loadCustomElements, mergeCustomElements, pruneBattleScopedMap, pruneBattleStorageExcept as pruneStoredBattles,
   toPersistedOpeningSource, toStoredCharSnapshot } from './overlay-storage.js';
@@ -791,6 +791,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       return false;
     };
     bind('fated_tactical:open_ui', entry => { openBattleEntry(entry?.messageId, text(entry?.battleText)).catch(showError); });
+    for (const event of ['chat_changed', 'message_deleted', 'message_swiped', 'message_edited', 'message_updated']) {
+      bind(event, () => invalidateBattleVariableReads(host));
+    }
     const boundEvents = [];
     const onPromptReady = eventData => {
       if (disposed) return;
@@ -1663,7 +1666,9 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     const opening = (protectedOpening || (!rehydrate && (!refreshSource || preserveOpening))) && key && (openingSources.get(key) ?? readBattleStorage(key, 'opening-source'));
     const nextSources = opening ? clone(opening) : candidate;
     if (key && !opening) {
-      nextSources.mvuData = clone(await readBattleVariables(host, Number(candidate.source?.messageId)));
+      const mvuData = await readBattleVariables(host, candidate.source?.messageId, candidate.source);
+      if (mvuData === null) return null;
+      nextSources.mvuData = mvuData;
       nextSources.protagonistName = tavernIdentity(host);
     }
     if (epoch !== scanEpoch || disposed) return null;
@@ -1679,8 +1684,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     let hydrated = null;
     let conversionError = null;
     if (typeof converter === 'function') {
-      const { mvuData, charInfo, battleInit, protagonistName } = nextSources;
-      const input = { mvu: mvuData, stat_data: mvuData, charInfo, battleInit, protagonistName, customElements: loadCustomElements(storage) };
+      const input = { ...openingConverterInput(nextSources), customElements: loadCustomElements(storage) };
       try { hydrated = await converter(input, { throwOnValidation: true }); }
       catch (error) { conversionError = error; }
     }
@@ -1698,7 +1702,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     sources.zoneEntries = hydrated?.zoneEntries ?? {};
     duplicatePaths = hydrated?.roster && hydrated.state ? duplicateMappings(hydrated.roster, hydrated.state) : new Map();
     sources.seed = hydrated?.seed ?? hydrated?.state?.rng;
-    sources.input = { mvu: sources.mvuData, charInfo: sources.charInfo, battleInit: sources.battleInit, latestFloor: sources.latestFloor, battleText: sources.battleRaw, protagonistName: sources.protagonistName };
+    sources.input = openingConverterInput(sources);
     if (hydrated?.roster) sources.roster = JSON.stringify(hydrated.roster, null, 2);
     const roster = hydrated?.roster || hydrated?.instances || hydrated?.units || (sources.charInfo ? [sources.charInfo] : []);
     // Instances are a projection of the latest scan, not an append-only log.
@@ -2009,9 +2013,11 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const snapshot = key && readBattleStorage(key, 'fated-tactical/battle-v1');
       const savedBattle = snapshot?.kind === 'battle';
       const previousOpening = rehydrate && key && (openingSources.get(key) ?? readBattleStorage(key, 'opening-source'));
-      const { hydrated, openingSource } = (await hydrate(epoch, candidate, rehydrate, refreshSource, snapshot)) ?? {};
+      const result = await hydrate(epoch, candidate, rehydrate, refreshSource, snapshot);
+      if (key && !result) return;
+      const { hydrated, openingSource } = result ?? {};
       const latestOpening = openingSource ?? (key && openingSources.get(key));
-      const openingInput = opening => [opening.battleInit, opening.mvuData, opening.charInfo, opening.protagonistName];
+      const openingInput = opening => [opening.battleInit, opening.mvuData, opening.charInfo, opening.protagonistName, opening.latestFloor];
       const unchangedOpening = previousOpening && latestOpening && stableSourceJson(openingInput(previousOpening)) === stableSourceJson(openingInput(latestOpening));
       if (epoch !== scanEpoch || disposed || chat !== chatId(host)) return;
       const nextState = hydrated?.state ?? null;

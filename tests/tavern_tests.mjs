@@ -17,7 +17,88 @@ import { assembleMessages, DEFAULT_SLOTS, resolveSlotContent } from '../src/tave
 import { hydrateFromSources, parseBattleInit, mapEffects, warningsForUnit } from '../src/tavern/converter.js';
 import { battleReportToMvuPatch } from '../src/tavern/converter-patch.js';
 import { renderBattleInitEntry } from '../src/tavern/regex.js';
-import { battleEntryIndex, configFor, isQuotaExceededError, putConfig, sourceBundle, tavernMessages } from '../src/tavern/overlay-sources.js';
+import { battleEntryIndex, configFor, isQuotaExceededError, openingConverterInput, putConfig, sourceBundle, tavernMessages } from '../src/tavern/overlay-sources.js';
+
+import { readBattleVariables, readWritebackTarget, writeBattleVariables } from '../src/tavern/host.js';
+
+test('historical battle uses its own tp and shares its exact floor MVU read', async () => {
+  const world = { 世界: { 时间: '复兴纪元488年-11月-15日-星期六-21:50' } };
+  const messages = [
+    { message_id: 0, mes: '<tp>08:00</tp><battle_init>{"id":"test","units":[]}</battle_init>' },
+    { message_id: 1, mes: '<tp>17:55</tp>' },
+  ];
+  const calls = [];
+  const host = { getVariables: options => { calls.push(options); return { stat_data: world }; } };
+  for (const [tp, expected] of [['<tp>08:00</tp>', 'day'], ['<tp>24:00</tp>', 'night'], ['', 'night']]) {
+    messages[0].mes = `${tp}<battle_init>{"id":"test","units":[]}</battle_init>`;
+    const candidate = sourceBundle({}, messages, 'test', '0');
+    const mvu = await readBattleVariables(host, candidate.source.messageId, candidate.source);
+    assert.equal(mvu, world);
+    const input = openingConverterInput({ ...candidate, mvuData: mvu });
+    assert.equal(input.mvu, input.stat_data);
+    assert.equal(hydrateFromSources(input).state.time.timeOfDay, expected);
+  }
+  assert.deepEqual(calls, Array.from({ length: 3 }, () => ({ type: 'message', message_id: 0 })));
+  assert.equal(await readBattleVariables(host, 0, {}, { stat_data: world }), world);
+  assert.equal(calls.length, 3);
+});
+
+test('opening reads coalesce, invalidate by revision/swipe/floor/chat, and never feed writeback', async () => {
+  let chatId = 'first', reads = 0, value = { 世界: { 时间: '08:00' } }, release;
+  const chat = Array.from({ length: 65 }, () => ({ swipe_id: 0, variables_revision: 1 }));
+  const host = {
+    SillyTavern: { getContext: () => ({ chatId, chat }) },
+    getVariables: ({ message_id: id }) => {
+      reads++;
+      const result = { stat_data: value, swipe_id: chat[id].swipe_id };
+      return release === null ? new Promise(resolve => { release = () => resolve(result); }) : result;
+    },
+    updateVariablesWith: update => { value = update({ stat_data: value }).stat_data; },
+  };
+  release = null;
+  const first = readBattleVariables(host, 0), concurrent = readBattleVariables(host, 0);
+  assert.equal(reads, 1);
+  release();
+  assert.equal(await first, value);
+  assert.equal(await concurrent, value);
+  assert.equal(await readBattleVariables(host, 0), value);
+  assert.equal(reads, 1);
+
+  release = null;
+  chat[0].variables_revision++;
+  const stale = readBattleVariables(host, 0);
+  const finishStale = release;
+  value = { 世界: { 时间: '21:50' } };
+  chat[0].variables_revision++;
+  assert.equal(await readBattleVariables(host, 0), value);
+  finishStale();
+  assert.equal(await stale, null);
+  assert.equal(await readBattleVariables(host, 0), value);
+  assert.equal(reads, 3);
+  for (const change of [() => chat[0].swipe_id++, () => { chat[0] = { ...chat[0] }; }, () => { chatId = 'second'; }]) {
+    change();
+    const count = reads;
+    assert.equal(await readBattleVariables(host, 0), value);
+    assert.equal(reads, count + 1);
+  }
+  const cached = value;
+  value = { 世界: { 时间: '19:30' } };
+  assert.equal(await readBattleVariables(host, 0), cached);
+  assert.deepEqual((await readWritebackTarget(host, 0)).statData, value);
+  assert.equal((await writeBattleVariables(host, { messageId: 0, patch: [{ op: 'replace', path: '/stat_data/世界/时间', value: '22:15' }] })).ok, true);
+  assert.equal((await readBattleVariables(host, 0)).世界.时间, '22:15');
+  for (let id = 1; id < 65; id++) await readBattleVariables(host, id);
+  const count = reads;
+  await readBattleVariables(host, 0);
+  assert.equal(reads, count + 1);
+  delete chat[0].variables_revision;
+  await readBattleVariables(host, 0);
+  await readBattleVariables(host, 0);
+  assert.equal(reads, count + 3);
+  chat[0].variables = [{ stat_data: cached }, { stat_data: value }];
+  assert.equal(await readBattleVariables(host, 0), value);
+  assert.equal(reads, count + 3);
+});
 
 test('Batch 3 自定义元素注册、静态修饰与空状态提示保持闭合', () => {
   const source = { charInfo: [{ name: '元素师', 装备: { 长剑: { 类型: '武器', 位置: '主手', 标签: ['[元素: 虚空]', '[虚空抗性: 20%]'] } }, 技能: [{ 名称: '虚空斩', 类型: '主动', 标签: ['威力: 20', '[伤害类型: 虚空]'] }] }], battleInit: { units: [{ id: 'u', name: '元素师', source: '元素师', faction: 'blue', x: 1, y: 1 }] } };

@@ -136,8 +136,9 @@ export function sourceBundle(variables, messages, chat = 'default', preferredMes
     (preferredMessageId == null || messageMeta(message, index).messageId === String(preferredMessageId)));
   const tags = ['battle_init', 'battle_in', '战术沙盘'];
   const battleSource = eligible.findLast(message => extractTag(cleanMessage(message), tags));
-  const sourceIndex = battleSource ? list.indexOf(battleSource) : list.length - 1;
-  const allText = cleanMessage(battleSource ?? eligible.at(-1));
+  const sourceMessage = battleSource ?? eligible.at(-1);
+  const sourceIndex = sourceMessage == null ? list.length - 1 : list.indexOf(sourceMessage);
+  const allText = cleanMessage(sourceMessage);
   let battleRaw = extractTag(allText, tags);
   // Some older prompt routes emit a marker without a closing marker, e.g.
   // `{battle_in}: {"participants": [...]}`. Keep this compatibility path
@@ -172,10 +173,14 @@ export function sourceBundle(variables, messages, chat = 'default', preferredMes
     return Array.isArray(value) ? value : value ? [value] : [parseLooseYaml(raw)];
   });
   const mvuData = statData(variables) ?? variables ?? {};
-  const sourceMessage = battleSource ?? eligible.at(-1);
   const battleKey = battleInit ? battleKeyFor(chat, sourceMessage, battleInit, sourceIndex) : null;
-  return { mvuData, latestFloor: battleSource ? messageContent(battleSource) : latestFloor, battleInit, charInfo, battleRaw, protagonistName: '', battleKey,
+  return { mvuData, latestFloor: sourceMessage ? messageContent(sourceMessage) : latestFloor, battleInit, charInfo, battleRaw, protagonistName: '', battleKey,
     source: sourceMessage ? { ...messageMeta(sourceMessage, sourceIndex), chatId: chat } : null };
+}
+
+// Shared by first hydration and opening replay. latestFloor is the source floor, not the chat tail.
+export function openingConverterInput({ mvuData, latestFloor, battleInit, charInfo, protagonistName }) {
+  return { mvu: mvuData, stat_data: mvuData, charInfo, battleInit, latestFloor, battleText: latestFloor, protagonistName };
 }
 
 export function sourceMessageRange(messages, source) {
