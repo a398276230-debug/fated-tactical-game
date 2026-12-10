@@ -9,6 +9,18 @@ import {
   flatOnlyStats, askPolicies, EVENT_SCALAR_KEYS, skillShapes, zoneAreaShapes, skillTargets, validVmExpiry, validVmRule, validVmOpcode, validVmProgram, validVmSelector, validVmStatMod, validVmTargetRef, validVmTag, vmStatModError,
 } from '../src/core/vm-schema.js';
 
+test('move collision fields are exclusive to push and pull', () => {
+  for (const mode of ['push', 'pull', 'teleport', 'step', 'approach', 'altitude']) {
+    const move = { op: 'move', target: 'target', mode,
+      ...(['step', 'approach', 'teleport'].includes(mode) && { to: { x: 1, y: 2 } }),
+      ...(['push', 'pull', 'approach'].includes(mode) && { distance: 2 }) };
+    assert.equal(validVmOpcode(move), true, mode);
+    for (const collision of [{ collisionDamage: 9 }, { onCollide: [{ op: 'damage', target: 'target', amount: 4, damageType: 'physical' }] }]) {
+      assert.equal(validVmOpcode({ ...move, ...collision }), ['push', 'pull'].includes(mode), `${mode}/${Object.keys(collision)[0]}`);
+    }
+  }
+});
+
 const mutation = patch => ({ op: 'mutate_event', patch });
 const rule = (hook, ...program) => ({ id: 'test_rule', hook, program });
 const select = { from: 'units', where: 'candidate.alive && candidate.team != self.team' };

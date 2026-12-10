@@ -131,7 +131,7 @@ export function statusTemplateTable(v, options = {}) {
 export function defineStatus(state, key, template) {
   requireThat(plain(template) && (!own(template, 'id') || template.id === key), '自定义状态 ID');
   const definition = { ...template, id: key };
-  statusTemplate(definition, key, { statusTemplates: { ...state.statusTemplates, [key]: definition } });
+  statusTemplate(definition, key, { ...state, statusTemplates: { ...state.statusTemplates, [key]: definition } });
   requireThat(key !== 'suppressed' && !own(state.statusTemplates ?? {}, key), '自定义状态 ID 已存在');
   requireThat(Object.keys(state.statusTemplates ?? {}).length < maxStatusTemplates, '自定义状态模板数量');
   (state.statusTemplates ??= {})[key] = structuredClone(definition);
@@ -500,7 +500,7 @@ export function validateState(s) {
   }
   if (own(s, 'summonTemplates')) table(s.summonTemplates, u => summonTemplateValue(u, s));
   if (own(s, 'statusTemplates')) {
-    statusTemplateTable(s.statusTemplates);
+    statusTemplateTable(s.statusTemplates, s);
     for (const template of Object.values(s.statusTemplates)) validateSummonReferences(template.rules, s);
   }
   requireThat(id(s.scenarioId) && text(s.title) && s.mode === 'split' && ['protocol','sandbox'].includes(s.ruleset) && int(s.round, 1, 1000000) && int(s.rng, 0, 0xffffffff)

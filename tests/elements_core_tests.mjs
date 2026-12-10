@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BUILTIN_DAMAGE_TYPES, elementTraits, inferElementTraits, validateCustomElements, elementMitigationCategory, resolveElementAlias } from '../src/core/elements.js';
 import { DAMAGE_TYPES, damageAttributeReduction, typedArmor } from '../src/core/combat_protocol.js';
-import { validateState } from '../src/api/validation.js';
+import { defineStatus, validateState } from '../src/api/validation.js';
 import { validVmRule } from '../src/core/vm-schema.js';
 import { createGameAPI } from '../src/api/game_api.js';
 import { buildScenario } from '../src/presets/scenarios.js';
@@ -36,6 +36,28 @@ test('自定义元素严格校验并进入动态 damageType 上下文', () => {
   const invalid = structuredClone(state);
   invalid.customElements = { constructor: { id: 'constructor', name: '坏', category: 'energy' } };
   assert.throws(() => validateState(invalid), /自定义元素 ID 无效/);
+});
+
+test('status template registration and state validation share the declared element registry', () => {
+  const state = buildScenario('ruins');
+  state.customElements = { void: { id: 'void', name: '虚空' } };
+  const template = { name: '染色', category: 'buff', rules: [{ id: 'paint', hook: 'before_commit',
+    program: [{ op: 'mutate_event', patch: { damageType: 'void' } }] }],
+    mods: [{ stat: 'damageMult', damageType: 'void', mult: 1.5 }] };
+  state.statusTemplates.paint = { ...template, id: 'paint' };
+  validateState(state);
+  defineStatus(state, 'paint_alt', template);
+  for (const fields of [{ rules: [{ ...template.rules[0], program: [{ op: 'mutate_event', patch: { damageType: 'missing' } }] }] },
+    { mods: [{ ...template.mods[0], damageType: 'missing' }] }]) {
+    assert.throws(() => defineStatus(state, 'bad_paint', { ...template, ...fields }), /无效字段/);
+    assert.throws(() => validateState({ ...state, statusTemplates: { ...state.statusTemplates, paint: { ...state.statusTemplates.paint, ...fields } } }), /无效字段/);
+  }
+});
+
+test('custom elements reject misspelled keys while allowing all five declared fields', () => {
+  const entry = { id: 'void', name: '虚空', aliases: ['虚无'], category: 'energy', traits: ['heat'] };
+  assert.doesNotThrow(() => validateCustomElements({ void: entry }));
+  assert.throws(() => validateCustomElements({ void: { ...entry, trait: ['heat'] } }), /自定义元素.*trait/);
 });
 
 test('before_commit 改写 damageType 后立即按新元素重算', () => {

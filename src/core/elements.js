@@ -61,6 +61,7 @@ export function attributeReductionForElement(type, stats = {}, customElements) {
 export function elementLabel(type, customElements = {}) {
   return ELEMENT_DEFINITIONS[type]?.name ?? customElements?.[type]?.name ?? type;
 }
+const customElementFields = new Set(['id', 'name', 'aliases', 'category', 'traits']);
 export function validateCustomElements(value) {
   if (value === undefined) return;
   if (value === null || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).length > 64) {
@@ -69,6 +70,7 @@ export function validateCustomElements(value) {
   for (const [key, entry] of Object.entries(value)) {
     if (reserved.has(key) || !/^[a-z][a-z0-9_-]{0,31}$/.test(key) || BUILTIN_DAMAGE_TYPES.includes(key)) throw new Error(`自定义元素 ID 无效：${key}`);
     if (!entry || Object.getPrototypeOf(entry) !== Object.prototype || entry.id !== key || typeof entry.name !== 'string' || entry.name.length < 1 || entry.name.length > 24) throw new Error(`自定义元素定义无效：${key}`);
+    for (const field of Object.keys(entry)) if (!customElementFields.has(field)) throw new Error(`自定义元素字段无效：${key}.${field}`);
     if (entry.aliases !== undefined && (!Array.isArray(entry.aliases) || entry.aliases.length > 8 || entry.aliases.some(alias => typeof alias !== 'string' || alias.length < 1 || alias.length > 24))) throw new Error(`自定义元素别名无效：${key}`);
     if (entry.traits !== undefined && (!Array.isArray(entry.traits) || entry.traits.length > 4 || !entry.traits.length || new Set(entry.traits).size !== entry.traits.length || !Array.from(entry.traits).every(trait => PHYSICAL_TRAITS.includes(trait)))) throw new Error(`自定义元素特质无效：${key}`);
     if (entry.category !== undefined && !['energy', 'physical', 'mental'].includes(entry.category)) throw new Error(`自定义元素归类无效：${key}`);
