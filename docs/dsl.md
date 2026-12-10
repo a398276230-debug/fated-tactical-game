@@ -1,6 +1,6 @@
 # Tactical VM DSL
 
-核对基线：v0.6.6（2026-12-09）
+核对基线：v0.6.6（2026-12-10）
 
 现行效果协议是 RISC 风格的战术 VM。规则由 hook、条件、程序和正交指令组成；业务词汇通过组合 `mods`、`rules`、资源、锁和事件实现，不新增业务宏。
 
@@ -28,7 +28,7 @@
 
 | 载体 | `self` 与来源过滤 |
 | --- | --- |
-| 单位、装备 | 常规 `self` 为持有者。进攻限定 `attacker.id == self.id`，受击限定 `target.id == self.id`；仅限本武器时再比 `event.weaponTemplateId == item.templateId`。持有枚举包括 `bagWeapons`。 |
+| 单位、装备 | 常规 `self` 为持有者。进攻限定 `attacker.id == self.id`，受击限定 `target.id == self.id`；仅限本把武器实例时优先比 `event.weaponId == item.id`（含 `before_commit` / `after_damage` 在内的打击、修饰与提交链均透传本次出击武器实例 ID；仅跨同制式武器共享时比 `event.weaponTemplateId == item.templateId`）。持有枚举包括 `bagWeapons`。 |
 | 技能 | `active` 随本次施放进入；持有技能的其他 hook 和 mods 并非只在使用本技能时生效。仅限本技能的事件需比 `event.skillId == skill.id`。 |
 | 状态 | `self` 是受众，`source` 通常是施加者，`status` 是规则所在实例；待施加状态看 `event.statusId`。 |
 | 区域 | `self` 是受影响单位。按区域覆盖判定；`after_move` 还考虑移动者途经的格子。初始区域未必有创建者，不要假定 `source.team` 是敌方。 |
@@ -123,7 +123,7 @@ MVU 角色原本存在并被转换器绑定的单位池带有 `mvuBound` 语义�
 
 `damageType` 统一表示内置和自定义伤害类型。14 种内置类型为 `physical`（物理）、`energy`（能量）、`mental`（精神）、`true`（真实）、`fire`（火焰）、`cold`（冰霜）、`lightning`（雷电）、`thunder`（雷鸣）、`acid`（酸蚀）、`poison`（毒素）、`necrotic`（暗蚀）、`radiant`（光耀）、`force`（力场）和 `psychic`（心灵）。`fire`、`cold`、`lightning`、`thunder`、`acid`、`poison`、`necrotic`、`radiant`、`force` 默认按能量类减伤，`psychic` 按精神类减伤。
 
-持久自定义元素登记在 `customElements`，键必须是合法 ASCII ID，值至少包含同名 `id` 与展示用 `name`，可选 `aliases`、`category`（`physical`、`energy` 或 `mental`）与 `traits`（1 至 4 项不重复物理特质，枚举：`heat`、`ignite`、`cold`、`wet`、`shock`、`corrode`、`flammable`、`gust`）。自定义元素仍使用 `damageType`，例如 `{ "damageType": "void" }`，不增加平行的 `element` 字段。`before_commit` 支持写入 `damageType`，同一 patch 未写 `finalAmount` 时会按新类型重算。注意 v0.6.6 的执行差异：`vm-rules.js` 执行 `mutate_event` 时只传 `{hook}` 复验，未传 `customElements`；直接 `damage` 可用已注册自定义类型，但不要靠 `before_commit` 把类型改为自定义 ID。
+持久自定义元素登记在 `customElements`，键必须是合法 ASCII ID，值至少包含同名 `id` 与展示用 `name`，可选 `aliases`、`category`（`physical`、`energy` 或 `mental`）与 `traits`（1 至 4 项不重复物理特质，枚举：`heat`、`ignite`、`cold`、`wet`、`shock`、`corrode`、`flammable`、`gust`）。自定义元素仍使用 `damageType`，例如 `{ "damageType": "void" }`，不增加平行的 `element` 字段。`before_commit` 支持写入 `damageType`（接受 14 种内置类型与当前状态已注册的 `customElements` ID，运行时同步按 `state.customElements` 校验），同一 patch 未写 `finalAmount` 时会按新类型重算减免。
 
 内置元素默认带物理特质（`fire` 为 `heat`+`ignite`、`cold` 为 `cold`、`lightning` 为 `shock`、`thunder` 为 `gust`、`acid` 为 `corrode`），装备与技能的 `tags` 也可附带上述特质名；转换器自动注册自定义元素时会按中文词根推断默认 `traits`。当 `state.elementalPhysics !== "off"`（`battle_init` 首行可写 `|元素交互=关` 关闭）时，动作落点、直接伤害与新生成的媒介区域会自动结算物理相变、四连通水体导电与油面/毒瘴燃爆，并按需维护 `PHYSICAL_STATUSES` 四项基础物理附着态（`wet` 潮湿、`oiled` 覆油、`burning` 灼烧、`chilled` 霜滞）。此外，原生战术动作维护 `TACTICAL_STATUSES` 四项内置战术状态（`dipped` 武器蘸取附魔、`overwatch` 警戒守望、`downed` 重伤倒地、`wounded` 重伤虚弱）。`getStatusTemplate` 按 `state.statusTemplates → STATUSES（9 个内核状态）→ PHYSICAL_STATUSES → TACTICAL_STATUSES` 顺序解析，允许用户状态模板同名覆写物理与战术状态。
 
@@ -197,7 +197,7 @@ selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/s
 
 `cells_m(meters)` 把明确米数换算为格；`scale_cells(n)` 换算载体层级对应的档位距离。`opponent` 是当前受众在事件中的对手；例如 `has_creature_type(opponent, '魔物')` 查物种，不用名字或标签猜测。查标签用 `has_tag`。缺值为 `null`；需要兜底时写 `x == null ? 0 : x`（`x` 换成注册路径），不能调用任意 JS 方法。
 
-装备的条件伤害修正示例：`{"stat":"damageMult","when":"timeOfDay == 'night' && event.weaponId == item.id","mult":1.5}`。预览和实战的伤害修正均使用本次打击的武器实例 ID（副手追击使用副手的实例 ID），不是装备模板或当前主手。旧快照没有 `time` 时，夜间条件不成立。
+装备的条件伤害修正示例：`{"stat":"damageMult","when":"timeOfDay == 'night' && event.weaponId == item.id","mult":1.5}`。预览、实战修饰及 `before_commit` / `after_damage` 提交事件均使用本次打击的武器实例 ID（副手追击使用副手的实例 ID），不是装备模板或当前主手。旧快照没有 `time` 时，夜间条件不成立；对“白昼/非夜间生效”应写正向枚举如 `timeOfDay == 'day'` 或 `timeOfDay != null && timeOfDay != 'night'`。
 
 `has_los(observer, point)` 检查两个实体或坐标间视线是否通畅（计入地形墙体、`blocksLOS` 云雾区域及观察者 `trueSight`）。公式上下文提供 `self`、`attacker`、`target`、`source`、`candidate`、`status`、`zone`、`skill`、`item`、`event`、`vars`、`round`、`turn`、`timeOfDay`、`cellM`、棋盘尺寸和资源/层数/变量引用。单位作用域公开 `altitude`、`sourceId`、`summonGroup`、`sourceSkillId`、`level` 和 `reactionAvailable`，可用 `count_units("candidate.alive && candidate.summonGroup != null && candidate.summonGroup == self.summonGroup")` 统计存活同组成员。
 

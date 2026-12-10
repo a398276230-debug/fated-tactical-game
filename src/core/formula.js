@@ -315,8 +315,25 @@ function aggregate(collection, expr, context, runtime, sum) {
 
 export const formulaVariableNames = () => [...variables.keys(), ...families.map(entry => entry.name)];
 export const formulaQueryNames = () => [...queries.keys()];
-export const formulaReference = [...variables].map(([name, { description }]) => `${name}（${description}）`)
-  .concat(families.map(({ name, description }) => `${name}（${description}）`)).join('，');
+const foldedUnitKeys = new Set([
+  ...Object.keys(unitScopes).flatMap(scope => [...Object.keys(allUnitFields), 'hpRatio'].map(field => `${scope}.${field}`)),
+  ...Object.keys(statusFields).map(field => `candidate.${field}`),
+  ...Object.keys(tapeFields).map(field => `candidate.${field}`),
+]);
+const foldedFamilyPrefixes = [...Object.keys(unitScopes).map(scope => `${scope}.`), 'vars.<id>.'];
+export const formulaReference = (() => {
+  const scopeList = Object.entries(unitScopes).map(([k, v]) => `${k}=${v}`).join(' / ');
+  const unitHeader = `单位与局部实体作用域 <U>（<U> 取 ${scopeList} 或实体变量 vars.<id> 如 vars.<id>.hp；对称支持 <U>.resource.<id> 资源余额、<U>.stacks.<id> 状态总层数、<U>.vars.<id> 实例变量如 candidate.vars.<id>；statuses/tape 筛选行亦将 status.*/tape.* 字段绑定至 candidate.*）`;
+  const unitEntries = [...Object.entries(allUnitFields), ['hpRatio', '生命比例（0…1）']]
+    .map(([field, meaning]) => `<U>.${field}（${meaning}）`);
+  const restVars = [...variables]
+    .filter(([name]) => !foldedUnitKeys.has(name))
+    .map(([name, { description }]) => `${name}（${description}）`);
+  const restFamilies = families
+    .filter(({ name }) => !foldedFamilyPrefixes.some(prefix => name.startsWith(prefix)))
+    .map(({ name, description }) => `${name}（${description}）`);
+  return [unitHeader, ...unitEntries, ...restVars, ...restFamilies].join('，');
+})();
 export const formulaFunctionReference = [...queries.values()].map(({ signature, description }) => `${signature}（${description}）`).join('，');
 
 function resolveVariable(name) {
