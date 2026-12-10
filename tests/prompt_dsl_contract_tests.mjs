@@ -87,6 +87,7 @@ test('P2 静态提示词瘦身体积门禁与去重守卫：显著低于旧 78,7
 
   assert.ok(normFormulaLen <= 5000, `formulaReference 应折叠六作用域重复展开至 ≤5000 字，实际 ${normFormulaLen}`);
   assert.ok(validateStatic <= 72500, `validate 静态提示词应 ≤72500 字（旧基线 78796），实际 ${validateStatic}`);
+  assert.ok(validateStatic <= 72000, `step-5 validate 静态提示词应 ≤72000 字，实际 ${validateStatic}`);
   assert.ok(chatStatic <= 58000, `chat 静态提示词应 ≤58000 字（旧基线 63234），实际 ${chatStatic}`);
 
   const protocolSlot = assembleMessages(

@@ -36,11 +36,11 @@ const TAG_MAPPING = `【世界书标签 → VM 映射】
 • 原文效果为空且无其他待实现战斗描述时无需补丁，也不列入 unresolved。位移、治疗、资源恢复、状态授予与场地生成均按原描述拆解为对应指令。`;
 const diagnosisProtocol = `<disposition_ledger>
 【警告核销与四分流收据契约】
-本批每条警告须按该词条自身的战斗可执行性独立裁定（勿因同载体含其他战外条目而连坐归入 narrative 或 unresolved），通过以下四种互斥路径之一完成 1 对 1 核销：
+逐项独立裁定，不因同载体其他条目改判；按以下四种路径核销：
 1. 完整实现（patch.resolves）：在修改该警告所属 originPath（/skills/<id>、/equipment/<id> 或 /zones/<id>）的宿主 patch[i] 操作对象顶层填写 resolves 数组（作为 {op, path, value, resolves} 第 4 键，紧跟在 value 闭合后，严禁写进 rule/mod 或 /statusTemplates/<id> 操作上！只新建状态或派生技能而未改动宿主模板不算核销）。每项原样复制 {unitId, originPath, message}（无路径填 null；同 originPath 内「」标题唯一时可用短收据 {unitId, originPath, effectName}，填裸标题不带外侧引号）；战场效果填 "unitId": null, "originPath": "/zones/<id>"；同模板多条警告须各自对应补丁或收据，唯仅重申已解析主击/先手的单一类型主击词条可与补全 /damage/type 的操作并表核销。
 2. 部分实现（唯一合法双收据组合）：若同一条警告只实现了一部分（确有半边属引擎未开放维度），在实现该部分的操作上写 resolves，并在 unresolved 里用同一引用说明还缺什么（必填独立非空中文 reason；凡可用 forbidAction、costRedirect、listenScope:"board"、bindToSource/concentration、mindControl/trueSight/blockResourceRestore、intentBonus/intentDifficulty+event.intent、perform.overrides.intent、controlPolicy.intentLock、from:"tape"+replay、before_action.origin、spawn+link_pool、dcBonus/resistBonus、has_creature_type(opponent,'...')、timeOfDay 昼夜时段条件、event.weaponId == item.id 武器实例过滤完整表达的机制，一律走「1. 完整实现」只写 resolves，勿入 unresolved）。
 3. 先前已实现（existing）：仅当该行为已由更早批次或首轮已落盘补丁新增在当前快照的 rules/N 或 mods/N 时，在顶层 existing 提交 {unitId, originPath, message(或唯一effectName), path, value}（path 必带具体数字下标如 /skills/<id>/rules/0，value 为该单条对象，严禁写整数组或拿转换器初始面板字段冒充 existing；返修轮若正在修改同宿主 rules，直接并入该补丁 resolves 即可，勿发 no-op 补丁）。
-4. 纯未实现（unresolved）或非战斗外围（narrative）：无补丁改动时二选一——战内缺参或引擎边界入 unresolved（{unitId, originPath, message, kind, reason}），纯风味外观或战外系统（含所有消耗 fp / FP 命运点的词条）入 narrative（{unitId, originPath, message, reason}）。reason 必填独立非空中文短句；严禁同一警告多处重复出现，严禁把主击伤害词条归入 narrative。
+4. 纯未实现（unresolved）或非战斗外围（narrative）：无补丁改动时二选一——战内缺参或引擎边界入 unresolved（{unitId, originPath, message, kind, reason}），纯风味外观或战外系统（含所有消耗 fp / FP 命运点的词条）入 narrative（{unitId, originPath, message, reason}）。reason 必填独立非空中文短句；除部分实现双收据外不得重复；主击不得入 narrative。
 </disposition_ledger>`;
 const QUALITY_AND_SAVE_RULES = `【品质数值闸门、豁免 DC 公式与登神阶位】
 • 原文优先铁律：若角色卡/世界书原文已明确写出具体数值、百分比、回合数或“必定命中/无视豁免”，严格按原文数字忠实编译（切勿擅自削弱篡改原文设定）！唯当原文仅描述模糊效果而未给出具体参数、需由你补全数值或豁免检定时，必须严格遵循载体 quality 对应档位区间（严禁超限编造）：
@@ -57,7 +57,7 @@ const QUALITY_AND_SAVE_RULES = `【品质数值闸门、豁免 DC 公式与登�
     ③ 超限/强控档（全锁眩晕/冻结强控，或带代价超限但不超过原上限 2 倍）：dc 写 "<基础DC> + floor(0.5 * self.<施放属性>)"。
     原文模糊时，禁止给高威力爆发、[多段/连击] 或大范围伤害技能凭空脑补强控。
 • 多段与登神默认契约：[多段: N] / [连击: N] 映射为技能模板 hits:N（1…20）；登神长阶条目可选标 ascensionTier（faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom），转换器已为权能（25% 最大 MP/SP + 双槽）与法则（50% 最大 MP/SP + 双槽 + 每战 1 次 usesPerBattle:1）写入 resourceCost.mpMaxPercent / spMaxPercent，保留既有配置勿重复用 resource 指令双倍扣费。`;
-const protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, QUALITY_AND_SAVE_RULES, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join('\\n\\n');
+const protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, QUALITY_AND_SAVE_RULES, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join('\n\n');
 
 // Wire contract: normalization in overlay.js; value schemas in api/validation.js.
 export const PATCH_RULES = String.raw`<output_contract>

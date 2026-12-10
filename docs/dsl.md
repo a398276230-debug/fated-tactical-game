@@ -71,7 +71,7 @@
 | `apply_status` | 施加 VM 状态，支持免疫穿透裁定 |
 | `remove_status` | `target` 选持有者、必填 `where` 筛状态；常驻或不可驱散状态需 `force:true`，不等于无条件成功 |
 | `mutate_event` | 改写当前允许字段 |
-| `move` | 移动、推拉、瞬移和高度 |
+| `move` | 移动、推拉、瞬移和高度；只有 `push/pull` 可声明 `collisionDamage` 和 `onCollide` |
 | `spawn` | 生成 unit、zone、terrain、cover 或 item |
 | `despawn` | 清除指定 VM 实体 |
 | `revive` | 复活并遵守 `blockRevive` |
@@ -123,7 +123,7 @@ MVU 角色原本存在并被转换器绑定的单位池带有 `mvuBound` 语义�
 
 `damageType` 统一表示内置和自定义伤害类型。14 种内置类型为 `physical`（物理）、`energy`（能量）、`mental`（精神）、`true`（真实）、`fire`（火焰）、`cold`（冰霜）、`lightning`（雷电）、`thunder`（雷鸣）、`acid`（酸蚀）、`poison`（毒素）、`necrotic`（暗蚀）、`radiant`（光耀）、`force`（力场）和 `psychic`（心灵）。`fire`、`cold`、`lightning`、`thunder`、`acid`、`poison`、`necrotic`、`radiant`、`force` 默认按能量类减伤，`psychic` 按精神类减伤。
 
-持久自定义元素登记在 `customElements`，键必须是合法 ASCII ID，值至少包含同名 `id` 与展示用 `name`，可选 `aliases`、`category`（`physical`、`energy` 或 `mental`）与 `traits`（1 至 4 项不重复物理特质，枚举：`heat`、`ignite`、`cold`、`wet`、`shock`、`corrode`、`flammable`、`gust`）。自定义元素仍使用 `damageType`，例如 `{ "damageType": "void" }`，不增加平行的 `element` 字段。`before_commit` 支持写入 `damageType`（接受 14 种内置类型与当前状态已注册的 `customElements` ID，运行时同步按 `state.customElements` 校验），同一 patch 未写 `finalAmount` 时会按新类型重算减免。
+持久自定义元素登记在 `customElements`，键必须是合法 ASCII ID，值至少包含同名 `id` 与展示用 `name`，可选 `aliases`、`category`（`physical`、`energy` 或 `mental`）与 `traits`（1 至 4 项不重复物理特质，枚举：`heat`、`ignite`、`cold`、`wet`、`shock`、`corrode`、`flammable`、`gust`）。以上五项是闭合键集合，未知键会被拒绝；状态模板的 `rules`、`mods` 也按当前战场的登记表验证。自定义元素仍使用 `damageType`，例如 `{ "damageType": "void" }`，不增加平行的 `element` 字段。`before_commit` 支持写入 `damageType`（接受 14 种内置类型与当前状态已注册的 `customElements` ID，运行时同步按 `state.customElements` 校验），同一 patch 未写 `finalAmount` 时会按新类型重算减免。
 
 内置元素默认带物理特质（`fire` 为 `heat`+`ignite`、`cold` 为 `cold`、`lightning` 为 `shock`、`thunder` 为 `gust`、`acid` 为 `corrode`），装备与技能的 `tags` 也可附带上述特质名；转换器自动注册自定义元素时会按中文词根推断默认 `traits`。当 `state.elementalPhysics !== "off"`（`battle_init` 首行可写 `|元素交互=关` 关闭）时，动作落点、直接伤害与新生成的媒介区域会自动结算物理相变、四连通水体导电与油面/毒瘴燃爆，并按需维护 `PHYSICAL_STATUSES` 四项基础物理附着态（`wet` 潮湿、`oiled` 覆油、`burning` 灼烧、`chilled` 霜滞）。此外，原生战术动作维护 `TACTICAL_STATUSES` 四项内置战术状态（`dipped` 武器蘸取附魔、`overwatch` 警戒守望、`downed` 重伤倒地、`wounded` 重伤虚弱）。`getStatusTemplate` 按 `state.statusTemplates → STATUSES（9 个内核状态）→ PHYSICAL_STATUSES → TACTICAL_STATUSES` 顺序解析，允许用户状态模板同名覆写物理与战术状态。
 
@@ -139,7 +139,7 @@ MVU 角色原本存在并被转换器绑定的单位池带有 `mvuBound` 语义�
 
 ## 5. Selector、spawn 和状态引用
 
-selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/source/attacker/target`、`units/action_targets/statuses/zones/covers/terrain/cells/tape` 或 `vars.<名>`，也可用 `options` 枚举 ID。`units` 不预筛敌我、生死或自身；例如 `{"from":"units","where":"candidate.alive && candidate.team != self.team","pick":{"nearest":1}}`。`of` 用于 `statuses`，默认取 target 的状态。先按 `area`（`origin/center` 在此层，默认 self）、再按 `where` 过滤，最后 `pick`：`all`、`{first:N}`、`{nearest:N}`（相对 self）或 `{random:N}`（状态 RNG 不放回）。共享载体用纯 selector，不能随机。没有顶层 `flags/origin/sort`。
+selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/source/attacker/target`、`units/action_targets/statuses/zones/covers/terrain/cells/tape` 或 `vars.<名>`，也可用 `options` 枚举 ID。`units` 不预筛敌我、生死或自身；例如 `{"from":"units","where":"candidate.alive && candidate.team != self.team","pick":{"nearest":1}}`。`of` 用于 `statuses`，默认取 target 的状态。先按 `area`（`origin/center` 在此层，默认 self）、再按 `where` 过滤，最后 `pick`：`all`、`{first:N}`、`{nearest:N}`（相对 self）或 `{random:N}`（状态 RNG 不放回）。共享载体用纯 selector，不能随机。没有顶层 `flags/origin/sort`。`cells` 行只有 `x/y/z/kind`，表达式以 `candidate.terrain` 读取 `kind`；`candidate.cover/material` 不适用于格子。随机选格不会预筛占用，不能保证抽到空格。
 
 `event.<field>` 只允许 `vm-schema.js` 导出的 `EVENT_SCALAR_KEYS` 闭合白名单，未知字段在 schema 阶段拒绝；表达式运行时仍对缺失字段返回 `null`。`spawn` 的 `entityKind` 决定 spec：unit 支持 `templateId/copyOf/spawnPanel/count`，zone/terrain/cover 使用区域和剩余回合，item 支持模板与数量。生成 ID 由已用数字后缀确定性递增。
 
@@ -181,7 +181,7 @@ selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/s
 
 ### 分伤、牵引与连击
 
-- `move.ignoreLocks: true` 用于 `step/teleport` 牵引，不豁免落点校验。`distance` 默认按格；原词条位移档位用 `distanceUnit:"position"`，由施放载体换算。
+- `move.ignoreLocks: true` 用于 `step/teleport` 牵引，不豁免落点校验。`distance` 默认按格；原词条位移档位用 `distanceUnit:"position"`，由施放载体换算。推拉碰撞时，`collisionDamage` 缺省为 3；伤害作用于被移动者，也作用于撞到的单位或掩体（撞墙没有第二个伤害对象）。`onCollide` 子程序的 `target` 是被移动者。
 - `before_commit` 可以通过 `shareTo` 和 `shareRatio` 为伤害指定代承单位和 `[0,1]` 的比例。代承份额保留原攻击者，经过代承者自己的防御与护盾。`event.shared` 标识派生伤害，派生伤害只分担一次。`event.isSingle`、`event.isArea` 可区分单体与范围打击。`event.isRanged`、`event.moveKind`、`event.steps` 分别用于读取远程判定、位移类型和步数。
 - `attackDistanceOffset` 与受击侧 `incomingDistanceOffset` 相加后修正攻击距离，距离下限为 0。`power` 修饰器只改变威力项，属性基数和武器攻击分别结算。技能模板的 `power` 和技能或武器模板的 `hits` 支持数值与公式。`hits` 默认 1，加上修饰后限制在 1 至 20。同一目标只检定一次，每段分别提交伤害并触发命中事件，有一方阵亡就结束后续段数。
 

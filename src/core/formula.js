@@ -196,7 +196,7 @@ for (const [name, description] of Object.entries({
   intent: '敌对打击意图（normal/function/core/kill/concept）：检定前为声明值，受击分支检定失败后为 normal，非打击事件无此字段',
   infiniteAmmo: '本次攻击声明时是否免耗弹药', weaponId: '本次使用的武器实例 ID',
   actorId: '本次事件的发起单位 ID', targetId: '本次事件的主目标单位 ID',
-  damageType: '伤害类型（physical/energy/mental/true）', direct: '是否为直接伤害（true/false）',
+  damageType: '已登记伤害类型 ID（14 种内置或 customElements）', direct: '是否为直接伤害（true/false）',
   commitKind: 'before_commit 提交类别（damage/heal/resource）', pool: 'before_commit 目标资源池键（hp/mp/sp 等）',
   stat: '本次检定的单项属性（str/agi/con/int/spi 或 null）', overkill: '致命伤害扣除护盾与剩余生命后的溢出量',
   rawAmount: '本次提交减免前的原始数值', finalAmount: '本次提交的最终数值',
