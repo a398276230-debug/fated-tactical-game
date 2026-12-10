@@ -247,29 +247,102 @@ test('strict production acceptance rejects cosmetic receipts, invalid dispositio
     { narrative, unresolved: ['主击伤害类型：资料不足'] },
     { narrative, patch: [damage, { op: 'replace', path: '/skills/frost/name', value: '原名' }] },
     { patch: [damage] },
-  ]) assert.throws(() => accept(data), /漏答|无变化|未通过|拒收/);
+  ]) {
+    const result = accept(data);
+    const hasDamage = data.patch?.includes(damage) ?? false;
+    assert.deepEqual(result.solved, hasDamage ? [primary] : []);
+    assert.deepEqual(repairWarnings(result), data.narrative ? (hasDamage ? [] : [primary]) : [flavor]);
+    assert.equal(result.next.skills.frost.damage.type, hasDamage ? 'cold' : 'physical');
+    if (data.patch?.length === 2) {
+      assert.deepEqual(result.noOps, ['/skills/frost/name']);
+      assert.deepEqual(result.patch.map(op => op.path), [damage.path]);
+    }
+  }
+  assert.throws(() => accept({ patch: [{ ...damage, value: 'physical' }] }), /无变化/);
   assert.deepEqual(live, state);
   assert.deepEqual(accept({ narrative, patch: [damage] }).solved, [primary]);
   assert.equal(accept({ narrative, unresolved: [{ ...note, kind: 'missing_info' }] }).notes[0].kind, 'missing_info');
 });
 
-test('strict production repair retries a whole batch once and never returns a half result', async () => {
-  const sent = ['A', 'B'].map(name => warning('u1', '/skills/frost', name));
-  const state = { skills: { frost: { range: 1, ap: 1 } } };
-  const a = { op: 'replace', path: '/skills/frost/range', value: 2, resolves: [sent[0]] };
-  const b = { op: 'replace', path: '/skills/frost/ap', value: 2, resolves: [sent[1]] };
-  const run = (retry, initial = { patch: [a] }) => runNormalizationRepair({
-    batch: { warnings: sent }, index: 0, result: initial,
-    commit: (batch, data) => acceptNormalizationResponse({ reply: `<std_audit>核查</std_audit>${JSON.stringify(data)}`,
-      snapshot: state, sent: batch.warnings, unitIds: ['u1'], current: state, baseline: state, records: { u1: {} }, strictNormalization: true }),
-    request: async batch => { assert.deepEqual(batch.warnings, sent); return retry; },
+test('strict repair persists four of five dispositions and retries only the failed warning, once', async () => {
+  const sent = ['规则甲', '规则乙', '剑柄徽记', '原文无数值', '主击伤害类型'].map(name => warning('u1', '/skills/frost', name));
+  const [a, b, flavor, unknown, pending] = sent;
+  const state = { skills: { frost: { range: 1, ap: 1, name: '霜', mods: [] } } };
+  const write = (field, value, w, op = 'replace') => ({ op, path: `/skills/frost/${field}`, value, resolves: [w] });
+  const mod = write('mods/-', { stat: 'dodge', flat: 1 }, pending, 'add');
+  for (const bad of [null, 'narrative', 'unresolved', write('range', 2, pending), write('name', '新名', pending), { ...write('unknown', 1, pending), path: '/items/frost/templateId' }]) {
+    for (const retry of ['valid', 'empty', 'valid-with-no-op']) {
+      let live = state, calls = 0;
+      const initial = { patch: [write('range', 2, a), write('ap', 2, b), ...(bad && typeof bad === 'object' ? [bad] : [])],
+        narrative: [{ ...flavor, reason: '仅外观' }, ...(bad === 'narrative' ? [{ ...pending, reason: '纯叙事' }] : [])],
+        unresolved: [{ ...unknown, kind: 'missing_info', reason: '没有数值' }, ...(bad === 'unresolved' ? [{ ...pending, reason: '缺 kind' }] : [])] };
+      const outcome = await runNormalizationRepair({
+        batch: { warnings: sent }, index: 0, result: { snapshot: state, data: initial },
+        commit: (batch, { snapshot, data }) => {
+          const result = acceptNormalizationResponse({ reply: `<std_audit>核查</std_audit>${JSON.stringify(data)}`,
+            snapshot, sent: batch.warnings, unitIds: ['u1'], current: live, baseline: state, records: { u1: {} },
+            sourceFor: () => 'source', strictNormalization: true });
+          live = result.next;
+          return result;
+        },
+        request: async (batch, _index, correction) => {
+          calls++;
+          assert.deepEqual(batch.warnings, [pending]);
+          assert.match(correction.message, /主击伤害类型/);
+          assert.doesNotMatch(correction.message, /规则甲|规则乙|剑柄徽记|原文无数值/);
+          assert.equal(live.skills.frost.range, 2);
+          assert.equal(live.skills.frost.ap, 2);
+          const patch = retry === 'empty' ? [] : [mod];
+          if (retry === 'valid-with-no-op') patch.push(write('ap', 2, pending));
+          return { snapshot: live, data: { patch } };
+        },
+      });
+      assert.equal(calls, 1);
+      assert.equal(outcome.repairAttempts, 1);
+      assert.deepEqual(outcome.accepted.solved, [a, b]);
+      assert.deepEqual(outcome.accepted.narrative.map(entry => entry.warning), [flavor]);
+      assert.deepEqual(outcome.accepted.notes.map(entry => entry.warning), [unknown]);
+      assert.deepEqual(outcome.accepted.missing, [pending]);
+      assert.equal(live.skills.frost.ap, 2);
+      if (retry === 'valid') {
+        assert.equal(outcome.failure, undefined);
+        assert.deepEqual(outcome.repaired.solved, [pending]);
+        assert.deepEqual(live.skills.frost.mods, [mod.value]);
+      } else if (retry === 'valid-with-no-op') {
+        assert.match(outcome.failure.message, /返修未完成.*无变化/);
+        assert.deepEqual(outcome.failure.missingWarnings, []);
+        assert.deepEqual(live.skills.frost.mods, [mod.value]);
+      } else {
+        assert.match(outcome.failure.message, /主击伤害类型/);
+        assert.deepEqual(outcome.failure.missingWarnings, [pending]);
+        assert.deepEqual(live.skills.frost.mods, []);
+      }
+    }
+  }
+});
+
+test('strict repair retries no-result input but does not retry an accounted warning just to hide a no-op', async () => {
+  const entry = warning('u1', '/skills/frost', '原文不足');
+  const other = warning('u1', '/skills/frost', '未发送');
+  const state = { skills: { frost: { range: 1 } } };
+  const note = { ...entry, reason: '原文未给数值', kind: 'missing_info' };
+  const wrap = data => `<std_audit>核查</std_audit>${JSON.stringify(data)}`;
+  let calls = 0;
+  const run = reply => runNormalizationRepair({ batch: { warnings: [entry, other] }, index: 0, result: { reply, sent: [entry] },
+    commit: (_batch, payload) => acceptNormalizationResponse({ ...payload, snapshot: state, current: state, baseline: state,
+      unitIds: ['u1'], records: { u1: {} }, strictNormalization: true }),
+    request: async batch => {
+      calls++;
+      assert.deepEqual(batch.warnings, [entry]);
+      return { reply: wrap({ unresolved: [note] }), sent: [entry] };
+    },
   });
-  await assert.rejects(run({ patch: [a] }), /漏答/);
-  const result = await run({ patch: [a, b] });
-  assert.equal(result.repairAttempts, 1);
-  assert.deepEqual(result.accepted.solved, sent);
-  await assert.rejects(run({ patch: [a, b] }, { patch: [], unresolved: [{ ...sent[0], reason: '没有数值', kind: 'missing_info' }] }), /漏答/);
-  assert.deepEqual(state.skills.frost, { range: 1, ap: 1 });
+  assert.equal((await run('{"patch":[]}')).repairAttempts, 1);
+  const result = await run(wrap({ unresolved: [note], patch: [{ op: 'replace', path: '/skills/frost/range', value: 1 }] }));
+  assert.equal(calls, 1);
+  assert.equal(result.repairAttempts, 0);
+  assert.match(result.failure.message, /无变化/);
+  assert.deepEqual(result.failure.missingWarnings, []);
 });
 
 test('production repair merges rejected and silently missing warnings into one request', async () => {

@@ -19,8 +19,10 @@ import { applyPatch as defaultApplyPatch, fingerprintAt, formatRejectedItem, par
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
 export function rejectedWarning(item, warning) {
-  return (Array.isArray(item.op?.resolves) && item.op.resolves.some(reference => identifiesWarning(reference, warning)))
-    || (warning.originPath && (item.path === warning.originPath || item.path?.startsWith(`${warning.originPath}/`)));
+  if (Array.isArray(item.op?.resolves) && item.op.resolves.length) {
+    return item.op.resolves.some(reference => identifiesWarning(reference, warning));
+  }
+  return warning.originPath && (item.path === warning.originPath || item.path?.startsWith(`${warning.originPath}/`));
 }
 
 export function repairWarnings(accepted = {}) {
@@ -82,7 +84,6 @@ export function acceptNormalizationResponse({
     const source = typeof reply === 'string' ? stripReasoningBlocks(reply) : '';
     error.raw = /^[\s<]*(?:```(?:json)?\s*)?[{[]/i.test(source)
       ? source.slice(source.search(/[{[]/)) : undefined;
-    if (explicitUnresolved) error.noRepair = true;
     throw error;
   }
 
@@ -119,8 +120,7 @@ export function acceptNormalizationResponse({
     });
     const rejected = [...conflicts, ...partition.rejected];
     const blockedWarnings = new Set(sent.filter(warning => rejected.some(item => rejectedWarning(item, warning))));
-    const eligibleWarnings = sent.filter(warning => !blockedWarnings.has(warning));
-    const repair = sent.filter(warning => blockedWarnings.has(warning) && !notes.some(note => note.warning === warning && note.detail));
+    const eligibleWarnings = strictNormalization ? sent : sent.filter(warning => !blockedWarnings.has(warning));
     const repairError = conflictRepairError(rejected, current);
 
     data.patch = partition.accepted.map(item => item.op);
@@ -130,20 +130,27 @@ export function acceptNormalizationResponse({
     const changedAtApply = new Map();
     const mechanicChanges = new Set();
     const noOps = [];
+    const noOpOperations = new Set();
     for (const operation of operationsToApply) {
       const parentPath = operation.path.slice(0, operation.path.lastIndexOf('/'));
       const path = operation.op === 'replace' || !fingerprintAt(next, parentPath)?.startsWith('[')
         ? operation.path : parentPath;
       const before = fingerprintAt(next, path);
       const mechanicBefore = strictNormalization ? mechanicFingerprint(next, path, fingerprintAt) : undefined;
-      next = apply(next, expand(operation), true);
-      const after = fingerprintAt(next, path);
+      const copies = expand(operation);
+      const nextState = apply(next, copies, true);
+      const after = fingerprintAt(nextState, path);
       if (after !== before) changedAtApply.set(operation, { path, after });
-      else noOps.push(operation.path);
+      else if (copies.every(copy => fingerprintAt(next, rootPath(copy.path)) === fingerprintAt(nextState, rootPath(copy.path)))) {
+        noOps.push(operation.path);
+        if (strictNormalization) noOpOperations.add(operation);
+      }
+      next = nextState;
       if (strictNormalization && mechanicBefore !== mechanicFingerprint(next, path, fingerprintAt)) mechanicChanges.add(operation);
     }
     const changed = new Set(paths.filter(path => fingerprintAt(next, path) !== fingerprintAt(current, path)));
-    const effective = operationsToApply.filter(operation => expand(operation).some(copy => changed.has(rootPath(copy.path))));
+    // A no-op must not appear in the persisted patch merely because a sibling changed its carrier.
+    const effective = operationsToApply.filter(operation => !noOpOperations.has(operation) && expand(operation).some(copy => changed.has(rootPath(copy.path))));
     const patch = effective.flatMap(({ resolves, ...operation }) => expand(operation));
     const changedOperations = effective.filter(operation => {
       const change = changedAtApply.get(operation);
@@ -177,7 +184,7 @@ export function acceptNormalizationResponse({
     const { matched: narrative, invalid: invalidNarrative } = readNarrativeExemptions(data.narrative, eligibleWarnings,
       sourceFor, { solved, unresolved: notes, strict: strictNormalization });
     unmatchedNotes.push(...invalidNarrative);
-    if (operationsToApply.length && !patch.length && !narrative.length && !data.existing?.length && !notes.some(note => note.warning && note.detail)) {
+    if (!strictNormalization && operationsToApply.length && !patch.length && !narrative.length && !data.existing?.length && !notes.some(note => note.warning && note.detail)) {
       throw new Error('模型返回的补丁没有改变战局');
     }
 
@@ -187,7 +194,7 @@ export function acceptNormalizationResponse({
       try {
         const [entry] = existingEffectReceipts([receipt], sent, baseline, before, current, fingerprintAt);
         const { warning, path, fingerprint } = entry;
-        if (blockedWarnings.has(warning) || notes.some(note => note.warning === warning)
+        if ((!strictNormalization && blockedWarnings.has(warning)) || notes.some(note => note.warning === warning)
           || narrative.some(note => note.warning === warning) || fingerprintAt(next, path) !== fingerprint) throw new Error('已有实现与本批处理结果冲突');
         if (!solved.includes(warning)) solved.push(warning);
         return [entry];
@@ -198,20 +205,15 @@ export function acceptNormalizationResponse({
     });
     if (data.existing !== undefined && !Array.isArray(data.existing)) unmatchedNotes.push('未能读取模型的已有实现说明');
     const missing = missingDispositions(sent, solved, notes, narrative);
-    if (strictNormalization && (missing.length || rejected.length || unmatchedNotes.length || noOps.length)) {
-      const reasons = [missing.length && `漏答 ${missing.length} 项：${missing.map(diagnosticTitle).join('、')}`,
-        repairError && `补丁拒收：${repairError.message}`, unmatchedNotes.length && `收据未通过：${unmatchedNotes.join('；')}`,
-        noOps.length && `补丁无变化：${noOps.join('、')}`].filter(Boolean);
-      throw Object.assign(new Error(`本批尚未写入；请完整重提。${reasons.join('。')}`), {
-        atomicNormalization: true, missingCoverage: missing.length > 0, missingWarnings: missing,
-        noRepair: notes.some(note => note.detail),
-      });
+    const repair = missing.filter(warning => blockedWarnings.has(warning));
+    if (strictNormalization && !effective.length && !solved.length && !notes.some(note => note.detail) && !narrative.length) {
+      throw incompleteNormalization({ missing, rejected, repairError, unmatchedNotes, noOps }, '本批没有可落盘的合法结果');
     }
-    if (missing.length && !patch.length && !verified.length && !notes.some(note => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
+    if (!strictNormalization && missing.length && !patch.length && !verified.length && !notes.some(note => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
       const error = new Error(`模型没有提交任何可核销结果，仍缺 ${missing.length} 项：${missing.map(w => `${w.originPath ?? w.unitId}「${diagnosticTitle(w)}」`).join('、')}`);
       error.missingCoverage = true; error.missingWarnings = missing; throw error;
     }
-    if (missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length
+    if (!strictNormalization && missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length
       && !notes.some(note => note.detail) && !narrative.length) {
       const error = new Error(`本批漏答 ${missing.length} 项：${missing.map(w => `${w.originPath ?? w.unitId}「${diagnosticTitle(w)}」`).join('、')}。本批尚未写入；保留已完成的补丁，重新提交完整结果。已实现的效果请在实际修改的操作上补 resolves；只创建依赖模板还须接回原技能。其余逐项写 unresolved 并说明原因，纯叙事才写 narrative。`);
       error.missingCoverage = true; error.missingWarnings = missing; throw error;
@@ -230,7 +232,8 @@ export function acceptNormalizationResponse({
         });
       });
     }
-    return { data, notes, unmatchedNotes, current, next, baseline, before, rebasedPatch, conflicts, partition, rejected,
+    if (strictNormalization) data.patch = effective;
+    return { data, notes, unmatchedNotes, noOps: strictNormalization ? noOps : [], current, next, baseline, before, rebasedPatch, conflicts, partition, rejected,
       blockedWarnings, eligibleWarnings, repairWarnings: repair, repairError, qualityNotices: partition.qualityNotices ?? [], operationsToApply, effective, patch,
       changedOperations, solved, narrative, verified, missing, missingWarnings: missing,
       explicitUnresolved, explicitNarrative, accepted: effective.length };
@@ -240,41 +243,53 @@ export function acceptNormalizationResponse({
   }
 }
 
+const titles = list => list.map(w => `${w.originPath ?? w.unitId}「${diagnosticTitle(w)}」`).join('、');
+const hasIssues = result => repairWarnings(result).length || result.rejected?.length || result.unmatchedNotes?.length || result.noOps?.length;
+
+function incompleteNormalization(result, heading) {
+  const pending = repairWarnings(result);
+  const reasons = [pending.length && `未完成核销 ${pending.length} 项：${titles(pending)}`,
+    result.repairError && `补丁拒收：${result.repairError.message}`,
+    result.unmatchedNotes?.length && `收据未通过：${result.unmatchedNotes.join('；')}`,
+    result.noOps?.length && `补丁无变化：${result.noOps.join('、')}`].filter(Boolean);
+  return Object.assign(new Error([heading, ...reasons].join('。')), { missingWarnings: pending });
+}
+
 export async function runNormalizationRepair({ batch, index, result, commit, request, onRepair = () => {}, repairAllowed = normalizationRepairAllowed }) {
-  let repairAttempts = 0;
-  let accepted;
-  let repaired;
+  let accepted, repaired, initialError;
+  try { accepted = commit(batch, result); }
+  catch (error) { initialError = error; }
+  const pending = accepted ? repairWarnings(accepted) : initialError.missingWarnings ?? result?.sent ?? batch.warnings;
+  if (!pending.length || !repairAllowed({ attempts: 0 })) {
+    if (initialError) throw initialError;
+    const failure = hasIssues(accepted) ? incompleteNormalization(accepted, '本批仍有未处理错误') : undefined;
+    return { accepted, repairAttempts: 0, failure };
+  }
+  const revisedBatch = { ...batch, warnings: pending };
+  const rejected = pending.filter(warning => accepted?.repairWarnings?.includes(warning));
+  const correction = new Error([
+    accepted && '已通过的结果已保留在当前状态中，不要重复提交；同载体追加用 /-。',
+    `只修以下 ${pending.length} 项：${titles(pending)}。`,
+    rejected.length && `校验被拒：${titles(rejected)}。`,
+    ...((accepted?.rejected ?? []).filter(item => pending.some(warning => rejectedWarning(item, warning)))
+      .map(item => `${item.path}：${item.reason}`)),
+    '检查漏答、无效收据和无实质变化的操作，仅对这次列出的词条补答。',
+    initialError && !initialError.missingWarnings && initialError.message,
+  ].filter(Boolean).join('\n'));
+  const kind = accepted ? 'rejected-or-missing' : 'initial';
+  onRepair({ kind, batch: revisedBatch, correction, attempts: 1 });
+  let failure;
   try {
-    accepted = commit(batch, result);
-  } catch (error) {
-    if (!repairAllowed({ attempts: repairAttempts, explicitUnresolved: error.noRepair || result?.explicitUnresolved })) throw error;
-    repairAttempts++;
-    const revisedBatch = !error.atomicNormalization && error.missingWarnings?.length ? { ...batch, warnings: error.missingWarnings } : batch;
-    const correction = error.missingCoverage
-      ? Object.assign(new Error(`上一轮静默遗漏：${error.message}`), { raw: error.raw }) : error;
-    onRepair({ kind: 'initial', batch: revisedBatch, correction, attempts: repairAttempts });
     const revised = await request(revisedBatch, index, correction);
-    accepted = commit(revisedBatch, revised);
+    repaired = commit(revisedBatch, revised);
+    if (hasIssues(repaired)) failure = incompleteNormalization(repaired, '子集返修未完成');
+  } catch (error) {
+    if (!accepted || error.name === 'AbortError') throw error;
+    failure = Object.assign(new Error(`子集返修失败：${titles(pending)}。${error.message}`, { cause: error }),
+      { missingWarnings: error.missingWarnings ?? pending, raw: error.raw });
   }
-  if (repairAllowed({ attempts: repairAttempts, explicitUnresolved: accepted.explicitUnresolved }) && repairWarnings(accepted).length) {
-    repairAttempts++;
-    const toRepair = repairWarnings(accepted);
-    const revisedBatch = { ...batch, warnings: toRepair };
-    const rejected = new Set(accepted.repairWarnings ?? []);
-    const titles = list => list.map(w => `${w.originPath ?? w.unitId}「${diagnosticTitle(w)}」`).join('、');
-    const omitted = toRepair.filter(w => !rejected.has(w));
-    const message = [rejected.size && `校验被拒：${titles([...rejected])}。${accepted.repairError?.message ?? ''}`,
-      omitted.length && `上一轮静默遗漏：${titles(omitted)}。请逐项补答。`].filter(Boolean).join('\n');
-    const correction = Object.assign(new Error(message), { raw: accepted.repairError?.raw });
-    onRepair({ kind: 'rejected-or-missing', batch: revisedBatch, correction, attempts: repairAttempts });
-    try {
-      const revised = await request(revisedBatch, index, correction);
-      repaired = commit(revisedBatch, revised);
-    } catch (error) {
-      onRepair({ kind: 'failed', error, batch: revisedBatch, correction, attempts: repairAttempts });
-      throw error;
-    }
-  }
-  return { accepted, repaired, repairAttempts };
+  if (failure) onRepair({ kind: 'failed', error: failure, batch: revisedBatch, correction, attempts: 1 });
+  if (!accepted) return { accepted: repaired, repairAttempts: 1, failure };
+  return { accepted, repaired, repairAttempts: 1, failure };
 }
 

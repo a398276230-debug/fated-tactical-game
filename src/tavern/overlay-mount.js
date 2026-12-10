@@ -1553,7 +1553,8 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       const sent = warnings.filter(warning => prompts.some(message => message.content.includes(JSON.stringify(warning.message))));
       if (!prompts.length) throw new Error('没有可发送的提示词，请在提示词组装页启用有内容的槽位');
       if (correction) {
-        prompts = [...prompts, { role: 'user', content: `上一条输出无法应用（${correction.message}）。请根据此消息中的最新快照调整，重新输出完整 JSON 对象。${correction.raw ? `\n上一条输出：${correction.raw.slice(0, 3500)}` : ''}` }];
+        if (sent.length !== batch.warnings.length) throw new Error('返修提示未包含全部待修警告，未发送不完整的返修请求');
+        prompts = [...prompts, { role: 'user', content: `${correction.message}\n请按最新快照，仅针对这次列出的警告输出一个闭合 <std_audit> 块和一个 JSON 对象。` }];
         lastSent = prompts;
         publishMessages(prompts, 'validate');
       }
@@ -1586,8 +1587,8 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
             onRepair: ({ kind }) => progress(`第 ${index + 1} 批正在${kind === 'initial' ? '修正输出' : '修复拒收项'}`),
           });
           controller.signal.throwIfAborted();
-          const accepted = repairResult.accepted;
-          const repaired = repairResult.repaired;
+          const { accepted, repaired, failure: repairFailure } = repairResult;
+          failure ??= repairFailure;
           if (repaired) {
             applied += repaired.applied;
             replies.push(repaired.data);
@@ -1602,10 +1603,10 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
           }
           applied += accepted.applied;
           replies.push(accepted.data);
-          unmatchedNotes.push(...accepted.unmatchedNotes);
+          if (!repaired || repairFailure) unmatchedNotes.push(...accepted.unmatchedNotes);
           rejectedItems.push(...accepted.rejected);
           completed++;
-          progress();
+          progress(repairFailure ? `第 ${index + 1} 批未全部完成；已保留通过校验的结果` : undefined);
         } catch (error) {
           failure ??= error;
           if (controller.signal.aborted) throw error;
@@ -2271,7 +2272,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       normalize: state => { refreshOpeningInitiative(state); syncEquipmentEffects(state); refreshOutcome(state); },
       strictNormalization: true,
     });
-    const { data, notes, unmatchedNotes, rejected, missing, repairWarnings: rejectedWarnings,
+    const { data, notes, unmatchedNotes, noOps, rejected, missing, repairWarnings: rejectedWarnings,
       repairError, baseline, before, next, effective, patch, solved, verified, narrative } = accepted;
     const additions = [];
     if (patch.length || verified.length) {
@@ -2318,7 +2319,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     reconcileUnresolvedNotes(key, characters, sources.warnings, notes);
     scanStatus = `已标准化 ${unitIds.length} 个角色${sceneZoneIds.length ? `、${sceneZoneIds.length} 项战场效果` : ''}`;
     renderInstances();
-    return { applied: effective.length, data, unmatchedNotes, rejected, missing, repairWarnings: rejectedWarnings, repairError };
+    return { applied: effective.length, data, unmatchedNotes, noOps, rejected, missing, repairWarnings: rejectedWarnings, repairError };
   }
   function updateChatInstances(next, previous) {
     for (const id of Object.keys(previous?.units ?? {})) if (!own(next.units, id)) delete config.instances[id];
