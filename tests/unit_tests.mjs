@@ -100,6 +100,7 @@ import './protocol_v176_status_tests.mjs';
 import './protocol_v176_taunt_tests.mjs';
 import './shared_turn_victory_tests.mjs';
 import './six_topics_prompt_contract_tests.mjs';
+import './prompt_dsl_contract_tests.mjs';
 import './bugfix_audit_20261206_tests.mjs';
 
 test('all active test modules are registered in the unified entry point', () => {

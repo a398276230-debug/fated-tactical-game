@@ -7,14 +7,13 @@
 //   ONLY=反派角色 LIMIT=20 ...                                  # 只跑某张卡
 // 环境变量：VM_API(base)、VM_API_KEY、VM_MODEL、CONCURRENCY、LIMIT、ONLY、REPAIR_ROUNDS、MAX_TOKENS
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadCorpus } from './load.mjs';
-import { VM_EFFECT_PROTOCOL } from '../../src/tavern/vm-effect-protocol.js';
+import { assembleMessages } from '../../src/tavern/prompts.js';
 import { validVmRule, validVmOpcode, vmRuleError, vmHooks, vmOpcodeSchema, vmSchema } from '../../src/core/vm-schema.js';
 import { validExpr, formulaReference, formulaQueryNames } from '../../src/core/formula.js';
 import { equipmentTemplate, skillTemplate, statusTemplateTable } from '../../src/api/validation.js';
-import { STATUS_CATALOG } from '../../src/tavern/status-catalog.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API = (process.env.VM_API ?? 'http://127.0.0.1:8317/v1').replace(/\/$/, '');
@@ -30,21 +29,25 @@ const MAX_TOKENS = Number(process.env.MAX_TOKENS ?? 2600);
 // 只重跑上一次失败的那批条目：传入上一轮 failed.json 的路径。
 const FAILED_FROM = process.env.FAILED_FROM ?? '';
 const OUTDIR = join(HERE, 'results');
+const isMain = Boolean(process.argv[1]) && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
 
-if (!KEY) { console.error('缺少 VM_API_KEY'); process.exit(2); }
+if (isMain && !KEY) { console.error('缺少 VM_API_KEY'); process.exit(2); }
 
 // ---------- 分组：一个条目一次请求 ----------
-const rows = loadCorpus().filter(row => !ONLY || row.file.includes(ONLY));
-const items = new Map();
-for (const row of rows) {
-  const key = `${row.file}|${row.source.uid}|${row.item.name}|${row.item.section ?? ''}`;
-  if (!items.has(key)) items.set(key, { key, row, effects: [] });
-  items.get(key).effects.push(row.effect);
+let work = [];
+if (isMain) {
+  const rows = loadCorpus().filter(row => !ONLY || row.file.includes(ONLY));
+  const items = new Map();
+  for (const row of rows) {
+    const key = `${row.file}|${row.source.uid}|${row.item.name}|${row.item.section ?? ''}`;
+    if (!items.has(key)) items.set(key, { key, row, effects: [] });
+    items.get(key).effects.push(row.effect);
+  }
+  const failedKeys = FAILED_FROM ? new Set(JSON.parse(readFileSync(FAILED_FROM, 'utf8')).map(record => record.key)) : null;
+  work = [...items.values()].filter(entry => !failedKeys || failedKeys.has(entry.key)).slice(0, LIMIT);
+  console.log(`条目 ${work.length} 个（效果 ${work.reduce((n, w) => n + w.effects.length, 0)} 条），并发 ${CONCURRENCY}，模型 ${MODEL}`
+    + (failedKeys ? `，只重跑上一轮失败的 ${failedKeys.size} 个` : ''));
 }
-const failedKeys = FAILED_FROM ? new Set(JSON.parse(readFileSync(FAILED_FROM, 'utf8')).map(record => record.key)) : null;
-const work = [...items.values()].filter(entry => !failedKeys || failedKeys.has(entry.key)).slice(0, LIMIT);
-console.log(`条目 ${work.length} 个（效果 ${work.reduce((n, w) => n + w.effects.length, 0)} 条），并发 ${CONCURRENCY}，模型 ${MODEL}`
-  + (failedKeys ? `，只重跑上一轮失败的 ${failedKeys.size} 个` : ''));
 
 // ---------- 提示词 ----------
 const SYSTEM = `你是「命定战术沙盘」的 VM 规则编译器。把中文技能/装备效果编译成战术 VM 的 rules 数组。
@@ -276,16 +279,21 @@ function validate(item, rules, statusTemplates) {
   return { ok: problems.length === 0, problems };
 }
 
+export const buildCorpusMessages = entry => assembleMessages([
+  { id: 'protocol', label: '协议', role: 'system', enabled: true },
+  { id: 'task', label: '语料任务', role: 'system', enabled: true },
+  { id: 'corpus_entry', label: '语料条目', role: 'user', enabled: true, custom: true, content: userPrompt(entry) },
+], { kind: 'validate', taskText: SYSTEM }).map(({ role, content }) => ({ role, content }));
+
 // ---------- 并发池 ----------
 const results = [];
 let done = 0;
 async function handle(entry) {
-  const user = userPrompt(entry);
+  const baseMessages = buildCorpusMessages(entry);
   const record = { key: entry.key, file: entry.row.file, uid: entry.row.source.uid, name: entry.row.item.name,
     category: entry.row.category, effects: entry.effects.length, attempts: 0, ok: false, problems: [], rules: [] };
   try {
-    const system = [SYSTEM, VM_EFFECT_PROTOCOL, STATUS_CATALOG].join('\n\n');
-    let content = await chat([{ role: 'system', content: system }, { role: 'user', content: user }]);
+    let content = await chat(baseMessages);
     record.attempts++;
     const accept = text => {
       let parsed;
@@ -303,8 +311,7 @@ async function handle(entry) {
     for (let round = 0; round < REPAIR && !outcome.explicitUnresolved && (outcome.error || !outcome.ok); round++) {
       const diagnostic = outcome.error || outcome.problems.join('；') || 'VM 校验失败';
       content = await chat([
-        { role: 'system', content: system },
-        { role: 'user', content: user },
+        ...baseMessages,
         { role: 'assistant', content: content.slice(0, 4000) },
         { role: 'user', content: `输出不合格，精确诊断：${diagnostic}。只输出修正后的 {"statusTemplates":{},"rules":[...]}，不要输出 unresolved。` },
       ]);
@@ -334,11 +341,14 @@ async function handle(entry) {
 }
 
 // 写盘：边跑边落，避免中途断掉白跑
-mkdirSync(OUTDIR, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const outFile = join(OUTDIR, `run-${stamp}.jsonl`);
-writeFileSync(outFile, '');
-const save = record => appendFileSync(outFile, JSON.stringify(record) + '\n');
+let save = () => {};
+if (isMain) {
+  mkdirSync(OUTDIR, { recursive: true });
+  writeFileSync(outFile, '');
+  save = record => appendFileSync(outFile, JSON.stringify(record) + '\n');
+}
 
 async function main() {
   let cursor = 0;
@@ -394,4 +404,4 @@ async function main() {
   console.log('详细：' + outFile);
 }
 
-main();
+if (isMain) main();
