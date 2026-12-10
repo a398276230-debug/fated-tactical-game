@@ -158,7 +158,7 @@ export function continueCommit({ state, frame, host, options }) {
       direct: data.direct ?? true, isSingle: data.isSingle ?? null, isArea: data.isArea ?? null, isRanged: data.isRanged ?? null,
       sourceRuleId: frame.ruleId, preserveLife: data.lethal === false || Boolean(target.nonLethal || host.flag?.(state, target, 'preserveLife') || host.preserveLife?.(state, source)),
       actionType: data.actionType ?? null, skillId: data.skillId ?? null, weaponTemplateId: data.weaponTemplateId ?? null,
-      melee: data.melee ?? false, backstab: data.backstab ?? false,
+      weaponId: data.weaponId ?? null, melee: data.melee ?? false, backstab: data.backstab ?? false,
       critical: data.critical ?? false, ratingMultiplier: data.ratingMultiplier ?? 1,
       ...(typeof data.intent === 'string' && { intent: data.intent }) });
     frame.pc++;

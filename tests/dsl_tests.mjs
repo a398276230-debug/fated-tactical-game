@@ -12,6 +12,8 @@ import { validExpr, evaluateExpr } from '../src/core/formula.js';
 import { getPool, updatePoolCurrent, updatePoolMax } from '../src/core/vm-pools.js';
 import { isStatusImmune } from '../src/core/vm-immunity.js';
 import { carrierScope, collectRules } from '../src/core/vm-carriers.js';
+import { validVmOpcode } from '../src/core/vm-schema.js';
+import { commitVMEffect } from '../src/core/vm-runtime.js';
 
 function battle() {
   const state = buildScenario('ruins');
@@ -359,6 +361,65 @@ test('night damage modifier matches the striking weapon instance in preview and 
   }
   assert.equal(results[1], Math.floor(results[0] * 1.5));
   assert.equal(results[2], results[0]);
+});
+
+test('weapon instance ID reaches before_commit and after_damage rules across hand switching', () => {
+  const { state, actor, enemy } = battle();
+  state.ruleset = 'sandbox'; actor.skills = []; enemy.skills = [];
+  const hp = getPool(state, enemy.id, 'hp');
+  const mp = getPool(state, actor.id, 'mp');
+  const main = actor.mainHand ?? actor.weapon, off = 'second-instance';
+  const templateId = state.items[main].templateId;
+  Object.assign(state.equipment[templateId], { range: 3, damage: { count: 0, sides: 0, bonus: 10, type: 'true' } });
+  state.statusTemplates = {
+    markMain: { id: 'markMain', name: 'main mark', category: 'buff', remainingTurns: 1 },
+    markOff: { id: 'markOff', name: 'off mark', category: 'buff', remainingTurns: 1 },
+  };
+  const rule = (id, hook, bonus, statusId) => ({ id, hook, filter: 'event.weaponId == item.id', program: hook === 'before_commit'
+    ? [{ op: 'mutate_event', patch: { finalAmount: `event.finalAmount + ${bonus}` } }]
+    : [{ op: 'apply_status', target: 'self', statusId }] });
+  state.items[main].rules = [rule('before-main', 'before_commit', 5, 'markMain'), rule('after-main', 'after_damage', 0, 'markMain')];
+  state.items[off] = { id: off, templateId, rules: [rule('before-off', 'before_commit', 7, 'markOff'), rule('after-off', 'after_damage', 0, 'markOff')] };
+  Object.assign(actor, { mainHand: main, weapon: main, offHand: off });
+  const strike = weaponId => {
+    updatePoolCurrent(state, hp.id, 'set', 5000); updatePoolCurrent(state, mp.id, 'set', 0);
+    commitVMEffect(state, { op: 'damage', sourceId: actor.id, targetId: enemy.id, amount: 10, damageType: 'true', direct: true,
+      weaponId, weaponTemplateId: templateId, actionType: 'attack' });
+    return { damage: 5000 - hp.current, statuses: { main: Boolean(actor.statuses.markMain), off: Boolean(actor.statuses.markOff) } };
+  };
+  const mainDamage = strike(main);
+  assert.equal(mainDamage.statuses.main, true, 'main-hand instance triggers main rules');
+  assert.equal(mainDamage.statuses.off, false, 'main-hand instance does not trigger off rules');
+  delete actor.statuses.markMain;
+  const offDamage = strike(off);
+  assert.equal(offDamage.damage, mainDamage.damage, 'off-hand instance is distinct even when the template matches');
+  assert.equal(offDamage.statuses.main, false, 'off-hand instance does not trigger main rules');
+  assert.equal(offDamage.statuses.off, true, 'off-hand instance triggers off rules');
+  delete actor.statuses.markOff;
+  const switchedBack = strike(main);
+  assert.equal(switchedBack.damage, mainDamage.damage);
+  assert.deepEqual(switchedBack.statuses, { main: true, off: false }, 'switching back restores main instance rules');
+});
+
+test('mutate_event damageType revalidation uses registered custom elements and rejects unknown IDs', () => {
+  const run = damageType => {
+    const { state, actor, enemy } = battle();
+    state.ruleset = 'sandbox'; state.customElements = { void: { id: 'void', name: '虚空', category: 'energy' } };
+    actor.skills = []; enemy.skills = []; enemy.armor = 1000;
+    actor.rules = [{ id: 'rewrite-damage-type', hook: 'before_commit', program: [
+      { op: 'mutate_event', patch: { damageType } },
+    ] }];
+    validateState(state);
+    const before = enemy.hp;
+    commitVMEffect(state, { sourceId: actor.id, targetId: enemy.id, op: 'damage', amount: 100, damageType: 'physical', direct: true });
+    return { state, enemy, before };
+  };
+  const registered = run('void');
+  assert.equal(registered.state.logs.findLast(log => log.type === 'damage').detail.damageType, 'void');
+  assert.ok(registered.before - registered.enemy.hp < 100, 'custom energy type uses custom category mitigation');
+  assert.equal(validVmOpcode({ op: 'mutate_event', patch: { damageType: 'void' } }, { hook: 'before_commit', customElements: registered.state.customElements }), true);
+  assert.equal(validVmOpcode({ op: 'mutate_event', patch: { damageType: 'missing' } }, { hook: 'before_commit', customElements: registered.state.customElements }), false);
+  assert.throws(() => run('missing'), /无效|校验|mutate_event|custom/i, 'undeclared type is rejected by the committed event validation');
 });
 
 test('same-template dual wield resolves the actual instance and replays identically', () => {

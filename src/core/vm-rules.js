@@ -64,7 +64,7 @@ export const ruleOps = {
   },
   mutate_event({ state, frame, op, context, host }) {
     const event = own(state.vm.events, frame.eventRef);
-    if (!event || !frame.hook || !validVmOpcode(op, { hook: frame.hook })) throw new Error('事件改写不符合当前拦截钩子');
+    if (!event || !frame.hook || !validVmOpcode(op, { hook: frame.hook, customElements: state.customElements })) throw new Error('事件改写不符合当前拦截钩子');
     for (const [key, expression] of Object.entries(op.patch)) {
       const resolveId = id => {
         if (['self', 'source', 'target', 'attacker'].includes(id)) return context[id]?.id;

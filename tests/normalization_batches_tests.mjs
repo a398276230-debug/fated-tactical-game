@@ -152,6 +152,9 @@ test('normalization accepts unit pool definitions and rejects runtime pool write
   assert.equal(normalizationPath.test('/statusTemplates/s1/unitPools'), false);
   assert.equal(normalizationPath.test('/statusTemplates/s1/unitPools/souls/cap'), false);
   assert.equal(normalizationPath.test('/skills/s1/pools/charge'), true);
+  assert.equal(normalizationPath.test('/zones/zone/sourceScoped'), true);
+  assert.equal(normalizationPath.test('/zones/zone/ascensionTier'), true);
+  assert.equal(normalizationPath.test('/zones/zone/unknownField'), false);
   const rawPatch = [...paths.map(path => ({ op: 'add', path, value: {} })),
     { op: 'replace', path: '/items/blade', value: { pools: { charge: 'invalid' } } },
     { op: 'replace', path: '/items/bound', value: {} },
