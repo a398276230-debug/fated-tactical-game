@@ -2,6 +2,7 @@ import {
   diagnosticTitle,
   existingEffectReceipts,
   identifiesWarning,
+  mechanicFingerprint,
   missingDispositions,
   readUnresolvedDiagnostics,
   resolvedDiagnostics,
@@ -70,9 +71,9 @@ export function acceptNormalizationResponse({
   apply = defaultApplyPatch,
   validate = () => {},
   normalize = state => state,
-  acceptPartial = false,
+  strictNormalization = false,
 }) {
-  const { data, parseError } = parseAIResponse(reply);
+  const { data, parseError } = parseAIResponse(reply, { strictNormalization });
   const explicitUnresolved = Array.isArray(data?.unresolved) && data.unresolved.length > 0;
   const explicitNarrative = Array.isArray(data?.narrative) && data.narrative.length > 0;
   if (isObject(data) && !Object.hasOwn(data, 'patch') && (explicitUnresolved || explicitNarrative || Array.isArray(data.existing) && data.existing.length)) data.patch = [];
@@ -87,7 +88,7 @@ export function acceptNormalizationResponse({
 
   const raw = JSON.stringify(data, null, 2);
   try {
-    const { matched: notes, invalid: unmatchedNotes } = readUnresolvedDiagnostics(data.unresolved, sent);
+    const { matched: notes, invalid: unmatchedNotes } = readUnresolvedDiagnostics(data.unresolved, sent, { strict: strictNormalization });
     const conflicts = [];
     const expand = operation => [operation, ...duplicateOperations(operation)];
     const rebasedPatch = data.patch.flatMap((operation, index) => {
@@ -127,14 +128,19 @@ export function acceptNormalizationResponse({
     const paths = [...new Set(operationsToApply.flatMap(expand).map(operation => rootPath(operation.path)))];
     let next = current;
     const changedAtApply = new Map();
+    const mechanicChanges = new Set();
+    const noOps = [];
     for (const operation of operationsToApply) {
       const parentPath = operation.path.slice(0, operation.path.lastIndexOf('/'));
       const path = operation.op === 'replace' || !fingerprintAt(next, parentPath)?.startsWith('[')
         ? operation.path : parentPath;
       const before = fingerprintAt(next, path);
+      const mechanicBefore = strictNormalization ? mechanicFingerprint(next, path, fingerprintAt) : undefined;
       next = apply(next, expand(operation), true);
       const after = fingerprintAt(next, path);
       if (after !== before) changedAtApply.set(operation, { path, after });
+      else noOps.push(operation.path);
+      if (strictNormalization && mechanicBefore !== mechanicFingerprint(next, path, fingerprintAt)) mechanicChanges.add(operation);
     }
     const changed = new Set(paths.filter(path => fingerprintAt(next, path) !== fingerprintAt(current, path)));
     const effective = operationsToApply.filter(operation => expand(operation).some(copy => changed.has(rootPath(copy.path))));
@@ -161,9 +167,15 @@ export function acceptNormalizationResponse({
       return operation.op === 'remove' ? fingerprintAt(next, change.path) === change.after
         : Array.isArray(array) && values.every(expected => array.some(value => JSON.stringify(value) === JSON.stringify(expected)));
     });
-    const solved = resolvedDiagnostics(eligibleWarnings, records, changedOperations, notes);
+    const receiptOperations = changedOperations.filter(op => !strictNormalization || mechanicChanges.has(op));
+    if (strictNormalization) for (const op of operationsToApply) {
+      if (Array.isArray(op.resolves) && op.resolves.length && !receiptOperations.includes(op)) {
+        unmatchedNotes.push(`resolves 没有实质机制变更：${op.path}`);
+      }
+    }
+    const solved = resolvedDiagnostics(eligibleWarnings, records, receiptOperations, notes);
     const { matched: narrative, invalid: invalidNarrative } = readNarrativeExemptions(data.narrative, eligibleWarnings,
-      sourceFor, { solved, unresolved: notes });
+      sourceFor, { solved, unresolved: notes, strict: strictNormalization });
     unmatchedNotes.push(...invalidNarrative);
     if (operationsToApply.length && !patch.length && !narrative.length && !data.existing?.length && !notes.some(note => note.warning && note.detail)) {
       throw new Error('模型返回的补丁没有改变战局');
@@ -186,11 +198,20 @@ export function acceptNormalizationResponse({
     });
     if (data.existing !== undefined && !Array.isArray(data.existing)) unmatchedNotes.push('未能读取模型的已有实现说明');
     const missing = missingDispositions(sent, solved, notes, narrative);
+    if (strictNormalization && (missing.length || rejected.length || unmatchedNotes.length || noOps.length)) {
+      const reasons = [missing.length && `漏答 ${missing.length} 项：${missing.map(diagnosticTitle).join('、')}`,
+        repairError && `补丁拒收：${repairError.message}`, unmatchedNotes.length && `收据未通过：${unmatchedNotes.join('；')}`,
+        noOps.length && `补丁无变化：${noOps.join('、')}`].filter(Boolean);
+      throw Object.assign(new Error(`本批尚未写入；请完整重提。${reasons.join('。')}`), {
+        atomicNormalization: true, missingCoverage: missing.length > 0, missingWarnings: missing,
+        noRepair: notes.some(note => note.detail),
+      });
+    }
     if (missing.length && !patch.length && !verified.length && !notes.some(note => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
       const error = new Error(`模型没有提交任何可核销结果，仍缺 ${missing.length} 项：${missing.map(w => `${w.originPath ?? w.unitId}「${diagnosticTitle(w)}」`).join('、')}`);
-      error.missingCoverage = true; error.missingWarnings = missing; error.noRepair = Boolean(acceptPartial); throw error;
+      error.missingCoverage = true; error.missingWarnings = missing; throw error;
     }
-    if (missing.length && !acceptPartial && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length
+    if (missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length
       && !notes.some(note => note.detail) && !narrative.length) {
       const error = new Error(`本批漏答 ${missing.length} 项：${missing.map(w => `${w.originPath ?? w.unitId}「${diagnosticTitle(w)}」`).join('、')}。本批尚未写入；保留已完成的补丁，重新提交完整结果。已实现的效果请在实际修改的操作上补 resolves；只创建依赖模板还须接回原技能。其余逐项写 unresolved 并说明原因，纯叙事才写 narrative。`);
       error.missingCoverage = true; error.missingWarnings = missing; throw error;
@@ -198,7 +219,7 @@ export function acceptNormalizationResponse({
     for (const note of notes) {
       const path = note.warning?.originPath;
       if (!note.detail || !path) continue;
-      note.evidence = changedOperations.flatMap(op => {
+      note.evidence = receiptOperations.flatMap(op => {
         if (op.op === 'remove' || !Array.isArray(op.resolves) || !op.resolves.some(ref => identifiesWarning(ref, note.warning)
           && sent.filter(w => identifiesWarning(ref, w)).length === 1)) return [];
         return ['rules','mods','pools','damage','heal'].flatMap(field => {
@@ -228,19 +249,14 @@ export async function runNormalizationRepair({ batch, index, result, commit, req
   } catch (error) {
     if (!repairAllowed({ attempts: repairAttempts, explicitUnresolved: error.noRepair || result?.explicitUnresolved })) throw error;
     repairAttempts++;
-    const revisedBatch = error.missingWarnings?.length ? { ...batch, warnings: error.missingWarnings } : batch;
+    const revisedBatch = !error.atomicNormalization && error.missingWarnings?.length ? { ...batch, warnings: error.missingWarnings } : batch;
     const correction = error.missingCoverage
       ? Object.assign(new Error(`上一轮静默遗漏：${error.message}`), { raw: error.raw }) : error;
     onRepair({ kind: 'initial', batch: revisedBatch, correction, attempts: repairAttempts });
     const revised = await request(revisedBatch, index, correction);
-    try {
-      accepted = commit(revisedBatch, revised, { acceptPartial: true });
-    } catch (retryError) {
-      if (!error.missingCoverage) throw retryError;
-      accepted = commit(batch, result, { acceptPartial: true });
-    }
+    accepted = commit(revisedBatch, revised);
   }
-  if (!repairAttempts && repairWarnings(accepted).length) {
+  if (repairAllowed({ attempts: repairAttempts, explicitUnresolved: accepted.explicitUnresolved }) && repairWarnings(accepted).length) {
     repairAttempts++;
     const toRepair = repairWarnings(accepted);
     const revisedBatch = { ...batch, warnings: toRepair };
@@ -253,10 +269,10 @@ export async function runNormalizationRepair({ batch, index, result, commit, req
     onRepair({ kind: 'rejected-or-missing', batch: revisedBatch, correction, attempts: repairAttempts });
     try {
       const revised = await request(revisedBatch, index, correction);
-      repaired = commit(revisedBatch, revised, { acceptPartial: true });
+      repaired = commit(revisedBatch, revised);
     } catch (error) {
-      repaired = null;
       onRepair({ kind: 'failed', error, batch: revisedBatch, correction, attempts: repairAttempts });
+      throw error;
     }
   }
   return { accepted, repaired, repairAttempts };

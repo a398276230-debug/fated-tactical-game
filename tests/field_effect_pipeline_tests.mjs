@@ -58,6 +58,68 @@ test('hydrated scene diagnostics create scene-only batches; immutable or absent 
   assert.match(formatRejectedItem(result.rejected.at(-1)), /战场效果.*目标战场区域不存在/);
 });
 
+test('normalization patch whitelist blocks destructive definition and item overwrites', () => {
+  const state = opening().state;
+  state.skills.guard = { name: '守护', ap: 0, slot: 'action', range: 0, shape: 'single', target: 'self', passive: true, rules: [{ id: 'old', hook: 'turn_start', program: [] }] };
+  state.statusTemplates.guard = { id: 'guard', name: '守护态', category: 'buff', stackMode: 'refresh', maxStacks: 1, mods: [{ stat: 'dodge', flat: 1 }] };
+  state.customElements = { frost: { id: 'frost', name: '霜', aliases: [], category: 'energy', traits: ['cold'] } };
+  state.items.relic = { id: 'relic', templateId: Object.keys(state.equipment)[0], ownerId: 'p1', counters: { charge: 2 }, rules: [{ id: 'old_item', hook: 'turn_start', program: [] }], mods: [{ stat: 'dodge', flat: 1 }] };
+
+  const rawPatch = [
+    { op: 'add', path: '/skills/guard', value: { name: '覆盖', ap: 0, slot: 'action', range: 0, shape: 'single', target: 'self', passive: true } },
+    { op: 'replace', path: '/statusTemplates/guard', value: { id: 'guard', name: '覆盖态', category: 'buff', stackMode: 'refresh', maxStacks: 1 } },
+    { op: 'replace', path: '/skills/guard/rules', value: [{ id: 'new', hook: 'turn_end', program: [] }] },
+    { op: 'replace', path: '/skills/guard/rules', value: [{ id: 'old', hook: 'turn_start', program: [] }, { id: 'later', hook: 'turn_end', program: [] }] },
+    { op: 'replace', path: '/customElements/frost', value: { id: 'frost', name: '改霜', aliases: [], category: 'energy', traits: ['cold'] } },
+    { op: 'add', path: '/customElements/frost/aliases/-', value: '寒霜' },
+    { op: 'replace', path: '/items/relic/ownerId', value: 'e1' },
+    { op: 'replace', path: '/items/relic/counters/charge', value: 0 },
+    { op: 'replace', path: '/items/relic/rules', value: [] },
+  ];
+  const result = partitionNormalizationPatch({ liveState: state, baselineState: state, rawPatch, validate: () => {} });
+  assert.deepEqual(result.accepted, []);
+  assert.deepEqual(result.rejected.map(item => item.path), rawPatch.map(item => item.path));
+});
+
+test('normalization patch whitelist allows additive arrays, preserving array replace, fresh custom element add and item mechanisms', () => {
+  const state = opening().state;
+  state.skills.guard = { name: '守护', ap: 0, slot: 'action', range: 0, shape: 'single', target: 'self', passive: true, rules: [{ id: 'old', hook: 'turn_start', program: [] }], mods: [] };
+  state.items.relic = { id: 'relic', templateId: Object.keys(state.equipment)[0], rules: [{ id: 'old_item', hook: 'turn_start', program: [] }], mods: [] };
+  const oldRule = state.skills.guard.rules[0];
+  const patch = [
+    { op: 'replace', path: '/skills/guard/rules', value: [oldRule, { id: 'new', hook: 'turn_end', program: [] }] },
+    { op: 'add', path: '/skills/guard/mods/-', value: { stat: 'dodge', flat: 1 } },
+    { op: 'add', path: '/customElements/fresh', value: { id: 'fresh', name: '新元素', aliases: [], category: 'energy', traits: ['cold'] } },
+    { op: 'add', path: '/items/relic/rules/-', value: { id: 'new_item', hook: 'turn_end', program: [] } },
+    { op: 'add', path: '/items/relic/mods/-', value: { stat: 'dodge', flat: 2 } },
+  ];
+  const result = partitionNormalizationPatch({ liveState: state, baselineState: state, rawPatch: patch, validate: () => {} });
+  assert.deepEqual(result.rejected, []);
+  assert.deepEqual(new Set(result.accepted.map(item => JSON.stringify(item.op))), new Set(patch.map(item => JSON.stringify(item))));
+});
+
+test('normalization guards arrays against overwrite after same-batch appends and preserves duplicate entries', () => {
+  const path = '/skills/test/mods';
+  const old = { stat: 'dr', flat: 0.1 };
+  const added = { stat: 'dr', flat: 0.2 };
+  const state = { skills: { test: { mods: [old, old] } } };
+  for (const patch of [
+    [{ op: 'add', path, value: [added] }],
+    [{ op: 'replace', path, value: [old, added] }],
+    [{ op: 'add', path: `${path}/-`, value: added }, { op: 'replace', path, value: [old, old] }],
+  ]) {
+    const result = partitionNormalizationPatch({ liveState: state, baselineState: state, rawPatch: patch });
+    assert.equal(result.rejected.length, 1);
+    assert.match(result.rejected[0].reason, /保留全部已有元素/);
+  }
+  const empty = { skills: { test: {} } };
+  const result = partitionNormalizationPatch({ liveState: empty, baselineState: empty, rawPatch: [
+    { op: 'add', path, value: [old] }, { op: 'replace', path, value: [old, added] }, { op: 'replace', path, value: [old] },
+  ] });
+  assert.equal(result.rejected.length, 2);
+  assert.deepEqual(result.workLive.skills.test.mods, [old]);
+});
+
 test('scene receipts require the changed host, and replay restores only unchanged source with all dependencies', () => {
   const first = opening();
   const [fog, wind] = first.warnings.filter(isSceneZoneWarning);

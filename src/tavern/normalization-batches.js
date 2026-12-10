@@ -1,7 +1,7 @@
-import { activeWarningExemption, diagnosticText, identifiesWarning, isSceneZoneWarning, warningEntryKey, warningKey } from './resolved-warnings.js';
+import { activeWarningExemption, combatDiagnostic, diagnosticText, identifiesWarning, isSceneZoneWarning, warningEntryKey, warningKey } from './resolved-warnings.js';
 import { semanticExemptionKey, normalizeClauseForHash } from './exemption-ledger.js';
 
-export const normalizationPath = /^\/(?:equipment|skills|summonTemplates|customElements)\/|^\/statusTemplates\/[^/]+(?:\/(?!unitPools(?:\/|$)).+)?$|^\/items\/[^/]+(?:\/(?!pools(?:\/|$)).+)?$|^\/units\/[^/]+\/(?:(?:statuses|armor|unitPools)(?:\/|$)|(?:skills|creatureType)$)|^\/zones\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost|sourceScoped|ascensionTier)(?:\/|$)/;
+export const normalizationPath = /^\/(?:equipment|skills|summonTemplates)\/|^\/statusTemplates\/[^/]+(?:\/(?!unitPools(?:\/|$)).+)?$|^\/customElements\/[^/]+$|^\/items\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|ascensionTier|shareRulesTo|sourceScoped)(?:\/|$)|^\/units\/[^/]+\/(?:(?:statuses|armor|unitPools)(?:\/|$)|(?:skills|creatureType)$)|^\/zones\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost|sourceScoped|ascensionTier)(?:\/|$)/;
 export const SCENE_LANE = '__scene__';
 
 export const warningReference = ({ unitId, originPath, message }) => ({ unitId, originPath: originPath ?? null, message });
@@ -336,7 +336,7 @@ export async function runUnitOrderedBatches(batches, concurrency, request, commi
   if (failure) throw failure;
 }
 
-export function readNarrativeExemptions(value = [], sent, sourceFor, { solved = [], unresolved = [] } = {}) {
+export function readNarrativeExemptions(value = [], sent, sourceFor, { solved = [], unresolved = [], strict = false } = {}) {
   const matched = [], invalid = [];
   if (!Array.isArray(value)) return { matched, invalid: ['未能读取模型的非战斗说明'] };
   const seen = new Set();
@@ -353,6 +353,10 @@ export function readNarrativeExemptions(value = [], sent, sourceFor, { solved = 
       continue;
     }
     const [warning] = matches;
+    if (strict && combatDiagnostic(warning)) {
+      invalid.push(`${label}涉及明确战斗机制，不能以 narrative 核销`);
+      continue;
+    }
     const reference = warningKey(warning);
     if (seen.has(reference)) {
       invalid.push(`${label}无法唯一匹配本批词条`);

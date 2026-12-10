@@ -35,15 +35,57 @@ export function fingerprintAt(state, path) {
 export { deepMerge, applyPatch };
 export function partitionNormalizationPatch({ liveState, baselineState, existingOps = [], rawPatch = [], sentWarnings = [], conflictingDefinitions = [], validate = () => {}, apply = applyPatch, normalize = state => state, allowedUnitIds, expand = operation => [operation] }) {
   const candidates = [], rejected = [], qualityNotices = [];
-  for (const [index, operation] of (Array.isArray(rawPatch) ? rawPatch : []).entries()) {
+  const patchList = Array.isArray(rawPatch) ? rawPatch : [];
+  const definitionRoot = path => /^\/(?:equipment|skills|statusTemplates|summonTemplates|customElements)\/[^/]+$/.test(path);
+  const valueAt = (state, path) => normalizePath(path).reduce((value, key) => value != null && own(value, key) ? value[key] : undefined, state);
+  const replaceCounts = new Map();
+  for (const operation of patchList) {
+    if (operation?.op === 'replace' && typeof operation.path === 'string') {
+      replaceCounts.set(operation.path, (replaceCounts.get(operation.path) ?? 0) + 1);
+    }
+  }
+  const preservesArray = (before, after) => {
+    if (!Array.isArray(after)) return false;
+    let index = 0;
+    for (const item of after) if (index < before.length && JSON.stringify(item) === JSON.stringify(before[index])) index++;
+    return index === before.length;
+  };
+  const guardedApply = (initial, operations) => {
+    let state = clone(initial);
+    for (const operation of operations) {
+      const { op, path, value } = operation;
+      const current = valueAt(state, path);
+      if (definitionRoot(path) && current !== undefined) throw new Error('禁止覆盖或移除已存在的标准化定义根');
+      if (op === 'replace' && (Array.isArray(current) || Array.isArray(value)) && (replaceCounts.get(path) ?? 0) > 1) {
+        throw new Error('同批禁止重复 replace 同一数组根路径');
+      }
+      const parent = valueAt(state, path.slice(0, path.lastIndexOf('/')));
+      if (Array.isArray(current) && (op !== 'add' || !Array.isArray(parent)) && !preservesArray(current, value)) {
+        throw new Error('数组整块写入必须按序保留全部已有元素');
+      }
+      state = apply(state, [operation], true);
+    }
+    return state;
+  };
+  for (const [index, operation] of patchList.entries()) {
     const unitId = typeof operation?.path === 'string' ? operation.path.match(/^\/units\/([^/]+)/)?.[1] : undefined;
     const itemRoot = typeof operation?.path === 'string' ? operation.path.match(/^\/items\/([^/]+)$/)?.[1] : undefined;
     const writesPoolBindings = itemRoot && operation?.op !== 'remove' &&
       (own(operation?.value ?? {}, 'pools') || Boolean(liveState?.items?.[itemRoot]?.pools) || Boolean(baselineState?.items?.[itemRoot]?.pools));
+    const current = typeof operation?.path === 'string' ? valueAt(liveState, operation.path) : undefined;
+    const existingDefinitionOverwrite = typeof operation?.path === 'string' && definitionRoot(operation.path) && current !== undefined;
+    const customElementWrite = typeof operation?.path === 'string' && operation.path.startsWith('/customElements/');
+    const freshCustomElementAdd = customElementWrite && /^\/customElements\/[^/]+$/.test(operation.path) && operation.op === 'add' && current === undefined;
+    const duplicateArrayReplace = operation?.op === 'replace' && (Array.isArray(current) || Array.isArray(operation.value)) && (replaceCounts.get(operation.path) ?? 0) > 1;
     if (writesPoolBindings || !['add', 'replace', 'remove'].includes(operation?.op) || typeof operation.path !== 'string' ||
         !normalizationPath.test(operation.path) || (operation.op !== 'remove' && !own(operation, 'value')) ||
-        (unitId && allowedUnitIds && !allowedUnitIds.includes(unitId))) {
-      rejected.push({ index, op: operation, path: typeof operation?.path === 'string' ? operation.path : '', reason: '路径或操作不在允许白名单内' });
+        (unitId && allowedUnitIds && !allowedUnitIds.includes(unitId)) || existingDefinitionOverwrite ||
+        (customElementWrite && !freshCustomElementAdd) || duplicateArrayReplace) {
+      const reason = existingDefinitionOverwrite ? '禁止覆盖已存在的标准化定义根'
+        : customElementWrite && !freshCustomElementAdd ? 'customElements 仅允许对不存在 ID 执行精确 add'
+        : duplicateArrayReplace ? '同批禁止重复 replace 同一数组根路径'
+        : '路径或操作不在允许白名单内';
+      rejected.push({ index, op: operation, path: typeof operation?.path === 'string' ? operation.path : '', reason });
     } else {
       const zoneId = operation.path.match(/^\/zones\/([^/]+)\//)?.[1];
       if (zoneId && !Object.hasOwn(liveState?.zones ?? {}, zoneId)) {
@@ -79,8 +121,8 @@ export function partitionNormalizationPatch({ liveState, baselineState, existing
     const operations = items.flatMap(item => expand(strip(item)));
     const audit = auditQualityBudget(operations, base, sentWarnings);
     if (audit.violations.length) throw new Error(`品质数值超限：${audit.violations.map(item => `${item.path}=${item.actual}`).join('、')}`);
-    const nextLive = apply(clone(live), operations, true);
-    const nextBase = apply(clone(base), operations, true);
+    const nextLive = guardedApply(live, operations);
+    const nextBase = guardedApply(base, operations);
     for (const state of [nextLive, nextBase]) { normalize(state); validate(state); }
     return { nextLive, nextBase, auditNotices: audit.notices };
   };

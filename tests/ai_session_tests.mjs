@@ -62,6 +62,30 @@ test('多信封只合并完整的处置数组，不抢救残缺或嵌套信封',
   }
 });
 
+test('严格标准化响应要求唯一闭合 std_audit 后紧跟唯一 JSON 信封且无尾随文本', () => {
+  const envelope = JSON.stringify({ patch: [], unresolved: [], narrative: [] });
+  const valid = `<std_audit>Coverage: PASS | Schema: PASS</std_audit>${envelope}`;
+  assert.deepEqual(parseAIResponse(valid, { strictNormalization: true }).data, JSON.parse(envelope));
+  const fenced = `<std_audit>a</std_audit>\n\`\`\`json\n${envelope}\n\`\`\``;
+  assert.deepEqual(parseAIResponse(fenced).data, JSON.parse(envelope), 'legacy parser must keep accepting fenced JSON');
+
+  for (const raw of [
+    envelope,
+    `<std_audit>未闭合${envelope}`,
+    `<std_audit>a</std_audit><std_audit>b</std_audit>${envelope}`,
+    `<std_audit>a<std_audit>b</std_audit></std_audit>${envelope}`,
+    `前缀<std_audit>a</std_audit>${envelope}`,
+    `<std_audit>a</std_audit>${envelope}完成。`,
+    `<std_audit>a</std_audit>${envelope}${envelope}`,
+    fenced,
+  ]) {
+    const parsed = parseAIResponse(raw, { strictNormalization: true });
+    assert.equal(parsed.data, null, raw);
+    assert.equal(parsed.patch, null, raw);
+    assert.match(parsed.parseError, /std_audit|JSON|尾随|标准化/);
+  }
+});
+
 test('实际 roster 槽只发目标原文；附属技能入表，活状态与兄弟机制只读', () => {
   const state={units:{a:{skills:['core','sib'],mainHand:'i'},b:{skills:['alien']}},items:{i:{templateId:'gear'}},equipment:{gear:{name:'剑',skills:['derived']}},
     skills:{core:{name:'定义'},sib:{name:'余波',passive:true,rules:[{}]},derived:{name:'剑技'},alien:{name:'他人技能'}},statusTemplates:{ice:{name:'冻伤',maxStacks:5,stackMode:'stack',tags:['冰'],mods:[{stat:'speed'}],rules:[{hook:'turn_end'}]}}};

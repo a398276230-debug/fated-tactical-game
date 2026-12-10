@@ -277,8 +277,25 @@ function jsonPriority(value) {
   if (['units','skills','equipment','items','statusTemplates','covers','interactives','zones'].some(key => key in value)) return 3;
   return 1;
 }
-export function parseAIResponse(value) {
+export function parseAIResponse(value, { strictNormalization = false } = {}) {
   const source = typeof value === 'object' ? JSON.stringify(value) : text(value);
+  if (strictNormalization) {
+    const auditOpens = [...source.matchAll(/<std_audit\b[^>]*>/gi)];
+    const auditCloses = [...source.matchAll(/<\/std_audit\s*>/gi)];
+    const auditMatches = [...source.matchAll(/<std_audit\b[^>]*>[\s\S]*?<\/std_audit\s*>/gi)];
+    if (auditOpens.length !== 1 || auditCloses.length !== 1 || auditMatches.length !== 1) return { data: null, patch: null, text: source, parseError: '标准化响应必须包含且仅包含一个闭合 std_audit 块' };
+    const audit = auditMatches[0];
+    if (source.slice(0, audit.index).trim()) return { data: null, patch: null, text: source, parseError: '标准化响应在 std_audit 前包含额外文本' };
+    const payload = source.slice(audit.index + audit[0].length).trim();
+    if (!payload) return { data: null, patch: null, text: source, parseError: 'std_audit 后缺少最终 JSON 信封' };
+    let parsed;
+    try { parsed = JSON.parse(payload); }
+    catch (error) { return { data: null, patch: null, text: source, parseError: `最终 JSON 无效或包含尾随文本：${error.message}` }; }
+    if (!isObject(parsed)) return { data: null, patch: null, text: source, parseError: '标准化最终 JSON 必须是单个顶层对象信封' };
+    const patch = parsed?.battle_patch || parsed?.unit_patch || parsed?.patch ||
+      (parsed && (parsed.op || parsed.path || parsed.value) ? parsed : null);
+    return { data: parsed, patch, text: source };
+  }
   // Never salvage nested operations from a malformed normalization envelope.
   const clean = stripReasoningBlocks(source);
   const envelope = /\{\s*"(?:patch|unresolved|existing|narrative)"\s*:/.exec(clean);

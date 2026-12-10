@@ -44,10 +44,15 @@ function readTextNote(text, sent) {
   return match;
 }
 
-export function readUnresolvedDiagnostics(value = [], sent) {
+export function readUnresolvedDiagnostics(value = [], sent, { strict = false } = {}) {
   const matched = [], invalid = [];
   if (!Array.isArray(value)) return { matched, invalid: ['未能读取模型的未转换说明'] };
   for (const [index, item] of value.entries()) {
+    if (strict && (!item || typeof item !== 'object' || Array.isArray(item)
+      || !['missing_info', 'engine_limit'].includes(item.kind) || !nonempty(item.reason))) {
+      invalid.push(`unresolved 第 ${index + 1} 项必须是含合法 kind 和原因的对象`);
+      continue;
+    }
     if (nonempty(item)) {
       const notes = readTextNote(item.trim(), sent);
       if (notes.length === 1 && notes[0].warning && notes[0].detail) matched.push(notes[0]);
@@ -82,6 +87,10 @@ export function readUnresolvedDiagnostics(value = [], sent) {
     if (!detail) {
       if (item.reason === undefined) matched.push({ warning: matches[0] });
       invalid.push(`${label}「${diagnosticTitle(matches[0])}」缺少可读原因，保留待处理`);
+      continue;
+    }
+    if (strict && matched.some(note => note.warning === matches[0])) {
+      invalid.push(`${label}重复处理同一词条`);
       continue;
     }
     matched.push({ warning: matches[0], detail, ...(kind && { kind }) });
@@ -145,6 +154,16 @@ export function missingDispositions(sent, solved, notes, narrative) {
 }
 export const diagnosticTitle = warning => subject(warning.message) ?? diagnosticText(warning.message);
 
+// Classify source diagnostics, never the model's justification. Ignore the converter's generic VM advice.
+export function combatDiagnostic(warning) {
+  const message = warning?.message ?? '';
+  if (/(?:主击伤害类型|未知伤害类型|攻击范围待标准化|范围伤害待标准化|标签「威力|rawRange:)/iu.test(message)
+    || /\/(?:damage|range|power)(?:\/|$)/u.test(warning?.originPath ?? '')) return true;
+  const text = warning?.rawExcerpt || (isSceneZoneWarning(warning) ? message.replace(/^.*?[：:](?=[^\]]*$)/, '') : message.split('。请用 VM rules')[0]);
+  if (/(?:战斗外|战外|非战斗|消耗\s*fp\b)/iu.test(text)) return false;
+  return /主击|伤害类型|威力|攻击范围|(?:造成|受到|追加|承受|减免).{0,18}(?:伤害|治疗)|(?:击退|推开|拉近|移动|恢复|消耗|叠加).{0,12}\d+\s*(?:点|格|层|回合)|(?:命中后|受击时|回合开始时|回合结束时)|(?:施加|赋予).{0,24}(?:伤害|状态|护盾|眩晕|冻伤|中毒|嘲讽|击退)|\b(?:damageType|attackRange)\b/iu.test(text);
+}
+
 // A verifier may attest to a previous normalization write, never to an
 // unchanged baseline or a merely similar name. The exact leaf is guarded on replay.
 export function existingEffectReceipts(refs = [], sent, baseline, before, current, fingerprintAt) {
@@ -164,6 +183,21 @@ export function existingEffectReceipts(refs = [], sent, baseline, before, curren
     }
     return { warning: matches[0], path: ref.path, fingerprint: live };
   });
+}
+
+const mechanicFields = new Set(`rules mods damage heal pools unitPools skills statuses armor creatureType cost ap mp sp range minRange maxRange action actionType power accuracy initiativeBonus hits slot shape target size schoolLock passive tags flags vars duration durationType remainingTurns stackMode maxStacks sourceScoped ascensionTier tier follow persistent layer medium moveCost blocksLOS shareRulesTo`.split(' '));
+const cosmeticFields = new Set(['name', 'description', 'school']);
+export function mechanicFingerprint(state, path, fingerprintAt) {
+  const [, table, id, field, ...tail] = path.split('/');
+  if (!id || cosmeticFields.has(tail.at(-1))) return undefined;
+  if (field && !mechanicFields.has(field)) return undefined;
+  const value = JSON.parse(fingerprintAt(state, path) ?? 'null');
+  const mechanical = (key, entry) => cosmeticFields.has(key) ? undefined : entry;
+  if (field) return JSON.stringify(value, mechanical);
+  if (!value || typeof value !== 'object') return undefined;
+  const fields = table === 'customElements' ? ['category', 'traits'] : [...mechanicFields];
+  const selected = fields.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]);
+  return selected.length ? JSON.stringify(selected, mechanical) : undefined;
 }
 
 export function resolvedDiagnostics(sent, records, patch, notes = [], { narrative = [] } = {}) {

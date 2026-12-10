@@ -1577,10 +1577,10 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
           if (result.error) throw result.error;
           const repairResult = await runNormalizationRepair({
             batch, index, result: result.value,
-            commit: (repairBatch, payload, options = {}) => {
+            commit: (repairBatch, payload) => {
               controller.signal.throwIfAborted();
               if (key !== activeBattleKey || mount !== gameMount) throw new Error('战场已切换，不应用旧战场补丁');
-              return commitNormalization(key, repairBatch, payload, createdTemplates, options);
+              return commitNormalization(key, repairBatch, payload, createdTemplates);
             },
             request,
             onRepair: ({ kind }) => progress(`第 ${index + 1} 批正在${kind === 'initial' ? '修正输出' : '修复拒收项'}`),
@@ -2255,7 +2255,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     on(plain, 'click', deliverBattleReport);
     on(report, 'click', () => prepareDelivery().catch(showError));
   }
-  function commitNormalization(key, { unitIds, sceneZoneIds = [] }, { snapshot, sent, reply }, createdTemplates, { acceptPartial = false } = {}) {
+  function commitNormalization(key, { unitIds, sceneZoneIds = [] }, { snapshot, sent, reply }, createdTemplates) {
     const current = liveState();
     const records = Object.fromEntries(unitIds.map(id => [id, characters[id]]));
     const accepted = acceptNormalizationResponse({
@@ -2269,7 +2269,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
       apply: options.applyPatch ?? applyPatch,
       validate: options.validateState || defaultValidateState,
       normalize: state => { refreshOpeningInitiative(state); syncEquipmentEffects(state); refreshOutcome(state); },
-      acceptPartial,
+      strictNormalization: true,
     });
     const { data, notes, unmatchedNotes, rejected, missing, repairWarnings: rejectedWarnings,
       repairError, baseline, before, next, effective, patch, solved, verified, narrative } = accepted;

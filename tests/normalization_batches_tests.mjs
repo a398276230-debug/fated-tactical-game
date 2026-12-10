@@ -228,6 +228,50 @@ test('production acceptance reports shared-template conflict guidance for repair
   assert.match(result.repairError.message, /若机制一致请删去 add 直接引用/);
 });
 
+test('strict production acceptance rejects cosmetic receipts, invalid dispositions and per-operation no-ops', () => {
+  const primary = warning('u1', '/skills/frost', '主击伤害类型待标准化「主击伤害类型」');
+  const flavor = warning('u1', '/skills/frost', '效果待标准化「传说」：剑柄刻着家族徽记');
+  const note = { ...primary, reason: '缺元素资料' };
+  const state = { skills: { frost: { name: '原名', damage: { type: 'physical' }, mods: [] } } };
+  const live = structuredClone(state);
+  const accept = data => acceptNormalizationResponse({ reply: `<std_audit>核查</std_audit>${JSON.stringify({ patch: [], ...data })}`,
+    snapshot: state, sent: [primary, flavor], unitIds: ['u1'], current: live, baseline: state,
+    records: { u1: {} }, sourceFor: () => 'source', strictNormalization: true });
+  const narrative = [{ ...flavor, reason: '只描述外观' }];
+  const damage = { op: 'replace', path: '/skills/frost/damage/type', value: 'cold', resolves: [primary] };
+  for (const data of [
+    { narrative: [...narrative, { ...primary, reason: '纯叙事' }] },
+    { narrative, patch: [{ ...damage, path: '/skills/frost/name', value: '新名字' }] },
+    { narrative, unresolved: [note] },
+    { narrative, unresolved: [{ ...note, kind: 'other' }] },
+    { narrative, unresolved: ['主击伤害类型：资料不足'] },
+    { narrative, patch: [damage, { op: 'replace', path: '/skills/frost/name', value: '原名' }] },
+    { patch: [damage] },
+  ]) assert.throws(() => accept(data), /漏答|无变化|未通过|拒收/);
+  assert.deepEqual(live, state);
+  assert.deepEqual(accept({ narrative, patch: [damage] }).solved, [primary]);
+  assert.equal(accept({ narrative, unresolved: [{ ...note, kind: 'missing_info' }] }).notes[0].kind, 'missing_info');
+});
+
+test('strict production repair retries a whole batch once and never returns a half result', async () => {
+  const sent = ['A', 'B'].map(name => warning('u1', '/skills/frost', name));
+  const state = { skills: { frost: { range: 1, ap: 1 } } };
+  const a = { op: 'replace', path: '/skills/frost/range', value: 2, resolves: [sent[0]] };
+  const b = { op: 'replace', path: '/skills/frost/ap', value: 2, resolves: [sent[1]] };
+  const run = (retry, initial = { patch: [a] }) => runNormalizationRepair({
+    batch: { warnings: sent }, index: 0, result: initial,
+    commit: (batch, data) => acceptNormalizationResponse({ reply: `<std_audit>核查</std_audit>${JSON.stringify(data)}`,
+      snapshot: state, sent: batch.warnings, unitIds: ['u1'], current: state, baseline: state, records: { u1: {} }, strictNormalization: true }),
+    request: async batch => { assert.deepEqual(batch.warnings, sent); return retry; },
+  });
+  await assert.rejects(run({ patch: [a] }), /漏答/);
+  const result = await run({ patch: [a, b] });
+  assert.equal(result.repairAttempts, 1);
+  assert.deepEqual(result.accepted.solved, sent);
+  await assert.rejects(run({ patch: [a, b] }, { patch: [], unresolved: [{ ...sent[0], reason: '没有数值', kind: 'missing_info' }] }), /漏答/);
+  assert.deepEqual(state.skills.frost, { range: 1, ap: 1 });
+});
+
 test('production repair merges rejected and silently missing warnings into one request', async () => {
   const first = warning('u1', '/skills/frost/mods', '被拒');
   const second = warning('u1', '/skills/frost/rules', '遗漏');
