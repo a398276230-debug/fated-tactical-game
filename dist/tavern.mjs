@@ -27551,7 +27551,10 @@ function writeBattleOutcome({ storage, host, key: key6, battleId, opening, patch
 // src/tavern/normalization-commit.js
 var isObject4 = (value) => value && typeof value === "object" && !Array.isArray(value);
 function rejectedWarning(item, warning) {
-  return Array.isArray(item.op?.resolves) && item.op.resolves.some((reference) => identifiesWarning(reference, warning)) || warning.originPath && (item.path === warning.originPath || item.path?.startsWith(`${warning.originPath}/`));
+  if (Array.isArray(item.op?.resolves) && item.op.resolves.length) {
+    return item.op.resolves.some((reference) => identifiesWarning(reference, warning));
+  }
+  return warning.originPath && (item.path === warning.originPath || item.path?.startsWith(`${warning.originPath}/`));
 }
 function repairWarnings(accepted = {}) {
   const output2 = [];
@@ -27606,7 +27609,6 @@ function acceptNormalizationResponse({
     const error2 = new Error(`\u6A21\u578B\u672A\u8FD4\u56DE\u6709\u6548\u7684\u6218\u5C40\u8865\u4E01${parseError ? `\uFF1A${parseError}` : ""}`);
     const source = typeof reply === "string" ? stripReasoningBlocks(reply) : "";
     error2.raw = /^[\s<]*(?:```(?:json)?\s*)?[{[]/i.test(source) ? source.slice(source.search(/[{[]/)) : void 0;
-    if (explicitUnresolved) error2.noRepair = true;
     throw error2;
   }
   const raw = JSON.stringify(data, null, 2);
@@ -27640,8 +27642,7 @@ function acceptNormalizationResponse({
     });
     const rejected = [...conflicts, ...partition.rejected];
     const blockedWarnings = new Set(sent.filter((warning) => rejected.some((item) => rejectedWarning(item, warning))));
-    const eligibleWarnings = sent.filter((warning) => !blockedWarnings.has(warning));
-    const repair = sent.filter((warning) => blockedWarnings.has(warning) && !notes2.some((note) => note.warning === warning && note.detail));
+    const eligibleWarnings = strictNormalization ? sent : sent.filter((warning) => !blockedWarnings.has(warning));
     const repairError = conflictRepairError(rejected, current);
     data.patch = partition.accepted.map((item) => item.op);
     const operationsToApply = data.patch;
@@ -27650,19 +27651,25 @@ function acceptNormalizationResponse({
     const changedAtApply = /* @__PURE__ */ new Map();
     const mechanicChanges = /* @__PURE__ */ new Set();
     const noOps = [];
+    const noOpOperations = /* @__PURE__ */ new Set();
     for (const operation2 of operationsToApply) {
       const parentPath = operation2.path.slice(0, operation2.path.lastIndexOf("/"));
       const path2 = operation2.op === "replace" || !fingerprintAt(next, parentPath)?.startsWith("[") ? operation2.path : parentPath;
       const before2 = fingerprintAt(next, path2);
       const mechanicBefore = strictNormalization ? mechanicFingerprint(next, path2, fingerprintAt) : void 0;
-      next = apply3(next, expand(operation2), true);
-      const after = fingerprintAt(next, path2);
+      const copies = expand(operation2);
+      const nextState = apply3(next, copies, true);
+      const after = fingerprintAt(nextState, path2);
       if (after !== before2) changedAtApply.set(operation2, { path: path2, after });
-      else noOps.push(operation2.path);
+      else if (copies.every((copy3) => fingerprintAt(next, entryRoot(copy3.path)) === fingerprintAt(nextState, entryRoot(copy3.path)))) {
+        noOps.push(operation2.path);
+        if (strictNormalization) noOpOperations.add(operation2);
+      }
+      next = nextState;
       if (strictNormalization && mechanicBefore !== mechanicFingerprint(next, path2, fingerprintAt)) mechanicChanges.add(operation2);
     }
     const changed = new Set(paths.filter((path2) => fingerprintAt(next, path2) !== fingerprintAt(current, path2)));
-    const effective = operationsToApply.filter((operation2) => expand(operation2).some((copy3) => changed.has(entryRoot(copy3.path))));
+    const effective = operationsToApply.filter((operation2) => !noOpOperations.has(operation2) && expand(operation2).some((copy3) => changed.has(entryRoot(copy3.path))));
     const patch = effective.flatMap(({ resolves, ...operation2 }) => expand(operation2));
     const changedOperations = effective.filter((operation2) => {
       const change2 = changedAtApply.get(operation2);
@@ -27699,7 +27706,7 @@ function acceptNormalizationResponse({
       { solved, unresolved: notes2, strict: strictNormalization }
     );
     unmatchedNotes.push(...invalidNarrative);
-    if (operationsToApply.length && !patch.length && !narrative.length && !data.existing?.length && !notes2.some((note) => note.warning && note.detail)) {
+    if (!strictNormalization && operationsToApply.length && !patch.length && !narrative.length && !data.existing?.length && !notes2.some((note) => note.warning && note.detail)) {
       throw new Error("\u6A21\u578B\u8FD4\u56DE\u7684\u8865\u4E01\u6CA1\u6709\u6539\u53D8\u6218\u5C40");
     }
     let before;
@@ -27708,7 +27715,7 @@ function acceptNormalizationResponse({
       try {
         const [entry2] = existingEffectReceipts([receipt], sent, baseline, before, current, fingerprintAt);
         const { warning, path: path2, fingerprint } = entry2;
-        if (blockedWarnings.has(warning) || notes2.some((note) => note.warning === warning) || narrative.some((note) => note.warning === warning) || fingerprintAt(next, path2) !== fingerprint) throw new Error("\u5DF2\u6709\u5B9E\u73B0\u4E0E\u672C\u6279\u5904\u7406\u7ED3\u679C\u51B2\u7A81");
+        if (!strictNormalization && blockedWarnings.has(warning) || notes2.some((note) => note.warning === warning) || narrative.some((note) => note.warning === warning) || fingerprintAt(next, path2) !== fingerprint) throw new Error("\u5DF2\u6709\u5B9E\u73B0\u4E0E\u672C\u6279\u5904\u7406\u7ED3\u679C\u51B2\u7A81");
         if (!solved.includes(warning)) solved.push(warning);
         return [entry2];
       } catch {
@@ -27718,27 +27725,17 @@ function acceptNormalizationResponse({
     });
     if (data.existing !== void 0 && !Array.isArray(data.existing)) unmatchedNotes.push("\u672A\u80FD\u8BFB\u53D6\u6A21\u578B\u7684\u5DF2\u6709\u5B9E\u73B0\u8BF4\u660E");
     const missing = missingDispositions(sent, solved, notes2, narrative);
-    if (strictNormalization && (missing.length || rejected.length || unmatchedNotes.length || noOps.length)) {
-      const reasons = [
-        missing.length && `\u6F0F\u7B54 ${missing.length} \u9879\uFF1A${missing.map(diagnosticTitle).join("\u3001")}`,
-        repairError && `\u8865\u4E01\u62D2\u6536\uFF1A${repairError.message}`,
-        unmatchedNotes.length && `\u6536\u636E\u672A\u901A\u8FC7\uFF1A${unmatchedNotes.join("\uFF1B")}`,
-        noOps.length && `\u8865\u4E01\u65E0\u53D8\u5316\uFF1A${noOps.join("\u3001")}`
-      ].filter(Boolean);
-      throw Object.assign(new Error(`\u672C\u6279\u5C1A\u672A\u5199\u5165\uFF1B\u8BF7\u5B8C\u6574\u91CD\u63D0\u3002${reasons.join("\u3002")}`), {
-        atomicNormalization: true,
-        missingCoverage: missing.length > 0,
-        missingWarnings: missing,
-        noRepair: notes2.some((note) => note.detail)
-      });
+    const repair = missing.filter((warning) => blockedWarnings.has(warning));
+    if (strictNormalization && !effective.length && !solved.length && !notes2.some((note) => note.detail) && !narrative.length) {
+      throw incompleteNormalization({ missing, rejected, repairError, unmatchedNotes, noOps }, "\u672C\u6279\u6CA1\u6709\u53EF\u843D\u76D8\u7684\u5408\u6CD5\u7ED3\u679C");
     }
-    if (missing.length && !patch.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
+    if (!strictNormalization && missing.length && !patch.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
       const error2 = new Error(`\u6A21\u578B\u6CA1\u6709\u63D0\u4EA4\u4EFB\u4F55\u53EF\u6838\u9500\u7ED3\u679C\uFF0C\u4ECD\u7F3A ${missing.length} \u9879\uFF1A${missing.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}`);
       error2.missingCoverage = true;
       error2.missingWarnings = missing;
       throw error2;
     }
-    if (missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length) {
+    if (!strictNormalization && missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length) {
       const error2 = new Error(`\u672C\u6279\u6F0F\u7B54 ${missing.length} \u9879\uFF1A${missing.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}\u3002\u672C\u6279\u5C1A\u672A\u5199\u5165\uFF1B\u4FDD\u7559\u5DF2\u5B8C\u6210\u7684\u8865\u4E01\uFF0C\u91CD\u65B0\u63D0\u4EA4\u5B8C\u6574\u7ED3\u679C\u3002\u5DF2\u5B9E\u73B0\u7684\u6548\u679C\u8BF7\u5728\u5B9E\u9645\u4FEE\u6539\u7684\u64CD\u4F5C\u4E0A\u8865 resolves\uFF1B\u53EA\u521B\u5EFA\u4F9D\u8D56\u6A21\u677F\u8FD8\u987B\u63A5\u56DE\u539F\u6280\u80FD\u3002\u5176\u4F59\u9010\u9879\u5199 unresolved \u5E76\u8BF4\u660E\u539F\u56E0\uFF0C\u7EAF\u53D9\u4E8B\u624D\u5199 narrative\u3002`);
       error2.missingCoverage = true;
       error2.missingWarnings = missing;
@@ -27757,10 +27754,12 @@ function acceptNormalizationResponse({
         });
       });
     }
+    if (strictNormalization) data.patch = effective;
     return {
       data,
       notes: notes2,
       unmatchedNotes,
+      noOps: strictNormalization ? noOps : [],
       current,
       next,
       baseline,
@@ -27792,44 +27791,59 @@ function acceptNormalizationResponse({
     throw error2;
   }
 }
+var titles = (list4) => list4.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001");
+var hasIssues = (result) => repairWarnings(result).length || result.rejected?.length || result.unmatchedNotes?.length || result.noOps?.length;
+function incompleteNormalization(result, heading) {
+  const pending = repairWarnings(result);
+  const reasons = [
+    pending.length && `\u672A\u5B8C\u6210\u6838\u9500 ${pending.length} \u9879\uFF1A${titles(pending)}`,
+    result.repairError && `\u8865\u4E01\u62D2\u6536\uFF1A${result.repairError.message}`,
+    result.unmatchedNotes?.length && `\u6536\u636E\u672A\u901A\u8FC7\uFF1A${result.unmatchedNotes.join("\uFF1B")}`,
+    result.noOps?.length && `\u8865\u4E01\u65E0\u53D8\u5316\uFF1A${result.noOps.join("\u3001")}`
+  ].filter(Boolean);
+  return Object.assign(new Error([heading, ...reasons].join("\u3002")), { missingWarnings: pending });
+}
 async function runNormalizationRepair({ batch, index, result, commit, request, onRepair = () => {
 }, repairAllowed = normalizationRepairAllowed }) {
-  let repairAttempts = 0;
-  let accepted;
-  let repaired;
+  let accepted, repaired, initialError;
   try {
     accepted = commit(batch, result);
   } catch (error2) {
-    if (!repairAllowed({ attempts: repairAttempts, explicitUnresolved: error2.noRepair || result?.explicitUnresolved })) throw error2;
-    repairAttempts++;
-    const revisedBatch = !error2.atomicNormalization && error2.missingWarnings?.length ? { ...batch, warnings: error2.missingWarnings } : batch;
-    const correction = error2.missingCoverage ? Object.assign(new Error(`\u4E0A\u4E00\u8F6E\u9759\u9ED8\u9057\u6F0F\uFF1A${error2.message}`), { raw: error2.raw }) : error2;
-    onRepair({ kind: "initial", batch: revisedBatch, correction, attempts: repairAttempts });
+    initialError = error2;
+  }
+  const pending = accepted ? repairWarnings(accepted) : initialError.missingWarnings ?? result?.sent ?? batch.warnings;
+  if (!pending.length || !repairAllowed({ attempts: 0 })) {
+    if (initialError) throw initialError;
+    const failure2 = hasIssues(accepted) ? incompleteNormalization(accepted, "\u672C\u6279\u4ECD\u6709\u672A\u5904\u7406\u9519\u8BEF") : void 0;
+    return { accepted, repairAttempts: 0, failure: failure2 };
+  }
+  const revisedBatch = { ...batch, warnings: pending };
+  const rejected = pending.filter((warning) => accepted?.repairWarnings?.includes(warning));
+  const correction = new Error([
+    accepted && "\u5DF2\u901A\u8FC7\u7684\u7ED3\u679C\u5DF2\u4FDD\u7559\u5728\u5F53\u524D\u72B6\u6001\u4E2D\uFF0C\u4E0D\u8981\u91CD\u590D\u63D0\u4EA4\uFF1B\u540C\u8F7D\u4F53\u8FFD\u52A0\u7528 /-\u3002",
+    `\u53EA\u4FEE\u4EE5\u4E0B ${pending.length} \u9879\uFF1A${titles(pending)}\u3002`,
+    rejected.length && `\u6821\u9A8C\u88AB\u62D2\uFF1A${titles(rejected)}\u3002`,
+    ...(accepted?.rejected ?? []).filter((item) => pending.some((warning) => rejectedWarning(item, warning))).map((item) => `${item.path}\uFF1A${item.reason}`),
+    "\u68C0\u67E5\u6F0F\u7B54\u3001\u65E0\u6548\u6536\u636E\u548C\u65E0\u5B9E\u8D28\u53D8\u5316\u7684\u64CD\u4F5C\uFF0C\u4EC5\u5BF9\u8FD9\u6B21\u5217\u51FA\u7684\u8BCD\u6761\u8865\u7B54\u3002",
+    initialError && !initialError.missingWarnings && initialError.message
+  ].filter(Boolean).join("\n"));
+  const kind = accepted ? "rejected-or-missing" : "initial";
+  onRepair({ kind, batch: revisedBatch, correction, attempts: 1 });
+  let failure;
+  try {
     const revised = await request(revisedBatch, index, correction);
-    accepted = commit(revisedBatch, revised);
+    repaired = commit(revisedBatch, revised);
+    if (hasIssues(repaired)) failure = incompleteNormalization(repaired, "\u5B50\u96C6\u8FD4\u4FEE\u672A\u5B8C\u6210");
+  } catch (error2) {
+    if (!accepted || error2.name === "AbortError") throw error2;
+    failure = Object.assign(
+      new Error(`\u5B50\u96C6\u8FD4\u4FEE\u5931\u8D25\uFF1A${titles(pending)}\u3002${error2.message}`, { cause: error2 }),
+      { missingWarnings: error2.missingWarnings ?? pending, raw: error2.raw }
+    );
   }
-  if (repairAllowed({ attempts: repairAttempts, explicitUnresolved: accepted.explicitUnresolved }) && repairWarnings(accepted).length) {
-    repairAttempts++;
-    const toRepair = repairWarnings(accepted);
-    const revisedBatch = { ...batch, warnings: toRepair };
-    const rejected = new Set(accepted.repairWarnings ?? []);
-    const titles = (list4) => list4.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001");
-    const omitted = toRepair.filter((w) => !rejected.has(w));
-    const message = [
-      rejected.size && `\u6821\u9A8C\u88AB\u62D2\uFF1A${titles([...rejected])}\u3002${accepted.repairError?.message ?? ""}`,
-      omitted.length && `\u4E0A\u4E00\u8F6E\u9759\u9ED8\u9057\u6F0F\uFF1A${titles(omitted)}\u3002\u8BF7\u9010\u9879\u8865\u7B54\u3002`
-    ].filter(Boolean).join("\n");
-    const correction = Object.assign(new Error(message), { raw: accepted.repairError?.raw });
-    onRepair({ kind: "rejected-or-missing", batch: revisedBatch, correction, attempts: repairAttempts });
-    try {
-      const revised = await request(revisedBatch, index, correction);
-      repaired = commit(revisedBatch, revised);
-    } catch (error2) {
-      onRepair({ kind: "failed", error: error2, batch: revisedBatch, correction, attempts: repairAttempts });
-      throw error2;
-    }
-  }
-  return { accepted, repaired, repairAttempts };
+  if (failure) onRepair({ kind: "failed", error: failure, batch: revisedBatch, correction, attempts: 1 });
+  if (!accepted) return { accepted: repaired, repairAttempts: 1, failure };
+  return { accepted, repaired, repairAttempts: 1, failure };
 }
 
 // src/tavern/overlay-storage.js
@@ -31368,8 +31382,9 @@ ${tag2.textContent || ""}
       const sent = warnings.filter((warning) => prompts.some((message) => message.content.includes(JSON.stringify(warning.message))));
       if (!prompts.length) throw new Error("\u6CA1\u6709\u53EF\u53D1\u9001\u7684\u63D0\u793A\u8BCD\uFF0C\u8BF7\u5728\u63D0\u793A\u8BCD\u7EC4\u88C5\u9875\u542F\u7528\u6709\u5185\u5BB9\u7684\u69FD\u4F4D");
       if (correction) {
-        prompts = [...prompts, { role: "user", content: `\u4E0A\u4E00\u6761\u8F93\u51FA\u65E0\u6CD5\u5E94\u7528\uFF08${correction.message}\uFF09\u3002\u8BF7\u6839\u636E\u6B64\u6D88\u606F\u4E2D\u7684\u6700\u65B0\u5FEB\u7167\u8C03\u6574\uFF0C\u91CD\u65B0\u8F93\u51FA\u5B8C\u6574 JSON \u5BF9\u8C61\u3002${correction.raw ? `
-\u4E0A\u4E00\u6761\u8F93\u51FA\uFF1A${correction.raw.slice(0, 3500)}` : ""}` }];
+        if (sent.length !== batch.warnings.length) throw new Error("\u8FD4\u4FEE\u63D0\u793A\u672A\u5305\u542B\u5168\u90E8\u5F85\u4FEE\u8B66\u544A\uFF0C\u672A\u53D1\u9001\u4E0D\u5B8C\u6574\u7684\u8FD4\u4FEE\u8BF7\u6C42");
+        prompts = [...prompts, { role: "user", content: `${correction.message}
+\u8BF7\u6309\u6700\u65B0\u5FEB\u7167\uFF0C\u4EC5\u9488\u5BF9\u8FD9\u6B21\u5217\u51FA\u7684\u8B66\u544A\u8F93\u51FA\u4E00\u4E2A\u95ED\u5408 <std_audit> \u5757\u548C\u4E00\u4E2A JSON \u5BF9\u8C61\u3002` }];
         lastSent = prompts;
         publishMessages(prompts, "validate");
       }
@@ -31406,8 +31421,8 @@ ${tag2.textContent || ""}
             onRepair: ({ kind }) => progress(`\u7B2C ${index + 1} \u6279\u6B63\u5728${kind === "initial" ? "\u4FEE\u6B63\u8F93\u51FA" : "\u4FEE\u590D\u62D2\u6536\u9879"}`)
           });
           controller2.signal.throwIfAborted();
-          const accepted = repairResult.accepted;
-          const repaired = repairResult.repaired;
+          const { accepted, repaired, failure: repairFailure } = repairResult;
+          failure ??= repairFailure;
           if (repaired) {
             applied += repaired.applied;
             replies.push(repaired.data);
@@ -31422,10 +31437,10 @@ ${tag2.textContent || ""}
           }
           applied += accepted.applied;
           replies.push(accepted.data);
-          unmatchedNotes.push(...accepted.unmatchedNotes);
+          if (!repaired || repairFailure) unmatchedNotes.push(...accepted.unmatchedNotes);
           rejectedItems.push(...accepted.rejected);
           completed++;
-          progress();
+          progress(repairFailure ? `\u7B2C ${index + 1} \u6279\u672A\u5168\u90E8\u5B8C\u6210\uFF1B\u5DF2\u4FDD\u7559\u901A\u8FC7\u6821\u9A8C\u7684\u7ED3\u679C` : void 0);
         } catch (error2) {
           failure ??= error2;
           if (controller2.signal.aborted) throw error2;
@@ -32191,6 +32206,7 @@ ${tag2.textContent || ""}
       data,
       notes: notes2,
       unmatchedNotes,
+      noOps,
       rejected,
       missing,
       repairWarnings: rejectedWarnings,
@@ -32254,7 +32270,7 @@ ${tag2.textContent || ""}
     reconcileUnresolvedNotes(key6, characters, sources.warnings, notes2);
     scanStatus = `\u5DF2\u6807\u51C6\u5316 ${unitIds.length} \u4E2A\u89D2\u8272${sceneZoneIds.length ? `\u3001${sceneZoneIds.length} \u9879\u6218\u573A\u6548\u679C` : ""}`;
     renderInstances();
-    return { applied: effective.length, data, unmatchedNotes, rejected, missing, repairWarnings: rejectedWarnings, repairError };
+    return { applied: effective.length, data, unmatchedNotes, noOps, rejected, missing, repairWarnings: rejectedWarnings, repairError };
   }
   function updateChatInstances(next, previous) {
     for (const id4 of Object.keys(previous?.units ?? {})) if (!own23(next.units, id4)) delete config.instances[id4];
