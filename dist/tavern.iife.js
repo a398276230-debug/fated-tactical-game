@@ -358,6 +358,7 @@ var FatedTacticalTavern = (() => {
   function elementLabel(type, customElements = {}) {
     return ELEMENT_DEFINITIONS[type]?.name ?? customElements?.[type]?.name ?? type;
   }
+  var customElementFields = /* @__PURE__ */ new Set(["id", "name", "aliases", "category", "traits"]);
   function validateCustomElements(value) {
     if (value === void 0) return;
     if (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).length > 64) {
@@ -366,6 +367,7 @@ var FatedTacticalTavern = (() => {
     for (const [key6, entry2] of Object.entries(value)) {
       if (reserved.has(key6) || !/^[a-z][a-z0-9_-]{0,31}$/.test(key6) || BUILTIN_DAMAGE_TYPES.includes(key6)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20 ID \u65E0\u6548\uFF1A${key6}`);
       if (!entry2 || Object.getPrototypeOf(entry2) !== Object.prototype || entry2.id !== key6 || typeof entry2.name !== "string" || entry2.name.length < 1 || entry2.name.length > 24) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5B9A\u4E49\u65E0\u6548\uFF1A${key6}`);
+      for (const field2 of Object.keys(entry2)) if (!customElementFields.has(field2)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5B57\u6BB5\u65E0\u6548\uFF1A${key6}.${field2}`);
       if (entry2.aliases !== void 0 && (!Array.isArray(entry2.aliases) || entry2.aliases.length > 8 || entry2.aliases.some((alias) => typeof alias !== "string" || alias.length < 1 || alias.length > 24))) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u522B\u540D\u65E0\u6548\uFF1A${key6}`);
       if (entry2.traits !== void 0 && (!Array.isArray(entry2.traits) || entry2.traits.length > 4 || !entry2.traits.length || new Set(entry2.traits).size !== entry2.traits.length || !Array.from(entry2.traits).every((trait) => PHYSICAL_TRAITS.includes(trait)))) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u7279\u8D28\u65E0\u6548\uFF1A${key6}`);
       if (entry2.category !== void 0 && !["energy", "physical", "mental"].includes(entry2.category)) throw new Error(`\u81EA\u5B9A\u4E49\u5143\u7D20\u5F52\u7C7B\u65E0\u6548\uFF1A${key6}`);
@@ -1056,7 +1058,7 @@ var FatedTacticalTavern = (() => {
     weaponId: "\u672C\u6B21\u4F7F\u7528\u7684\u6B66\u5668\u5B9E\u4F8B ID",
     actorId: "\u672C\u6B21\u4E8B\u4EF6\u7684\u53D1\u8D77\u5355\u4F4D ID",
     targetId: "\u672C\u6B21\u4E8B\u4EF6\u7684\u4E3B\u76EE\u6807\u5355\u4F4D ID",
-    damageType: "\u4F24\u5BB3\u7C7B\u578B\uFF08physical/energy/mental/true\uFF09",
+    damageType: "\u5DF2\u767B\u8BB0\u4F24\u5BB3\u7C7B\u578B ID\uFF0814 \u79CD\u5185\u7F6E\u6216 customElements\uFF09",
     direct: "\u662F\u5426\u4E3A\u76F4\u63A5\u4F24\u5BB3\uFF08true/false\uFF09",
     commitKind: "before_commit \u63D0\u4EA4\u7C7B\u522B\uFF08damage/heal/resource\uFF09",
     pool: "before_commit \u76EE\u6807\u8D44\u6E90\u6C60\u952E\uFF08hp/mp/sp \u7B49\uFF09",
@@ -3262,7 +3264,8 @@ var FatedTacticalTavern = (() => {
       },
       ["target", "mode"],
       when("mode", literal("approach"), needs("to", "distance")),
-      when("mode", literal("altitude"), { not: either(needs("to"), needs("distance")) })
+      when("mode", literal("altitude"), { not: either(needs("to"), needs("distance")) }),
+      when("mode", enumOf("teleport", "step", "approach", "altitude"), { not: either(needs("collisionDamage"), needs("onCollide")) })
     ),
     opcode(
       "spawn",
@@ -10506,7 +10509,7 @@ var FatedTacticalTavern = (() => {
   function defineStatus(state, key6, template) {
     requireThat(plain(template) && (!own14(template, "id") || template.id === key6), "\u81EA\u5B9A\u4E49\u72B6\u6001 ID");
     const definition = { ...template, id: key6 };
-    statusTemplate(definition, key6, { statusTemplates: { ...state.statusTemplates, [key6]: definition } });
+    statusTemplate(definition, key6, { ...state, statusTemplates: { ...state.statusTemplates, [key6]: definition } });
     requireThat(key6 !== "suppressed" && !own14(state.statusTemplates ?? {}, key6), "\u81EA\u5B9A\u4E49\u72B6\u6001 ID \u5DF2\u5B58\u5728");
     requireThat(Object.keys(state.statusTemplates ?? {}).length < maxStatusTemplates, "\u81EA\u5B9A\u4E49\u72B6\u6001\u6A21\u677F\u6570\u91CF");
     (state.statusTemplates ??= {})[key6] = structuredClone(definition);
@@ -10865,7 +10868,7 @@ var FatedTacticalTavern = (() => {
     }
     if (own14(s, "summonTemplates")) table2(s.summonTemplates, (u) => summonTemplateValue(u, s));
     if (own14(s, "statusTemplates")) {
-      statusTemplateTable(s.statusTemplates);
+      statusTemplateTable(s.statusTemplates, s);
       for (const template of Object.values(s.statusTemplates)) validateSummonReferences(template.rules, s);
     }
     requireThat(id2(s.scenarioId) && text2(s.title) && s.mode === "split" && ["protocol", "sandbox"].includes(s.ruleset) && int(s.round, 1, 1e6) && int(s.rng, 0, 4294967295) && [null, "blue", "red", "draw"].includes(s.outcome), "\u6218\u5C40");
@@ -21238,10 +21241,14 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (match.length > 1) return match.map(({ warning }) => ({ warning }));
     return match;
   }
-  function readUnresolvedDiagnostics(value = [], sent) {
+  function readUnresolvedDiagnostics(value = [], sent, { strict = false } = {}) {
     const matched = [], invalid = [];
     if (!Array.isArray(value)) return { matched, invalid: ["\u672A\u80FD\u8BFB\u53D6\u6A21\u578B\u7684\u672A\u8F6C\u6362\u8BF4\u660E"] };
     for (const [index, item] of value.entries()) {
+      if (strict && (!item || typeof item !== "object" || Array.isArray(item) || !["missing_info", "engine_limit"].includes(item.kind) || !nonempty2(item.reason))) {
+        invalid.push(`unresolved \u7B2C ${index + 1} \u9879\u5FC5\u987B\u662F\u542B\u5408\u6CD5 kind \u548C\u539F\u56E0\u7684\u5BF9\u8C61`);
+        continue;
+      }
       if (nonempty2(item)) {
         const notes2 = readTextNote(item.trim(), sent);
         if (notes2.length === 1 && notes2[0].warning && notes2[0].detail) matched.push(notes2[0]);
@@ -21267,6 +21274,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       if (!detail) {
         if (item.reason === void 0) matched.push({ warning: matches2[0] });
         invalid.push(`${label}\u300C${diagnosticTitle(matches2[0])}\u300D\u7F3A\u5C11\u53EF\u8BFB\u539F\u56E0\uFF0C\u4FDD\u7559\u5F85\u5904\u7406`);
+        continue;
+      }
+      if (strict && matched.some((note) => note.warning === matches2[0])) {
+        invalid.push(`${label}\u91CD\u590D\u5904\u7406\u540C\u4E00\u8BCD\u6761`);
         continue;
       }
       matched.push({ warning: matches2[0], detail, ...kind && { kind } });
@@ -21306,6 +21317,13 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     return sent.filter((warning) => !accounted.has(warning));
   }
   var diagnosticTitle = (warning) => subject(warning.message) ?? diagnosticText(warning.message);
+  function combatDiagnostic(warning) {
+    const message = warning?.message ?? "";
+    if (/(?:主击伤害类型|未知伤害类型|攻击范围待标准化|范围伤害待标准化|标签「威力|rawRange:)/iu.test(message) || /\/(?:damage|range|power)(?:\/|$)/u.test(warning?.originPath ?? "")) return true;
+    const text8 = warning?.rawExcerpt || (isSceneZoneWarning(warning) ? message.replace(/^.*?[：:](?=[^\]]*$)/, "") : message.split("\u3002\u8BF7\u7528 VM rules")[0]);
+    if (/(?:战斗外|战外|非战斗|消耗\s*fp\b)/iu.test(text8)) return false;
+    return /主击|伤害类型|威力|攻击范围|(?:造成|受到|追加|承受|减免).{0,18}(?:伤害|治疗)|(?:击退|推开|拉近|移动|恢复|消耗|叠加).{0,12}\d+\s*(?:点|格|层|回合)|(?:命中后|受击时|回合开始时|回合结束时)|(?:施加|赋予).{0,24}(?:伤害|状态|护盾|眩晕|冻伤|中毒|嘲讽|击退)|\b(?:damageType|attackRange)\b/iu.test(text8);
+  }
   function existingEffectReceipts(refs = [], sent, baseline, before, current, fingerprintAt2) {
     if (!Array.isArray(refs)) throw new Error("existing \u5FC5\u987B\u662F\u6570\u7EC4");
     return refs.map((ref2) => {
@@ -21320,6 +21338,20 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       }
       return { warning: matches2[0], path: ref2.path, fingerprint: live3 };
     });
+  }
+  var mechanicFields = new Set(`rules mods damage heal pools unitPools skills statuses armor creatureType cost ap mp sp range minRange maxRange action actionType power accuracy initiativeBonus hits slot shape target size schoolLock passive tags flags vars duration durationType remainingTurns stackMode maxStacks sourceScoped ascensionTier tier follow persistent layer medium moveCost blocksLOS shareRulesTo`.split(" "));
+  var cosmeticFields = /* @__PURE__ */ new Set(["name", "description", "school"]);
+  function mechanicFingerprint(state, path2, fingerprintAt2) {
+    const [, table4, id3, field2, ...tail] = path2.split("/");
+    if (!id3 || cosmeticFields.has(tail.at(-1))) return void 0;
+    if (field2 && !mechanicFields.has(field2)) return void 0;
+    const value = JSON.parse(fingerprintAt2(state, path2) ?? "null");
+    const mechanical = (key6, entry2) => cosmeticFields.has(key6) ? void 0 : entry2;
+    if (field2) return JSON.stringify(value, mechanical);
+    if (!value || typeof value !== "object") return void 0;
+    const fields4 = table4 === "customElements" ? ["category", "traits"] : [...mechanicFields];
+    const selected2 = fields4.filter((key6) => Object.hasOwn(value, key6)).map((key6) => [key6, value[key6]]);
+    return selected2.length ? JSON.stringify(selected2, mechanical) : void 0;
   }
   function resolvedDiagnostics(sent, records2, patch, notes2 = [], { narrative = [] } = {}) {
     const pending = new Set([...notes2, ...narrative].map(({ warning }) => warning));
@@ -21375,7 +21407,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   }
 
   // src/tavern/normalization-batches.js
-  var normalizationPath = /^\/(?:equipment|skills|summonTemplates|customElements)\/|^\/statusTemplates\/[^/]+(?:\/(?!unitPools(?:\/|$)).+)?$|^\/items\/[^/]+(?:\/(?!pools(?:\/|$)).+)?$|^\/units\/[^/]+\/(?:(?:statuses|armor|unitPools)(?:\/|$)|(?:skills|creatureType)$)|^\/zones\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost|sourceScoped|ascensionTier)(?:\/|$)/;
+  var normalizationPath = /^\/(?:equipment|skills|summonTemplates)\/|^\/statusTemplates\/[^/]+(?:\/(?!unitPools(?:\/|$)).+)?$|^\/customElements\/[^/]+$|^\/items\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|ascensionTier|shareRulesTo|sourceScoped)(?:\/|$)|^\/units\/[^/]+\/(?:(?:statuses|armor|unitPools)(?:\/|$)|(?:skills|creatureType)$)|^\/zones\/[^/]+\/(?:rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost|sourceScoped|ascensionTier)(?:\/|$)/;
   var SCENE_LANE = "__scene__";
   var warningReference = ({ unitId, originPath, message }) => ({ unitId, originPath: originPath ?? null, message });
   var targetPath = (path2) => path2?.split("/").slice(0, 3).join("/");
@@ -21710,7 +21742,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (pending.size) await Promise.allSettled(pending.values());
     if (failure) throw failure;
   }
-  function readNarrativeExemptions(value = [], sent, sourceFor, { solved = [], unresolved = [] } = {}) {
+  function readNarrativeExemptions(value = [], sent, sourceFor, { solved = [], unresolved = [], strict = false } = {}) {
     const matched = [], invalid = [];
     if (!Array.isArray(value)) return { matched, invalid: ["\u672A\u80FD\u8BFB\u53D6\u6A21\u578B\u7684\u975E\u6218\u6597\u8BF4\u660E"] };
     const seen = /* @__PURE__ */ new Set();
@@ -21727,6 +21759,10 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         continue;
       }
       const [warning] = matches2;
+      if (strict && combatDiagnostic(warning)) {
+        invalid.push(`${label}\u6D89\u53CA\u660E\u786E\u6218\u6597\u673A\u5236\uFF0C\u4E0D\u80FD\u4EE5 narrative \u6838\u9500`);
+        continue;
+      }
       const reference = warningKey(warning);
       if (seen.has(reference)) {
         invalid.push(`${label}\u65E0\u6CD5\u552F\u4E00\u5339\u914D\u672C\u6279\u8BCD\u6761`);
@@ -23065,7 +23101,7 @@ rules \u662F\u89C4\u5219\u6570\u7EC4\u3002\u89C4\u5219\uFF1A{${fields2(defs2.rul
 \u3010Opcode\u3011\u6BCF\u4E2A\u6307\u4EE4\u5BF9\u8C61\u5FC5\u586B op\uFF08\u95ED\u5408\u679A\u4E3E\uFF0C\u53EA\u63A5\u53D7\u5217\u51FA\u7684\u5B57\u6BB5\uFF0C? \u8868\u793A\u53EF\u7701\uFF09\uFF1A
 ${instructions2.join("\n")}
 ask \u7684 kind \u4E0E aiPolicy \u5BF9\u5E94\u5173\u7CFB\uFF1A${Object.entries(askPolicies).map(([kind, policies]) => `${kind} \u2192 ${policies.join(" / ")}`).join("\uFF1B")}\u3002
-check\uFF1Akind \u4E3A chance \u65F6\u7528 dc \u4E0E d100 \u6BD4\u8F83\uFF08\u5982 dc:25 \u4E3A 25%\uFF09\uFF1B\u8C41\u514D\u672A\u901A\u8FC7\u8FDB\u5165 onFail\uFF1B\u72B6\u6001\u8C41\u514D\u5199 kind:"save" \u4E0E statusId:"\u5DF2\u58F0\u660E\u72B6\u6001ID"\uFF08\u68C0\u5B9A\u94A9\u5B50\u4E0E mods \u53EF\u8BFB event.statusId\uFF1B\u6CE8\u610F check(kind:"save") \u9ED8\u8BA4\u7531\u5F53\u524D\u5E27 target \u63B7\u9AB0\uFF0C\u82E5\u5728\u53D7\u51FB\u65B9\u94A9\u5B50\u5185\u8981\u6C42\u8FDB\u653B\u65B9\u8C41\u514D\uFF0C\u5148\u7528\u7701\u7565 bind \u7684 for_each(select:{from:"attacker"}) \u5C06\u5B50\u5E27 target \u5207\u81F3\u8FDB\u653B\u65B9\uFF09\uFF1B\u5C5E\u6027\u5BF9\u6297\u5199 kind:"contest" \u914D stat \u4E0E defenderStat\uFF08\u591A\u5C5E\u6027\u53EF\u4F20\u6570\u7EC4\u5982 stat:["str","agi"], mode:"any"|"all"\uFF09\uFF0C\u56FA\u5B9A\u96BE\u5EA6\u6216\u547D\u4E2D\u68C0\u5B9A\u53EF\u7528 kind:"d20"|"attack"\uFF08rawNatural:true \u4EC5\u770B\u88F8\u9AB0\u4E0D\u8BA1\u52A0\u503C\uFF09\u3002ask\uFF1Akind \u4E3A cell/entity \u65F6\u5FC5\u586B select\uFF0Coption \u5FC5\u586B options\uFF0Cnumber \u5FC5\u586B min/max\uFF1B\u5FC5\u586B aiPolicy \u4F9B AI \u4E0E\u9884\u89C8\u81EA\u52A8\u51B3\u7B56\u3002damage / heal / resource / check / ask / spawn \u5747\u652F\u6301 out:"\u88F8\u53D8\u91CF\u540D"\uFF08remove_status \u7528 outCount:"\u88F8\u53D8\u91CF\u540D"\uFF09\u5C06\u672C\u6B21\u5B9E\u9645\u7ED3\u7B97\u503C\u6216\u5B9E\u4F53\u5F15\u7528\u5199\u5165\u5F53\u524D\u5E27\uFF0C\u540E\u7EED\u6307\u4EE4\u901A\u8FC7 vars.<\u53D8\u91CF\u540D> \u8BFB\u53D6\uFF08spawn \u5728 count > 1 \u65F6 out \u4EC5\u5B58\u9996\u4E2A\u5B9E\u4F53 ID\uFF0C\u540C\u6279\u5168\u4F53\u65B0\u53EC\u5524\u7269\u7528 from:"units" \u914D candidate.summoned && candidate.sourceId == self.id \u904D\u5386\uFF09\uFF1Bdamage \u53EF\u9009 ignoreArmor:true\uFF08\u65E0\u89C6\u62A4\u7532\u4ECD\u8BA1\u5C5E\u6027\u4E0E\u6BD4\u4F8B\u51CF\u4F24\uFF09\u3001lethal:false\uFF08\u975E\u81F4\u547D\u4FDD\u7559 1 HP\uFF09\u3001direct:false\uFF08\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF09\u3002perform\uFF1AactionKind \u4E3A skill \u65F6\u53EA\u914D skillId\uFF0Creplay \u65F6\u53EA\u914D tapeRecord\uFF08\u914D\u5408 from:"tape" \u7B5B\u9009\u672C\u56DE\u5408\u6216\u6307\u5B9A\u5355\u4F4D\u5DF2\u6267\u884C\u8BB0\u5F55\uFF0C\u78C1\u5E26\u91CD\u653E\u9ED8\u8BA4\u514D\u69FD\u514D\u8017\u5E76\u8DF3\u8FC7\u5DF2\u5931\u6548\u76EE\u6807\uFF0C\u5B50\u884C\u52A8\u4E0D\u518D\u5165\u5E26\uFF09\uFF1Boverrides \u652F\u6301 free / ignoreSlots / ignoreRange / ignoreLOS / intent / scale / origin\uFF08overrides.intent \u53EF\u5F3A\u5236\u6307\u5B9A attack / skill / shield_bash \u5B50\u6253\u51FB\u6216\u78C1\u5E26\u91CD\u653E\u7684\u610F\u56FE\uFF0C\u4F18\u5148\u7EA7\u4F4E\u4E8E\u8303\u56F4\uFF0F\u975E\u654C\u5BF9\u5F52\u96F6\u4E0E controlPolicy.intentLock\uFF0C\u9AD8\u4E8E\u78C1\u5E26\u539F\u610F\u56FE\u4E0E\u5355\u4F4D\u9ED8\u8BA4\u610F\u56FE\uFF1B\u65E0\u84C4\u529B\u76F4\u53D1\u8986\u76D6\u5B57\u6BB5\uFF0C\u7ACB\u5373\u91CA\u653E\u9AD8\u500D\u7387\u6280\u80FD\u7528 scale \u6216\u524D\u7F6E\u72B6\u6001\u8868\u8FBE\uFF09\u3002resource\uFF1Amode \u4E3A add/sub/set \u65F6\u9700 amount\uFF08sub \u914D minRemain:N \u4FDD\u5E95\u4FDD\u7559 N \u70B9\u4E0D\u6263\u7A7F\uFF0C\u914D requireFull:true \u5728\u4F59\u989D\u4E0D\u8DB3\u65F6\u4E0D\u6263\u51CF\u5E76\u4E2D\u6B62\u5F53\u524D\u89C4\u5219\u5206\u652F\uFF09\uFF0Cswap \u65F6\u9700\u5355\u4E2A pool \u4E0E otherPool\uFF08\u4E24\u6C60\u5F53\u524D\u503C\u4E92\u6362\u5E76\u6309\u5404\u81EA\u4E0A\u9650\u5939\u7D27\uFF09\uFF1Bpool \u652F\u6301\u5185\u7F6E\u6C60 hp/mp/sp\u3001\u81EA\u5B9A\u4E49\u6C60 ID \u6216\u884C\u52A8\u4F2A\u6C60 attack/action/move/reaction\uFF08\u672C\u56DE\u5408\u5269\u4F59\u653B\u51FB\u69FD\u3001\u52A8\u4F5C\u69FD\u3001\u79FB\u52A8\u683C\u3001\u53CD\u5E94\uFF1Bmove \u4E0E\u771F\u5B9E\u79FB\u52A8\u5171\u4EAB\u9884\u7B97\uFF0Cturn_start \u7684 add \u53EF\u8FFD\u52A0\u5F53\u56DE\u5408\u79FB\u52A8\u683C\uFF09\uFF1Bmode \u4E3A add_max/sub_max/set_max \u65F6\u4FEE\u6539 HP/MP/SP \u4E0A\u9650\u5E76\u540C\u6B65\u5F53\u524D\u503C\u4E0E initialMax \u955C\u50CF\uFF0CminRemain \u9650\u5236\u6700\u4F4E\u4E0A\u9650\u3002link_pool\uFF1A\u5982 {"op":"link_pool","units":{"from":"vars.clone"},"pools":["hp"],"mode":"link"} \u5C06\u76EE\u6807\u4E0E self \u5408\u4E3A\u540C\u547D\u5171\u4EAB\u6C60\uFF08\u5BB9\u91CF\u4E0E\u5F53\u524D\u503C\u6C42\u548C\uFF0Cmode:"unlink" \u6309\u539F\u4E0A\u9650\u6BD4\u4F8B\u62C6\u56DE\uFF1B\u5171\u4EAB HP \u6C60\u6210\u5458\u672A\u5168\u706D\u524D\u4E0D\u53EF\u5355\u72EC revive\uFF09\u3002revive\uFF1A\u590D\u6D3B\u5012\u5730\u5355\u4F4D\uFF08hpFlat \u4F18\u5148\u4E8E hpPercent\uFF0C\u53D7 blockRevive \u6807\u5FD7\u62E6\u622A\uFF09\u3002move\uFF1Amode \u4E3A step/teleport \u65F6\u7528 to\uFF0Capproach\uFF08\u914D to \u4E0E distance \u5411\u76EE\u6807\u903C\u8FD1\uFF09\u4E0E push/pull \u7528 distance\uFF08\u63A8\u62C9\u53EF\u914D collisionDamage \u9AB0\u5B50/\u516C\u5F0F\u4E0E onCollide \u649E\u5899/\u649E\u4EBA\u5B50\u7A0B\u5E8F\uFF09\uFF0Caltitude \u7528 deltaZ \u6216 land:true\uFF08\u4E24\u8005\u5747\u7701\u9ED8\u8BA4\u5347\u7A7A +3\uFF09\u3002mods:[{locks:["fly","teleport"]}] \u7981\u6B62\u5347\u7A7A\u4E0E\u77AC\u79FB\uFF08\u5DF2\u5728\u7A7A\u4E2D\u9700\u53E6\u7528 land:true \u5F3A\u5236\u964D\u843D\uFF09\u3002\u4E0D\u53EF\u9A71\u6563\u5199\u5728\u72B6\u6001\u6A21\u677F\u9876\u5C42 flags:["undispellable"]\u3002expireOn \u63A5\u53D7\u5355\u4E2A\u6761\u4EF6\u6216\u975E\u7A7A\u6761\u4EF6\u6570\u7EC4\uFF0C\u4EFB\u4E00\u6761\u4EF6\u6EE1\u8DB3\u5373\u53EF\u8FC7\u671F\u3002despawn\uFF1AentityKind:"unit" \u7528\u4E8E\u79FB\u9664\u53EC\u5524\u7269\u4E14\u4E0D\u8BA1\u51FB\u6740\u3002
+check\uFF1Akind \u4E3A chance \u65F6\u7528 dc \u4E0E d100 \u6BD4\u8F83\uFF08\u5982 dc:25 \u4E3A 25%\uFF09\uFF1B\u8C41\u514D\u672A\u901A\u8FC7\u8FDB\u5165 onFail\uFF1B\u72B6\u6001\u8C41\u514D\u5199 kind:"save" \u4E0E statusId:"\u5DF2\u58F0\u660E\u72B6\u6001ID"\uFF08\u68C0\u5B9A\u94A9\u5B50\u4E0E mods \u53EF\u8BFB event.statusId\uFF1B\u6CE8\u610F check(kind:"save") \u9ED8\u8BA4\u7531\u5F53\u524D\u5E27 target \u63B7\u9AB0\uFF0C\u82E5\u5728\u53D7\u51FB\u65B9\u94A9\u5B50\u5185\u8981\u6C42\u8FDB\u653B\u65B9\u8C41\u514D\uFF0C\u5148\u7528\u7701\u7565 bind \u7684 for_each(select:{from:"attacker"}) \u5C06\u5B50\u5E27 target \u5207\u81F3\u8FDB\u653B\u65B9\uFF09\uFF1B\u5C5E\u6027\u5BF9\u6297\u5199 kind:"contest" \u914D stat \u4E0E defenderStat\uFF08\u591A\u5C5E\u6027\u53EF\u4F20\u6570\u7EC4\u5982 stat:["str","agi"], mode:"any"|"all"\uFF09\uFF0C\u56FA\u5B9A\u96BE\u5EA6\u6216\u547D\u4E2D\u68C0\u5B9A\u53EF\u7528 kind:"d20"|"attack"\uFF08rawNatural:true \u4EC5\u770B\u88F8\u9AB0\u4E0D\u8BA1\u52A0\u503C\uFF09\u3002ask\uFF1Akind \u4E3A cell/entity \u65F6\u5FC5\u586B select\uFF0Coption \u5FC5\u586B options\uFF0Cnumber \u5FC5\u586B min/max\uFF1B\u5FC5\u586B aiPolicy \u4F9B AI \u4E0E\u9884\u89C8\u81EA\u52A8\u51B3\u7B56\u3002damage / heal / resource / check / ask / spawn \u5747\u652F\u6301 out:"\u88F8\u53D8\u91CF\u540D"\uFF08remove_status \u7528 outCount:"\u88F8\u53D8\u91CF\u540D"\uFF09\u5C06\u672C\u6B21\u5B9E\u9645\u7ED3\u7B97\u503C\u6216\u5B9E\u4F53\u5F15\u7528\u5199\u5165\u5F53\u524D\u5E27\uFF0C\u540E\u7EED\u6307\u4EE4\u901A\u8FC7 vars.<\u53D8\u91CF\u540D> \u8BFB\u53D6\uFF08spawn \u5728 count > 1 \u65F6 out \u4EC5\u5B58\u9996\u4E2A\u5B9E\u4F53 ID\uFF0C\u540C\u6279\u5168\u4F53\u65B0\u53EC\u5524\u7269\u7528 from:"units" \u914D candidate.summoned && candidate.sourceId == self.id \u904D\u5386\uFF09\uFF1Bdamage \u53EF\u9009 ignoreArmor:true\uFF08\u65E0\u89C6\u62A4\u7532\u4ECD\u8BA1\u5C5E\u6027\u4E0E\u6BD4\u4F8B\u51CF\u4F24\uFF09\u3001lethal:false\uFF08\u975E\u81F4\u547D\u4FDD\u7559 1 HP\uFF09\u3001direct:false\uFF08\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF09\u3002perform\uFF1AactionKind \u4E3A skill \u65F6\u53EA\u914D skillId\uFF0Creplay \u65F6\u53EA\u914D tapeRecord\uFF08\u914D\u5408 from:"tape" \u7B5B\u9009\u672C\u56DE\u5408\u6216\u6307\u5B9A\u5355\u4F4D\u5DF2\u6267\u884C\u8BB0\u5F55\uFF0C\u78C1\u5E26\u91CD\u653E\u9ED8\u8BA4\u514D\u69FD\u514D\u8017\u5E76\u8DF3\u8FC7\u5DF2\u5931\u6548\u76EE\u6807\uFF0C\u5B50\u884C\u52A8\u4E0D\u518D\u5165\u5E26\uFF09\uFF1Boverrides \u652F\u6301 free / ignoreSlots / ignoreRange / ignoreLOS / intent / scale / origin\uFF08overrides.intent \u53EF\u5F3A\u5236\u6307\u5B9A attack / skill / shield_bash \u5B50\u6253\u51FB\u6216\u78C1\u5E26\u91CD\u653E\u7684\u610F\u56FE\uFF0C\u4F18\u5148\u7EA7\u4F4E\u4E8E\u8303\u56F4\uFF0F\u975E\u654C\u5BF9\u5F52\u96F6\u4E0E controlPolicy.intentLock\uFF0C\u9AD8\u4E8E\u78C1\u5E26\u539F\u610F\u56FE\u4E0E\u5355\u4F4D\u9ED8\u8BA4\u610F\u56FE\uFF1B\u65E0\u84C4\u529B\u76F4\u53D1\u8986\u76D6\u5B57\u6BB5\uFF0C\u7ACB\u5373\u91CA\u653E\u9AD8\u500D\u7387\u6280\u80FD\u7528 scale \u6216\u524D\u7F6E\u72B6\u6001\u8868\u8FBE\uFF09\u3002resource\uFF1Amode \u4E3A add/sub/set \u65F6\u9700 amount\uFF08sub \u914D minRemain:N \u4FDD\u5E95\u4FDD\u7559 N \u70B9\u4E0D\u6263\u7A7F\uFF0C\u914D requireFull:true \u5728\u4F59\u989D\u4E0D\u8DB3\u65F6\u4E0D\u6263\u51CF\u5E76\u4E2D\u6B62\u5F53\u524D\u89C4\u5219\u5206\u652F\uFF09\uFF0Cswap \u65F6\u9700\u5355\u4E2A pool \u4E0E otherPool\uFF08\u4E24\u6C60\u5F53\u524D\u503C\u4E92\u6362\u5E76\u6309\u5404\u81EA\u4E0A\u9650\u5939\u7D27\uFF09\uFF1Bpool \u652F\u6301\u5185\u7F6E\u6C60 hp/mp/sp\u3001\u81EA\u5B9A\u4E49\u6C60 ID \u6216\u884C\u52A8\u4F2A\u6C60 attack/action/move/reaction\uFF08\u672C\u56DE\u5408\u5269\u4F59\u653B\u51FB\u69FD\u3001\u52A8\u4F5C\u69FD\u3001\u79FB\u52A8\u683C\u3001\u53CD\u5E94\uFF1Bmove \u4E0E\u771F\u5B9E\u79FB\u52A8\u5171\u4EAB\u9884\u7B97\uFF0Cturn_start \u7684 add \u53EF\u8FFD\u52A0\u5F53\u56DE\u5408\u79FB\u52A8\u683C\uFF09\uFF1Bmode \u4E3A add_max/sub_max/set_max \u65F6\u4FEE\u6539 HP/MP/SP \u4E0A\u9650\u5E76\u540C\u6B65\u5F53\u524D\u503C\u4E0E initialMax \u955C\u50CF\uFF0CminRemain \u9650\u5236\u6700\u4F4E\u4E0A\u9650\u3002link_pool\uFF1A\u5982 {"op":"link_pool","units":{"from":"vars.clone"},"pools":["hp"],"mode":"link"} \u5C06\u76EE\u6807\u4E0E self \u5408\u4E3A\u540C\u547D\u5171\u4EAB\u6C60\uFF08\u5BB9\u91CF\u4E0E\u5F53\u524D\u503C\u6C42\u548C\uFF0Cmode:"unlink" \u6309\u539F\u4E0A\u9650\u6BD4\u4F8B\u62C6\u56DE\uFF1B\u5171\u4EAB HP \u6C60\u6210\u5458\u672A\u5168\u706D\u524D\u4E0D\u53EF\u5355\u72EC revive\uFF09\u3002revive\uFF1A\u590D\u6D3B\u5012\u5730\u5355\u4F4D\uFF08hpFlat \u4F18\u5148\u4E8E hpPercent\uFF0C\u53D7 blockRevive \u6807\u5FD7\u62E6\u622A\uFF09\u3002move\uFF1Amode \u4E3A step/teleport \u65F6\u7528 to\uFF0Capproach\uFF08\u914D to \u4E0E distance \u5411\u76EE\u6807\u903C\u8FD1\uFF09\u4E0E push/pull \u7528 distance\uFF08\u4EC5\u63A8\u62C9\u53EF\u914D\u78B0\u649E\u5B57\u6BB5\uFF1BcollisionDamage \u9ED8\u8BA4 3\uFF0C\u540C\u65F6\u6253\u88AB\u79FB\u52A8\u8005\u53CA\u649E\u5230\u7684\u5355\u4F4D\u6216\u63A9\u4F53\uFF1BonCollide \u7684 target \u662F\u88AB\u79FB\u52A8\u8005\uFF09\uFF0Caltitude \u7528 deltaZ \u6216 land:true\uFF08\u4E24\u8005\u5747\u7701\u9ED8\u8BA4\u5347\u7A7A +3\uFF09\u3002mods:[{locks:["fly","teleport"]}] \u7981\u6B62\u5347\u7A7A\u4E0E\u77AC\u79FB\uFF08\u5DF2\u5728\u7A7A\u4E2D\u9700\u53E6\u7528 land:true \u5F3A\u5236\u964D\u843D\uFF09\u3002\u4E0D\u53EF\u9A71\u6563\u5199\u5728\u72B6\u6001\u6A21\u677F\u9876\u5C42 flags:["undispellable"]\u3002expireOn \u63A5\u53D7\u5355\u4E2A\u6761\u4EF6\u6216\u975E\u7A7A\u6761\u4EF6\u6570\u7EC4\uFF0C\u4EFB\u4E00\u6761\u4EF6\u6EE1\u8DB3\u5373\u53EF\u8FC7\u671F\u3002despawn\uFF1AentityKind:"unit" \u7528\u4E8E\u79FB\u9664\u53EC\u5524\u7269\u4E14\u4E0D\u8BA1\u51FB\u6740\u3002
 \u539F\u751F\u653B\u51FB\u5728 before_check \u53EF\u5199 ratingDelta\uFF08\u6574\u6570\u6863\u6570\uFF0C\u53EF\u7528\u516C\u5F0F\uFF0C\u6B63\u5347\u8D1F\u964D\uFF09\uFF1A\u5148\u4ECE\u57FA\u7840\u8BC4\u7EA7\u79FB\u52A8\u5E76\u5728\u8868\u4E24\u7AEF\u5C01\u9876\uFF0C\u518D\u6309 minRating \u4FDD\u5E95\u3002\u7CBE\u51C6\u7C7B\u8FDC\u7A0B\u653B\u51FB\u5728\u672C\u89C4\u5219\u7684\u8FDC\u7A0B\u8FC7\u6EE4\u6761\u4EF6\u4E0B\u5199 {"op":"mutate_event","patch":{"ratingDelta":1,"minRating":"\u6709\u6548","forceOutcome":"hit"}}\uFF1B\u6700\u540E\u4E00\u9879\u7528\u4E8E\u539F\u6587\u660E\u8BF4\u5FC5\u4E2D\u3001\u8FDE\u5929\u71361\u4E5F\u4E0D\u80FD\u5931\u624B\u7684\u60C5\u5F62\uFF0C\u4E0D\u8981\u6C42\u5FC5\u4E2D\u5219\u7701\u7565\u3002after_hit \u5728\u4E3B\u51FB\u6263\u8840\u540E\u89E6\u53D1\uFF1A\u751F\u547D\u9608\u503C\u65A9\u6740\u5728 after_hit\uFF08\u9650\u5B9A attacker.id == self.id \u53CA\u6765\u6E90\u4E14 target.alive && target.hpRatio < \u9608\u503C\uFF09\u8C03\u7528 damage \u5E76\u8BBE instantDeath:true\uFF08\u7ED5\u8FC7\u62A4\u7532\u76F4\u63A5\u81F4\u6B7B\uFF1B\u82E5\u65A9\u6740\u4F34\u968F\u8BE5\u6B66\u5668\u7684\u51FB\u6740\u6536\u5272\u53E0\u5C42\uFF0C\u5C06\u53E0\u5C42\u5199\u5728 after_damage \u4E2D\u5339\u914D !target.alive && event.dealt > 0 \u4E14\u9650\u5B9A event.weaponId == item.id \u6216 event.sourceRuleId == '<\u65A9\u6740\u89C4\u5219ID>'\uFF0C\u5207\u52FF\u5728\u65E0\u6B66\u5668\u5B57\u6BB5\u7684 on_kill \u4E2D\u5199 event.weaponId\uFF09\uFF1B\u9759\u6001\u6216\u6761\u4EF6\u7981\u62DB\uFF08\u5982\u7981\u8017\u84DD\u3001\u7981\u8FDC\u7A0B\u3001\u7981\u67D0\u6807\u7B7E\u52A8\u4F5C\u3001\u7981\u79FB\u52A8\u6216\u524D\u7F6E\u5C42\u6570\u672A\u6EE1\uFF09\u4E00\u5F8B\u4F18\u5148\u5199 mods \u7684 forbidAction:true\uFF08\u914D forbidReason \u4E0E when\uFF09\uFF0CUI \u76F4\u63A5\u7070\u663E\u4E14 AI \u81EA\u52A8\u907F\u5F00\uFF0C\u4EC5\u9700\u5728\u53D1\u8D77\u77AC\u95F4\u5148\u8DD1\u52A8\u6001\u4EA4\u4E92\u518D\u53D6\u6D88\u65F6\u624D\u7528 before_action \u7684 mutate_event:{cancel:true}\uFF1B\u5168\u9762\u7981\u56DE\u8840\u56DE\u80FD\u7528 mods.flags:["blockResourceRestore"]\uFF0C\u4EC5\u5C01\u9501\u7279\u5B9A\u5355\u6C60\u6062\u590D\u624D\u5728 before_commit \u6309 event.pool \u6267\u884C mutate_event:{cancel:true}\u3002
 mutate_event \u7684 patch \u81F3\u5C11\u542B\u4E00\u4E2A\u5B57\u6BB5\uFF0C\u4EC5\u9650\u4E0B\u5217\u53EF\u5199 hook\uFF08before_check.minRating \u53D6\u503C\u679A\u4E3E\uFF1A\u8D85\u66B4\u51FB / \u5F3A\u66B4\u51FB / \u5E73\u66B4\u51FB / \u6709\u6548 / \u52C9\u5F3A / \u64E6\u4F24 / \u5931\u624B\uFF09\uFF1A
 ${eventPatches.join("\n")}
@@ -23084,7 +23120,7 @@ let.name\u3001bind\u3001out\u3001outCount \u5B9A\u4E49\u65F6\u5199\u88F8\u540D\u
 \u53D8\u91CF\uFF1A${formulaReference}\u3002
 \u51FD\u6570\u7B7E\u540D\uFF1A${formulaFunctionReference}\u3002count_units \u7684\u6761\u4EF6\u53EF\u76F4\u63A5\u5199\u5E03\u5C14\u8868\u8FBE\u5F0F\u6216\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\uFF08JSON \u5B57\u7B26\u4E32\u5185\u53CC\u5F15\u53F7\u9700\u8F6C\u4E49\uFF1B\u6CE8\u610F count_units \u4E0E from:"units" \u4E00\u6837\u904D\u5386\u542B\u9635\u4EA1\u5C38\u4F53\u4E0E self \u7684\u5168\u573A\u5355\u4F4D\uFF0C\u7EDF\u8BA1\u5B58\u6D3B\u8005\u5FC5\u542B candidate.alive\uFF09\uFF1Bdistance(a, b) \u53EF\u4F20\u4EFB\u610F\u4E24\u5B9E\u4F53\u6216\u70B9\uFF08\u96F6\u53C2\u9ED8\u8BA4 self, target\uFF09\uFF1Bis_immune(unit, 'idOrTag') \u652F\u6301\u72B6\u6001 ID \u6216\u6807\u7B7E\uFF1Bany_unit_has_status('id') \u67E5\u5168\u573A\u5728\u573A\u5355\u4F4D\u662F\u5426\u6301\u6709\uFF1Bcount('units') / sum('units', expr) \u9996\u53C2\u4F20\u5DF2\u6CE8\u518C\u96C6\u5408\u540D\u5B57\u7B26\u4E32\u3002
 selector\uFF1A${describe2(defs2.selector)}\u3002
-\u2022 \u96C6\u5408\u5168\u96C6\u8BED\u4E49\uFF1Afrom:"units" \u9ED8\u8BA4\u5305\u542B\u5168\u573A\u5B58\u6D3B\u8005\u3001\u9635\u4EA1\u5C38\u4F53\u3001\u53CB\u519B\u4E0E self \u81EA\u8EAB\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u8FC7\u6EE4\u654C\u6211\u6216\u751F\u6B7B\uFF01\u5FC5\u987B\u5728 where \u4E2D\u6309\u539F\u63CF\u8FF0\u663E\u5F0F\u7EC4\u5408 candidate.alive\u3001candidate.team\uFF08blue/red\uFF0C\u6BD4\u8F83 self.team\uFF09\u4E0E candidate.id != self.id\u3002of \u4EC5\u7528\u4E8E from:"statuses"\uFF1Bstatuses \u5019\u9009\u53EF\u8BFB candidate.id/templateId/category/originClass/tier/stacks/remainingTurns\uFF1Bzones \u5019\u9009\u53EF\u8BFB candidate.id/team/sourceId\uFF1Bcovers / terrain / cells \u5206\u522B\u9009\u68CB\u76D8\u63A9\u4F53\u3001\u5730\u5F62\u4E0E\u683C\u5B50\uFF08where \u53EF\u8BFB candidate.x/y/z/terrain/cover/material\uFF0C\u968F\u673A\u7A7A\u683C\u843D\u70B9\u53EF\u7528 from:"cells" \u914D area \u4E0E pick:{random:N}\uFF09\uFF1Barea.shape:"rect" \u9009\u77E9\u5F62\u533A\u57DF\uFF0Cpick:{nearest:N} \u6309\u8DDD self \u4E09\u7EF4\u8DDD\u79BB\u7531\u8FD1\u53CA\u8FDC\u53D6\u524D N \u9879\uFF1Btape \u5019\u9009\u6309\u65F6\u95F4\u5E8F\u4FDD\u7559\u8BB0\u5F55\uFF0C\u53EF\u8BFB candidate.round/turn/actorId/team/actionType/skillId\uFF1Boptions \u4F20\u5165\u5019\u9009 ID \u5B57\u7B26\u4E32\u6570\u7EC4\u914D\u5408 pick:{random:N} \u505A\u786E\u5B9A\u6027\u4E0D\u653E\u56DE\u62BD\u6837\uFF0Cfor_each \u4EE5 bind \u53D6\u51FA\u6240\u9009 ID \u8D4B\u7ED9 statusId:"vars.<\u540D>" \u6216 skillId:"vars.<\u540D>"\u3002
+\u2022 \u96C6\u5408\u5168\u96C6\u8BED\u4E49\uFF1Afrom:"units" \u9ED8\u8BA4\u5305\u542B\u5168\u573A\u5B58\u6D3B\u8005\u3001\u9635\u4EA1\u5C38\u4F53\u3001\u53CB\u519B\u4E0E self \u81EA\u8EAB\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u8FC7\u6EE4\u654C\u6211\u6216\u751F\u6B7B\uFF01\u5FC5\u987B\u5728 where \u4E2D\u6309\u539F\u63CF\u8FF0\u663E\u5F0F\u7EC4\u5408 candidate.alive\u3001candidate.team\uFF08blue/red\uFF0C\u6BD4\u8F83 self.team\uFF09\u4E0E candidate.id != self.id\u3002of \u4EC5\u7528\u4E8E from:"statuses"\uFF1Bstatuses \u5019\u9009\u53EF\u8BFB candidate.id/templateId/category/originClass/tier/stacks/remainingTurns\uFF1Bzones \u5019\u9009\u53EF\u8BFB candidate.id/team/sourceId\uFF1Bcovers/terrain/cells \u9009\u63A9\u4F53/VM \u5730\u5F62/\u683C\u3002cells \u6709 x/y/z/terrain\uFF08kind\uFF09\uFF0C\u65E0 cover/material \u6216\u5360\u7528\u5B57\u6BB5\uFF0C\u4E0D\u4FDD\u8BC1\u7A7A\u683C\uFF1Barea.shape:"rect" \u9009\u77E9\u5F62\u533A\u57DF\uFF0Cpick:{nearest:N} \u6309\u8DDD self \u4E09\u7EF4\u8DDD\u79BB\u7531\u8FD1\u53CA\u8FDC\u53D6\u524D N \u9879\uFF1Btape \u5019\u9009\u6309\u65F6\u95F4\u5E8F\u4FDD\u7559\u8BB0\u5F55\uFF0C\u53EF\u8BFB candidate.round/turn/actorId/team/actionType/skillId\uFF1Boptions \u4F20\u5165\u5019\u9009 ID \u5B57\u7B26\u4E32\u6570\u7EC4\u914D\u5408 pick:{random:N} \u505A\u786E\u5B9A\u6027\u4E0D\u653E\u56DE\u62BD\u6837\uFF0Cfor_each \u4EE5 bind \u53D6\u51FA\u6240\u9009 ID \u8D4B\u7ED9 statusId:"vars.<\u540D>" \u6216 skillId:"vars.<\u540D>"\u3002
 \u2022 \u51E0\u4F55\u4E0E\u5C3A\u5EA6\uFF1Aarea.origin \u6216 area.center \u6307\u5B9A\u4E2D\u5FC3\uFF08\u7F3A\u7701\u4E3A self\uFF09\uFF1B\u8BCD\u6761\u76F8\u5BF9\u6863\u4F4D\u8DDD\u79BB\uFF0F\u534A\u5F84\u7528 scale_cells(n)\uFF0C\u660E\u786E\u7C73\u6570\u7528 cells_m(meters)\u3002line/fan/cone \u4ECE\u539F\u70B9\u671D\u5F53\u524D target\uFF1B\u539F\u70B9\u4E0E target \u540C\u683C\u65F6\uFF0C\u6CBF attacker\uFF08\u7F3A\u7701 self\uFF09\u5230 target \u7684\u65B9\u5411\u5EF6\u4F38\uFF0C\u65B9\u5411\u4E0D\u53EF\u786E\u5B9A\u65F6\u4ECD\u7528\u539F\u70B9\u671D\u5411\u3002\u89C6\u7EBF\u901A\u7545\u68C0\u5B9A\u7528 has_los(observer, point)\uFF08\u81EA\u52A8\u8BA1\u5165\u5899\u4F53\u3001blocksLOS \u4E91\u96FE\u906E\u853D\u4E0E\u89C2\u5BDF\u8005 trueSight\uFF09\uFF1B\u76F8\u5BF9\u671D\u5411\u6247\u533A\u7528\u7EAF\u51FD\u6570 facing_arc(observer, point)\uFF08\u8FD4\u56DE 'front' / 'side' / 'back'\uFF0C\u5982\u540E\u65B9\u53D7\u51FB\u95EA\u907F\u6216\u80CC\u523A\u589E\u4F24\u5199 facing_arc(target, attacker) == 'back' \u6216\u53D7\u51FB\u4FA7 facing_arc(self, attacker) == 'back'\uFF09\uFF1Bbefore_target \u94A9\u5B50\u5185\u53EF\u76F4\u63A5\u8BFB event.backX / event.backY \u5B9A\u4F4D\u4E3B\u76EE\u6807\u80CC\u540E\u683C\uFF08\u5982\u77AC\u79FB\u81F3\u76EE\u6807\u80CC\u540E\u5199 to:{x:"event.backX", y:"event.backY"}\uFF09\u3002\u201C\u5BF9\u540C\u4E00\u76EE\u6807\u6574\u573A\u6218\u6597\uFF0F\u6BCF\u56DE\u5408\u9650\u751F\u6548\u4E00\u6B21\u201D\u76F4\u63A5\u901A\u8FC7\u7ED9\u76EE\u6807\u65BD\u52A0 durationType:"persistent"\uFF08\u6216 1 \u56DE\u5408\uFF09\u7684\u9690\u85CF\u6807\u8BB0\u72B6\u6001\u5E76\u5728 before_action / filter \u4E2D\u68C0\u67E5 !has_status(target, '<\u6807\u8BB0\u72B6\u6001ID>') \u7CBE\u786E\u5B9E\u73B0\uFF0C\u5207\u52FF\u8BEF\u5224\u4E3A engine_limit\uFF01
 \u2022 \u547D\u4E2D\u540E\u6E85\u5C04\uFF1A\u4E3B\u51FB\u4FDD\u7559 shape:"single"\uFF0C\u7528 after_hit\uFF08\u6280\u80FD\u89C4\u5219\u6309 attacker.id == self.id && event.skillId == skill.id \u9650\u5B9A\uFF09\u5728 area.center:"target" \u5904\u9009\u4E00\u5708\u5355\u4F4D\uFF0C\u518D\u5199 damage\uFF0C\u4E0D\u505A\u7B2C\u4E8C\u6B21\u547D\u4E2D\u68C0\u5B9A\u3002\u53EA\u4F24\u5468\u56F4\u5355\u4F4D\u5C31\u5728 where \u6392\u9664 candidate.id == target.id\u3002\u4E0D\u586B bind \u65F6\uFF0C\u5FAA\u73AF\u4F53\u4E2D\u7684 target \u662F\u5F53\u524D\u6E85\u5C04\u76EE\u6807\uFF0Ccheck(kind:"save") \u4E5F\u7531\u5B83\u63B7\uFF1B\u586B bind \u5219\u4FDD\u7559\u539F target\uFF0C\u4EC5\u7528 vars.<\u540D\u79F0> \u8BBF\u95EE\u5F53\u524D\u5019\u9009\u3002
 pointRef\uFF1A\u53EF\u5199 {x,y,z?}\u3001\u4F5C\u7528\u57DF\u679A\u4E3E self / source / target / attacker / center \u6216 vars.<\u540D\u79F0>\u3002
@@ -23156,11 +23192,11 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
 \u2022 \u539F\u6587\u6548\u679C\u4E3A\u7A7A\u4E14\u65E0\u5176\u4ED6\u5F85\u5B9E\u73B0\u6218\u6597\u63CF\u8FF0\u65F6\u65E0\u9700\u8865\u4E01\uFF0C\u4E5F\u4E0D\u5217\u5165 unresolved\u3002\u4F4D\u79FB\u3001\u6CBB\u7597\u3001\u8D44\u6E90\u6062\u590D\u3001\u72B6\u6001\u6388\u4E88\u4E0E\u573A\u5730\u751F\u6210\u5747\u6309\u539F\u63CF\u8FF0\u62C6\u89E3\u4E3A\u5BF9\u5E94\u6307\u4EE4\u3002`;
   var diagnosisProtocol = `<disposition_ledger>
 \u3010\u8B66\u544A\u6838\u9500\u4E0E\u56DB\u5206\u6D41\u6536\u636E\u5951\u7EA6\u3011
-\u672C\u6279\u6BCF\u6761\u8B66\u544A\u987B\u6309\u8BE5\u8BCD\u6761\u81EA\u8EAB\u7684\u6218\u6597\u53EF\u6267\u884C\u6027\u72EC\u7ACB\u88C1\u5B9A\uFF08\u52FF\u56E0\u540C\u8F7D\u4F53\u542B\u5176\u4ED6\u6218\u5916\u6761\u76EE\u800C\u8FDE\u5750\u5F52\u5165 narrative \u6216 unresolved\uFF09\uFF0C\u901A\u8FC7\u4EE5\u4E0B\u56DB\u79CD\u4E92\u65A5\u8DEF\u5F84\u4E4B\u4E00\u5B8C\u6210 1 \u5BF9 1 \u6838\u9500\uFF1A
+\u9010\u9879\u72EC\u7ACB\u88C1\u5B9A\uFF0C\u4E0D\u56E0\u540C\u8F7D\u4F53\u5176\u4ED6\u6761\u76EE\u6539\u5224\uFF1B\u6309\u4EE5\u4E0B\u56DB\u79CD\u8DEF\u5F84\u6838\u9500\uFF1A
 1. \u5B8C\u6574\u5B9E\u73B0\uFF08patch.resolves\uFF09\uFF1A\u5728\u4FEE\u6539\u8BE5\u8B66\u544A\u6240\u5C5E originPath\uFF08/skills/<id>\u3001/equipment/<id> \u6216 /zones/<id>\uFF09\u7684\u5BBF\u4E3B patch[i] \u64CD\u4F5C\u5BF9\u8C61\u9876\u5C42\u586B\u5199 resolves \u6570\u7EC4\uFF08\u4F5C\u4E3A {op, path, value, resolves} \u7B2C 4 \u952E\uFF0C\u7D27\u8DDF\u5728 value \u95ED\u5408\u540E\uFF0C\u4E25\u7981\u5199\u8FDB rule/mod \u6216 /statusTemplates/<id> \u64CD\u4F5C\u4E0A\uFF01\u53EA\u65B0\u5EFA\u72B6\u6001\u6216\u6D3E\u751F\u6280\u80FD\u800C\u672A\u6539\u52A8\u5BBF\u4E3B\u6A21\u677F\u4E0D\u7B97\u6838\u9500\uFF09\u3002\u6BCF\u9879\u539F\u6837\u590D\u5236 {unitId, originPath, message}\uFF08\u65E0\u8DEF\u5F84\u586B null\uFF1B\u540C originPath \u5185\u300C\u300D\u6807\u9898\u552F\u4E00\u65F6\u53EF\u7528\u77ED\u6536\u636E {unitId, originPath, effectName}\uFF0C\u586B\u88F8\u6807\u9898\u4E0D\u5E26\u5916\u4FA7\u5F15\u53F7\uFF09\uFF1B\u6218\u573A\u6548\u679C\u586B "unitId": null, "originPath": "/zones/<id>"\uFF1B\u540C\u6A21\u677F\u591A\u6761\u8B66\u544A\u987B\u5404\u81EA\u5BF9\u5E94\u8865\u4E01\u6216\u6536\u636E\uFF0C\u552F\u4EC5\u91CD\u7533\u5DF2\u89E3\u6790\u4E3B\u51FB/\u5148\u624B\u7684\u5355\u4E00\u7C7B\u578B\u4E3B\u51FB\u8BCD\u6761\u53EF\u4E0E\u8865\u5168 /damage/type \u7684\u64CD\u4F5C\u5E76\u8868\u6838\u9500\u3002
 2. \u90E8\u5206\u5B9E\u73B0\uFF08\u552F\u4E00\u5408\u6CD5\u53CC\u6536\u636E\u7EC4\u5408\uFF09\uFF1A\u82E5\u540C\u4E00\u6761\u8B66\u544A\u53EA\u5B9E\u73B0\u4E86\u4E00\u90E8\u5206\uFF08\u786E\u6709\u534A\u8FB9\u5C5E\u5F15\u64CE\u672A\u5F00\u653E\u7EF4\u5EA6\uFF09\uFF0C\u5728\u5B9E\u73B0\u8BE5\u90E8\u5206\u7684\u64CD\u4F5C\u4E0A\u5199 resolves\uFF0C\u5E76\u5728 unresolved \u91CC\u7528\u540C\u4E00\u5F15\u7528\u8BF4\u660E\u8FD8\u7F3A\u4EC0\u4E48\uFF08\u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587 reason\uFF1B\u51E1\u53EF\u7528 forbidAction\u3001costRedirect\u3001listenScope:"board"\u3001bindToSource/concentration\u3001mindControl/trueSight/blockResourceRestore\u3001intentBonus/intentDifficulty+event.intent\u3001perform.overrides.intent\u3001controlPolicy.intentLock\u3001from:"tape"+replay\u3001before_action.origin\u3001spawn+link_pool\u3001dcBonus/resistBonus\u3001has_creature_type(opponent,'...')\u3001timeOfDay \u663C\u591C\u65F6\u6BB5\u6761\u4EF6\u3001event.weaponId == item.id \u6B66\u5668\u5B9E\u4F8B\u8FC7\u6EE4\u5B8C\u6574\u8868\u8FBE\u7684\u673A\u5236\uFF0C\u4E00\u5F8B\u8D70\u300C1. \u5B8C\u6574\u5B9E\u73B0\u300D\u53EA\u5199 resolves\uFF0C\u52FF\u5165 unresolved\uFF09\u3002
 3. \u5148\u524D\u5DF2\u5B9E\u73B0\uFF08existing\uFF09\uFF1A\u4EC5\u5F53\u8BE5\u884C\u4E3A\u5DF2\u7531\u66F4\u65E9\u6279\u6B21\u6216\u9996\u8F6E\u5DF2\u843D\u76D8\u8865\u4E01\u65B0\u589E\u5728\u5F53\u524D\u5FEB\u7167\u7684 rules/N \u6216 mods/N \u65F6\uFF0C\u5728\u9876\u5C42 existing \u63D0\u4EA4 {unitId, originPath, message(\u6216\u552F\u4E00effectName), path, value}\uFF08path \u5FC5\u5E26\u5177\u4F53\u6570\u5B57\u4E0B\u6807\u5982 /skills/<id>/rules/0\uFF0Cvalue \u4E3A\u8BE5\u5355\u6761\u5BF9\u8C61\uFF0C\u4E25\u7981\u5199\u6574\u6570\u7EC4\u6216\u62FF\u8F6C\u6362\u5668\u521D\u59CB\u9762\u677F\u5B57\u6BB5\u5192\u5145 existing\uFF1B\u8FD4\u4FEE\u8F6E\u82E5\u6B63\u5728\u4FEE\u6539\u540C\u5BBF\u4E3B rules\uFF0C\u76F4\u63A5\u5E76\u5165\u8BE5\u8865\u4E01 resolves \u5373\u53EF\uFF0C\u52FF\u53D1 no-op \u8865\u4E01\uFF09\u3002
-4. \u7EAF\u672A\u5B9E\u73B0\uFF08unresolved\uFF09\u6216\u975E\u6218\u6597\u5916\u56F4\uFF08narrative\uFF09\uFF1A\u65E0\u8865\u4E01\u6539\u52A8\u65F6\u4E8C\u9009\u4E00\u2014\u2014\u6218\u5185\u7F3A\u53C2\u6216\u5F15\u64CE\u8FB9\u754C\u5165 unresolved\uFF08{unitId, originPath, message, kind, reason}\uFF09\uFF0C\u7EAF\u98CE\u5473\u5916\u89C2\u6216\u6218\u5916\u7CFB\u7EDF\uFF08\u542B\u6240\u6709\u6D88\u8017 fp / FP \u547D\u8FD0\u70B9\u7684\u8BCD\u6761\uFF09\u5165 narrative\uFF08{unitId, originPath, message, reason}\uFF09\u3002reason \u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587\u77ED\u53E5\uFF1B\u4E25\u7981\u540C\u4E00\u8B66\u544A\u591A\u5904\u91CD\u590D\u51FA\u73B0\uFF0C\u4E25\u7981\u628A\u4E3B\u51FB\u4F24\u5BB3\u8BCD\u6761\u5F52\u5165 narrative\u3002
+4. \u7EAF\u672A\u5B9E\u73B0\uFF08unresolved\uFF09\u6216\u975E\u6218\u6597\u5916\u56F4\uFF08narrative\uFF09\uFF1A\u65E0\u8865\u4E01\u6539\u52A8\u65F6\u4E8C\u9009\u4E00\u2014\u2014\u6218\u5185\u7F3A\u53C2\u6216\u5F15\u64CE\u8FB9\u754C\u5165 unresolved\uFF08{unitId, originPath, message, kind, reason}\uFF09\uFF0C\u7EAF\u98CE\u5473\u5916\u89C2\u6216\u6218\u5916\u7CFB\u7EDF\uFF08\u542B\u6240\u6709\u6D88\u8017 fp / FP \u547D\u8FD0\u70B9\u7684\u8BCD\u6761\uFF09\u5165 narrative\uFF08{unitId, originPath, message, reason}\uFF09\u3002reason \u5FC5\u586B\u72EC\u7ACB\u975E\u7A7A\u4E2D\u6587\u77ED\u53E5\uFF1B\u9664\u90E8\u5206\u5B9E\u73B0\u53CC\u6536\u636E\u5916\u4E0D\u5F97\u91CD\u590D\uFF1B\u4E3B\u51FB\u4E0D\u5F97\u5165 narrative\u3002
 </disposition_ledger>`;
   var QUALITY_AND_SAVE_RULES = `\u3010\u54C1\u8D28\u6570\u503C\u95F8\u95E8\u3001\u8C41\u514D DC \u516C\u5F0F\u4E0E\u767B\u795E\u9636\u4F4D\u3011
 \u2022 \u539F\u6587\u4F18\u5148\u94C1\u5F8B\uFF1A\u82E5\u89D2\u8272\u5361/\u4E16\u754C\u4E66\u539F\u6587\u5DF2\u660E\u786E\u5199\u51FA\u5177\u4F53\u6570\u503C\u3001\u767E\u5206\u6BD4\u3001\u56DE\u5408\u6570\u6216\u201C\u5FC5\u5B9A\u547D\u4E2D/\u65E0\u89C6\u8C41\u514D\u201D\uFF0C\u4E25\u683C\u6309\u539F\u6587\u6570\u5B57\u5FE0\u5B9E\u7F16\u8BD1\uFF08\u5207\u52FF\u64C5\u81EA\u524A\u5F31\u7BE1\u6539\u539F\u6587\u8BBE\u5B9A\uFF09\uFF01\u552F\u5F53\u539F\u6587\u4EC5\u63CF\u8FF0\u6A21\u7CCA\u6548\u679C\u800C\u672A\u7ED9\u51FA\u5177\u4F53\u53C2\u6570\u3001\u9700\u7531\u4F60\u8865\u5168\u6570\u503C\u6216\u8C41\u514D\u68C0\u5B9A\u65F6\uFF0C\u5FC5\u987B\u4E25\u683C\u9075\u5FAA\u8F7D\u4F53 quality \u5BF9\u5E94\u6863\u4F4D\u533A\u95F4\uFF08\u4E25\u7981\u8D85\u9650\u7F16\u9020\uFF09\uFF1A
@@ -23177,7 +23213,7 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
     \u2462 \u8D85\u9650/\u5F3A\u63A7\u6863\uFF08\u5168\u9501\u7729\u6655/\u51BB\u7ED3\u5F3A\u63A7\uFF0C\u6216\u5E26\u4EE3\u4EF7\u8D85\u9650\u4F46\u4E0D\u8D85\u8FC7\u539F\u4E0A\u9650 2 \u500D\uFF09\uFF1Adc \u5199 "<\u57FA\u7840DC> + floor(0.5 * self.<\u65BD\u653E\u5C5E\u6027>)"\u3002
     \u539F\u6587\u6A21\u7CCA\u65F6\uFF0C\u7981\u6B62\u7ED9\u9AD8\u5A01\u529B\u7206\u53D1\u3001[\u591A\u6BB5/\u8FDE\u51FB] \u6216\u5927\u8303\u56F4\u4F24\u5BB3\u6280\u80FD\u51ED\u7A7A\u8111\u8865\u5F3A\u63A7\u3002
 \u2022 \u591A\u6BB5\u4E0E\u767B\u795E\u9ED8\u8BA4\u5951\u7EA6\uFF1A[\u591A\u6BB5: N] / [\u8FDE\u51FB: N] \u6620\u5C04\u4E3A\u6280\u80FD\u6A21\u677F hits:N\uFF081\u202620\uFF09\uFF1B\u767B\u795E\u957F\u9636\u6761\u76EE\u53EF\u9009\u6807 ascensionTier\uFF08faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom\uFF09\uFF0C\u8F6C\u6362\u5668\u5DF2\u4E3A\u6743\u80FD\uFF0825% \u6700\u5927 MP/SP + \u53CC\u69FD\uFF09\u4E0E\u6CD5\u5219\uFF0850% \u6700\u5927 MP/SP + \u53CC\u69FD + \u6BCF\u6218 1 \u6B21 usesPerBattle:1\uFF09\u5199\u5165 resourceCost.mpMaxPercent / spMaxPercent\uFF0C\u4FDD\u7559\u65E2\u6709\u914D\u7F6E\u52FF\u91CD\u590D\u7528 resource \u6307\u4EE4\u53CC\u500D\u6263\u8D39\u3002`;
-  var protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, QUALITY_AND_SAVE_RULES, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join("\\n\\n");
+  var protocol = [ENGINE_API_SUMMARY, TAG_MAPPING, QUALITY_AND_SAVE_RULES, VM_EFFECT_PROTOCOL, STATUS_CATALOG, diagnosisProtocol].join("\n\n");
   var PATCH_RULES = String.raw`<output_contract>
 【输出契约与材料权威边界】
 • 快照的 raw、MVU 和 char_info 是只读来源，里面的「效果」/ effects 只用于理解词条原意；补丁路径严格以当前战局快照的可写模板为准，禁止写 /effects/... 或修改来源资料，只写入对应模板的 rules / mods / pools / skills 等合法字段。MVU 写回绑定由宿主读取真实字段路径生成，禁止写 sourceMap 或构造 MVU 路径。sharedPoolLedger 标记 MVU写回 的池由宿主写回战斗净变化，其余自定义池只在战局内生效。
@@ -26172,8 +26208,27 @@ ${snippet}`;
     if (["units", "skills", "equipment", "items", "statusTemplates", "covers", "interactives", "zones"].some((key6) => key6 in value)) return 3;
     return 1;
   }
-  function parseAIResponse(value) {
+  function parseAIResponse(value, { strictNormalization = false } = {}) {
     const source = typeof value === "object" ? JSON.stringify(value) : text5(value);
+    if (strictNormalization) {
+      const auditOpens = [...source.matchAll(/<std_audit\b[^>]*>/gi)];
+      const auditCloses = [...source.matchAll(/<\/std_audit\s*>/gi)];
+      const auditMatches = [...source.matchAll(/<std_audit\b[^>]*>[\s\S]*?<\/std_audit\s*>/gi)];
+      if (auditOpens.length !== 1 || auditCloses.length !== 1 || auditMatches.length !== 1) return { data: null, patch: null, text: source, parseError: "\u6807\u51C6\u5316\u54CD\u5E94\u5FC5\u987B\u5305\u542B\u4E14\u4EC5\u5305\u542B\u4E00\u4E2A\u95ED\u5408 std_audit \u5757" };
+      const audit = auditMatches[0];
+      if (source.slice(0, audit.index).trim()) return { data: null, patch: null, text: source, parseError: "\u6807\u51C6\u5316\u54CD\u5E94\u5728 std_audit \u524D\u5305\u542B\u989D\u5916\u6587\u672C" };
+      const payload = source.slice(audit.index + audit[0].length).trim();
+      if (!payload) return { data: null, patch: null, text: source, parseError: "std_audit \u540E\u7F3A\u5C11\u6700\u7EC8 JSON \u4FE1\u5C01" };
+      let parsed2;
+      try {
+        parsed2 = JSON.parse(payload);
+      } catch (error2) {
+        return { data: null, patch: null, text: source, parseError: `\u6700\u7EC8 JSON \u65E0\u6548\u6216\u5305\u542B\u5C3E\u968F\u6587\u672C\uFF1A${error2.message}` };
+      }
+      if (!isObject2(parsed2)) return { data: null, patch: null, text: source, parseError: "\u6807\u51C6\u5316\u6700\u7EC8 JSON \u5FC5\u987B\u662F\u5355\u4E2A\u9876\u5C42\u5BF9\u8C61\u4FE1\u5C01" };
+      const patch2 = parsed2?.battle_patch || parsed2?.unit_patch || parsed2?.patch || (parsed2 && (parsed2.op || parsed2.path || parsed2.value) ? parsed2 : null);
+      return { data: parsed2, patch: patch2, text: source };
+    }
     const clean2 = stripReasoningBlocks(source);
     const envelope = /\{\s*"(?:patch|unresolved|existing|narrative)"\s*:/.exec(clean2);
     let parsed;
@@ -26765,12 +26820,50 @@ ${snippet}`;
   function partitionNormalizationPatch({ liveState, baselineState, existingOps = [], rawPatch = [], sentWarnings = [], conflictingDefinitions = [], validate = () => {
   }, apply: apply3 = applyPatch, normalize = (state) => state, allowedUnitIds, expand = (operation2) => [operation2] }) {
     const candidates = [], rejected = [], qualityNotices = [];
-    for (const [index, operation2] of (Array.isArray(rawPatch) ? rawPatch : []).entries()) {
+    const patchList = Array.isArray(rawPatch) ? rawPatch : [];
+    const definitionRoot = (path2) => /^\/(?:equipment|skills|statusTemplates|summonTemplates|customElements)\/[^/]+$/.test(path2);
+    const valueAt = (state, path2) => normalizePath(path2).reduce((value, key6) => value != null && own22(value, key6) ? value[key6] : void 0, state);
+    const replaceCounts = /* @__PURE__ */ new Map();
+    for (const operation2 of patchList) {
+      if (operation2?.op === "replace" && typeof operation2.path === "string") {
+        replaceCounts.set(operation2.path, (replaceCounts.get(operation2.path) ?? 0) + 1);
+      }
+    }
+    const preservesArray = (before, after) => {
+      if (!Array.isArray(after)) return false;
+      let index = 0;
+      for (const item of after) if (index < before.length && JSON.stringify(item) === JSON.stringify(before[index])) index++;
+      return index === before.length;
+    };
+    const guardedApply = (initial, operations2) => {
+      let state = deepClone(initial);
+      for (const operation2 of operations2) {
+        const { op, path: path2, value } = operation2;
+        const current = valueAt(state, path2);
+        if (definitionRoot(path2) && current !== void 0) throw new Error("\u7981\u6B62\u8986\u76D6\u6216\u79FB\u9664\u5DF2\u5B58\u5728\u7684\u6807\u51C6\u5316\u5B9A\u4E49\u6839");
+        if (op === "replace" && (Array.isArray(current) || Array.isArray(value)) && (replaceCounts.get(path2) ?? 0) > 1) {
+          throw new Error("\u540C\u6279\u7981\u6B62\u91CD\u590D replace \u540C\u4E00\u6570\u7EC4\u6839\u8DEF\u5F84");
+        }
+        const parent = valueAt(state, path2.slice(0, path2.lastIndexOf("/")));
+        if (Array.isArray(current) && (op !== "add" || !Array.isArray(parent)) && !preservesArray(current, value)) {
+          throw new Error("\u6570\u7EC4\u6574\u5757\u5199\u5165\u5FC5\u987B\u6309\u5E8F\u4FDD\u7559\u5168\u90E8\u5DF2\u6709\u5143\u7D20");
+        }
+        state = apply3(state, [operation2], true);
+      }
+      return state;
+    };
+    for (const [index, operation2] of patchList.entries()) {
       const unitId = typeof operation2?.path === "string" ? operation2.path.match(/^\/units\/([^/]+)/)?.[1] : void 0;
       const itemRoot = typeof operation2?.path === "string" ? operation2.path.match(/^\/items\/([^/]+)$/)?.[1] : void 0;
       const writesPoolBindings = itemRoot && operation2?.op !== "remove" && (own22(operation2?.value ?? {}, "pools") || Boolean(liveState?.items?.[itemRoot]?.pools) || Boolean(baselineState?.items?.[itemRoot]?.pools));
-      if (writesPoolBindings || !["add", "replace", "remove"].includes(operation2?.op) || typeof operation2.path !== "string" || !normalizationPath.test(operation2.path) || operation2.op !== "remove" && !own22(operation2, "value") || unitId && allowedUnitIds && !allowedUnitIds.includes(unitId)) {
-        rejected.push({ index, op: operation2, path: typeof operation2?.path === "string" ? operation2.path : "", reason: "\u8DEF\u5F84\u6216\u64CD\u4F5C\u4E0D\u5728\u5141\u8BB8\u767D\u540D\u5355\u5185" });
+      const current = typeof operation2?.path === "string" ? valueAt(liveState, operation2.path) : void 0;
+      const existingDefinitionOverwrite = typeof operation2?.path === "string" && definitionRoot(operation2.path) && current !== void 0;
+      const customElementWrite = typeof operation2?.path === "string" && operation2.path.startsWith("/customElements/");
+      const freshCustomElementAdd = customElementWrite && /^\/customElements\/[^/]+$/.test(operation2.path) && operation2.op === "add" && current === void 0;
+      const duplicateArrayReplace = operation2?.op === "replace" && (Array.isArray(current) || Array.isArray(operation2.value)) && (replaceCounts.get(operation2.path) ?? 0) > 1;
+      if (writesPoolBindings || !["add", "replace", "remove"].includes(operation2?.op) || typeof operation2.path !== "string" || !normalizationPath.test(operation2.path) || operation2.op !== "remove" && !own22(operation2, "value") || unitId && allowedUnitIds && !allowedUnitIds.includes(unitId) || existingDefinitionOverwrite || customElementWrite && !freshCustomElementAdd || duplicateArrayReplace) {
+        const reason = existingDefinitionOverwrite ? "\u7981\u6B62\u8986\u76D6\u5DF2\u5B58\u5728\u7684\u6807\u51C6\u5316\u5B9A\u4E49\u6839" : customElementWrite && !freshCustomElementAdd ? "customElements \u4EC5\u5141\u8BB8\u5BF9\u4E0D\u5B58\u5728 ID \u6267\u884C\u7CBE\u786E add" : duplicateArrayReplace ? "\u540C\u6279\u7981\u6B62\u91CD\u590D replace \u540C\u4E00\u6570\u7EC4\u6839\u8DEF\u5F84" : "\u8DEF\u5F84\u6216\u64CD\u4F5C\u4E0D\u5728\u5141\u8BB8\u767D\u540D\u5355\u5185";
+        rejected.push({ index, op: operation2, path: typeof operation2?.path === "string" ? operation2.path : "", reason });
       } else {
         const zoneId = operation2.path.match(/^\/zones\/([^/]+)\//)?.[1];
         if (zoneId && !Object.hasOwn(liveState?.zones ?? {}, zoneId)) {
@@ -26807,8 +26900,8 @@ ${snippet}`;
       const operations2 = items.flatMap((item) => expand(strip(item)));
       const audit = auditQualityBudget(operations2, base, sentWarnings);
       if (audit.violations.length) throw new Error(`\u54C1\u8D28\u6570\u503C\u8D85\u9650\uFF1A${audit.violations.map((item) => `${item.path}=${item.actual}`).join("\u3001")}`);
-      const nextLive = apply3(deepClone(live3), operations2, true);
-      const nextBase = apply3(deepClone(base), operations2, true);
+      const nextLive = guardedApply(live3, operations2);
+      const nextBase = guardedApply(base, operations2);
       for (const state of [nextLive, nextBase]) {
         normalize(state);
         validate(state);
@@ -27537,9 +27630,9 @@ ${snippet}`;
     validate = () => {
     },
     normalize = (state) => state,
-    acceptPartial = false
+    strictNormalization = false
   }) {
-    const { data, parseError } = parseAIResponse(reply);
+    const { data, parseError } = parseAIResponse(reply, { strictNormalization });
     const explicitUnresolved = Array.isArray(data?.unresolved) && data.unresolved.length > 0;
     const explicitNarrative = Array.isArray(data?.narrative) && data.narrative.length > 0;
     if (isObject4(data) && !Object.hasOwn(data, "patch") && (explicitUnresolved || explicitNarrative || Array.isArray(data.existing) && data.existing.length)) data.patch = [];
@@ -27552,7 +27645,7 @@ ${snippet}`;
     }
     const raw = JSON.stringify(data, null, 2);
     try {
-      const { matched: notes2, invalid: unmatchedNotes } = readUnresolvedDiagnostics(data.unresolved, sent);
+      const { matched: notes2, invalid: unmatchedNotes } = readUnresolvedDiagnostics(data.unresolved, sent, { strict: strictNormalization });
       const conflicts = [];
       const expand = (operation2) => [operation2, ...duplicateOperations2(operation2)];
       const rebasedPatch = data.patch.flatMap((operation2, index) => {
@@ -27589,13 +27682,18 @@ ${snippet}`;
       const paths = [...new Set(operationsToApply.flatMap(expand).map((operation2) => entryRoot(operation2.path)))];
       let next = current;
       const changedAtApply = /* @__PURE__ */ new Map();
+      const mechanicChanges = /* @__PURE__ */ new Set();
+      const noOps = [];
       for (const operation2 of operationsToApply) {
         const parentPath = operation2.path.slice(0, operation2.path.lastIndexOf("/"));
         const path2 = operation2.op === "replace" || !fingerprintAt(next, parentPath)?.startsWith("[") ? operation2.path : parentPath;
         const before2 = fingerprintAt(next, path2);
+        const mechanicBefore = strictNormalization ? mechanicFingerprint(next, path2, fingerprintAt) : void 0;
         next = apply3(next, expand(operation2), true);
         const after = fingerprintAt(next, path2);
         if (after !== before2) changedAtApply.set(operation2, { path: path2, after });
+        else noOps.push(operation2.path);
+        if (strictNormalization && mechanicBefore !== mechanicFingerprint(next, path2, fingerprintAt)) mechanicChanges.add(operation2);
       }
       const changed = new Set(paths.filter((path2) => fingerprintAt(next, path2) !== fingerprintAt(current, path2)));
       const effective = operationsToApply.filter((operation2) => expand(operation2).some((copy3) => changed.has(entryRoot(copy3.path))));
@@ -27621,12 +27719,18 @@ ${snippet}`;
         const values5 = Array.isArray(operation2.value) ? operation2.value : [operation2.value];
         return operation2.op === "remove" ? fingerprintAt(next, change2.path) === change2.after : Array.isArray(array) && values5.every((expected) => array.some((value) => JSON.stringify(value) === JSON.stringify(expected)));
       });
-      const solved = resolvedDiagnostics(eligibleWarnings, records2, changedOperations, notes2);
+      const receiptOperations = changedOperations.filter((op) => !strictNormalization || mechanicChanges.has(op));
+      if (strictNormalization) for (const op of operationsToApply) {
+        if (Array.isArray(op.resolves) && op.resolves.length && !receiptOperations.includes(op)) {
+          unmatchedNotes.push(`resolves \u6CA1\u6709\u5B9E\u8D28\u673A\u5236\u53D8\u66F4\uFF1A${op.path}`);
+        }
+      }
+      const solved = resolvedDiagnostics(eligibleWarnings, records2, receiptOperations, notes2);
       const { matched: narrative, invalid: invalidNarrative } = readNarrativeExemptions(
         data.narrative,
         eligibleWarnings,
         sourceFor,
-        { solved, unresolved: notes2 }
+        { solved, unresolved: notes2, strict: strictNormalization }
       );
       unmatchedNotes.push(...invalidNarrative);
       if (operationsToApply.length && !patch.length && !narrative.length && !data.existing?.length && !notes2.some((note) => note.warning && note.detail)) {
@@ -27648,14 +27752,27 @@ ${snippet}`;
       });
       if (data.existing !== void 0 && !Array.isArray(data.existing)) unmatchedNotes.push("\u672A\u80FD\u8BFB\u53D6\u6A21\u578B\u7684\u5DF2\u6709\u5B9E\u73B0\u8BF4\u660E");
       const missing = missingDispositions(sent, solved, notes2, narrative);
+      if (strictNormalization && (missing.length || rejected.length || unmatchedNotes.length || noOps.length)) {
+        const reasons = [
+          missing.length && `\u6F0F\u7B54 ${missing.length} \u9879\uFF1A${missing.map(diagnosticTitle).join("\u3001")}`,
+          repairError && `\u8865\u4E01\u62D2\u6536\uFF1A${repairError.message}`,
+          unmatchedNotes.length && `\u6536\u636E\u672A\u901A\u8FC7\uFF1A${unmatchedNotes.join("\uFF1B")}`,
+          noOps.length && `\u8865\u4E01\u65E0\u53D8\u5316\uFF1A${noOps.join("\u3001")}`
+        ].filter(Boolean);
+        throw Object.assign(new Error(`\u672C\u6279\u5C1A\u672A\u5199\u5165\uFF1B\u8BF7\u5B8C\u6574\u91CD\u63D0\u3002${reasons.join("\u3002")}`), {
+          atomicNormalization: true,
+          missingCoverage: missing.length > 0,
+          missingWarnings: missing,
+          noRepair: notes2.some((note) => note.detail)
+        });
+      }
       if (missing.length && !patch.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
         const error2 = new Error(`\u6A21\u578B\u6CA1\u6709\u63D0\u4EA4\u4EFB\u4F55\u53EF\u6838\u9500\u7ED3\u679C\uFF0C\u4ECD\u7F3A ${missing.length} \u9879\uFF1A${missing.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}`);
         error2.missingCoverage = true;
         error2.missingWarnings = missing;
-        error2.noRepair = Boolean(acceptPartial);
         throw error2;
       }
-      if (missing.length && !acceptPartial && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length) {
+      if (missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length) {
         const error2 = new Error(`\u672C\u6279\u6F0F\u7B54 ${missing.length} \u9879\uFF1A${missing.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}\u3002\u672C\u6279\u5C1A\u672A\u5199\u5165\uFF1B\u4FDD\u7559\u5DF2\u5B8C\u6210\u7684\u8865\u4E01\uFF0C\u91CD\u65B0\u63D0\u4EA4\u5B8C\u6574\u7ED3\u679C\u3002\u5DF2\u5B9E\u73B0\u7684\u6548\u679C\u8BF7\u5728\u5B9E\u9645\u4FEE\u6539\u7684\u64CD\u4F5C\u4E0A\u8865 resolves\uFF1B\u53EA\u521B\u5EFA\u4F9D\u8D56\u6A21\u677F\u8FD8\u987B\u63A5\u56DE\u539F\u6280\u80FD\u3002\u5176\u4F59\u9010\u9879\u5199 unresolved \u5E76\u8BF4\u660E\u539F\u56E0\uFF0C\u7EAF\u53D9\u4E8B\u624D\u5199 narrative\u3002`);
         error2.missingCoverage = true;
         error2.missingWarnings = missing;
@@ -27664,7 +27781,7 @@ ${snippet}`;
       for (const note of notes2) {
         const path2 = note.warning?.originPath;
         if (!note.detail || !path2) continue;
-        note.evidence = changedOperations.flatMap((op) => {
+        note.evidence = receiptOperations.flatMap((op) => {
           if (op.op === "remove" || !Array.isArray(op.resolves) || !op.resolves.some((ref2) => identifiesWarning(ref2, note.warning) && sent.filter((w) => identifiesWarning(ref2, w)).length === 1)) return [];
           return ["rules", "mods", "pools", "damage", "heal"].flatMap((field2) => {
             const pointer3 = `${path2}/${field2}`;
@@ -27719,18 +27836,13 @@ ${snippet}`;
     } catch (error2) {
       if (!repairAllowed({ attempts: repairAttempts, explicitUnresolved: error2.noRepair || result?.explicitUnresolved })) throw error2;
       repairAttempts++;
-      const revisedBatch = error2.missingWarnings?.length ? { ...batch, warnings: error2.missingWarnings } : batch;
+      const revisedBatch = !error2.atomicNormalization && error2.missingWarnings?.length ? { ...batch, warnings: error2.missingWarnings } : batch;
       const correction = error2.missingCoverage ? Object.assign(new Error(`\u4E0A\u4E00\u8F6E\u9759\u9ED8\u9057\u6F0F\uFF1A${error2.message}`), { raw: error2.raw }) : error2;
       onRepair({ kind: "initial", batch: revisedBatch, correction, attempts: repairAttempts });
       const revised = await request(revisedBatch, index, correction);
-      try {
-        accepted = commit(revisedBatch, revised, { acceptPartial: true });
-      } catch (retryError) {
-        if (!error2.missingCoverage) throw retryError;
-        accepted = commit(batch, result, { acceptPartial: true });
-      }
+      accepted = commit(revisedBatch, revised);
     }
-    if (!repairAttempts && repairWarnings(accepted).length) {
+    if (repairAllowed({ attempts: repairAttempts, explicitUnresolved: accepted.explicitUnresolved }) && repairWarnings(accepted).length) {
       repairAttempts++;
       const toRepair = repairWarnings(accepted);
       const revisedBatch = { ...batch, warnings: toRepair };
@@ -27745,10 +27857,10 @@ ${snippet}`;
       onRepair({ kind: "rejected-or-missing", batch: revisedBatch, correction, attempts: repairAttempts });
       try {
         const revised = await request(revisedBatch, index, correction);
-        repaired = commit(revisedBatch, revised, { acceptPartial: true });
+        repaired = commit(revisedBatch, revised);
       } catch (error2) {
-        repaired = null;
         onRepair({ kind: "failed", error: error2, batch: revisedBatch, correction, attempts: repairAttempts });
+        throw error2;
       }
     }
     return { accepted, repaired, repairAttempts };
@@ -31319,10 +31431,10 @@ ${tag2.textContent || ""}
               batch,
               index,
               result: result.value,
-              commit: (repairBatch, payload, options2 = {}) => {
+              commit: (repairBatch, payload) => {
                 controller2.signal.throwIfAborted();
                 if (key6 !== activeBattleKey || mount3 !== gameMount) throw new Error("\u6218\u573A\u5DF2\u5207\u6362\uFF0C\u4E0D\u5E94\u7528\u65E7\u6218\u573A\u8865\u4E01");
-                return commitNormalization(key6, repairBatch, payload, createdTemplates, options2);
+                return commitNormalization(key6, repairBatch, payload, createdTemplates);
               },
               request,
               onRepair: ({ kind }) => progress(`\u7B2C ${index + 1} \u6279\u6B63\u5728${kind === "initial" ? "\u4FEE\u6B63\u8F93\u51FA" : "\u4FEE\u590D\u62D2\u6536\u9879"}`)
@@ -32085,7 +32197,7 @@ ${tag2.textContent || ""}
       on(plain2, "click", deliverBattleReport);
       on(report, "click", () => prepareDelivery().catch(showError));
     }
-    function commitNormalization(key6, { unitIds, sceneZoneIds = [] }, { snapshot, sent, reply }, createdTemplates, { acceptPartial = false } = {}) {
+    function commitNormalization(key6, { unitIds, sceneZoneIds = [] }, { snapshot, sent, reply }, createdTemplates) {
       const current = liveState();
       const records2 = Object.fromEntries(unitIds.map((id4) => [id4, characters[id4]]));
       const accepted = acceptNormalizationResponse({
@@ -32107,7 +32219,7 @@ ${tag2.textContent || ""}
           syncEquipmentEffects(state);
           refreshOutcome(state);
         },
-        acceptPartial
+        strictNormalization: true
       });
       const {
         data,
