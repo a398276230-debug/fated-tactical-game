@@ -1141,8 +1141,8 @@ var FatedTacticalTavern = (() => {
     if (typeof id3 !== "string" || !safeKey(id3) || own2(context, "units") == null) return null;
     for (const unit of records(own2(context, "units"))) {
       if (!runtime.step()) return null;
-      const present2 = statusPresent(context, unit, id3);
-      if (present2 !== false) return present2;
+      const present3 = statusPresent(context, unit, id3);
+      if (present3 !== false) return present3;
     }
     return false;
   });
@@ -6956,6 +6956,9 @@ var FatedTacticalTavern = (() => {
   function isAiControlled(state, unit) {
     return Boolean(unit && (unit.team === "red" || aggregateModifiers(state, unit.id).controlPolicy.mindControl));
   }
+  function canUnitUseItems(state, unit) {
+    return Boolean(unit && unit.team === "blue" && !unit.summoned && !isAiControlled(state, unit));
+  }
   function record(state, unit, type, text8, detail = {}) {
     const actor = typeof unit === "string" ? unit : unit?.id ?? null;
     const positions = Object.fromEntries(values3(state.units).map((current) => [current.id, pointAt(state, current)]));
@@ -6983,9 +6986,9 @@ var FatedTacticalTavern = (() => {
     });
   }
   var effectiveStance = (state, unit) => unit.stance ?? loadoutStance(state, unit);
-  function switchableWeapons(state, unit) {
+  function switchableWeapons(state, unit, { includeBag = canUnitUseItems(state, unit) } = {}) {
     const main = unit.mainHand ?? unit.weapon;
-    const bag = unit.bagWeapons ?? [];
+    const bag = includeBag ? unit.bagWeapons ?? [] : [];
     return [.../* @__PURE__ */ new Set([...isWeapon(equipmentFor(state, main).template) ? [unit.offHand, ...unit.gear ?? []] : [], ...bag])].filter((id3) => {
       if (!id3 || id3 === main) return false;
       const { template } = equipmentFor(state, id3);
@@ -7090,14 +7093,14 @@ var FatedTacticalTavern = (() => {
     if (state.battleType === "suppress") {
       const side2 = state.suppressingTeam, label = side2 === "blue" ? "\u84DD\u65B9" : "\u7EA2\u65B9";
       const defenders = values3(state.units).filter((u) => u.team !== side2);
-      const present2 = defenders.filter((u) => alive5(u) && !u.fled);
+      const present3 = defenders.filter((u) => alive5(u) && !u.fled);
       const dead = defenders.filter((u) => !alive5(u));
-      if (!present2.length && defenders.length) return concludeObjective(
+      if (!present3.length && defenders.length) return concludeObjective(
         state,
         side2 === "blue" ? "red" : "blue",
         dead.length === defenders.length ? `${label}\u8FC7\u5931\u81F4\u6B7B\uFF0C\u538B\u5236\u5931\u8D25` : `${label}\u672A\u80FD\u7559\u4F4F\u76EE\u6807\uFF0C\u538B\u5236\u5931\u8D25`
       );
-      if ((side2 === "blue" ? blue : red) && present2.length && present2.every((u) => u.statuses.suppressed?.vars?.holdTotal != null))
+      if ((side2 === "blue" ? blue : red) && present3.length && present3.every((u) => u.statuses.suppressed?.vars?.holdTotal != null))
         return concludeObjective(state, side2, `${label}\u538B\u5236\u6210\u529F${dead.length ? "\uFF0C\u8FC7\u5931\u81F4\u6B7B\uFF1A" + dead.map((u) => u.name).join("\u3001") : ""}`);
     }
     if (blue && red && state.battleType === "guard" && state.round > 5) return concludeObjective(state, "blue", "\u5B88\u65B9\u575A\u5B88\u4E94\u8F6E");
@@ -8432,6 +8435,8 @@ var FatedTacticalTavern = (() => {
     if (action.intent !== void 0 && !["normal", "function", "core", "kill", "concept"].includes(action.intent)) return fail2("\u610F\u56FE\u7C7B\u578B\u65E0\u6548");
     const equipmentSkill = type === "skill" ? new Map(equippedActiveSkills(state, unit)).get(skillId) : null;
     const skill2 = type === "skill" ? actionSkill(state, unit, skillId) : null;
+    const drawFromBag = type === "switch_weapon" && unit.bagWeapons?.includes(action.itemId);
+    if ((skill2?.backpackItem || drawFromBag || type === "use_item") && !canUnitUseItems(state, unit)) return fail2("\u5F53\u524D\u5355\u4F4D\u4E0D\u80FD\u4F7F\u7528\u9053\u5177\u6216\u4ECE\u80CC\u5305\u6362\u88C5");
     if (skill2?.backpackItem) {
       if (!(unit.inventory?.[skillId] > 0)) return fail2("\u80CC\u5305\u7269\u54C1\u6570\u91CF\u4E0D\u8DB3");
       if (!skill2.damage && !skill2.heal && !skill2.rules?.some((rule2) => rule2.hook === "active" && rule2.enabled !== false && rule2.program.length)) return fail2("\u80CC\u5305\u7269\u54C1\u5C1A\u65E0\u53EF\u6267\u884C\u6548\u679C\uFF0C\u8BF7\u5148\u6807\u51C6\u5316");
@@ -8454,7 +8459,6 @@ var FatedTacticalTavern = (() => {
     }
     const item = !unplaced && (type === "interact" || type === "attack") ? values3(state.interactives).find((v) => !v.spent && v.x === x && v.y === y) : null;
     const detonate = item?.kind === "barrel";
-    const drawFromBag = type === "switch_weapon" && unit.bagWeapons?.includes(action.itemId);
     const ap = drawFromBag ? 1 : cost.ap;
     const slot2 = ap === 0 ? null : drawFromBag ? "action" : detonate ? "attack" : cost.slot;
     const opening = { ok: true, ap, cost: ap, slot: slot2, ...availability };
@@ -10415,9 +10419,9 @@ var FatedTacticalTavern = (() => {
   var has = (record3, key6) => id2(key6) && own14(record3 ?? {}, key6);
   function fields(v, required, optional = [], entityLabel = "\u5BF9\u8C61") {
     requireThat(plain(v), entityLabel);
-    const missing = required.filter((key6) => !own14(v, key6));
+    const missing2 = required.filter((key6) => !own14(v, key6));
     const unsupported = Object.keys(v).filter((key6) => !required.includes(key6) && !optional.includes(key6));
-    if (missing.length) error(`${entityLabel}\u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5\uFF1A${missing.join("\u3001")}`);
+    if (missing2.length) error(`${entityLabel}\u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5\uFF1A${missing2.join("\u3001")}`);
     if (unsupported.length) error(`${entityLabel}\u5305\u542B\u4E0D\u652F\u6301\u7684\u5B57\u6BB5\uFF1A${unsupported.join("\u3001")}`);
   }
   function checkOptional(o, key6, check) {
@@ -11451,15 +11455,15 @@ var FatedTacticalTavern = (() => {
         if (plan.ok) choices.push({ action, plan, score: score(action, plan) + (type === "push" ? 2 : 1) });
       }
     }
-    const items = Object.entries(actor.inventory ?? {}).filter(([id3, count]) => count > 0 && state.skills[id3]?.backpackItem);
-    const templates2 = new Map([...actor.skills.map((id3) => [id3, state.skills[id3]]), ...items.map(([id3]) => [id3, state.skills[id3]]), ...equippedActiveSkills(state, actor)]);
+    const templates2 = new Map([...actor.skills.map((id3) => [id3, state.skills[id3]]), ...equippedActiveSkills(state, actor)]);
     if (actionSlotOnly) {
       for (const [id3, skill2] of templates2) if (skill2?.slot !== "action") templates2.delete(id3);
     }
     for (const skillId of [...templates2.keys()].sort()) {
       const skill2 = templates2.get(skillId);
       if (!skill2 || isPassiveSkill(skill2) || attacksOnly && skill2.slot !== "attack" || actionSlotOnly && skill2.slot !== "action") continue;
-      if (skill2.ap === 0 && !skill2.backpackItem && !skill2.rules?.some((rule2) => rule2.hook === "active" && rule2.enabled !== false && (rule2.filter === void 0 || rule2.filter === true) && (rule2.usesPerTurn || rule2.usesPerRound || rule2.usesPerBattle || rule2.cooldownTurns))) continue;
+      if (skill2.backpackItem) continue;
+      if (skill2.ap === 0 && !skill2.rules?.some((rule2) => rule2.hook === "active" && rule2.enabled !== false && (rule2.filter === void 0 || rule2.filter === true) && (rule2.usesPerTurn || rule2.usesPerRound || rule2.usesPerBattle || rule2.cooldownTurns))) continue;
       const query2 = preview(state, { type: "skill", skillId }, { actingUnit: actor });
       if (!query2.ok) continue;
       const effectiveSkill = actionSkill(state, actor, skillId) ?? skill2;
@@ -11510,7 +11514,7 @@ var FatedTacticalTavern = (() => {
   }
   function approach(state, actor, enemies, suppress = false) {
     const weapon2 = weaponInfo(state, actor);
-    const alternateReach = switchableWeapons(state, actor).map((itemId) => state.equipment[state.items[itemId]?.templateId]?.range ?? 0);
+    const alternateReach = switchableWeapons(state, actor, { includeBag: false }).map((itemId) => state.equipment[state.items[itemId]?.templateId]?.range ?? 0);
     const skillReach = Object.values(state.skills ?? {}).filter((skill2) => skill2 && !isPassiveSkill(skill2) && skill2.target !== "self" && skill2.damage != null && (actor.skills ?? []).includes(skill2.id)).map((skill2) => skill2.range ?? 0);
     const range3 = Math.max(weapon2.template?.range ?? 0, ...alternateReach, ...skillReach);
     const weaponCanFire = !weapon2.ammo || weapon2.ammoCount > 0 || weapon2.infiniteAmmo;
@@ -11670,7 +11674,7 @@ var FatedTacticalTavern = (() => {
       const bash = plan(action);
       if (bash.ok) consider({ action, plan: bash, score: score(action, bash) + 1 });
     }
-    for (const weaponId of switchableWeapons(state, actor)) {
+    for (const weaponId of switchableWeapons(state, actor, { includeBag: false })) {
       const action = { type: "switch_weapon", itemId: weaponId };
       const switched = plan(action);
       if (!switched.ok) continue;
@@ -11792,9 +11796,10 @@ var FatedTacticalTavern = (() => {
     };
   }
   function unitView(state, unit) {
-    const ids = [...unit.skills ?? [], ...Object.keys(unit.inventory ?? {}), ...Object.keys(state.skills).filter((id3) => state.skills[id3]?.backpackItem)];
+    const inventory = canUnitUseItems(state, unit) ? unit.inventory ?? {} : {};
+    const ids = [...unit.skills ?? [], ...Object.keys(inventory)];
     const templates2 = new Map([...ids.map((id3) => [id3, state.skills[id3]]), ...equippedActiveSkills(state, unit)]);
-    const skills = [...templates2].map(([id3, template]) => compactSkill(state, unit, id3, template)).filter(Boolean);
+    const skills = [...templates2].filter(([id3, template]) => !template?.backpackItem || Object.hasOwn(inventory, id3)).map(([id3, template]) => compactSkill(state, unit, id3, template)).filter(Boolean);
     const equipment = {};
     for (const instanceId of [...new Set([unit.mainHand, unit.weapon, unit.offHand, unit.shield, ...unit.gear ?? []].filter(Boolean))]) {
       const instance = state.items[instanceId];
@@ -11850,7 +11855,7 @@ var FatedTacticalTavern = (() => {
       actions,
       atEdge: atBattleEdge(state, unit),
       equipment,
-      inventory: unit.inventory ?? {},
+      inventory,
       switchableWeapons: switchableWeapons(state, unit).map((id3) => ({ id: id3, name: state.equipment[state.items[id3]?.templateId]?.name ?? id3 })),
       tauntConstraint,
       rangeHint: { attack: state.equipment[state.items[unit.mainHand ?? unit.weapon] ? state.items[unit.mainHand ?? unit.weapon].templateId : ""]?.range ?? 1.5 }
@@ -12386,10 +12391,40 @@ var FatedTacticalTavern = (() => {
       durationAnchorId: unit.durationAnchorId ?? null
     }));
   }
+  function summarizeConsumables(originUnits, finalUnits, skills, logs = []) {
+    const spentByUnit = /* @__PURE__ */ new Map();
+    for (const { type, actor, detail } of logs) {
+      if (type !== "item_spent" || !actor || typeof detail?.itemId !== "string") continue;
+      const { itemId, before, after } = detail;
+      if (!Number.isFinite(before) || !Number.isFinite(after) || before <= after) continue;
+      if (!spentByUnit.has(actor)) spentByUnit.set(actor, /* @__PURE__ */ new Map());
+      const spentByItem = spentByUnit.get(actor);
+      spentByItem.set(itemId, { spent: (spentByItem.get(itemId)?.spent ?? 0) + before - after, after });
+    }
+    const rows2 = [];
+    for (const unitId of /* @__PURE__ */ new Set([...Object.keys(originUnits ?? {}), ...Object.keys(finalUnits)])) {
+      const origin = originUnits?.[unitId], final = finalUnits[unitId];
+      const { name: unitName, team: team2 } = final ?? origin;
+      const spentByItem = spentByUnit.get(unitId);
+      const items = [];
+      const skillIds = /* @__PURE__ */ new Set([...Object.keys(origin?.inventory ?? {}), ...spentByItem?.keys() ?? []]);
+      for (const skillId of skillIds) {
+        const event = spentByItem?.get(skillId), skill2 = skills[skillId];
+        if (!event && (!skill2?.backpackItem || !final)) continue;
+        const initial = origin?.inventory?.[skillId] ?? 0;
+        const remaining = final?.inventory?.[skillId] ?? (final ? 0 : event.after);
+        const spent = event?.spent ?? initial - remaining;
+        if (spent > 0) items.push({ skillId, name: skill2?.name ?? skillId, initial, spent, remaining });
+      }
+      if (items.length) rows2.push({ unitId, unitName, team: team2, items });
+    }
+    return rows2;
+  }
   function formatBattleReportText(report, unitNames = {}) {
     const lines = [report.title];
     const names = new Map(Object.entries(unitNames));
     for (const unit of report.units) names.set(unit.id, unit.name);
+    for (const { unitId, unitName } of report.consumables ?? []) names.set(unitId, unitName);
     const digits = "\u96F6\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D";
     const roundLabel = (n) => n < 10 ? digits[n] : n < 100 ? `${n >= 20 ? digits[Math.floor(n / 10)] : ""}\u5341${n % 10 ? digits[n % 10] : ""}` : n;
     const position = (event, id3) => {
@@ -12613,6 +12648,16 @@ var FatedTacticalTavern = (() => {
       }
     }
     if (!report.outcome) lines.push("", "\u6218\u6597\u5C1A\u672A\u7ED3\u675F\u3002");
+    if (report.consumables?.length) {
+      lines.push("", "\u6D88\u8017\u54C1\u7ED3\u7B97\uFF08\u6309\u5404\u81EA\u72EC\u7ACB\u80CC\u5305\u6263\u51CF\uFF0C\u5269\u4F59 0 \u65F6\u79FB\u9664\u6761\u76EE\uFF09\uFF1A");
+      for (const { unitId, unitName, items } of report.consumables) {
+        const identity = duplicateNames.has(unitName) ? `\u3014${unitId}\u3015` : "";
+        for (const item of items) {
+          const exhausted = item.remaining === 0 ? "\uFF0C\u5DF2\u8017\u5C3D" : "";
+          lines.push(`- ${unitName}${identity}\uFF1A\u6D88\u8017 ${item.name} \xD7${item.spent}\uFF08\u521D\u59CB ${item.initial} \u2192 \u5269\u4F59 ${item.remaining}${exhausted}\uFF09`);
+        }
+      }
+    }
     return `${lines.join("\n")}
 `;
   }
@@ -12822,6 +12867,7 @@ var FatedTacticalTavern = (() => {
         }
         const outcome = { blue: "\u84DD\u65B9\u80DC\u5229", red: "\u7EA2\u65B9\u80DC\u5229", draw: "\u5E73\u5C40" }[s.outcome] ?? "\u6218\u6597\u5C1A\u672A\u7ED3\u675F";
         const summons = summarizeSummons(s.units);
+        const consumables = summarizeConsumables(origin?.units, s.units, s.skills, s.logs.slice(origin?.logs?.length ?? 0));
         return copy2({
           version,
           scenarioId: s.scenarioId,
@@ -12830,6 +12876,7 @@ var FatedTacticalTavern = (() => {
           rounds: [...rounds].map(([round, events]) => ({ round, events })),
           units: api.listUnits(),
           ...summons.length && { summons },
+          ...consumables.length && { consumables },
           journal: frames.map((frame) => frame.transaction),
           summary: `${s.title} \xB7 \u7B2C ${s.round} \u8F6E \xB7 ${outcome} \xB7 ${s.logs.length} \u6761\u4E8B\u4EF6`
         });
@@ -14313,6 +14360,44 @@ var FatedTacticalTavern = (() => {
         gear.append(li);
       }
       if (!gear.children.length) gear.append(el2("li", "muted", "\u5F92\u624B"));
+      const bag = el2("ul", "ft-list");
+      bag.dataset.unitBag = u.id;
+      const bagSkillCost = (tpl) => {
+        const mp = tpl.mp ?? tpl.resourceCost?.mp;
+        const sp = tpl.sp ?? tpl.resourceCost?.sp;
+        const hp = tpl.resourceCost?.hp;
+        return [tpl.ap ? `${tpl.ap} AP` : "", hp ? `${hp} HP` : "", mp ? `${mp} MP` : "", sp ? `${sp} SP` : ""].filter(Boolean).join(" / ");
+      };
+      for (const [id3, count] of Object.entries(u.inventory ?? {})) {
+        const tpl = get3(state.skills, id3);
+        if (!(count > 0) || !tpl?.backpackItem) continue;
+        const li = el2("li");
+        li.dataset.bagSkillId = id3;
+        li.append(el2("b", "", `${tpl.name ?? id3} \xD7${count}`));
+        const hasEffect = Boolean(tpl.damage || tpl.heal || (tpl.rules ?? []).some((r) => r.hook === "active" || r.program?.length));
+        const rangeText = tpl.range === 0 || tpl.target === "self" ? "\u81EA\u8EAB" : tpl.range != null ? `\u5C04\u7A0B ${tpl.range}` : "";
+        const meta = [tpl.quality, bagSkillCost(tpl), rangeText, ...(tpl.rules ?? []).map(effectLabel)].filter(Boolean).join(" \xB7 ");
+        if (meta || !hasEffect) {
+          const p = el2("p", "", meta);
+          if (!hasEffect) {
+            if (meta) p.append(document_text(" \xB7 "));
+            p.append(el2("span", "ft-bag-pending", "\u5F85\u6807\u51C6\u5316"));
+          }
+          li.append(p);
+        }
+        bag.append(li);
+      }
+      for (const id3 of u.bagWeapons ?? []) {
+        const inst = get3(state.items, id3), tpl = get3(state.equipment, inst?.templateId);
+        const li = el2("li");
+        li.dataset.bagWeaponId = id3;
+        li.append(el2("b", "", `[\u5907\u7528] ${tpl?.name ?? id3}`));
+        const counters = Object.entries(inst?.pools ?? {}).map(([k, pid]) => `${resourceLabel(k)} ${state.pools?.[pid]?.current ?? 0}`);
+        if (counters.length) li.append(document_text(` \xB7 ${counters.join(" \xB7 ")}`));
+        const text8 = [tpl?.description, ...(tpl?.rules ?? []).map(effectLabel)].filter(Boolean).join("\uFF1B");
+        if (text8) li.append(el2("p", "", text8));
+        bag.append(li);
+      }
       const permanentZone = (z) => z.persistent || z.durationType === "persistent" || z.durationType === "until_removed";
       const zones = values4(state.zones).filter((z) => (permanentZone(z) || !(z.remainingTurns <= 0)) && zoneContains(state, z, u));
       const policy = u.reactionPolicy ?? "auto";
@@ -14322,6 +14407,7 @@ var FatedTacticalTavern = (() => {
       reaction.dataset.actorId = u.id;
       reaction.disabled = !preview(state, { type: "reaction_policy", actorId: u.id, policy }).ok;
       const parts = [wrap, bars, stats, facts, reaction, el2("h3", "ft-section", "\u72B6\u6001"), statusList, el2("h3", "ft-section", "\u88C5\u5907"), gear];
+      if (bag.children.length) parts.push(el2("h3", "ft-section", "\u80CC\u5305"), bag);
       if (zones.length) parts.push(el2("h3", "ft-section", "\u6240\u5904\u533A\u57DF"), el2(
         "p",
         "",
@@ -15852,6 +15938,7 @@ ${height2}\uFF0C${sight}`;
     }
     function closeTarget(restoreFocus = false) {
       const at3 = target2;
+      const hadBagAim = Boolean(bagAim);
       if (!at3 && !bagAim && !bagMenuOpen && $("target-actions").hidden) return;
       bagAim = null;
       bagMenuOpen = false;
@@ -15861,6 +15948,7 @@ ${height2}\uFF0C${sight}`;
       delete card.dataset.submenu;
       $("target-submenu-nav").hidden = true;
       card.hidden = true;
+      if (hadBagAim) error2("");
       draw();
       if (restoreFocus && at3) cellFor(at3)?.focus({ preventScroll: true });
     }
@@ -15869,10 +15957,11 @@ ${height2}\uFF0C${sight}`;
       error2("");
       const actor = state.units[actorId] ?? active3();
       const canAct = mayActManually(state, actor);
+      const activeBagSkill = input.bagAimSkillId ?? bagAim;
       const units = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && u.x === at3.x && u.y === at3.y);
       const clickedToken = input?.target?.closest?.(".tactical-cell-units > [data-unit-id]");
       const clickedUnitId = clickedToken?.dataset.unitId;
-      if (clickedUnitId && clickedUnitId !== actor?.id && !bagAim && [...$("linked-squad").children].some((button) => button.dataset.actorId === clickedUnitId) && actorEligible(state, state.units[clickedUnitId])) {
+      if (clickedUnitId && clickedUnitId !== actor?.id && !activeBagSkill && [...$("linked-squad").children].some((button) => button.dataset.actorId === clickedUnitId) && actorEligible(state, state.units[clickedUnitId])) {
         selectActor(clickedUnitId);
         return;
       }
@@ -15886,22 +15975,63 @@ ${height2}\uFF0C${sight}`;
       const feature = [...Object.values(state.covers), ...Object.values(state.interactives)].find((v) => v.x === at3.x && v.y === at3.y);
       const self = canAct && unit?.id === actor.id;
       const onActorCell = canAct && actor.x === at3.x && actor.y === at3.y;
-      if (bagAim) {
-        const command = { type: "skill", skillId: bagAim, x: at3.x, y: at3.y, ...unit?.id ? { targetId: unit.id } : {} };
+      if (activeBagSkill) {
+        const bagTemplate = state.skills[activeBagSkill];
+        const isAoeOrCell = (bagTemplate?.shape ?? "single") !== "single" || bagTemplate?.target === "cell";
+        let aimUnit = null;
+        if (bagTemplate?.target === "self") {
+          if (onActorCell) aimUnit = actor;
+        } else if (!isAoeOrCell) {
+          if (input.bagAimSkillId && at3.targetId) {
+            aimUnit = units.find((u) => u.id === at3.targetId) ?? null;
+          } else {
+            const explicitId = at3.targetId ?? clickedUnitId;
+            const ordered2 = [
+              ...explicitId ? units.filter((u) => u.id === explicitId) : [],
+              ...units.filter((u) => u.id !== explicitId)
+            ];
+            aimUnit = ordered2.find((u) => previewSelected({ type: "skill", skillId: activeBagSkill, x: at3.x, y: at3.y, targetId: u.id }).ok) ?? ordered2[0] ?? null;
+          }
+        }
+        const command = {
+          type: "skill",
+          skillId: activeBagSkill,
+          x: at3.x,
+          y: at3.y,
+          ...!isAoeOrCell && aimUnit?.id ? { targetId: aimUnit.id } : {}
+        };
         const plan = previewSelected(command);
         if (!plan.ok) {
           error2(plan.error);
           return;
         }
         bagMenuOpen = false;
-        target2 = { x: at3.x, y: at3.y, ...unit?.id ? { targetId: unit.id } : {} };
+        target2 = { x: at3.x, y: at3.y, ...!isAoeOrCell && aimUnit?.id ? { targetId: aimUnit.id } : {} };
         hover = target2;
         action = command;
         bagAim = null;
         const card2 = $("target-actions");
         delete card2.dataset.submenu;
         $("target-submenu-nav").hidden = true;
-        $("target-unit-options").hidden = true;
+        const targetOptions2 = $("target-unit-options");
+        targetOptions2.replaceChildren();
+        const showSwitcher = !isAoeOrCell && bagTemplate?.target !== "self" && units.length >= 2;
+        targetOptions2.hidden = !showSwitcher;
+        if (showSwitcher) {
+          for (const candidate of units) {
+            const button = document2.createElement("button");
+            button.type = "button";
+            button.className = "ft-target-unit";
+            button.dataset.targetId = candidate.id;
+            button.dataset.faction = candidate.team;
+            button.setAttribute("aria-pressed", String(candidate.id === aimUnit?.id));
+            button.textContent = `${candidate.name} \xB7 ${Math.round(candidate.hp / Math.max(1, candidate.maxHp) * 100)}%`;
+            button.addEventListener("click", () => {
+              handlePoint({ x: at3.x, y: at3.y, targetId: candidate.id }, { preserveSprint: true, bagAimSkillId: activeBagSkill });
+            }, { signal });
+            targetOptions2.append(button);
+          }
+        }
         $("target-title").textContent = `${plan.name} \xB7 (${at3.x}, ${at3.y})`;
         $("action-toolbar").replaceChildren();
         $("target-options").hidden = true;
@@ -16112,6 +16242,7 @@ ${height2}\uFF0C${sight}`;
         return;
       }
       if (choice.bag) {
+        const actor = state.units[actorId] ?? active3();
         bagMenuOpen = false;
         bagAim = choice.command.skillId;
         action = choice.command;
@@ -16121,7 +16252,7 @@ ${height2}\uFF0C${sight}`;
         delete card.dataset.submenu;
         $("target-submenu-nav").hidden = true;
         card.hidden = true;
-        error2(`\u8BF7\u9009\u62E9${choice.plan.name}\u7684\u76EE\u6807\uFF08Esc \u53D6\u6D88\uFF09`);
+        error2(`${actor?.name ? `${actor.name}\uFF1A` : ""}\u8BF7\u9009\u62E9${choice.plan.name}\u7684\u76EE\u6807\uFF08Esc \u53D6\u6D88\uFF09`);
         draw();
         return;
       }
@@ -18083,9 +18214,10 @@ body { margin: 0; background: var(--ink-2); }
 .ft-kv > span { display: grid; justify-items: center; padding: 4px 0; border-radius: 6px; background: var(--row-bg); font-size: 11px; color: var(--text-muted); }
 .ft-kv b { color: var(--accent-text); font-size: 15px; }
 .ft-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.ft-list > li { padding: 5px 9px; border-radius: 7px; background: var(--row-bg); font-size: 12px; }
+.ft-list > li { padding: 5px 9px; border-radius: 7px; background: var(--row-bg); font-size: 12px; overflow-wrap: anywhere; }
 .ft-list > li b { color: var(--accent-text); }
 .ft-list > li p { margin: 2px 0 0; color: var(--text-muted); font-size: 11px; }
+.ft-bag-pending { color: var(--text-muted); font-style: italic; opacity: .85; }
 .ft-features { display: grid; gap: 5px; }
 
 /* \u5BF9\u8BDD\u6846 */
@@ -18239,7 +18371,7 @@ body { margin: 0; background: var(--ink-2); }
 /* ---------- \u89E6\u5C4F\uFF1A\u89E6\u63A7\u76EE\u6807\u4E0D\u5C0F\u4E8E 44px ---------- */
 @media (pointer: coarse) {
   .ft-icon-button { width: 44px; height: 44px; }
-  .ft-app .game-button, .ft-app .turn-chip, .ft-skip, .ft-dev > summary { min-height: 44px; }
+  .ft-app .game-button, .ft-app .turn-chip, .ft-skip, .ft-dev > summary, .ft-target-unit { min-height: 44px; }
   .ft-app select:not(.ft-mini-select select), .ft-app input:not([type="checkbox"]):not([type="file"]) { min-height: 44px; font-size: 16px; }
   .ft-switch, .ft-mini-select, .ft-target-options label { min-height: 44px; }
   .ft-app input[type="checkbox"]:not(.ft-switch input) { width: 22px; height: 22px; }
@@ -18955,7 +19087,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(name) && !["hp", "mp", "sp"].includes(name)) return name;
     return SEMANTIC_UNIT_POOL_KEYS.find(([pattern]) => pattern.test(name))?.[1] ?? deterministicId(name, "pool").replaceAll("-", "_");
   }
-  var RESERVED_UNIT_KEYS = /* @__PURE__ */ new Set(["\u59D3\u540D", "name", "id", "ID", "\u7B49\u7EA7", "level", "\u751F\u547D\u5C42\u7EA7", "tier", "\u4F53\u957F", "bodyLengthM", "\u5C5E\u6027", "stats", "attributes", "\u751F\u547D\u503C", "\u6CD5\u529B\u503C", "\u4F53\u529B\u503C", "hp", "HP", "mp", "MP", "sp", "SP", "\u62A4\u7532", "armor", "\u9632\u5FA1", "\u79FB\u52A8\u529B", "move", "mc", "\u88C5\u5907", "equipment", "gear", "\u6B66\u5668", "\u6280\u80FD", "skills", "\u80CC\u5305", "inventory", "bag", "\u9053\u5177", "items", "\u72B6\u6001", "\u72B6\u6001\u6548\u679C", "statuses", "effects", "\u767B\u795E\u957F\u9636", "\u4F4D\u7F6E", "\u5750\u6807", "position", "\u671D\u5411", "facing", "\u9635\u8425", "team", "\u7ACB\u7ED8", "avatar", "portrait", "\u6807\u7B7E", "tags", "\u5143\u6570\u636E", "meta", "\u89C4\u5219", "rules", "mods", "pools", "unitPools", "\u8D44\u6E90\u6C60", "\u8D44\u6E90", "resource", "resources", "\u8BA1\u6570\u5668", "counters"]);
+  var RESERVED_UNIT_KEYS = /* @__PURE__ */ new Set(["\u59D3\u540D", "name", "id", "ID", "\u7B49\u7EA7", "level", "\u751F\u547D\u5C42\u7EA7", "tier", "\u4F53\u957F", "bodyLengthM", "\u5C5E\u6027", "stats", "attributes", "\u751F\u547D\u503C", "\u6CD5\u529B\u503C", "\u4F53\u529B\u503C", "hp", "HP", "mp", "MP", "sp", "SP", "\u62A4\u7532", "armor", "\u9632\u5FA1", "\u79FB\u52A8\u529B", "move", "mc", "\u88C5\u5907", "equipment", "gear", "\u6B66\u5668", "\u6280\u80FD", "skills", "\u80CC\u5305", "inventory", "bag", "\u9053\u5177", "consumables", "items", "\u72B6\u6001", "\u72B6\u6001\u6548\u679C", "statuses", "effects", "\u767B\u795E\u957F\u9636", "\u4F4D\u7F6E", "\u5750\u6807", "position", "\u671D\u5411", "facing", "\u9635\u8425", "team", "\u7ACB\u7ED8", "avatar", "portrait", "\u6807\u7B7E", "tags", "\u5143\u6570\u636E", "meta", "\u89C4\u5219", "rules", "mods", "pools", "unitPools", "\u8D44\u6E90\u6C60", "\u8D44\u6E90", "resource", "resources", "\u8BA1\u6570\u5668", "counters"]);
   var CURRENT_KEYS = ["\u5F53\u524D", "current", "now", "value"];
   var MAX_KEYS = ["\u4E0A\u9650", "max", "maximum"];
   function finiteCounter(value) {
@@ -19320,6 +19452,48 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   var charIdKeys = ["id", "uid", "characterId", "instanceId", "ID"];
   var statContainers = ["stats", "attributes", "\u5C5E\u6027"];
   var resourceContainers = ["resources", "resource", "\u8D44\u6E90"];
+  var BAG_KEYS = Object.freeze(["\u80CC\u5305", "\u9053\u5177", "consumables", "inventory", "bag"]);
+  var itemFields = /* @__PURE__ */ new Set([
+    "\u540D\u79F0",
+    "name",
+    "\u54C1\u8D28",
+    "quality",
+    "\u7C7B\u578B",
+    "kind",
+    "type",
+    "\u6570\u91CF",
+    "count",
+    "\u6807\u7B7E",
+    "tags",
+    "\u6548\u679C",
+    "effects",
+    "\u63CF\u8FF0",
+    "description",
+    "\u4F4D\u7F6E",
+    "position",
+    "slot",
+    "\u89C4\u5219",
+    "rules",
+    "\u6D88\u8017",
+    "cost",
+    "resourceCost",
+    "\u5143\u6570\u636E",
+    "meta",
+    "id",
+    "ID",
+    "\u88AB\u52A8",
+    "passive",
+    "target",
+    "range",
+    "shape",
+    "\u534A\u5F84",
+    "\u8303\u56F4",
+    "\u6709\u6548\u8DDD\u79BB",
+    "\u8DDD\u79BB",
+    "mp",
+    "sp",
+    "hp"
+  ]);
   var panelAliases = [
     charNameKeys,
     charIdKeys,
@@ -19328,10 +19502,31 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     ["bodyLengthM", "bodyLength", "BL", "bl", "\u4F53\u957F", "\u8EAB\u9AD8"],
     ["equipment", "equipments", "items", "\u88C5\u5907"],
     ["skills", "abilities", "\u6280\u80FD"],
-    ["\u9053\u5177", "consumables"],
+    BAG_KEYS,
     ["\u6570\u91CF", "count"]
   ];
   var present = (value) => !emptyEntry(value) && (!Array.isArray(value) || value.length > 0);
+  var bagKeyOf = (record3) => BAG_KEYS.find((key6) => (object3(record3?.[key6]) || Array.isArray(record3?.[key6])) && present(record3[key6]));
+  function normalizeBagEntries(record3, sourcePath) {
+    const bagKey = bagKeyOf(record3);
+    const bag = record3?.[bagKey];
+    const isList = Array.isArray(bag);
+    const result = [];
+    for (const [key6, raw] of Object.entries(isList ? bag : asObject(bag))) {
+      if (!object3(raw)) continue;
+      const shorthand = isList && !text3(raw.name ?? raw.\u540D\u79F0) ? Object.keys(raw).find((field2) => raw[field2] === "" && !itemFields.has(field2)) : void 0;
+      const name = text3(raw.name ?? raw.\u540D\u79F0) || text3(isList ? shorthand : key6);
+      if (!name) continue;
+      const item = { ...raw };
+      if ((bagKey === "\u9053\u5177" || bagKey === "consumables") && !text3(item.\u7C7B\u578B) && !text3(item.kind) && !text3(item.type) && (narrativeEntries(item.effects ?? item.\u6548\u679C).length || narrativeEntries(item.rules ?? item.\u89C4\u5219).length || number2(item.\u6570\u91CF ?? item.count) > 0)) item.kind = "consumable";
+      if (shorthand) delete item[shorthand];
+      const itemPath = !isList && bagKey === "\u80CC\u5305" && Array.isArray(sourcePath) ? [...sourcePath, bagKey, key6] : null;
+      const quantityField = raw.\u6570\u91CF != null ? "\u6570\u91CF" : "count";
+      const countKey = own17(raw, quantityField) && number2(raw[quantityField], NaN) >= 0 ? quantityField : null;
+      result.push({ name, item, itemPath, countKey });
+    }
+    return result;
+  }
   function mergePanelFields(base, newer, groups = []) {
     for (const [key6, value] of Object.entries(newer)) {
       if (!present(value) || ["__proto__", "constructor", "prototype"].includes(key6)) continue;
@@ -19360,6 +19555,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const scalarAliases = [...panelAliases, ...Object.values(RESOURCE_MAX_ALIASES)];
     for (const record3 of records2.toReversed()) {
       const flat = { ...record3 };
+      const bagKey = bagKeyOf(flat);
+      for (const alias of BAG_KEYS) if (alias !== bagKey) delete flat[alias];
       const mergeGroup = (target2, containers, keys, flatWins) => {
         const nested = asObject(containers.map((key6) => flat[key6]).find(present));
         const direct = Object.fromEntries(keys.flat().filter((key6) => own17(flat, key6)).map((key6) => [key6, flat[key6]]));
@@ -19433,7 +19630,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         if (Number.isFinite(length) && length > 0) record3.bodyLengthM = length;
         found.push({ ...record3, __sourceKey: key6, __sourcePath: path2, __sourceKind: "MVU" });
       }
-      for (const [k, v] of Object.entries(node)) if (!["stats", "attributes", "\u5C5E\u6027", "resources", "\u8D44\u6E90", "equipment", "\u88C5\u5907", "skills", "\u6280\u80FD", "statuses", "\u72B6\u6001\u6548\u679C", "\u6218\u672F\u6269\u5C55", "tacticalSummons"].includes(k)) visit(v, k, [...path2, k]);
+      for (const [k, v] of Object.entries(node)) if (!["stats", "attributes", "\u5C5E\u6027", "resources", "\u8D44\u6E90", "equipment", "\u88C5\u5907", "skills", "\u6280\u80FD", "statuses", "\u72B6\u6001\u6548\u679C", "\u6218\u672F\u6269\u5C55", "tacticalSummons", ...BAG_KEYS].includes(k)) visit(v, k, [...path2, k]);
     };
     visit(root2);
     const protagonist = found.find((record3) => record3.__sourcePath.length === 1 && protagonistAliases.includes(record3.__sourcePath[0]));
@@ -19882,8 +20079,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const { template, templateId } = item;
     const localOperations = template.rules.filter((rule2) => rule2.enabled !== false).flatMap((rule2) => [...instructions(rule2.program)].filter((op) => op.op === "resource" && op.local).map((op) => ({ rule: rule2, op })));
     for (const { rule: rule2, op } of localOperations) {
-      const missing = [...new Set([].concat(op.pool, op.otherPool ?? []))].filter((key6) => !own17(template.pools, key6));
-      if (missing.length) warnings.push(`\u89C4\u5219\u300C${rule2.id}\u300D\u5F15\u7528\u672A\u58F0\u660E\u7684\u88C5\u5907\u8D44\u6E90\u6C60\uFF1A${missing.join("\u3001")}\u3002\u8BF7\u5728 pools \u4E2D\u58F0\u660E`);
+      const missing2 = [...new Set([].concat(op.pool, op.otherPool ?? []))].filter((key6) => !own17(template.pools, key6));
+      if (missing2.length) warnings.push(`\u89C4\u5219\u300C${rule2.id}\u300D\u5F15\u7528\u672A\u58F0\u660E\u7684\u88C5\u5907\u8D44\u6E90\u6C60\uFF1A${missing2.join("\u3001")}\u3002\u8BF7\u5728 pools \u4E2D\u58F0\u660E`);
     }
     if (template.kind !== "weapon" || !template.ranged || !template.pools.ammo) return;
     if (localOperations.some(({ op }) => op.mode === "sub" && [].concat(op.pool).includes("ammo"))) return;
@@ -20106,16 +20303,18 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (group === "\u6CD5\u5219" && strength) return `${strength === "\u5FAE\u5F31" ? "faint" : "full"}_law`;
     return void 0;
   }
-  function sourceSkills(record3) {
+  function sourceSkills(record3, bagEntries, customElements) {
     const value = record3.skills ?? record3.abilities ?? record3.\u6280\u80FD ?? [];
     const list4 = Array.isArray(value) ? [...value] : Object.entries(asObject(value)).map(([name, v]) => ({ ...asObject(v), name: v?.name ?? v?.\u540D\u79F0 ?? name }));
-    for (const [name, item] of Object.entries(asObject(record3.\u80CC\u5305))) {
-      if (item?.\u7C7B\u578B !== "\u9053\u5177" || bound(item.\u6570\u91CF ?? item.count, 0, 1e9, 1) === 0) continue;
+    for (const { name, item } of bagEntries) {
+      if (item.\u7C7B\u578B !== "\u9053\u5177" || bound(item.\u6570\u91CF ?? item.count, 0, 1e9, 1) === 0) continue;
       const declared = item.rules ?? item.\u89C4\u5219;
-      const rules = Array.isArray(declared) ? declared.filter((rule2) => validVmRule(rule2)) : [];
-      const narrative = Array.isArray(declared) ? declared.filter((rule2) => !validVmRule(rule2)) : declared;
+      const validRule = (rule2) => validVmRule(rule2, { customElements });
+      const rules = Array.isArray(declared) ? declared.filter(validRule) : [];
+      const narrative = Array.isArray(declared) ? declared.filter((rule2) => !validRule(rule2)) : declared;
       const effects = [item.effects ?? item.\u6548\u679C, item.\u88AB\u52A8, narrative].filter((v) => narrativeEntries(v).length);
-      if (effects.length || rules.length) list4.push({ ...item, id: `bag:${name}`, name, passive: !rules.some((rule2) => rule2.hook === "active"), effects, rules });
+      const { \u6570\u91CF: _quantity, count: _count, ...definition } = item;
+      if (effects.length || rules.length) list4.push({ ...definition, id: `bag:${name}`, name, passive: !rules.some((rule2) => rule2.hook === "active"), effects, rules });
     }
     const ladder = record3.\u767B\u795E\u957F\u9636;
     if (ladder && ladder.\u662F\u5426\u5F00\u542F !== false) for (const group of ["\u8981\u7D20", "\u6743\u80FD", "\u6CD5\u5219"]) {
@@ -20174,48 +20373,60 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (x !== boundedX || y !== boundedY) warnings.push(`\u5750\u6807 (${x},${y}) \u8D8A\u754C\uFF0C\u8C03\u6574\u4E3A (${boundedX},${boundedY})`, { kind: "auto_adjusted" });
     return { x: boundedX, y: boundedY, z: integer3(xyz[2]) };
   }
-  function importBackpack(bag, owner, skills, sink, entrySources, inventoryPaths, sourcePath) {
+  function importBackpack(bagEntries, owner, skills, sink, entrySources, inventoryPaths, customElements) {
     const inventory = {};
-    for (const [name, item] of Object.entries(asObject(bag))) {
-      if (item?.\u7C7B\u578B !== "\u6D88\u8017\u54C1" && item?.kind !== "consumable") continue;
+    for (const { name, item, itemPath, countKey } of bagEntries) {
+      if (item.\u7C7B\u578B !== "\u6D88\u8017\u54C1" && item.kind !== "consumable") continue;
       const count = bound(item.\u6570\u91CF ?? item.count, 0, 1e9, 1);
       if (!count) continue;
-      const id3 = `bag-${hash(owner).toString(36)}-${hash(name).toString(36)}`;
-      entrySources[`skills:${id3}`] = staticProjection(item);
-      if (Array.isArray(sourcePath)) inventoryPaths[id3] = {
-        skillId: id3,
-        countPath: [...sourcePath, "\u80CC\u5305", name, Object.hasOwn(item, "\u6570\u91CF") ? "\u6570\u91CF" : "count"],
-        initialCount: count
-      };
+      const base = `bag-${hash(owner).toString(36)}-${hash(name).toString(36)}`;
+      let id3 = base;
+      for (let suffix = 2; own17(skills, id3); suffix++) id3 = `${base}-${suffix}`;
+      if (itemPath && countKey) inventoryPaths[id3] = { skillId: id3, itemName: name, itemPath, countPath: [...itemPath, countKey], initialCount: count };
       const warnings = sink("effect", `/skills/${id3}`);
       const raw = item.effects ?? item.\u6548\u679C;
-      const tags = [].concat(item.tags ?? item.\u6807\u7B7E ?? []).join(" ");
+      const tags = elementTags(item), quality = qualityOf(item);
       const area3 = areaFields(item, warnings, name);
-      const range3 = bound(area3.range, 0, 30, 3);
+      const target2 = area3.target ?? (/恢复|回复|治疗|护盾|净化|解除|增益/u.test(describe(raw)) ? "ally" : "enemy");
+      const range3 = bound(area3.range, 0, 64, target2 === "self" ? 0 : 3);
+      const costs = skillCosts(item.cost ?? item.\u6D88\u8017);
+      const resourceCost2 = { ...asObject(item.resourceCost), ...costs.hp != null ? { hp: bound(costs.hp, 0, 25e3) } : {} };
       const entries3 = [];
       const notes2 = { push: (message, metadata) => entries3.push({ message, metadata }) };
-      const rules = readRules(item.rules, notes2);
-      appendRules(rules, convertNarrative(raw, notes2, id3, { areaDamage: isAreaDamage(area3) }), notes2);
+      const rules = readRules(item.rules ?? item.\u89C4\u5219, notes2, customElements);
+      appendRules(rules, convertNarrative(raw, notes2, id3, { areaDamage: isAreaDamage(area3), customElements }), notes2);
       for (const { message, metadata } of entries3) warnings.push(`\u80CC\u5305\u6D88\u8017\u54C1\u300C${name}\u300D\uFF1A${message}`, metadata);
       if (!rules.length && !entries3.length) warnings.push(`\u80CC\u5305\u6D88\u8017\u54C1\u300C${name}\u300D\u7F3A\u5C11\u6548\u679C\uFF1A\u8BF7\u8865\u5168\u7528\u9014\u3001\u76EE\u6807\u548C\u6570\u503C`);
-      skills[id3] = {
+      const skill2 = {
         name: name.slice(0, 100),
         backpackItem: true,
         ap: 1,
         slot: "action",
         range: range3,
         shape: area3.shape ?? "single",
-        target: area3.target ?? "enemy",
+        target: target2,
         rules,
-        ...geometryFields(area3)
+        ...geometryFields(area3),
+        ...area3.range != null && { rawRange: area3.range },
+        ...quality && { quality },
+        ...tags.length && { tags },
+        ...Object.keys(resourceCost2).length && { resourceCost: clone(resourceCost2) }
       };
+      for (const key6 of ["mp", "sp"]) if ((item[key6] ?? costs[key6]) != null) skill2[key6] = bound(item[key6] ?? costs[key6], 0, 25e3);
+      const { \u6570\u91CF: _quantity, count: _count, ...definition } = item;
+      const projection = staticProjection({ ...definition, name });
+      for (const key6 of ["mp", "sp", "hp", "cost", "\u6D88\u8017", "resourceCost"]) if (own17(definition, key6)) projection[key6] = clone(definition[key6]);
+      entrySources[`skills:${id3}`] = projection;
+      skills[id3] = skill2;
       inventory[id3] = count;
     }
     return inventory;
   }
-  function unitFrom(record3, participant, index, equipment, skills, items, sink, isProtagonist, board, sourceRecord, customElements = {}) {
+  function unitFrom(record3, participant, index, equipment, skills, items, sink, isProtagonist, board, sourceRecord, customElements, { isSummon = false } = {}) {
     const resourcesSink = sink("resource"), warnings = sink("status");
     const p = participant ?? {};
+    const team2 = teamOf(p.faction ?? p.team, "red");
+    const isFriendlyCharacter = team2 === "blue" && !isSummon && !markedSummon(record3);
     const name = text3(p.protagonistName || p.name) || sourceName(record3, p.id) || `\u5355\u4F4D ${index + 1}`;
     const id3 = p.id;
     const stats = statsOf(record3), level = Math.max(1, integer3(findValue(record3, ["level", "\u7B49\u7EA7"], 1), 1));
@@ -20230,7 +20441,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const equipmentKey = ["equipment", "equipments", "items", "\u88C5\u5907"].find((key6) => record3[key6] != null);
     const equipmentPath = sourcePath && sourceRecord[equipmentKey] != null ? [...sourcePath, equipmentKey] : null;
     const sourceEntries = sourceEquipment(record3[equipmentKey], equipmentPath);
-    const bagEntries = sourceEquipment(record3.\u80CC\u5305, sourcePath ? [...sourcePath, "\u80CC\u5305"] : null);
+    const bagEntries = isFriendlyCharacter ? normalizeBagEntries(record3, record3.__sourceKind === "MVU" ? sourcePath : null) : [];
+    const isBagWeapon = (item) => item.\u7C7B\u578B === "\u6B66\u5668" || item.kind === "weapon";
     const entrySources = {}, equipmentKeys = /* @__PURE__ */ new Map();
     const dynamicOverlay = { units: {}, itemCounters: {}, unitCounters: {}, inventory: {} };
     const counterBindings = [];
@@ -20316,7 +20528,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (main?.template.ranged) {
       const containers = [
         ...sourceEntries.filter((_, i) => slotItems[i].template.kind !== "weapon"),
-        ...record3.__sourceKind === "MVU" ? bagEntries.filter(([, raw]) => raw.\u7C7B\u578B !== "\u6B66\u5668" && raw.kind !== "weapon" && bound(raw.\u6570\u91CF ?? raw.count, 0, 1e9, 1) > 0) : []
+        ...bagEntries.filter(({ item }) => !isBagWeapon(item) && bound(item.\u6570\u91CF ?? item.count, 0, 1e9, 1) > 0).map(({ name: name2, item, itemPath }) => [null, { ...item, name: name2 }, null, itemPath])
       ].flatMap(([, raw, , path2]) => {
         const counter2 = ammoCounter(raw);
         return counter2 ? [{ counter: counter2, name: raw.name, path: path2 }] : [];
@@ -20345,7 +20557,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const mainId = main?.id ?? null, offId = off?.id ?? null, shieldId = shield?.id ?? null;
     const skillInfo = {};
     const skillKeys = /* @__PURE__ */ new Map();
-    const skillSources = sourceSkills(record3);
+    const skillSources = sourceSkills(record3, bagEntries, customElements);
     for (const [extra] of skillSources.slice(32)) sink("effect", `/units/${id3}`).push(`\u6280\u80FD\u6570\u91CF\u8D85\u8FC7\u4E0A\u9650 32\uFF0C\u672A\u5BFC\u5165\u300C${extra?.name ?? extra?.\u540D\u79F0 ?? "\u672A\u77E5\u6280\u80FD"}\u300D`);
     const normalizedSkills = skillSources.slice(0, 32).map(([raw, i]) => {
       const input = asObject(raw);
@@ -20485,7 +20697,6 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       statuses[sid] = { ...clone(template), templateId: sid, ownerId: id3, sourceId: null, durationType, remainingTurns, stacks };
     }
     const stance = stanceFor({ mainHand: main ? main.template : null, offHand: off?.template ?? null, shield: shield?.template ?? null });
-    const team2 = teamOf(p.faction ?? p.team, "red");
     const rawFacing = Array.isArray(p.facing) ? p.facing : [team2 === "blue" ? 1 : -1, 0];
     const facing = rawFacing.slice(0, 2).map((n) => Math.sign(integer3(n)));
     if (facing.length !== 2 || !facing.some(Boolean)) facing.splice(0, 2, team2 === "blue" ? 1 : -1, 0);
@@ -20493,12 +20704,12 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const defaultMove = defaultMoveFromAgi(stats.agi, tier);
     const unit = { rawMove: Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove, id: id3, name, team: team2, x: pos2.x, y: pos2.y, facing, ...Number.isInteger(p.altitude) && p.altitude > 0 ? { altitude: p.altitude } : {}, hp: resources.hp.current, maxHp: resources.hp.max, mp: resources.mp.current, maxMp: resources.mp.max, sp: resources.sp.current, maxSp: resources.sp.max, ...Object.keys(unitPools2).length ? { unitPools: unitPools2 } : {}, ap: 0, used: { action: 0, attack: 0 }, stats, armor: Math.max(0, Math.min(1e6, integer3(findValue(record3, ["armor", "defense", "\u62A4\u7532"], 0), 0))), size, move: Math.round(Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove), weapon: mainId, mainHand: mainId, offHand: offId, shield: shieldId, gear: gear.slice(0, 12).map((item) => item.id), skills: normalizedSkills, statuses, level, tier, bodyLengthM, mc, stance, ...p.surprised && { surprised: true }, greatswordMode: "offensive", attunementCharges: stanceRules("attunement").itemCharges, bonusDice: 0, penaltyDice: 0, intent: "normal", nonLethal: p.nonLethal === true, moraleType: moraleTypeFor(p.moraleType) ?? "standard", ...isProtagonist && { protagonist: true } };
     if (p.moraleType && !moraleTypeFor(p.moraleType)) sink("state").push(`\u672A\u77E5\u6218\u6597\u7C7B\u578B\u300C${p.moraleType}\u300D\uFF0C\u6309\u6807\u51C6\u5904\u7406`);
-    if (isProtagonist) {
+    if (isFriendlyCharacter) {
       const bagWeapons = [];
-      for (const entry2 of bagEntries) {
-        const [, raw] = entry2;
-        if (raw.\u7C7B\u578B !== "\u6B66\u5668" && raw.kind !== "weapon" || bound(raw.\u6570\u91CF ?? raw.count, 0, 1e9, 1) === 0) continue;
-        const item = equipmentEntry(entry2);
+      for (const { name: name2, item: raw, itemPath } of bagEntries) {
+        if (!isBagWeapon(raw) || bound(raw.\u6570\u91CF ?? raw.count, 0, 1e9, 1) === 0) continue;
+        const [[slot2, definition, identity]] = sourceEquipment([{ ...raw, name: name2 }], null);
+        const item = equipmentEntry([slot2, definition, identity, itemPath]);
         if (item.template.kind === "weapon") {
           finalizeEquipment(item, sink("effect", `/equipment/${item.templateId}`));
           equipment[item.templateId] = item.template;
@@ -20507,7 +20718,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         }
       }
       if (bagWeapons.length) unit.bagWeapons = bagWeapons;
-      const inventory = importBackpack(record3.\u80CC\u5305, id3, skills, sink, entrySources, inventoryPaths, sourcePath);
+      const inventory = importBackpack(bagEntries, id3, skills, sink, entrySources, inventoryPaths, customElements);
       dynamicOverlay.inventory = inventoryPaths;
       if (Object.keys(inventory).length) unit.inventory = inventory;
     }
@@ -20776,7 +20987,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const made = unitFrom(merged, placement, index, equipment, skills, items, (scope, path2) => sink(id3, origin, scope, path2), record3 === protagonist, battle, record3, customElements);
       if (origin === "char_info") {
         const { \u6570\u91CF: _quantity, count: _count, ...definition } = merged;
-        const signature = JSON.stringify([definition, made.unit.tags, made.unit.creatureType, made.unit.nonLethal, made.unit.moraleType]);
+        const signature = JSON.stringify([definition, made.unit.team, made.unit.tags, made.unit.creatureType, made.unit.nonLethal, made.unit.moraleType]);
         if (!archetypes.has(signature)) archetypes.set(signature, id3);
         made.profile.archetypeId = archetypes.get(signature);
         if (made.profile.archetypeId !== id3) warnings.splice(startWarnings);
@@ -20862,7 +21073,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         false,
         battle,
         sourceRecord,
-        customElements
+        customElements,
+        { isSummon: true }
       );
       const summonUnit = made.unit;
       const itemTemplate = (id3) => id3 && items.find((item) => item.id === id3)?.templateId;
@@ -21087,13 +21299,19 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         if (!mvuPath) continue;
         ops.push({ op: "replace", path: pointer([root2, ...mvuPath]), value });
       }
-      for (const [, inventory] of asBindings(mapping.inventoryPaths)) {
-        const skillId = inventory.skillId ?? inventory.id;
-        const current = numberValue(unit.inventory?.[skillId]);
-        const initial = numberValue(inventory.initialCount);
+      for (const [id4, inventory] of asBindings(mapping.inventoryPaths)) {
+        const skillId = inventory.skillId ?? inventory.id ?? id4;
+        const current = unit.inventory?.[skillId], initial = inventory.initialCount;
         const countPath = Array.isArray(inventory.countPath) ? inventory.countPath : null;
-        if (current == null || initial == null || current === initial || !countPath) continue;
-        ops.push({ op: "replace", path: pointer([root2, ...countPath]), value: Math.max(0, Math.round(current)) });
+        if (current == null || initial == null || !countPath?.length) continue;
+        const nextCount = Math.max(0, Math.round(Number(current))), initialCount = Math.max(0, Math.round(Number(initial)));
+        if (!Number.isFinite(nextCount) || !Number.isFinite(initialCount) || nextCount === initialCount) continue;
+        const itemPath = inventory.itemPath ?? countPath.slice(0, -1);
+        if (nextCount === 0 && Array.isArray(itemPath) && itemPath.length >= 2) {
+          ops.push({ op: "remove", path: pointer([root2, ...itemPath]) });
+        } else {
+          ops.push({ op: "replace", path: pointer([root2, ...countPath]), value: nextCount });
+        }
       }
       if (unit.statuses && options.includeStatuses !== false && Array.isArray(mapping.statusesPath)) {
         const statusRoot = [root2, ...path2, ...mapping.statusesPath];
@@ -22472,7 +22690,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
   display:flex; flex-wrap:wrap; align-items:center; gap:8px;
   box-shadow:0 10px 28px rgba(0,0,0,.45), inset 0 1px 0 rgb(var(--sheen-rgb) / .08);
 }
-[data-page="sandbox"] > [data-mvu-settlement] p { flex:1 1 100%; margin:0; font-size:.82em; color:var(--text-soft); }
+[data-page="sandbox"] > [data-mvu-settlement] p { flex:1 1 100%; min-width:0; margin:0; font-size:.82em; color:var(--text-soft); overflow-wrap:anywhere; }
 @media (max-width:780px) {
   .fated-sandbox-home[data-page="sandbox"] {
     grid-template-columns:minmax(0, 1fr); grid-template-rows:minmax(0, 1fr) auto auto auto;
@@ -23021,18 +23239,18 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
     const base = host.location?.href;
     const overrides2 = new Map((records2 ?? []).map((row2) => [`${row2.owner_type}::${row2.owner_name}`, row2]));
     const portraits = {};
-    const missing = [];
+    const missing2 = [];
     for (const [id3, type, name] of entries3) {
       const record3 = overrides2.get(`${type}::${name}`);
       if (record3?.source_type === "removed") continue;
       const fallback2 = type === "player" ? persona : Object.hasOwn(chat?.status?.externalAvatars?.partners ?? {}, name) ? chat.status.externalAvatars.partners[name]?.url : "";
       const candidates = [...new Set([imageUrl(record3?.value, base), imageUrl(fallback2, base)].filter(Boolean))];
       if (candidates.length) portraits[id3] = candidates;
-      else if (type === "partner" && sourceMap[id3]?.path?.[0] === "\u5173\u7CFB\u5217\u8868") missing.push([id3, name]);
+      else if (type === "partner" && sourceMap[id3]?.path?.[0] === "\u5173\u7CFB\u5217\u8868") missing2.push([id3, name]);
     }
-    if (missing.length && isCurrent()) {
+    if (missing2.length && isCurrent()) {
       const defaults = await attempt(() => predefinedAvatars(host, readVariables)) ?? {};
-      for (const [id3, name] of missing) {
+      for (const [id3, name] of missing2) {
         const url = imageUrl(Object.hasOwn(defaults, name) ? defaults[name] : "", base);
         if (url) portraits[id3] = [url];
       }
@@ -24257,8 +24475,8 @@ ${variables2.warnings()}` : "");
       });
       return available ? ["ready", "\u9152\u9986\u63A5\u53E3\u53EF\u7528"] : ["missing", "\u672A\u68C0\u6D4B\u5230 generateRaw"];
     }
-    const missing = [["baseUrl", "\u5730\u5740"], ["apiKey", "\u5BC6\u94A5"], ["model", "\u6A21\u578B"]].filter(([key6]) => !settings[key6]?.trim()).map(([, label]) => label);
-    return missing.length ? ["missing", `\u5F85\u586B\u5199 ${missing.join("\u3001")}`] : ["ready", "\u914D\u7F6E\u5DF2\u586B\u5199"];
+    const missing2 = [["baseUrl", "\u5730\u5740"], ["apiKey", "\u5BC6\u94A5"], ["model", "\u6A21\u578B"]].filter(([key6]) => !settings[key6]?.trim()).map(([, label]) => label);
+    return missing2.length ? ["missing", `\u5F85\u586B\u5199 ${missing2.join("\u3001")}`] : ["ready", "\u914D\u7F6E\u5DF2\u586B\u5199"];
   }
   function renderApiTab(page, ctx) {
     const { make, root: root2, button, panel, anchor, restoreScroll } = mount2(page);
@@ -24889,11 +25107,14 @@ ${variables2.warnings()}` : "");
         equipment: defs3(battle.equipment, [p?.mainHand, p?.offHand, p?.shield, ...Array.isArray(p?.gear) ? p.gear : []]),
         skills: defs3(battle.skills, Array.isArray(p?.skills) ? p.skills : [])
       };
-      const stripEntries = (source) => Object.fromEntries(Object.entries(source ?? {}).filter(([key6]) => !["equipment", "equipments", "items", "\u88C5\u5907", "skills", "abilities", "\u6280\u80FD", "\u80CC\u5305", "mainHand", "offHand", "shield", "gear"].includes(key6)));
-      const entryValues = {
-        unit: [stripEntries(raw.mvu), stripEntries(raw.char_info), stripEntries(raw.battle_init)],
-        ...hydrated?.entrySources?.[unit.id] ?? {}
-      };
+      const entries3 = hydrated?.entrySources?.[unit.id] ?? {};
+      const hasSeparateBagEntries = unit.team === "blue" && !unit.summoned && (Object.keys(unit.inventory ?? {}).length || unit.bagWeapons?.length || unit.skills?.some((id3) => entries3[`skills:${id3}`]?.id?.startsWith?.("bag:")));
+      const stripEntries = (source, stripBag = false) => Object.fromEntries(Object.entries(source ?? {}).filter(([key6]) => !["equipment", "equipments", "items", "\u88C5\u5907", "skills", "abilities", "\u6280\u80FD", "\u80CC\u5305", "mainHand", "offHand", "shield", "gear"].includes(key6) && !(stripBag && BAG_KEYS.includes(key6))));
+      const entryValues = { unit: [
+        stripEntries(raw.mvu, hasSeparateBagEntries && sourceKind === "mvu"),
+        stripEntries(raw.char_info, hasSeparateBagEntries && sourceKind === "char_info"),
+        stripEntries(raw.battle_init)
+      ], ...entries3 };
       const entryHashes = {};
       for (const [entryKey, value] of Object.entries(entryValues)) {
         entryHashes[entryKey] = await sha256Hex(JSON.stringify(ordered(value)));
@@ -25032,10 +25253,14 @@ ${variables2.warnings()}` : "");
         const ids = /* @__PURE__ */ new Map();
         const pairs = [["units", first, id3]];
         representative.skills.forEach((skill2, i) => pairs.push(["skills", skill2, copy3.skills[i]]));
-        representative.equipment.forEach((item, i) => {
-          const other = copy3.equipment[i];
-          pairs.push(["items", item.id, other.id], ["equipment", state.items[item.id].templateId, state.items[other.id].templateId]);
-        });
+        const copyInventory = Object.keys(copy3.inventory ?? {});
+        Object.keys(representative.inventory ?? {}).forEach((skill2, i) => pairs.push(["skills", skill2, copyInventory[i]]));
+        const pairEquipment = (from, to) => {
+          if (!from || !to) return;
+          pairs.push(["items", from, to], ["equipment", state.items[from]?.templateId, state.items[to]?.templateId]);
+        };
+        representative.equipment.forEach((item, i) => pairEquipment(item.id, copy3.equipment[i]?.id));
+        representative.bagWeapons?.forEach((item, i) => pairEquipment(item, copy3.bagWeapons?.[i]));
         for (const [, from, to] of pairs) if (from && to && from !== to) ids.set(from, to);
         for (const [table4, from, to] of pairs) {
           if (!ids.has(from)) continue;
@@ -25365,8 +25590,40 @@ ${variables2.warnings()}` : "");
       return { label: t?.name ?? id3, path: innate.has(id3) || state?.skills?.[id3] ? `/skills/${id3}` : null, meta: [...carrierQualityChips(t, info), !innate.has(id3) ? "\u88C5\u5907\u9644\u5E26" : null, t?.passive && !t.rules?.some((rule2) => rule2.hook === "active") ? "\u88AB\u52A8" : null, t?.usesPerBattle != null ? `\u9650 ${t.usesPerBattle} \u6B21/\u6218` : null, cost ? `\u6D88\u8017 ${cost}` : "\u65E0\u8D44\u6E90\u6D88\u8017", t?.power != null ? `\u5A01\u529B ${t.power}` : null, t?.hits != null ? `\u6253\u51FB\u6BB5\u6570 ${t.hits}` : null, display.damage || "\u65E0\u4F24\u5BB3\u7C7B\u578B", `\u5C04\u7A0B ${display.range}`, `\u8303\u56F4 ${display.area}`].filter(Boolean), template: t };
     });
     section("\u6280\u80FD", skills);
+    const liveUnit = state?.units?.[unit.id];
+    const bagWeapons = liveUnit?.bagWeapons ?? unit.bagWeapons ?? [];
+    const inventory = liveUnit?.inventory ?? unit.inventory ?? {};
+    const bagRows = [];
+    for (const id3 of bagWeapons) {
+      if (!id3 || shownItems.has(id3)) continue;
+      shownItems.add(id3);
+      const item = state?.items?.[id3], t = state?.equipment?.[item?.templateId] ?? unit.equipment?.find((e) => e.id === id3)?.template;
+      const d = t?.damage;
+      const dice4 = d ? `${d.count}d${d.sides}${d.bonus ? ` ${d.bonus > 0 ? "+" : ""}${d.bonus}` : ""}${d.stat ? ` + ${attributes2[d.stat] ?? d.stat}` : ""} ${d.type ? cardElementLabel(d.type, state?.customElements) : ""}`.trim() : null;
+      bagRows.push({
+        label: `[\u80CC\u5305\u5907\u7528] ${t?.name ?? id3}`,
+        path: item?.templateId ? `/equipment/${item.templateId}` : null,
+        meta: [...carrierQualityChips(t), t?.attack != null ? `\u653B\u51FB ${t.attack}` : null, t?.defense ? `\u9632\u5FA1 ${t.defense}` : null, t?.accuracy ? `\u547D\u4E2D ${signed2(t.accuracy)}` : null, t?.range != null ? `\u8DDD\u79BB ${t.range}` : null, dice4].filter(Boolean),
+        template: t,
+        item
+      });
+    }
+    for (const [id3, count2] of Object.entries(inventory)) {
+      const t = state?.skills?.[id3];
+      if (!(count2 > 0) || !t?.backpackItem) continue;
+      const info = unit.skillInfo?.[id3];
+      const display = skillDisplay(t, info, state?.customElements);
+      const cost = display.costs.join(" / ");
+      bagRows.push({
+        label: t.name ?? id3,
+        path: `/skills/${id3}`,
+        meta: [`\xD7${count2}`, ...carrierQualityChips(t, info), cost ? `\u6D88\u8017 ${cost}` : null, display.damage || null, `\u5C04\u7A0B ${display.range}`, `\u8303\u56F4 ${display.area}`].filter(Boolean),
+        template: t
+      });
+    }
+    if (bagRows.length) section("\u80CC\u5305", bagRows);
     const details = make("details", { class: "fated-char-raw" });
-    details.append(make("summary", {}, "\u539F\u59CB\u6570\u636E"), make("pre", {}, JSON.stringify({ instance: unit, source: raw, equipment: gear.map((r) => r.template), skills: skills.map((r) => r.template) }, null, 2)));
+    details.append(make("summary", {}, "\u539F\u59CB\u6570\u636E"), make("pre", {}, JSON.stringify({ instance: unit, source: raw, equipment: gear.map((r) => r.template), skills: skills.map((r) => r.template), ...bagRows.length ? { bag: bagRows.map((r) => r.template) } : {} }, null, 2)));
     body.append(details);
     box.append(body);
     return { body, setCollapsed };
@@ -27461,15 +27718,19 @@ ${snippet}`;
   var field = (key6, suffix) => `fated-tactical/${key6}/mvu-${suffix}`;
   var branch = (id3) => id3 != null && /^\d+$/.test(String(id3)) ? Number(id3) : NaN;
   var equal3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  function at2(root2, path2) {
-    if (!path2.startsWith("/stat_data/")) throw new Error("\u6218\u679C\u8DEF\u5F84\u4E0D\u5728 stat_data \u5185");
-    let value = root2;
-    for (const part of path2.slice(1).split("/")) {
-      const key6 = part.replace(/~1/g, "/").replace(/~0/g, "~");
-      if (!value || typeof value !== "object" || !Object.hasOwn(value, key6)) return { exists: false };
+  var missing = { exists: false };
+  var present2 = (value) => ({ exists: true, value });
+  var segments = (path2) => path2.slice(1).split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+  function atParts(value, parts) {
+    for (const key6 of parts) {
+      if (!value || typeof value !== "object" || !Object.hasOwn(value, key6)) return missing;
       value = value[key6];
     }
-    return { exists: true, value };
+    return present2(value);
+  }
+  function at2(root2, path2) {
+    if (!path2.startsWith("/stat_data/")) throw new Error("\u6218\u679C\u8DEF\u5F84\u4E0D\u5728 stat_data \u5185");
+    return atParts(root2, segments(path2));
   }
   function read(storage, key6) {
     return JSON.parse(storage.getItem(key6) || "null");
@@ -27494,6 +27755,47 @@ ${snippet}`;
   }
   function difference(path2, before, after) {
     return equal3(before, after) ? [] : [after.exists ? { op: before.exists ? "replace" : "add", path: path2, value: after.value } : { op: "remove", path: path2 }];
+  }
+  var bagPath = /^(\/stat_data\/(?:[^/]+|关系列表\/[^/]+)\/背包\/[^/]+)(?:\/(数量|count))?$/u;
+  var quantity = (value) => typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) : NaN;
+  function bagQuantity(item, preferredKey) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return {};
+    const key6 = [preferredKey, "\u6570\u91CF", "count"].find((key7) => key7 && Object.hasOwn(item, key7));
+    return { key: key6, count: quantity(item[key6]) };
+  }
+  function projectBagItem(old, end, baseline, path2, countKey, sameFloor) {
+    const oldCount = countKey ? quantity(atParts(old.value, [countKey]).value) : bagQuantity(old.value).count;
+    const nextCount = end.exists ? end.value : 0;
+    const latest = bagQuantity(baseline.value, countKey);
+    const fail5 = () => {
+      throw new Error(`\u6700\u65B0\u697C\u5C42\u7684\u5B57\u6BB5\u5DF2\u6539\u53D8\uFF0C\u65E0\u6CD5\u5B89\u5168\u5408\u5E76\uFF1A${path2}`);
+    };
+    if (![oldCount, nextCount].every((n) => Number.isFinite(n) && n >= 0)) fail5();
+    if (sameFloor) {
+      const before = countKey ? atParts(old.value, [countKey]) : old;
+      const current = countKey ? atParts(baseline.value, [countKey]) : baseline;
+      if (!equal3(before, current)) throw new Error(`\u6218\u6597\u697C\u5C42\u4E0E\u5F00\u573A\u57FA\u7EBF\u4E0D\u7B26\uFF1A${path2}`);
+    }
+    if (!baseline.exists) return missing;
+    if (!Number.isFinite(latest.count) || latest.count < 0) fail5();
+    const remaining = Math.max(0, Math.round(latest.count + nextCount - oldCount));
+    return remaining > 0 ? present2({ ...baseline.value, [latest.key]: remaining }) : missing;
+  }
+  function setRelative(item, parts, entry2) {
+    if (!item.exists && !entry2.exists) return;
+    const key6 = parts.at(-1), parent = atParts(item.value, parts.slice(0, -1)).value;
+    if (!parent || typeof parent !== "object" || parts.some((key7) => ["__proto__", "constructor", "prototype"].includes(key7))) {
+      throw new Error("\u80CC\u5305\u7269\u54C1\u5B50\u8DEF\u5F84\u4E0D\u53EF\u5199");
+    }
+    if (entry2.exists) parent[key6] = entry2.value;
+    else if (Array.isArray(parent)) parent.splice(Number(key6), 1);
+    else delete parent[key6];
+  }
+  function projectField(old, end, baseline, path2, sameFloor, cap = Infinity) {
+    if (!end) return baseline;
+    if (!sameFloor) return project(old, end, baseline, path2, cap);
+    if (!equal3(old, baseline)) throw new Error(`\u6218\u6597\u697C\u5C42\u4E0E\u5F00\u573A\u57FA\u7EBF\u4E0D\u7B26\uFF1A${path2}`);
+    return end;
   }
   var active2 = /* @__PURE__ */ new Map();
   async function exclusive(key6, callback2) {
@@ -27545,21 +27847,54 @@ ${snippet}`;
       const prior = read(storage, journalKey);
       if (prior && (prior.targetMessageId !== targetMessageId || String(prior.targetSwipeId) !== String(targetSwipeId))) throw new Error("\u672C\u573A\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u5199\u56DE\u697C\u5C42\u6216 Swipe\uFF0C\u8BF7\u5148\u56DE\u6EDA");
       if (!force && receipt?.outcomeDigest === digest && prior && receipt.targetMessageId === targetMessageId && String(receipt.targetSwipeId) === String(targetSwipeId)) return receipt;
-      const journal = { targetMessageId, targetSwipeId, baselineValues: { ...prior?.baselineValues }, finalValues: {}, outcomeDigest: digest };
+      const journal = { targetMessageId, targetSwipeId, baselineValues: {}, finalValues: {}, outcomeDigest: digest };
       const root2 = { stat_data: target2.statData }, initial = { stat_data: opening };
-      const desired = new Map(patch.map((op) => [op.path, op.op === "remove" ? { exists: false } : { exists: true, value: op.value }]));
+      const desired = new Map(patch.map((op) => [op.path, op.op === "remove" ? missing : present2(op.value)]));
+      const paths = /* @__PURE__ */ new Set([...Object.keys(prior?.baselineValues ?? {}), ...desired.keys()]);
+      for (const [path2, baseline] of Object.entries(prior?.baselineValues ?? {})) {
+        const now = at2(root2, path2);
+        if (prior.finalValues[path2] && !equal3(now, prior.finalValues[path2]) && !equal3(now, baseline)) throw new Error(`\u6218\u679C\u5199\u56DE\u540E\u5B57\u6BB5\u5DF2\u88AB\u4FEE\u6539\uFF1A${path2}`);
+      }
       const applied = [];
-      for (const path2 of /* @__PURE__ */ new Set([...Object.keys(journal.baselineValues), ...desired.keys()])) {
-        const now = at2(root2, path2), old = at2(initial, path2);
-        const baseline = journal.baselineValues[path2] ??= now;
-        if (prior?.finalValues[path2] && !equal3(now, prior.finalValues[path2]) && !equal3(now, baseline)) throw new Error(`\u6218\u679C\u5199\u56DE\u540E\u5B57\u6BB5\u5DF2\u88AB\u4FEE\u6539\uFF1A${path2}`);
-        const max = path2.endsWith("/\u5F53\u524D") ? at2(root2, path2.slice(0, -2) + "\u4E0A\u9650").value : null;
-        const cap = typeof max === "number" ? max : Number.isFinite(max?._\u57FA\u7840) ? max._\u57FA\u7840 + (Number(max.\u989D\u5916 ?? max._\u989D\u5916) || 0) : Infinity;
-        const end = desired.get(path2);
-        if (sameFloor && end && !equal3(old, baseline)) throw new Error(`\u6218\u6597\u697C\u5C42\u4E0E\u5F00\u573A\u57FA\u7EBF\u4E0D\u7B26\uFF1A${path2}`);
-        const final = !end ? baseline : sameFloor ? end : project(old, end, baseline, path2, cap);
+      const settle = (path2, now, baseline, final) => {
+        journal.baselineValues[path2] = baseline;
         journal.finalValues[path2] = final;
         applied.push(...difference(path2, now, final));
+      };
+      const itemPaths = /* @__PURE__ */ new Set();
+      for (const path2 of paths) {
+        const match = bagPath.exec(path2);
+        if (match && (match[2] || !desired.get(path2)?.exists)) itemPaths.add(match[1]);
+      }
+      for (const path2 of itemPaths) {
+        const now = at2(root2, path2), old = at2(initial, path2);
+        const baseline = structuredClone(prior?.baselineValues[path2] ?? now);
+        const children = [...paths].filter((child) => child.startsWith(`${path2}/`));
+        for (const child of children) {
+          const entry2 = prior?.baselineValues[child];
+          if (entry2) setRelative(baseline, segments(child.slice(path2.length)), entry2);
+          paths.delete(child);
+        }
+        paths.delete(path2);
+        const end = desired.get(path2);
+        const countPath = children.find((child) => bagPath.test(child) && desired.has(child));
+        const final = end?.exists === false ? projectBagItem(old, end, baseline, path2, void 0, sameFloor) : countPath ? projectBagItem(old, desired.get(countPath), baseline, countPath, bagPath.exec(countPath)[2], sameFloor) : projectField(old, end, baseline, path2, sameFloor);
+        const record3 = structuredClone(final);
+        if (record3.exists) for (const child of children) {
+          const update = desired.get(child);
+          if (!update || bagPath.test(child)) continue;
+          const parts = segments(child.slice(path2.length));
+          const entry2 = projectField(atParts(old.value, parts), update, atParts(baseline.value, parts), child, sameFloor);
+          setRelative(record3, parts, entry2);
+        }
+        settle(path2, now, baseline, record3);
+      }
+      for (const path2 of paths) {
+        const now = at2(root2, path2), old = at2(initial, path2);
+        const baseline = prior?.baselineValues[path2] ?? now;
+        const max = path2.endsWith("/\u5F53\u524D") ? at2(root2, path2.slice(0, -2) + "\u4E0A\u9650").value : null;
+        const cap = typeof max === "number" ? max : Number.isFinite(max?._\u57FA\u7840) ? max._\u57FA\u7840 + (Number(max.\u989D\u5916 ?? max._\u989D\u5916) || 0) : Infinity;
+        settle(path2, now, baseline, projectField(old, desired.get(path2), baseline, path2, sameFloor, cap));
       }
       assertContext();
       journal.appliedPatch = applied;
@@ -27758,21 +28093,21 @@ ${snippet}`;
         }
       });
       if (data.existing !== void 0 && !Array.isArray(data.existing)) unmatchedNotes.push("\u672A\u80FD\u8BFB\u53D6\u6A21\u578B\u7684\u5DF2\u6709\u5B9E\u73B0\u8BF4\u660E");
-      const missing = missingDispositions(sent, solved, notes2, narrative);
-      const repair = missing.filter((warning) => blockedWarnings.has(warning));
+      const missing2 = missingDispositions(sent, solved, notes2, narrative);
+      const repair = missing2.filter((warning) => blockedWarnings.has(warning));
       if (strictNormalization && !effective.length && !solved.length && !notes2.some((note) => note.detail) && !narrative.length) {
-        throw incompleteNormalization({ missing, rejected, repairError, unmatchedNotes, noOps }, "\u672C\u6279\u6CA1\u6709\u53EF\u843D\u76D8\u7684\u5408\u6CD5\u7ED3\u679C");
+        throw incompleteNormalization({ missing: missing2, rejected, repairError, unmatchedNotes, noOps }, "\u672C\u6279\u6CA1\u6709\u53EF\u843D\u76D8\u7684\u5408\u6CD5\u7ED3\u679C");
       }
-      if (!strictNormalization && missing.length && !patch.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
-        const error2 = new Error(`\u6A21\u578B\u6CA1\u6709\u63D0\u4EA4\u4EFB\u4F55\u53EF\u6838\u9500\u7ED3\u679C\uFF0C\u4ECD\u7F3A ${missing.length} \u9879\uFF1A${missing.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}`);
+      if (!strictNormalization && missing2.length && !patch.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length && !rejected.length && !unmatchedNotes.length) {
+        const error2 = new Error(`\u6A21\u578B\u6CA1\u6709\u63D0\u4EA4\u4EFB\u4F55\u53EF\u6838\u9500\u7ED3\u679C\uFF0C\u4ECD\u7F3A ${missing2.length} \u9879\uFF1A${missing2.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}`);
         error2.missingCoverage = true;
-        error2.missingWarnings = missing;
+        error2.missingWarnings = missing2;
         throw error2;
       }
-      if (!strictNormalization && missing.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length) {
-        const error2 = new Error(`\u672C\u6279\u6F0F\u7B54 ${missing.length} \u9879\uFF1A${missing.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}\u3002\u672C\u6279\u5C1A\u672A\u5199\u5165\uFF1B\u4FDD\u7559\u5DF2\u5B8C\u6210\u7684\u8865\u4E01\uFF0C\u91CD\u65B0\u63D0\u4EA4\u5B8C\u6574\u7ED3\u679C\u3002\u5DF2\u5B9E\u73B0\u7684\u6548\u679C\u8BF7\u5728\u5B9E\u9645\u4FEE\u6539\u7684\u64CD\u4F5C\u4E0A\u8865 resolves\uFF1B\u53EA\u521B\u5EFA\u4F9D\u8D56\u6A21\u677F\u8FD8\u987B\u63A5\u56DE\u539F\u6280\u80FD\u3002\u5176\u4F59\u9010\u9879\u5199 unresolved \u5E76\u8BF4\u660E\u539F\u56E0\uFF0C\u7EAF\u53D9\u4E8B\u624D\u5199 narrative\u3002`);
+      if (!strictNormalization && missing2.length && !patch.length && !repair.length && !unmatchedNotes.length && !verified.length && !notes2.some((note) => note.detail) && !narrative.length) {
+        const error2 = new Error(`\u672C\u6279\u6F0F\u7B54 ${missing2.length} \u9879\uFF1A${missing2.map((w) => `${w.originPath ?? w.unitId}\u300C${diagnosticTitle(w)}\u300D`).join("\u3001")}\u3002\u672C\u6279\u5C1A\u672A\u5199\u5165\uFF1B\u4FDD\u7559\u5DF2\u5B8C\u6210\u7684\u8865\u4E01\uFF0C\u91CD\u65B0\u63D0\u4EA4\u5B8C\u6574\u7ED3\u679C\u3002\u5DF2\u5B9E\u73B0\u7684\u6548\u679C\u8BF7\u5728\u5B9E\u9645\u4FEE\u6539\u7684\u64CD\u4F5C\u4E0A\u8865 resolves\uFF1B\u53EA\u521B\u5EFA\u4F9D\u8D56\u6A21\u677F\u8FD8\u987B\u63A5\u56DE\u539F\u6280\u80FD\u3002\u5176\u4F59\u9010\u9879\u5199 unresolved \u5E76\u8BF4\u660E\u539F\u56E0\uFF0C\u7EAF\u53D9\u4E8B\u624D\u5199 narrative\u3002`);
         error2.missingCoverage = true;
-        error2.missingWarnings = missing;
+        error2.missingWarnings = missing2;
         throw error2;
       }
       for (const note of notes2) {
@@ -27814,8 +28149,8 @@ ${snippet}`;
         solved,
         narrative,
         verified,
-        missing,
-        missingWarnings: missing,
+        missing: missing2,
+        missingWarnings: missing2,
         explicitUnresolved,
         explicitNarrative,
         accepted: effective.length
@@ -31542,7 +31877,7 @@ ${tag2.textContent || ""}
       if (key6 && !opening) {
         const mvuData = await readBattleVariables(host, candidate.source?.messageId, candidate.source);
         if (mvuData === null) return null;
-        nextSources.mvuData = mvuData;
+        nextSources.mvuData = clone4(mvuData);
         nextSources.protagonistName = tavernIdentity(host);
       }
       if (epoch !== scanEpoch || disposed) return null;
@@ -32082,7 +32417,10 @@ ${tag2.textContent || ""}
       bar.querySelector("[data-mvu-summary]").textContent = patch.map((op) => {
         const labels = op.path.slice("/stat_data/".length).split("/").map((s) => s.replace(/~1/g, "/").replace(/~0/g, "~"));
         const before = labels.reduce((obj, k) => obj?.[k], sources.mvuData);
-        return `${labels.join("/")}\uFF1A${JSON.stringify(before) ?? "\u65E0"} \u2192 ${JSON.stringify(op.value) ?? "\u79FB\u9664"}`;
+        const isRemove = op.op === "remove";
+        const beforeText = before === void 0 ? "\u65E0" : isRemove && before && typeof before === "object" && !Array.isArray(before) ? typeof (before["\u6570\u91CF"] ?? before.count) === "number" ? `\u6570\u91CF ${before["\u6570\u91CF"] ?? before.count}` : "\u539F\u6761\u76EE" : JSON.stringify(before);
+        const afterText = isRemove ? before && typeof before === "object" && !Array.isArray(before) && typeof (before["\u6570\u91CF"] ?? before.count) === "number" ? "\u79FB\u9664\uFF08\u5DF2\u8017\u5C3D\uFF09" : "\u79FB\u9664" : JSON.stringify(op.value) ?? "\u79FB\u9664";
+        return `${labels.join("/")}\uFF1A${beforeText} \u2192 ${afterText}`;
       }).join(" \uFF5C ") || "\u672C\u6B21\u65E0\u6218\u635F\uFF1B\u5C06\u6309\u5199\u56DE\u524D\u57FA\u7EBF\u64A4\u9500\u4E0A\u6B21\u6218\u679C\u3002";
       const confirm = async (forceRefresh = false) => {
         if (button.disabled && !forceRefresh || force.disabled) return;
@@ -32242,7 +32580,7 @@ ${tag2.textContent || ""}
         unmatchedNotes,
         noOps,
         rejected,
-        missing,
+        missing: missing2,
         repairWarnings: rejectedWarnings,
         repairError,
         baseline,
@@ -32304,7 +32642,7 @@ ${tag2.textContent || ""}
       reconcileUnresolvedNotes(key6, characters, sources.warnings, notes2);
       scanStatus = `\u5DF2\u6807\u51C6\u5316 ${unitIds.length} \u4E2A\u89D2\u8272${sceneZoneIds.length ? `\u3001${sceneZoneIds.length} \u9879\u6218\u573A\u6548\u679C` : ""}`;
       renderInstances();
-      return { applied: effective.length, data, unmatchedNotes, noOps, rejected, missing, repairWarnings: rejectedWarnings, repairError };
+      return { applied: effective.length, data, unmatchedNotes, noOps, rejected, missing: missing2, repairWarnings: rejectedWarnings, repairError };
     }
     function updateChatInstances(next, previous) {
       for (const id4 of Object.keys(previous?.units ?? {})) if (!own23(next.units, id4)) delete config.instances[id4];
