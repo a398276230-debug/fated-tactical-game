@@ -27459,7 +27459,7 @@ ${snippet}`;
       return fallback2;
     }
   }
-  var TAVERN_VERSION = "0.6.6";
+  var TAVERN_VERSION = "0.6.8";
   var LARGE_CONFIG_KEYS = ["charSnapshots", "normalizationBatches", "narrativeExemptions", "unresolvedNotes"];
   var separateConfigKey = (key6, field2) => `${key6}/${field2}`;
   var DEFAULT_CONFIG = {
