@@ -600,7 +600,7 @@ test('AI values a costly cell skill that damages an enemy outside its native tar
   assert.equal(enemy.hp, 0);
 });
 
-for (const source of ['learned', 'equipment', 'backpack']) test(`AI considers VM healing from ${source} without mutating state`, () => {
+for (const source of ['learned', 'equipment']) test(`AI considers VM healing from ${source} without mutating state`, () => {
   const fixture = battle();
   const { state, actor } = fixture;
   updatePoolCurrent(state, getPool(state, actor.id, 'hp').id, 'set', Math.floor(actor.maxHp / 2));
@@ -614,16 +614,25 @@ for (const source of ['learned', 'equipment', 'backpack']) test(`AI considers VM
     [[cast.skillId]] = equippedActiveSkills(state, actor);
   } else {
     cast = learn(fixture, 'support', program, { target: 'self', range: 0 }, { usesPerBattle: 1 });
-    if (source === 'backpack') {
-      state.skills.support.backpackItem = true;
-      actor.skills = actor.skills.filter(id => id !== 'support');
-      actor.inventory = { support: 1 };
-    }
   }
   const before = structuredClone(state);
   assert.deepEqual(chooseAction(state), { ...cast, targetId: actor.id });
   assert.deepEqual(state, before);
   applyAction(state, cast);
   assert.equal(actor.hp, actor.maxHp);
-  if (source === 'backpack') assert.equal(actor.inventory.support, 0);
+});
+
+test('AI does not choose backpack healing skills', () => {
+  const fixture = battle();
+  const { state, actor } = fixture;
+  updatePoolCurrent(state, getPool(state, actor.id, 'hp').id, 'set', Math.floor(actor.maxHp / 2));
+  const program = [{ op: 'heal', target: 'self', amount: 1000 }];
+  learn(fixture, 'support', program, { target: 'self', range: 0 }, { usesPerBattle: 1 });
+  state.skills.support.backpackItem = true;
+  actor.skills = actor.skills.filter(id => id !== 'support');
+  actor.inventory = { support: 1 };
+  const before = structuredClone(state);
+  const action = chooseAction(state);
+  assert.notEqual(action?.skillId, 'support');
+  assert.deepEqual(state, before);
 });

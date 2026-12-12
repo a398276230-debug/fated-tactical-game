@@ -20,10 +20,14 @@ export function duplicateMappings(roster, state) {
       const ids = new Map();
       const pairs = [['units', first, id]];
       representative.skills.forEach((skill, i) => pairs.push(['skills', skill, copy.skills[i]]));
-      representative.equipment.forEach((item, i) => {
-        const other = copy.equipment[i];
-        pairs.push(['items', item.id, other.id], ['equipment', state.items[item.id].templateId, state.items[other.id].templateId]);
-      });
+      const copyInventory = Object.keys(copy.inventory ?? {});
+      Object.keys(representative.inventory ?? {}).forEach((skill, i) => pairs.push(['skills', skill, copyInventory[i]]));
+      const pairEquipment = (from, to) => {
+        if (!from || !to) return;
+        pairs.push(['items', from, to], ['equipment', state.items[from]?.templateId, state.items[to]?.templateId]);
+      };
+      representative.equipment.forEach((item, i) => pairEquipment(item.id, copy.equipment[i]?.id));
+      representative.bagWeapons?.forEach((item, i) => pairEquipment(item, copy.bagWeapons?.[i]));
       for (const [, from, to] of pairs) if (from && to && from !== to) ids.set(from, to);
       for (const [table, from, to] of pairs) {
         if (!ids.has(from)) continue;

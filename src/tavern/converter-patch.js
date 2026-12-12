@@ -122,13 +122,19 @@ export function battleReportToMvuPatch(report, sourceMap = {}, options = {}) {
       ops.push({ op: 'replace', path: pointer([root, ...mvuPath]), value });
     }
 
-    for (const [, inventory] of asBindings(mapping.inventoryPaths)) {
-      const skillId = inventory.skillId ?? inventory.id;
-      const current = numberValue(unit.inventory?.[skillId]);
-      const initial = numberValue(inventory.initialCount);
+    for (const [id, inventory] of asBindings(mapping.inventoryPaths)) {
+      const skillId = inventory.skillId ?? inventory.id ?? id;
+      const current = unit.inventory?.[skillId], initial = inventory.initialCount;
       const countPath = Array.isArray(inventory.countPath) ? inventory.countPath : null;
-      if (current == null || initial == null || current === initial || !countPath) continue;
-      ops.push({ op: 'replace', path: pointer([root, ...countPath]), value: Math.max(0, Math.round(current)) });
+      if (current == null || initial == null || !countPath?.length) continue;
+      const nextCount = Math.max(0, Math.round(Number(current))), initialCount = Math.max(0, Math.round(Number(initial)));
+      if (!Number.isFinite(nextCount) || !Number.isFinite(initialCount) || nextCount === initialCount) continue;
+      const itemPath = inventory.itemPath ?? countPath.slice(0, -1);
+      if (nextCount === 0 && Array.isArray(itemPath) && itemPath.length >= 2) {
+        ops.push({ op: 'remove', path: pointer([root, ...itemPath]) });
+      } else {
+        ops.push({ op: 'replace', path: pointer([root, ...countPath]), value: nextCount });
+      }
     }
 
     if (unit.statuses && options.includeStatuses !== false && Array.isArray(mapping.statusesPath)) {

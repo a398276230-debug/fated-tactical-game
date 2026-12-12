@@ -14,7 +14,7 @@ import { parseBattleDescriptor } from './descriptor.js';
 import { createBattleGrid } from './terrain.js';
 import { parseBattleTime, parseCalendarTime } from '../core/battle_time.js';
 import { parseAreaTags, tagEntries } from './area-tags.js';
-import { asObject, attrNames, bound, charSources, clone, collectMvu, defaultCoverHp, describe, deterministicId, dynamicTag, emptyEntry, extractUnitPoolEntries, findValue, hash, integer, narrativeEntries, number, object, own, parseBattleInit, parseCharInfo, protagonistAliases, qualityOf, rawTagValues, resolveParticipant, resolveSummonSource, resource, resourceValue, RESOURCE_ALIASES, RESOURCE_MAX_ALIASES, safeResource, samePath, sourceId, sourceName, staticProjection, statAliases, statsOf, statusId, statusTurns, text, tierNumber, unitPoolKeyFromLabel, warningSink, WARNING_SCOPES } from './converter-parse.js';
+import { asObject, attrNames, bound, charSources, clone, collectMvu, defaultCoverHp, describe, deterministicId, dynamicTag, emptyEntry, extractUnitPoolEntries, findValue, hash, integer, narrativeEntries, normalizeBagEntries, number, object, own, parseBattleInit, parseCharInfo, protagonistAliases, qualityOf, rawTagValues, resolveParticipant, resolveSummonSource, resource, resourceValue, RESOURCE_ALIASES, RESOURCE_MAX_ALIASES, safeResource, samePath, sourceId, sourceName, staticProjection, statAliases, statsOf, statusId, statusTurns, text, tierNumber, unitPoolKeyFromLabel, warningSink, WARNING_SCOPES } from './converter-parse.js';
 import { activeRule, ammoCounter, appendRules, areaFields, attachAmmoPool, convertNarrative, damageTags, elementTags, finalizeEquipment, geometryFields, hitsFromTags, instructions, isAreaDamage, mapEffects, normalizeDice, normalizeEquipment, readCombatTags, readMods, readPools, readRules, resolveDamageType, skillCosts } from './converter-effects.js';
 
 /*
@@ -173,17 +173,19 @@ function ascensionTierFor(group, name, entry = {}) {
   if (group === '法则' && strength) return `${strength === '微弱' ? 'faint' : 'full'}_law`;
   return undefined;
 }
-function sourceSkills(record) {
+function sourceSkills(record, bagEntries, customElements) {
   const value = record.skills ?? record.abilities ?? record.技能 ?? [];
   const list = Array.isArray(value) ? [...value] : Object.entries(asObject(value)).map(([name, v]) => ({ ...asObject(v), name: v?.name ?? v?.名称 ?? name }));
   // Carried relics are persistent carriers, not expendable inventory actions.
-  for (const [name, item] of Object.entries(asObject(record.背包))) {
-    if (item?.类型 !== '道具' || bound(item.数量 ?? item.count, 0, 1e9, 1) === 0) continue;
+  for (const { name, item } of bagEntries) {
+    if (item.类型 !== '道具' || bound(item.数量 ?? item.count, 0, 1e9, 1) === 0) continue;
     const declared = item.rules ?? item.规则;
-    const rules = Array.isArray(declared) ? declared.filter(rule => validVmRule(rule)) : [];
-    const narrative = Array.isArray(declared) ? declared.filter(rule => !validVmRule(rule)) : declared;
+    const validRule = rule => validVmRule(rule, { customElements });
+    const rules = Array.isArray(declared) ? declared.filter(validRule) : [];
+    const narrative = Array.isArray(declared) ? declared.filter(rule => !validRule(rule)) : declared;
     const effects = [item.effects ?? item.效果, item.被动, narrative].filter(v => narrativeEntries(v).length);
-    if (effects.length || rules.length) list.push({ ...item, id: `bag:${name}`, name, passive: !rules.some(rule => rule.hook === 'active'), effects, rules });
+    const { 数量: _quantity, count: _count, ...definition } = item;
+    if (effects.length || rules.length) list.push({ ...definition, id: `bag:${name}`, name, passive: !rules.some(rule => rule.hook === 'active'), effects, rules });
   }
   const ladder = record.登神长阶;
   if (ladder && ladder.是否开启 !== false) for (const group of ['要素', '权能', '法则']) {
@@ -250,40 +252,50 @@ function xyzOf(value, board, warnings) {
   return { x: boundedX, y: boundedY, z: integer(xyz[2]) };
 }
 
-function importBackpack(bag, owner, skills, sink, entrySources, inventoryPaths, sourcePath) {
+function importBackpack(bagEntries, owner, skills, sink, entrySources, inventoryPaths, customElements) {
   const inventory = {};
-  for (const [name, item] of Object.entries(asObject(bag))) {
-    if (item?.类型 !== '消耗品' && item?.kind !== 'consumable') continue;
+  for (const { name, item, itemPath, countKey } of bagEntries) {
+    if (item.类型 !== '消耗品' && item.kind !== 'consumable') continue;
     const count = bound(item.数量 ?? item.count, 0, 1e9, 1);
     if (!count) continue;
-    const id = `bag-${hash(owner).toString(36)}-${hash(name).toString(36)}`;
-    entrySources[`skills:${id}`] = staticProjection(item);
-    if (Array.isArray(sourcePath)) inventoryPaths[id] = {
-      skillId: id,
-      countPath: [...sourcePath, '背包', name, Object.hasOwn(item, '数量') ? '数量' : 'count'],
-      initialCount: count,
-    };
+    const base = `bag-${hash(owner).toString(36)}-${hash(name).toString(36)}`;
+    let id = base;
+    for (let suffix = 2; own(skills, id); suffix++) id = `${base}-${suffix}`;
+    if (itemPath && countKey) inventoryPaths[id] = { skillId: id, itemName: name, itemPath, countPath: [...itemPath, countKey], initialCount: count };
     const warnings = sink('effect', `/skills/${id}`);
     const raw = item.effects ?? item.效果;
-    const tags = [].concat(item.tags ?? item.标签 ?? []).join(' ');
+    const tags = elementTags(item), quality = qualityOf(item);
     const area = areaFields(item, warnings, name);
-    const range = bound(area.range, 0, 30, 3);
+    const target = area.target ?? (/恢复|回复|治疗|护盾|净化|解除|增益/u.test(describe(raw)) ? 'ally' : 'enemy');
+    const range = bound(area.range, 0, 64, target === 'self' ? 0 : 3);
+    const costs = skillCosts(item.cost ?? item.消耗);
+    const resourceCost = { ...asObject(item.resourceCost), ...(costs.hp != null ? { hp: bound(costs.hp, 0, 25000) } : {}) };
     const entries = [];
     const notes = { push: (message, metadata) => entries.push({ message, metadata }) };
-    const rules = readRules(item.rules, notes);
-    appendRules(rules, convertNarrative(raw, notes, id, { areaDamage: isAreaDamage(area) }), notes);
+    const rules = readRules(item.rules ?? item.规则, notes, customElements);
+    appendRules(rules, convertNarrative(raw, notes, id, { areaDamage: isAreaDamage(area), customElements }), notes);
     for (const { message, metadata } of entries) warnings.push(`背包消耗品「${name}」：${message}`, metadata);
     if (!rules.length && !entries.length) warnings.push(`背包消耗品「${name}」缺少效果：请补全用途、目标和数值`);
-    skills[id] = {name:name.slice(0,100),backpackItem:true,ap:1,slot:'action',range,
-      shape:area.shape ?? 'single',target:area.target ?? 'enemy',rules,...geometryFields(area)};
+    const skill = { name: name.slice(0, 100), backpackItem: true, ap: 1, slot: 'action', range,
+      shape: area.shape ?? 'single', target, rules, ...geometryFields(area), ...(area.range != null && { rawRange: area.range }),
+      ...(quality && { quality }), ...(tags.length && { tags }), ...(Object.keys(resourceCost).length && { resourceCost: clone(resourceCost) }) };
+    for (const key of ['mp', 'sp']) if ((item[key] ?? costs[key]) != null) skill[key] = bound(item[key] ?? costs[key], 0, 25000);
+    const { 数量: _quantity, count: _count, ...definition } = item;
+    // The quantity is runtime input; declared resource costs are static source data.
+    const projection = staticProjection({ ...definition, name });
+    for (const key of ['mp', 'sp', 'hp', 'cost', '消耗', 'resourceCost']) if (own(definition, key)) projection[key] = clone(definition[key]);
+    entrySources[`skills:${id}`] = projection;
+    skills[id] = skill;
     inventory[id] = count;
   }
   return inventory;
 }
 
-function unitFrom(record, participant, index, equipment, skills, items, sink, isProtagonist, board, sourceRecord, customElements = {}) {
+function unitFrom(record, participant, index, equipment, skills, items, sink, isProtagonist, board, sourceRecord, customElements, { isSummon = false } = {}) {
   const resourcesSink = sink('resource'), warnings = sink('status');
   const p = participant ?? {};
+  const team = teamOf(p.faction ?? p.team, 'red');
+  const isFriendlyCharacter = team === 'blue' && !isSummon && !markedSummon(record);
   const name = text(p.protagonistName || p.name) || sourceName(record, p.id) || `单位 ${index + 1}`;
   const id = p.id;
   const stats = statsOf(record), level = Math.max(1, integer(findValue(record, ['level','等级'], 1), 1));
@@ -298,7 +310,8 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
   const equipmentKey = ['equipment', 'equipments', 'items', '装备'].find(key => record[key] != null);
   const equipmentPath = sourcePath && sourceRecord[equipmentKey] != null ? [...sourcePath, equipmentKey] : null;
   const sourceEntries = sourceEquipment(record[equipmentKey], equipmentPath);
-  const bagEntries = sourceEquipment(record.背包, sourcePath ? [...sourcePath, '背包'] : null);
+  const bagEntries = isFriendlyCharacter ? normalizeBagEntries(record, record.__sourceKind === 'MVU' ? sourcePath : null) : [];
+  const isBagWeapon = item => item.类型 === '武器' || item.kind === 'weapon';
   const entrySources = {}, equipmentKeys = new Map();
   const dynamicOverlay = { units: {}, itemCounters: {}, unitCounters: {}, inventory: {} };
   const counterBindings = [];
@@ -364,8 +377,8 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
   if (main?.template.ranged) {
     const containers = [
       ...sourceEntries.filter((_, i) => slotItems[i].template.kind !== 'weapon'),
-      ...(record.__sourceKind === 'MVU' ? bagEntries.filter(([, raw]) =>
-        raw.类型 !== '武器' && raw.kind !== 'weapon' && bound(raw.数量 ?? raw.count, 0, 1e9, 1) > 0) : []),
+      ...bagEntries.filter(({ item }) => !isBagWeapon(item) && bound(item.数量 ?? item.count, 0, 1e9, 1) > 0)
+        .map(({ name, item, itemPath }) => [null, { ...item, name }, null, itemPath]),
     ].flatMap(([, raw, , path]) => {
       const counter = ammoCounter(raw);
       return counter ? [{ counter, name: raw.name, path }] : [];
@@ -395,7 +408,7 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
   const mainId = main?.id ?? null, offId = off?.id ?? null, shieldId = shield?.id ?? null;
   const skillInfo = {};
   const skillKeys = new Map();
-  const skillSources = sourceSkills(record);
+  const skillSources = sourceSkills(record, bagEntries, customElements);
   for (const [extra] of skillSources.slice(32)) sink('effect', `/units/${id}`).push(`技能数量超过上限 32，未导入「${extra?.name ?? extra?.名称 ?? '未知技能'}」`);
   const normalizedSkills = skillSources.slice(0, 32).map(([raw, i]) => {
     const input = asObject(raw);
@@ -537,7 +550,6 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
     statuses[sid] = { ...clone(template), templateId: sid, ownerId: id, sourceId: null, durationType, remainingTurns, stacks };
   }
   const stance = stanceFor({ mainHand: main ? main.template : null, offHand: off?.template ?? null, shield: shield?.template ?? null });
-  const team = teamOf(p.faction ?? p.team, 'red');
   const rawFacing = Array.isArray(p.facing) ? p.facing : [team === 'blue' ? 1 : -1, 0];
   const facing = rawFacing.slice(0, 2).map(n => Math.sign(integer(n)));
   if (facing.length !== 2 || !facing.some(Boolean)) facing.splice(0, 2, team === 'blue' ? 1 : -1, 0);
@@ -545,12 +557,12 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
   const defaultMove = defaultMoveFromAgi(stats.agi, tier);
   const unit = { rawMove: Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove, id, name, team, x: pos.x, y: pos.y, facing, ...(Number.isInteger(p.altitude) && p.altitude > 0 ? { altitude: p.altitude } : {}), hp: resources.hp.current, maxHp: resources.hp.max, mp: resources.mp.current, maxMp: resources.mp.max, sp: resources.sp.current, maxSp: resources.sp.max, ...(Object.keys(unitPools).length ? { unitPools } : {}), ap: 0, used: { action: 0, attack: 0 }, stats, armor: Math.max(0, Math.min(1000000, integer(findValue(record, ['armor','defense','护甲'], 0), 0))), size, move: Math.round(Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove), weapon: mainId, mainHand: mainId, offHand: offId, shield: shieldId, gear: gear.slice(0, 12).map(item => item.id), skills: normalizedSkills, statuses, level, tier, bodyLengthM, mc, stance, ...(p.surprised && { surprised: true }), greatswordMode: 'offensive', attunementCharges: stanceRules('attunement').itemCharges, bonusDice: 0, penaltyDice: 0, intent: 'normal', nonLethal: p.nonLethal === true, moraleType: moraleTypeFor(p.moraleType) ?? 'standard', ...(isProtagonist && {protagonist:true}) };
   if (p.moraleType && !moraleTypeFor(p.moraleType)) sink('state').push(`未知战斗类型「${p.moraleType}」，按标准处理`);
-  if (isProtagonist) {
+  if (isFriendlyCharacter) {
     const bagWeapons = [];
-    for (const entry of bagEntries) {
-      const [, raw] = entry;
-      if ((raw.类型 !== '武器' && raw.kind !== 'weapon') || bound(raw.数量 ?? raw.count, 0, 1e9, 1) === 0) continue;
-      const item = equipmentEntry(entry);
+    for (const { name, item: raw, itemPath } of bagEntries) {
+      if (!isBagWeapon(raw) || bound(raw.数量 ?? raw.count, 0, 1e9, 1) === 0) continue;
+      const [[slot, definition, identity]] = sourceEquipment([{ ...raw, name }], null);
+      const item = equipmentEntry([slot, definition, identity, itemPath]);
       if (item.template.kind === 'weapon') {
         finalizeEquipment(item, sink('effect', `/equipment/${item.templateId}`));
         equipment[item.templateId] = item.template;
@@ -559,7 +571,7 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
       }
     }
     if (bagWeapons.length) unit.bagWeapons = bagWeapons;
-    const inventory = importBackpack(record.背包, id, skills, sink, entrySources, inventoryPaths, sourcePath);
+    const inventory = importBackpack(bagEntries, id, skills, sink, entrySources, inventoryPaths, customElements);
     dynamicOverlay.inventory = inventoryPaths;
     if (Object.keys(inventory).length) unit.inventory = inventory;
   }
@@ -800,7 +812,7 @@ export function hydrateFromSources(input = {}, options = {}) {
     if (origin === 'char_info') {
       // Preserve source order: it can decide which weapon is selected as main hand.
       const { 数量: _quantity, count: _count, ...definition } = merged;
-      const signature = JSON.stringify([definition, made.unit.tags, made.unit.creatureType, made.unit.nonLethal, made.unit.moraleType]);
+      const signature = JSON.stringify([definition, made.unit.team, made.unit.tags, made.unit.creatureType, made.unit.nonLethal, made.unit.moraleType]);
       if (!archetypes.has(signature)) archetypes.set(signature, id);
       made.profile.archetypeId = archetypes.get(signature);
       if (made.profile.archetypeId !== id) warnings.splice(startWarnings);
@@ -872,7 +884,7 @@ export function hydrateFromSources(input = {}, options = {}) {
     const firstItem = items.length;
     const made = unitFrom({ ...asObject(sourceRecord), __sourceKind: sourceRecord.__sourceKind ?? row.source },
       { id: `summon-template-${templateId}`, name: row.name, team: owner.team, x: owner.x, y: owner.y }, index,
-      equipment, skills, items, (scope, path) => sink(row.ownerId, row.source, scope, path), false, battle, sourceRecord, customElements);
+      equipment, skills, items, (scope, path) => sink(row.ownerId, row.source, scope, path), false, battle, sourceRecord, customElements, { isSummon: true });
     const summonUnit = made.unit;
     const itemTemplate = id => id && items.find(item => item.id === id)?.templateId;
     const features = asObject(sourceRecord.特征);

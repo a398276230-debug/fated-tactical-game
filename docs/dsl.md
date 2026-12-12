@@ -28,12 +28,12 @@
 
 | 载体 | `self` 与来源过滤 |
 | --- | --- |
-| 单位、装备 | 常规 `self` 为持有者。进攻限定 `attacker.id == self.id`，受击限定 `target.id == self.id`；仅限本把武器实例时优先比 `event.weaponId == item.id`（含 `before_commit` / `after_damage` 在内的打击、修饰与提交链均透传本次出击武器实例 ID；仅跨同制式武器共享时比 `event.weaponTemplateId == item.templateId`）。持有枚举包括 `bagWeapons`。 |
+| 单位、装备 | 常规 `self` 为持有者。单位背包消耗品与备用武器只对蓝方非召唤手操单位开放；`event.weaponId` 仍用于区分同模板的具体武器实例。进攻限定 `attacker.id == self.id`，受击限定 `target.id == self.id`；仅限本把武器实例时优先比 `event.weaponId == item.id`（含 `before_commit` / `after_damage` 在内的打击、修饰与提交链均透传本次出击武器实例 ID；仅跨同制式武器共享时比 `event.weaponTemplateId == item.templateId`）。持有枚举包括 `bagWeapons`。 |
 | 技能 | `active` 随本次施放进入；持有技能的其他 hook 和 mods 并非只在使用本技能时生效。仅限本技能的事件需比 `event.skillId == skill.id`。 |
 | 状态 | `self` 是受众，`source` 通常是施加者，`status` 是规则所在实例；待施加状态看 `event.statusId`。 |
 | 区域 | `self` 是受影响单位。按区域覆盖判定；`after_move` 还考虑移动者途经的格子。初始区域未必有创建者，不要假定 `source.team` 是敌方。 |
 
-`shareRulesTo` 用纯选择器扩展规则和修饰的受众；共享后 `self` 指受众，`let` 的 `scope:"owner"` 仍写原载体。技能变量按持有者与技能 ID 隔离。
+`shareRulesTo` 用纯选择器扩展规则和修饰的受众；共享后 `self` 指受众，`let` 的 `scope:"owner"` 仍写原载体。技能变量按持有者与技能 ID 隔离。带 `backpackItem:true` 的技能属于持有者的独立背包；战斗动作只允许蓝方、非召唤且非 AI 受控单位使用，不能被敌方或召唤物的 AI 视图枚举。
 
 ## 2. Hooks（26）
 

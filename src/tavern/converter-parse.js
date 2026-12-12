@@ -144,7 +144,7 @@ export function unitPoolKeyFromLabel(rawName) {
     ?? deterministicId(name, 'pool').replaceAll('-', '_');
 }
 
-const RESERVED_UNIT_KEYS = new Set(['姓名', 'name', 'id', 'ID', '等级', 'level', '生命层级', 'tier', '体长', 'bodyLengthM', '属性', 'stats', 'attributes', '生命值', '法力值', '体力值', 'hp', 'HP', 'mp', 'MP', 'sp', 'SP', '护甲', 'armor', '防御', '移动力', 'move', 'mc', '装备', 'equipment', 'gear', '武器', '技能', 'skills', '背包', 'inventory', 'bag', '道具', 'items', '状态', '状态效果', 'statuses', 'effects', '登神长阶', '位置', '坐标', 'position', '朝向', 'facing', '阵营', 'team', '立绘', 'avatar', 'portrait', '标签', 'tags', '元数据', 'meta', '规则', 'rules', 'mods', 'pools', 'unitPools', '资源池', '资源', 'resource', 'resources', '计数器', 'counters']);
+const RESERVED_UNIT_KEYS = new Set(['姓名', 'name', 'id', 'ID', '等级', 'level', '生命层级', 'tier', '体长', 'bodyLengthM', '属性', 'stats', 'attributes', '生命值', '法力值', '体力值', 'hp', 'HP', 'mp', 'MP', 'sp', 'SP', '护甲', 'armor', '防御', '移动力', 'move', 'mc', '装备', 'equipment', 'gear', '武器', '技能', 'skills', '背包', 'inventory', 'bag', '道具', 'consumables', 'items', '状态', '状态效果', 'statuses', 'effects', '登神长阶', '位置', '坐标', 'position', '朝向', 'facing', '阵营', 'team', '立绘', 'avatar', 'portrait', '标签', 'tags', '元数据', 'meta', '规则', 'rules', 'mods', 'pools', 'unitPools', '资源池', '资源', 'resource', 'resources', '计数器', 'counters']);
 const CURRENT_KEYS = ['当前', 'current', 'now', 'value'];
 const MAX_KEYS = ['上限', 'max', 'maximum'];
 function finiteCounter(value) {
@@ -448,10 +448,41 @@ const charNameKeys = ['name', 'displayName', 'characterName', '角色名', '姓�
 const charIdKeys = ['id', 'uid', 'characterId', 'instanceId', 'ID'];
 const statContainers = ['stats', 'attributes', '属性'];
 const resourceContainers = ['resources', 'resource', '资源'];
+export const BAG_KEYS = Object.freeze(['背包', '道具', 'consumables', 'inventory', 'bag']);
+const itemFields = new Set(['名称', 'name', '品质', 'quality', '类型', 'kind', 'type', '数量', 'count', '标签', 'tags',
+  '效果', 'effects', '描述', 'description', '位置', 'position', 'slot', '规则', 'rules', '消耗', 'cost', 'resourceCost',
+  '元数据', 'meta', 'id', 'ID', '被动', 'passive', 'target', 'range', 'shape', '半径', '范围', '有效距离', '距离', 'mp', 'sp', 'hp']);
 const panelAliases = [charNameKeys, charIdKeys, ['tier', 'levelTier', '层级', '生命层级'], ['level', '等级'],
   ['bodyLengthM', 'bodyLength', 'BL', 'bl', '体长', '身高'], ['equipment', 'equipments', 'items', '装备'],
-  ['skills', 'abilities', '技能'], ['道具', 'consumables'], ['数量', 'count']];
+  ['skills', 'abilities', '技能'], BAG_KEYS, ['数量', 'count']];
 const present = value => !emptyEntry(value) && (!Array.isArray(value) || value.length > 0);
+
+const bagKeyOf = record => BAG_KEYS.find(key => (object(record?.[key]) || Array.isArray(record?.[key])) && present(record[key]));
+
+export function normalizeBagEntries(record, sourcePath) {
+  const bagKey = bagKeyOf(record);
+  const bag = record?.[bagKey];
+  const isList = Array.isArray(bag);
+  const result = [];
+  for (const [key, raw] of Object.entries(isList ? bag : asObject(bag))) {
+    if (!object(raw)) continue;
+    const shorthand = isList && !text(raw.name ?? raw.名称)
+      ? Object.keys(raw).find(field => raw[field] === '' && !itemFields.has(field)) : undefined;
+    const name = text(raw.name ?? raw.名称) || text(isList ? shorthand : key);
+    if (!name) continue;
+    const item = { ...raw };
+    if ((bagKey === '道具' || bagKey === 'consumables') && !text(item.类型) && !text(item.kind) && !text(item.type)
+      && (narrativeEntries(item.effects ?? item.效果).length || narrativeEntries(item.rules ?? item.规则).length
+        || number(item.数量 ?? item.count) > 0)) item.kind = 'consumable';
+    if (shorthand) delete item[shorthand];
+    // Keep the source key, which need not match the name printed on the card.
+    const itemPath = !isList && bagKey === '背包' && Array.isArray(sourcePath) ? [...sourcePath, bagKey, key] : null;
+    const quantityField = raw.数量 != null ? '数量' : 'count';
+    const countKey = own(raw, quantityField) && number(raw[quantityField], NaN) >= 0 ? quantityField : null;
+    result.push({ name, item, itemPath, countKey });
+  }
+  return result;
+}
 
 function mergePanelFields(base, newer, groups = []) {
   for (const [key, value] of Object.entries(newer)) {
@@ -484,6 +515,8 @@ export function resolveCharPanel(chars, matches, useRecord) {
   const scalarAliases = [...panelAliases, ...Object.values(RESOURCE_MAX_ALIASES)];
   for (const record of records.toReversed()) {
     const flat = { ...record };
+    const bagKey = bagKeyOf(flat);
+    for (const alias of BAG_KEYS) if (alias !== bagKey) delete flat[alias];
     const mergeGroup = (target, containers, keys, flatWins) => {
       const nested = asObject(containers.map(key => flat[key]).find(present));
       const direct = Object.fromEntries(keys.flat().filter(key => own(flat, key)).map(key => [key, flat[key]]));
@@ -567,7 +600,7 @@ export function collectMvu(value) {
       if (Number.isFinite(length) && length > 0) record.bodyLengthM = length;
       found.push({ ...record, __sourceKey: key, __sourcePath: path, __sourceKind: 'MVU' });
     }
-    for (const [k, v] of Object.entries(node)) if (!['stats', 'attributes', '属性', 'resources', '资源', 'equipment', '装备', 'skills', '技能', 'statuses', '状态效果', '战术扩展', 'tacticalSummons'].includes(k)) visit(v, k, [...path, k]);
+    for (const [k, v] of Object.entries(node)) if (!['stats', 'attributes', '属性', 'resources', '资源', 'equipment', '装备', 'skills', '技能', 'statuses', '状态效果', '战术扩展', 'tacticalSummons', ...BAG_KEYS].includes(k)) visit(v, k, [...path, k]);
   };
   visit(root);
   const protagonist = found.find(record => record.__sourcePath.length === 1 && protagonistAliases.includes(record.__sourcePath[0]));

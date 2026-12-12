@@ -1,5 +1,5 @@
 import { collectMvu } from './converter.js';
-import { resolveCharPanel, resolveSummonSource, sourceId } from './converter-parse.js';
+import { BAG_KEYS, resolveCharPanel, resolveSummonSource, sourceId } from './converter-parse.js';
 import { sha256Hex } from './crypto.js';
 
 // Strip combat cursor/placement at the character boundary only: a skill's AP cost is source data.
@@ -28,10 +28,14 @@ export async function characterRecords(sources, hydrated) {
     const raw = { ...(mv && {mvu:clean(mv)}), ...(char && {char_info:clean(char)}), battle_init: clean(p), ...(summonRows.length && {summons: summonRows.map(row => ({ declaration: row,
       ...(row.source === 'char_info' && { record: clean(resolveSummonSource(row, unit.source === 'MVU' ? mv : char, mvu, chars)) }) }))}),
       equipment: defs(battle.equipment,[p?.mainHand,p?.offHand,p?.shield,...(Array.isArray(p?.gear)?p.gear:[])]), skills: defs(battle.skills,Array.isArray(p?.skills)?p.skills:[]) };
-    const stripEntries = source => Object.fromEntries(Object.entries(source ?? {})
-      .filter(([key]) => !['equipment', 'equipments', 'items', '装备', 'skills', 'abilities', '技能', '背包', 'mainHand', 'offHand', 'shield', 'gear'].includes(key)));
-    const entryValues = { unit: [stripEntries(raw.mvu), stripEntries(raw.char_info), stripEntries(raw.battle_init)],
-      ...(hydrated?.entrySources?.[unit.id] ?? {}) };
+    const entries = hydrated?.entrySources?.[unit.id] ?? {};
+    const hasSeparateBagEntries = unit.team === 'blue' && !unit.summoned && (Object.keys(unit.inventory ?? {}).length
+      || unit.bagWeapons?.length || unit.skills?.some(id => entries[`skills:${id}`]?.id?.startsWith?.('bag:')));
+    const stripEntries = (source, stripBag = false) => Object.fromEntries(Object.entries(source ?? {})
+      .filter(([key]) => !['equipment', 'equipments', 'items', '装备', 'skills', 'abilities', '技能', '背包', 'mainHand', 'offHand', 'shield', 'gear'].includes(key)
+        && !(stripBag && BAG_KEYS.includes(key))));
+    const entryValues = { unit: [stripEntries(raw.mvu, hasSeparateBagEntries && sourceKind === 'mvu'),
+      stripEntries(raw.char_info, hasSeparateBagEntries && sourceKind === 'char_info'), stripEntries(raw.battle_init)], ...entries };
     const entryHashes = {};
     for (const [entryKey, value] of Object.entries(entryValues)) {
       entryHashes[entryKey] = await sha256Hex(JSON.stringify(ordered(value)));

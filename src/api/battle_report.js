@@ -135,11 +135,43 @@ export function summarizeSummons(units) {
   }));
 }
 
+export function summarizeConsumables(originUnits, finalUnits, skills, logs = []) {
+  const spentByUnit = new Map();
+  for (const { type, actor, detail } of logs) {
+    if (type !== 'item_spent' || !actor || typeof detail?.itemId !== 'string') continue;
+    const { itemId, before, after } = detail;
+    if (!Number.isFinite(before) || !Number.isFinite(after) || before <= after) continue;
+    if (!spentByUnit.has(actor)) spentByUnit.set(actor, new Map());
+    const spentByItem = spentByUnit.get(actor);
+    spentByItem.set(itemId, { spent: (spentByItem.get(itemId)?.spent ?? 0) + before - after, after });
+  }
+  const rows = [];
+  for (const unitId of new Set([...Object.keys(originUnits ?? {}), ...Object.keys(finalUnits)])) {
+    const origin = originUnits?.[unitId], final = finalUnits[unitId];
+    const { name: unitName, team } = final ?? origin;
+    const spentByItem = spentByUnit.get(unitId);
+    const items = [];
+    const skillIds = new Set([...Object.keys(origin?.inventory ?? {}), ...(spentByItem?.keys() ?? [])]);
+    for (const skillId of skillIds) {
+      const event = spentByItem?.get(skillId), skill = skills[skillId];
+      if (!event && (!skill?.backpackItem || !final)) continue;
+      const initial = origin?.inventory?.[skillId] ?? 0;
+      const remaining = final?.inventory?.[skillId] ?? (final ? 0 : event.after);
+      // Events capture gross consumption even if the unit acquires new items.
+      const spent = event?.spent ?? initial - remaining;
+      if (spent > 0) items.push({ skillId, name: skill?.name ?? skillId, initial, spent, remaining });
+    }
+    if (items.length) rows.push({ unitId, unitName, team, items });
+  }
+  return rows;
+}
+
 // Narrative projection only: the structured report remains the audit record.
 export function formatBattleReportText(report, unitNames = {}) {
   const lines = [report.title];
   const names = new Map(Object.entries(unitNames));
   for (const unit of report.units) names.set(unit.id, unit.name);
+  for (const { unitId, unitName } of report.consumables ?? []) names.set(unitId, unitName);
   const digits = '零一二三四五六七八九';
   const roundLabel = n => n < 10 ? digits[n] : n < 100
     ? `${n >= 20 ? digits[Math.floor(n / 10)] : ''}十${n % 10 ? digits[n % 10] : ''}` : n;
@@ -366,5 +398,15 @@ export function formatBattleReportText(report, unitNames = {}) {
     }
   }
   if (!report.outcome) lines.push('', '战斗尚未结束。');
+  if (report.consumables?.length) {
+    lines.push('', '消耗品结算（按各自独立背包扣减，剩余 0 时移除条目）：');
+    for (const { unitId, unitName, items } of report.consumables) {
+      const identity = duplicateNames.has(unitName) ? `〔${unitId}〕` : '';
+      for (const item of items) {
+        const exhausted = item.remaining === 0 ? '，已耗尽' : '';
+        lines.push(`- ${unitName}${identity}：消耗 ${item.name} ×${item.spent}（初始 ${item.initial} → 剩余 ${item.remaining}${exhausted}）`);
+      }
+    }
+  }
   return `${lines.join('\n')}\n`;
 }

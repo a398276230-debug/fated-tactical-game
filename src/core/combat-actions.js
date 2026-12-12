@@ -56,6 +56,10 @@ export function isAiControlled(state, unit) {
   return Boolean(unit && (unit.team === 'red' || aggregateModifiers(state, unit.id).controlPolicy.mindControl));
 }
 
+export function canUnitUseItems(state, unit) {
+  return Boolean(unit && unit.team === 'blue' && !unit.summoned && !isAiControlled(state, unit));
+}
+
 function record(state, unit, type, text, detail = {}) {
   const actor = typeof unit === 'string' ? unit : unit?.id ?? null;
   const positions = Object.fromEntries(values(state.units).map(current => [current.id, pointAt(state, current)]));
@@ -81,9 +85,9 @@ export function loadoutStance(state, unit) {
     shield: equipmentFor(state, unit.shield).template });
 }
 const effectiveStance = (state, unit) => unit.stance ?? loadoutStance(state, unit);
-export function switchableWeapons(state, unit) {
+export function switchableWeapons(state, unit, { includeBag = canUnitUseItems(state, unit) } = {}) {
   const main = unit.mainHand ?? unit.weapon;
-  const bag = unit.bagWeapons ?? [];
+  const bag = includeBag ? unit.bagWeapons ?? [] : [];
   return [...new Set([...(isWeapon(equipmentFor(state, main).template) ? [unit.offHand, ...(unit.gear ?? [])] : []), ...bag])].filter(id => {
     if (!id || id === main) return false;
     const { template } = equipmentFor(state, id);
@@ -1411,6 +1415,8 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   if (action.intent !== undefined && !['normal','function','core','kill','concept'].includes(action.intent)) return fail('意图类型无效');
   const equipmentSkill = type === 'skill' ? new Map(equippedActiveSkills(state, unit)).get(skillId) : null;
   const skill = type === 'skill' ? actionSkill(state, unit, skillId) : null;
+  const drawFromBag = type === 'switch_weapon' && unit.bagWeapons?.includes(action.itemId);
+  if ((skill?.backpackItem || drawFromBag || type === 'use_item') && !canUnitUseItems(state, unit)) return fail('当前单位不能使用道具或从背包换装');
   if (skill?.backpackItem) {
     if (!(unit.inventory?.[skillId] > 0)) return fail('背包物品数量不足');
     if (!skill.damage && !skill.heal && !skill.rules?.some(rule => rule.hook === 'active' && rule.enabled !== false && rule.program.length)) return fail('背包物品尚无可执行效果，请先标准化');
@@ -1433,7 +1439,6 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   }
   const item = !unplaced && (type === 'interact' || type === 'attack') ? values(state.interactives).find(v => !v.spent && v.x === x && v.y === y) : null;
   const detonate = item?.kind === 'barrel';
-  const drawFromBag = type === 'switch_weapon' && unit.bagWeapons?.includes(action.itemId);
   const ap = drawFromBag ? 1 : cost.ap;
   const slot = ap === 0 ? null : drawFromBag ? 'action' : detonate ? 'attack' : cost.slot;
   const opening = { ok: true, ap, cost: ap, slot, ...availability };

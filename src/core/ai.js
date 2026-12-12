@@ -204,15 +204,15 @@ export function aimedOptions(state, actor, attacksOnly = false, actionSlotOnly =
       if (plan.ok) choices.push({ action, plan, score: score(action, plan) + (type === 'push' ? 2 : 1) });
     }
   }
-  const items = Object.entries(actor.inventory ?? {}).filter(([id, count]) => count > 0 && state.skills[id]?.backpackItem);
-  const templates = new Map([...actor.skills.map(id => [id, state.skills[id]]), ...items.map(([id]) => [id, state.skills[id]]), ...equippedActiveSkills(state, actor)]);
+  const templates = new Map([...actor.skills.map(id => [id, state.skills[id]]), ...equippedActiveSkills(state, actor)]);
   if (actionSlotOnly) for (const [id, skill] of templates) if (skill?.slot !== 'action') templates.delete(id);
   for (const skillId of [...templates.keys()].sort()) {
     const skill = templates.get(skillId);
     if (!skill || isPassiveSkill(skill) || attacksOnly && skill.slot !== 'attack' || actionSlotOnly && skill.slot !== 'action') continue;
     // The greedy planner cannot guarantee progress on a free skill unless it
     // exhausts a budget. Filters could skip consumption, so do not rely on them.
-    if (skill.ap === 0 && !skill.backpackItem && !skill.rules?.some(rule => rule.hook === 'active' && rule.enabled !== false
+    if (skill.backpackItem) continue;
+    if (skill.ap === 0 && !skill.rules?.some(rule => rule.hook === 'active' && rule.enabled !== false
       && (rule.filter === undefined || rule.filter === true) && (rule.usesPerTurn || rule.usesPerRound || rule.usesPerBattle || rule.cooldownTurns))) continue;
     const query = preview(state, { type: 'skill', skillId }, { actingUnit: actor });
     if (!query.ok) continue;
@@ -277,7 +277,7 @@ export function aimedOptions(state, actor, attacksOnly = false, actionSlotOnly =
 // while melee units pursue the boundary around their opponents rather than the occupied tile.
 function approach(state, actor, enemies, suppress = false) {
   const weapon = weaponInfo(state, actor);
-  const alternateReach = switchableWeapons(state, actor).map(itemId => state.equipment[state.items[itemId]?.templateId]?.range ?? 0);
+  const alternateReach = switchableWeapons(state, actor, { includeBag: false }).map(itemId => state.equipment[state.items[itemId]?.templateId]?.range ?? 0);
   const skillReach = Object.values(state.skills ?? {}).filter(skill => skill && !isPassiveSkill(skill) && skill.target !== 'self'
     && skill.damage != null && (actor.skills ?? []).includes(skill.id)).map(skill => skill.range ?? 0);
   const range = Math.max(weapon.template?.range ?? 0, ...alternateReach, ...skillReach);
@@ -451,7 +451,7 @@ export function chooseAction(state, actor = currentUnit(state)) {
     const bash = plan(action);
     if (bash.ok) consider({ action, plan: bash, score: score(action, bash) + 1 });
   }
-  for (const weaponId of switchableWeapons(state, actor)) {
+  for (const weaponId of switchableWeapons(state, actor, { includeBag: false })) {
     const action = { type: 'switch_weapon', itemId: weaponId };
     const switched = plan(action);
     if (!switched.ok) continue;

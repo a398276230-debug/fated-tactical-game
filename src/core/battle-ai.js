@@ -1,4 +1,4 @@
-import { applyAction, equippedActiveSkills, isAiControlled, isPassiveSkill, movementBudget, preview, resolveTauntState, skillAvailability, switchableWeapons } from './combat.js';
+import { applyAction, canUnitUseItems, equippedActiveSkills, isAiControlled, isPassiveSkill, movementBudget, preview, resolveTauntState, skillAvailability, switchableWeapons } from './combat.js';
 import { elevation, atBattleEdge } from './spatial.js';
 import { canRouteActor, linkedUnitsOf } from './turn-routing.js';
 import { chooseAction } from './ai.js';
@@ -25,9 +25,11 @@ function compactSkill(state, unit, id, s) {
     usage: skillAvailability(state, unit, s, id) };
 }
 function unitView(state, unit) {
-  const ids = [...(unit.skills ?? []), ...Object.keys(unit.inventory ?? {}), ...Object.keys(state.skills).filter(id => state.skills[id]?.backpackItem)];
+  const inventory = canUnitUseItems(state, unit) ? unit.inventory ?? {} : {};
+  const ids = [...(unit.skills ?? []), ...Object.keys(inventory)];
   const templates = new Map([...ids.map(id => [id, state.skills[id]]), ...equippedActiveSkills(state, unit)]);
-  const skills = [...templates].map(([id, template]) => compactSkill(state, unit, id, template)).filter(Boolean);
+  const skills = [...templates].filter(([id, template]) => !template?.backpackItem || Object.hasOwn(inventory, id))
+    .map(([id, template]) => compactSkill(state, unit, id, template)).filter(Boolean);
   const equipment = {};
   for (const instanceId of [...new Set([unit.mainHand, unit.weapon, unit.offHand, unit.shield, ...(unit.gear ?? [])].filter(Boolean))]) {
     const instance = state.items[instanceId];
@@ -61,7 +63,7 @@ function unitView(state, unit) {
     moraleState: unit.moraleState ?? 'steady', routed: unit.moraleState === 'routed',
     retreatTarget: unit.moraleState === 'routed' ? (state.grid.flatMap((row,y) => row.map((cell,x) => ({x,y}))).filter(at => atBattleEdge(state, at)).sort((a,b) => Math.hypot(a.x-unit.x,a.y-unit.y)-Math.hypot(b.x-unit.x,b.y-unit.y))[0] ?? null) : null,
     mainHand: unit.mainHand ?? unit.weapon, offHand: unit.offHand, skills, actions, atEdge: atBattleEdge(state, unit),
-    equipment, inventory: unit.inventory ?? {}, switchableWeapons: switchableWeapons(state, unit).map(id => ({ id, name: state.equipment[state.items[id]?.templateId]?.name ?? id })),
+    equipment, inventory, switchableWeapons: switchableWeapons(state, unit).map(id => ({ id, name: state.equipment[state.items[id]?.templateId]?.name ?? id })),
     tauntConstraint,
     rangeHint: { attack: state.equipment[state.items[unit.mainHand ?? unit.weapon] ? state.items[unit.mainHand ?? unit.weapon].templateId : '']?.range ?? 1.5 },
   };
