@@ -246,8 +246,40 @@ export function fillInstance(box,make,unit,state,raw,select,{collapsed=false,onT
     return {label:t?.name??id,path:innate.has(id)||state?.skills?.[id]?`/skills/${id}`:null,meta:[...carrierQualityChips(t,info),!innate.has(id)?'装备附带':null,t?.passive&&!t.rules?.some(rule=>rule.hook==='active')?'被动':null,t?.usesPerBattle!=null?`限 ${t.usesPerBattle} 次/战`:null,cost?`消耗 ${cost}`:'无资源消耗',t?.power!=null?`威力 ${t.power}`:null,t?.hits!=null?`打击段数 ${t.hits}`:null,display.damage||'无伤害类型',`射程 ${display.range}`,`范围 ${display.area}`].filter(Boolean),template:t};
   });
   section('技能',skills);
+  const liveUnit = state?.units?.[unit.id];
+  const bagWeapons = liveUnit?.bagWeapons ?? unit.bagWeapons ?? [];
+  const inventory = liveUnit?.inventory ?? unit.inventory ?? {};
+  const bagRows = [];
+  for (const id of bagWeapons) {
+    if (!id || shownItems.has(id)) continue;
+    shownItems.add(id);
+    const item = state?.items?.[id], t = state?.equipment?.[item?.templateId] ?? unit.equipment?.find(e => e.id === id)?.template;
+    const d = t?.damage;
+    const dice = d ? `${d.count}d${d.sides}${d.bonus ? ` ${d.bonus > 0 ? '+' : ''}${d.bonus}` : ''}${d.stat ? ` + ${attributes[d.stat] ?? d.stat}` : ''} ${d.type ? cardElementLabel(d.type, state?.customElements) : ''}`.trim() : null;
+    bagRows.push({
+      label: `[背包备用] ${t?.name ?? id}`,
+      path: item?.templateId ? `/equipment/${item.templateId}` : null,
+      meta: [...carrierQualityChips(t), t?.attack != null ? `攻击 ${t.attack}` : null, t?.defense ? `防御 ${t.defense}` : null, t?.accuracy ? `命中 ${signed(t.accuracy)}` : null, t?.range != null ? `距离 ${t.range}` : null, dice].filter(Boolean),
+      template: t,
+      item,
+    });
+  }
+  for (const [id, count] of Object.entries(inventory)) {
+    const t = state?.skills?.[id];
+    if (!(count > 0) || !t?.backpackItem) continue;
+    const info = unit.skillInfo?.[id];
+    const display = skillDisplay(t, info, state?.customElements);
+    const cost = display.costs.join(' / ');
+    bagRows.push({
+      label: t.name ?? id,
+      path: `/skills/${id}`,
+      meta: [`×${count}`, ...carrierQualityChips(t, info), cost ? `消耗 ${cost}` : null, display.damage || null, `射程 ${display.range}`, `范围 ${display.area}`].filter(Boolean),
+      template: t,
+    });
+  }
+  if (bagRows.length) section('背包', bagRows);
   const details=make('details',{class:'fated-char-raw'});
-  details.append(make('summary',{},'原始数据'),make('pre',{},JSON.stringify({instance:unit,source:raw,equipment:gear.map(r=>r.template),skills:skills.map(r=>r.template)},null,2)));
+  details.append(make('summary',{},'原始数据'),make('pre',{},JSON.stringify({instance:unit,source:raw,equipment:gear.map(r=>r.template),skills:skills.map(r=>r.template),...(bagRows.length?{bag:bagRows.map(r=>r.template)}:{})},null,2)));
   body.append(details);
   box.append(body);
   return {body,setCollapsed};

@@ -446,6 +446,44 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       gear.append(li);
     }
     if (!gear.children.length) gear.append(el('li', 'muted', '徒手'));
+    const bag = el('ul', 'ft-list');
+    bag.dataset.unitBag = u.id;
+    const bagSkillCost = tpl => {
+      const mp = tpl.mp ?? tpl.resourceCost?.mp;
+      const sp = tpl.sp ?? tpl.resourceCost?.sp;
+      const hp = tpl.resourceCost?.hp;
+      return [tpl.ap ? `${tpl.ap} AP` : '', hp ? `${hp} HP` : '', mp ? `${mp} MP` : '', sp ? `${sp} SP` : ''].filter(Boolean).join(' / ');
+    };
+    for (const [id, count] of Object.entries(u.inventory ?? {})) {
+      const tpl = get(state.skills, id);
+      if (!(count > 0) || !tpl?.backpackItem) continue;
+      const li = el('li');
+      li.dataset.bagSkillId = id;
+      li.append(el('b', '', `${tpl.name ?? id} ×${count}`));
+      const hasEffect = Boolean(tpl.damage || tpl.heal || (tpl.rules ?? []).some(r => r.hook === 'active' || r.program?.length));
+      const rangeText = tpl.range === 0 || tpl.target === 'self' ? '自身' : tpl.range != null ? `射程 ${tpl.range}` : '';
+      const meta = [tpl.quality, bagSkillCost(tpl), rangeText, ...(tpl.rules ?? []).map(effectLabel)].filter(Boolean).join(' · ');
+      if (meta || !hasEffect) {
+        const p = el('p', '', meta);
+        if (!hasEffect) {
+          if (meta) p.append(document_text(' · '));
+          p.append(el('span', 'ft-bag-pending', '待标准化'));
+        }
+        li.append(p);
+      }
+      bag.append(li);
+    }
+    for (const id of u.bagWeapons ?? []) {
+      const inst = get(state.items, id), tpl = get(state.equipment, inst?.templateId);
+      const li = el('li');
+      li.dataset.bagWeaponId = id;
+      li.append(el('b', '', `[备用] ${tpl?.name ?? id}`));
+      const counters = Object.entries(inst?.pools ?? {}).map(([k, pid]) => `${resourceLabel(k)} ${state.pools?.[pid]?.current ?? 0}`);
+      if (counters.length) li.append(document_text(` · ${counters.join(' · ')}`));
+      const text = [tpl?.description, ...(tpl?.rules ?? []).map(effectLabel)].filter(Boolean).join('；');
+      if (text) li.append(el('p', '', text));
+      bag.append(li);
+    }
     const permanentZone = z => z.persistent || z.durationType === 'persistent' || z.durationType === 'until_removed';
     const zones = values(state.zones).filter(z => (permanentZone(z) || !(z.remainingTurns <= 0)) && zoneContains(state, z, u));
     const policy = u.reactionPolicy ?? 'auto';
@@ -455,6 +493,7 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     reaction.dataset.actorId = u.id;
     reaction.disabled = !rulesPreview(state, { type: 'reaction_policy', actorId: u.id, policy }).ok;
     const parts = [wrap, bars, stats, facts, reaction, el('h3', 'ft-section', '状态'), statusList, el('h3', 'ft-section', '装备'), gear];
+    if (bag.children.length) parts.push(el('h3', 'ft-section', '背包'), bag);
     if (zones.length) parts.push(el('h3', 'ft-section', '所处区域'), el('p', '',
       zones.map(z => `${z.name}${permanentZone(z) ? '（常驻）' : `（剩余 ${z.remainingTurns} 轮）`}`).join('；')));
     node.replaceChildren(...parts);

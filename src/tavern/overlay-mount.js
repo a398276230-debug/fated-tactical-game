@@ -1669,7 +1669,7 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     if (key && !opening) {
       const mvuData = await readBattleVariables(host, candidate.source?.messageId, candidate.source);
       if (mvuData === null) return null;
-      nextSources.mvuData = mvuData;
+      nextSources.mvuData = clone(mvuData);
       nextSources.protagonistName = tavernIdentity(host);
     }
     if (epoch !== scanEpoch || disposed) return null;
@@ -2161,7 +2161,15 @@ const launcher = el(doc, 'button', { class: 'fated-tavern-launcher', title: `打
     bar.querySelector('[data-mvu-summary]').textContent = patch.map(op => {
       const labels = op.path.slice('/stat_data/'.length).split('/').map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'));
       const before = labels.reduce((obj, k) => obj?.[k], sources.mvuData);
-      return `${labels.join('/')}：${JSON.stringify(before) ?? '无'} → ${JSON.stringify(op.value) ?? '移除'}`;
+      const isRemove = op.op === 'remove';
+      const beforeText = before === undefined ? '无'
+        : isRemove && before && typeof before === 'object' && !Array.isArray(before)
+          ? (typeof (before['数量'] ?? before.count) === 'number' ? `数量 ${before['数量'] ?? before.count}` : '原条目')
+          : JSON.stringify(before);
+      const afterText = isRemove
+        ? (before && typeof before === 'object' && !Array.isArray(before) && typeof (before['数量'] ?? before.count) === 'number' ? '移除（已耗尽）' : '移除')
+        : (JSON.stringify(op.value) ?? '移除');
+      return `${labels.join('/')}：${beforeText} → ${afterText}`;
     }).join(' ｜ ') || '本次无战损；将按写回前基线撤销上次战果。';
     const confirm = async (forceRefresh = false) => {
       if ((button.disabled && !forceRefresh) || force.disabled) return;

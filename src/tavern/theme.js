@@ -322,7 +322,7 @@ export const tavernTheme = `
   display:flex; flex-wrap:wrap; align-items:center; gap:8px;
   box-shadow:0 10px 28px rgba(0,0,0,.45), inset 0 1px 0 rgb(var(--sheen-rgb) / .08);
 }
-[data-page="sandbox"] > [data-mvu-settlement] p { flex:1 1 100%; margin:0; font-size:.82em; color:var(--text-soft); }
+[data-page="sandbox"] > [data-mvu-settlement] p { flex:1 1 100%; min-width:0; margin:0; font-size:.82em; color:var(--text-soft); overflow-wrap:anywhere; }
 @media (max-width:780px) {
   .fated-sandbox-home[data-page="sandbox"] {
     grid-template-columns:minmax(0, 1fr); grid-template-rows:minmax(0, 1fr) auto auto auto;

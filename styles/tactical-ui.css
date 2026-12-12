@@ -505,9 +505,10 @@ body { margin: 0; background: var(--ink-2); }
 .ft-kv > span { display: grid; justify-items: center; padding: 4px 0; border-radius: 6px; background: var(--row-bg); font-size: 11px; color: var(--text-muted); }
 .ft-kv b { color: var(--accent-text); font-size: 15px; }
 .ft-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.ft-list > li { padding: 5px 9px; border-radius: 7px; background: var(--row-bg); font-size: 12px; }
+.ft-list > li { padding: 5px 9px; border-radius: 7px; background: var(--row-bg); font-size: 12px; overflow-wrap: anywhere; }
 .ft-list > li b { color: var(--accent-text); }
 .ft-list > li p { margin: 2px 0 0; color: var(--text-muted); font-size: 11px; }
+.ft-bag-pending { color: var(--text-muted); font-style: italic; opacity: .85; }
 .ft-features { display: grid; gap: 5px; }
 
 /* 对话框 */
@@ -661,7 +662,7 @@ body { margin: 0; background: var(--ink-2); }
 /* ---------- 触屏：触控目标不小于 44px ---------- */
 @media (pointer: coarse) {
   .ft-icon-button { width: 44px; height: 44px; }
-  .ft-app .game-button, .ft-app .turn-chip, .ft-skip, .ft-dev > summary { min-height: 44px; }
+  .ft-app .game-button, .ft-app .turn-chip, .ft-skip, .ft-dev > summary, .ft-target-unit { min-height: 44px; }
   .ft-app select:not(.ft-mini-select select), .ft-app input:not([type="checkbox"]):not([type="file"]) { min-height: 44px; font-size: 16px; }
   .ft-switch, .ft-mini-select, .ft-target-options label { min-height: 44px; }
   .ft-app input[type="checkbox"]:not(.ft-switch input) { width: 22px; height: 22px; }

@@ -507,6 +507,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   }
   function closeTarget(restoreFocus = false) {
     const at = target;
+    const hadBagAim = Boolean(bagAim);
     if (!at && !bagAim && !bagMenuOpen && $('target-actions').hidden) return;
     bagAim = null; bagMenuOpen = false; pinnedAction = null;
     target = action = null;
@@ -514,6 +515,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     delete card.dataset.submenu;
     $('target-submenu-nav').hidden = true;
     card.hidden = true;
+    if (hadBagAim) error('');
     draw();
     if (restoreFocus && at) cellFor(at)?.focus({ preventScroll: true });
   }
@@ -523,10 +525,11 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     error('');
     const actor = state.units[actorId] ?? active();
     const canAct = mayActManually(state, actor);
+    const activeBagSkill = input.bagAimSkillId ?? bagAim;
     const units = Object.values(state.units).filter(u => u.hp > 0 && !u.fled && u.x === at.x && u.y === at.y);
     const clickedToken = input?.target?.closest?.('.tactical-cell-units > [data-unit-id]');
     const clickedUnitId = clickedToken?.dataset.unitId;
-    if (clickedUnitId && clickedUnitId !== actor?.id && !bagAim
+    if (clickedUnitId && clickedUnitId !== actor?.id && !activeBagSkill
       && [...$('linked-squad').children].some(button => button.dataset.actorId === clickedUnitId)
       && actorEligible(state, state.units[clickedUnitId])) {
       selectActor(clickedUnitId);
@@ -545,16 +548,54 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     const feature = [...Object.values(state.covers), ...Object.values(state.interactives)].find(v => v.x === at.x && v.y === at.y);
     const self = canAct && unit?.id === actor.id;
     const onActorCell = canAct && actor.x === at.x && actor.y === at.y;
-    if (bagAim) {
-      const command = { type:'skill', skillId:bagAim, x: at.x, y: at.y, ...(unit?.id ? { targetId: unit.id } : {}) };
+    if (activeBagSkill) {
+      const bagTemplate = state.skills[activeBagSkill];
+      const isAoeOrCell = (bagTemplate?.shape ?? 'single') !== 'single' || bagTemplate?.target === 'cell';
+      let aimUnit = null;
+      if (bagTemplate?.target === 'self') {
+        if (onActorCell) aimUnit = actor;
+      } else if (!isAoeOrCell) {
+        if (input.bagAimSkillId && at.targetId) {
+          aimUnit = units.find(u => u.id === at.targetId) ?? null;
+        } else {
+          const explicitId = at.targetId ?? clickedUnitId;
+          const ordered = [
+            ...(explicitId ? units.filter(u => u.id === explicitId) : []),
+            ...units.filter(u => u.id !== explicitId),
+          ];
+          aimUnit = ordered.find(u => previewSelected({ type: 'skill', skillId: activeBagSkill, x: at.x, y: at.y, targetId: u.id }).ok)
+            ?? ordered[0]
+            ?? null;
+        }
+      }
+      const command = {
+        type: 'skill', skillId: activeBagSkill, x: at.x, y: at.y,
+        ...(!isAoeOrCell && aimUnit?.id ? { targetId: aimUnit.id } : {}),
+      };
       const plan = previewSelected(command);
       if (!plan.ok) { error(plan.error); return; }
       bagMenuOpen = false;
-      target = { x: at.x, y: at.y, ...(unit?.id ? { targetId: unit.id } : {}) }; hover = target; action = command; bagAim = null;
+      target = { x: at.x, y: at.y, ...(!isAoeOrCell && aimUnit?.id ? { targetId: aimUnit.id } : {}) };
+      hover = target; action = command; bagAim = null;
       const card = $('target-actions');
       delete card.dataset.submenu;
       $('target-submenu-nav').hidden = true;
-      $('target-unit-options').hidden = true;
+      const targetOptions = $('target-unit-options');
+      targetOptions.replaceChildren();
+      const showSwitcher = !isAoeOrCell && bagTemplate?.target !== 'self' && units.length >= 2;
+      targetOptions.hidden = !showSwitcher;
+      if (showSwitcher) {
+        for (const candidate of units) {
+          const button = document.createElement('button');
+          button.type = 'button'; button.className = 'ft-target-unit'; button.dataset.targetId = candidate.id;
+          button.dataset.faction = candidate.team; button.setAttribute('aria-pressed', String(candidate.id === aimUnit?.id));
+          button.textContent = `${candidate.name} · ${Math.round((candidate.hp / Math.max(1, candidate.maxHp)) * 100)}%`;
+          button.addEventListener('click', () => {
+            handlePoint({ x: at.x, y: at.y, targetId: candidate.id }, { preserveSprint: true, bagAimSkillId: activeBagSkill });
+          }, { signal });
+          targetOptions.append(button);
+        }
+      }
       $('target-title').textContent = `${plan.name} · (${at.x}, ${at.y})`;
       $('action-toolbar').replaceChildren(); $('target-options').hidden = true;
       card.hidden = false; card.style.maxHeight = ''; $('confirm-action').hidden = false;
@@ -762,12 +803,13 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       return;
     }
     if (choice.bag) {
+      const actor = state.units[actorId] ?? active();
       bagMenuOpen = false;
       bagAim = choice.command.skillId; action = choice.command; target = null; sprint = false;
       const card = $('target-actions');
       delete card.dataset.submenu;
       $('target-submenu-nav').hidden = true;
-      card.hidden = true; error(`请选择${choice.plan.name}的目标（Esc 取消）`); draw(); return;
+      card.hidden = true; error(`${actor?.name ? `${actor.name}：` : ''}请选择${choice.plan.name}的目标（Esc 取消）`); draw(); return;
     }
     const { command, plan, label } = choice;
     error('');

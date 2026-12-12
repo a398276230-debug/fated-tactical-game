@@ -64,10 +64,10 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
           else if (body.messages.at(-1).content === '只回复 OK') data = { choices: [{ message: { content: 'OK' } }] };
           else {
             normalizationRequests.push(body.messages);
-            const content = normalizationRequests.length === 2 ? '{"patch":[]}' : JSON.stringify({ patch: [
+            const content = '<std_audit>ok</std_audit>\n' + (normalizationRequests.length === 2 ? '{"patch":[]}' : JSON.stringify({ patch: [
               { op: 'replace', path: '/units/p1/armor', value: 7 },
               { op: 'replace', path: '/skills/missing/rules', value: [{ op: 'bad_op' }] },
-            ], unresolved: ['模拟待处理项'] });
+            ], unresolved: ['模拟待处理项'] }));
             data = { choices: [{ message: { content } }] };
           }
           res.writeHead(data.error ? 400 : 200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
@@ -246,7 +246,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
         const calls=window.enemyRequests??=[]; calls.push(config);
         if (calls.length<=2) return resolve('无有效补丁');
         const {unitId,originPath,message}=enemy, id=originPath.split('/').at(-1);
-        return resolve(JSON.stringify({patch:[{op:'replace',path:originPath+'/rules',resolves:[{unitId,originPath,message}],value:[...live.equipment[id].rules,
+        return resolve('<std_audit>ok</std_audit>\\n' + JSON.stringify({patch:[{op:'replace',path:originPath+'/rules',resolves:[{unitId,originPath,message}],value:[...live.equipment[id].rules,
           {id:'fixed-shot',hook:'before_commit',filter:"event.actorId == self.id && event.actionType == 'attack' && event.weaponTemplateId == '"+id+"' && event.damageType == 'physical'",program:[{op:'mutate_event',patch:{finalAmount:10}}]}]}]}));
       }
       hostRequests.push(config);
@@ -264,11 +264,11 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
         });
         const rulePatch = (path, resolves) => {
           const templateId = path.split('/').at(-1);
-          return {op:'replace',path:path+'/rules',value:[...state.equipment[templateId].rules,fixedShot(templateId)],resolves};
+          return {op:'add',path:path+'/rules/-',value:fixedShot(templateId),resolves};
         };
         const patch = [rulePatch('/equipment/'+id,resolves)];
         const unresolved = state.warnings.filter(w => w.message.includes('冰冻箭')).map(({unitId,originPath,message}) =>
-          ({unitId,originPath,message,effectName:'冰冻箭',reason:'仍缺冰冻持续时间'}));
+          ({unitId,originPath,message,effectName:'冰冻箭',reason:'仍缺冰冻持续时间',kind:'missing_info'}));
         if (hostRequests.length === 4 && unresolved.length) {
           const {unitId,originPath,message} = unresolved[0];
           patch.unshift({op:'add',path:'/statusTemplates/freeze',value:{id:'freeze',name:'冰冻',category:'control',mods:[{locks:['attack','action','move','cast']}]}});
@@ -281,11 +281,11 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
           const missing = state.warnings.find(w => w.message.includes('震荡尾音'));
           if (missing) unresolved.push({unitId:missing.unitId,originPath:missing.originPath,message:missing.message,
             reason:'原文没有写持续时间',kind:'missing_info'});
-          patch.find(operation => operation.op === 'replace').value.at(-1).program = [{op:'mutate_event'}];
+          patch.find(operation => operation.path.endsWith('/rules/-') && operation.value?.id === 'fixed-shot').value.program = [{op:'mutate_event'}];
           patch.push({op:'add',path:'/statusTemplates/repair_probe',value:{id:'repair_probe',name:'校验探针',category:'special'}});
-          unresolved.push({unitId:'p1',originPath:'/equipment/typo',effectName:'写错引用',reason:'缺少细节'});
+          unresolved.push({unitId:'p1',originPath:'/equipment/typo',effectName:'写错引用',reason:'缺少细节',kind:'missing_info'});
         }
-        resolve(JSON.stringify(hostRequests.length === 5 ? {unresolved:[{unitId:'p1',originPath:'/equipment/typo',effectName:'写错引用',reason:'缺少细节'}]} : {patch, unresolved}));
+        resolve('<std_audit>ok</std_audit>\\n' + JSON.stringify(hostRequests.length === 5 ? {unresolved:[{unitId:'p1',originPath:'/equipment/typo',effectName:'写错引用',reason:'缺少细节',kind:'missing_info'}]} : {patch, unresolved}));
       };
     });
   })()`);
@@ -439,8 +439,8 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await run('window.completeHostAI()');
   await until(() => run('hostRequests.length === 5'), '拒收项自动修复');
   const repairPrompt = await run('hostRequests[4].ordered_prompts.at(-1).content');
-  assert.match(repairPrompt, /mutate_event/);
-  assert.match(repairPrompt, /patch/);
+  assert.match(repairPrompt, /fixed-shot/);
+  assert.match(repairPrompt, /program\/0\/patch/);
   const partialState = await tavernState();
   assert.equal(partialState.statusTemplates?.repair_probe?.name, '校验探针', '坏收据未回滚同批模板');
   assert.ok(openingBow(partialState).rules.some(rule => rule.id === 'ice-partial'), '坏收据未回滚同批战斗规则');
@@ -785,7 +785,8 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   await run(`${get(rerollEntry)}.click(); document.querySelector('[data-normalize]').click(); document.querySelector('[data-tab="ai"]').click();`);
   await until(async () => (await tavernState()).units.p1.armor === 7, '手动标准化通过独立 API 写入');
   await until(() => normalizationRequests.length === 2, '已生效护甲后仅补答静默漏项一次');
-  assert.match(normalizationRequests[1].at(-1).content, /上一轮静默遗漏/);
+  assert.match(normalizationRequests[1].at(-1).content, /检查漏答.*仅对这次列出的词条补答/);
+  assert.match(normalizationRequests[1].at(-1).content, /恒定拉距/);
   assert.doesNotMatch(JSON.stringify(normalizationRequests[0]), /编辑后的护甲问题|调整错误路径/);
   assert.equal(await run('aiProbe.args.ordered_prompts.at(-1).content'), '编辑后的护甲问题');
   assert.deepEqual(await aiData(), beforeNormalize);
@@ -1528,7 +1529,7 @@ test('真实 Chrome：开局、移动、击杀、祭坛、技能、AI、沙盒�
   t.diagnostic('实测 100 格、4 掩体、4 互动点；1440px 无重叠，390 竖屏与 844×390 横屏整盘可见；0 pageerror / 0 console.error');
 });
 
-test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等、Swipe 拦截、重开回滚与战报交付', { timeout: 45000 }, async t => {
+test('真实 Chrome：黑灵灵魂计数跨两场 0→3→5，MVU 写回幂等、Swipe 拦截、重开回滚与战报交付', { timeout: 90000 }, async t => {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -1731,7 +1732,7 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
       sceneRequests.push(config.ordered_prompts);
       const warnings=window.__fatedTacticalTavern.getState().warnings.filter(w=>w.scope==='scene' && config.ordered_prompts.some(p=>p.content.includes(JSON.stringify(w.message))));
       const fog=warnings.find(w=>w.originPath==='/zones/fog');
-      return JSON.stringify({patch:fog?[{op:'replace',path:'/zones/fog/mods',resolves:[{unitId:null,originPath:fog.originPath,effectName:'雾障'}],value:[{stat:'dodge',flat:-4,when:"self.team == 'red'"}]}]:[],
+      return '<std_audit>ok</std_audit>\\n' + JSON.stringify({patch:fog?[{op:'replace',path:'/zones/fog/mods',resolves:[{unitId:null,originPath:fog.originPath,effectName:'雾障'}],value:[{stat:'dodge',flat:-4,when:"self.team == 'red'"}]}]:[],
         narrative:warnings.filter(w=>w!==fog).map(w=>({unitId:null,originPath:w.originPath,message:w.message,reason:'纯背景风味'}))});
     }`);
     await nextFloor(14, 'scene-one', 'flavor1', true);
@@ -2058,7 +2059,7 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
         const p1Warn = warnings.find(w => w.unitId === 'p1' && config.ordered_prompts.some(p => p.content.includes(JSON.stringify(w.message))));
         const bossWarn = warnings.find(w => w.unitId === 'e_boss' && config.ordered_prompts.some(p => p.content.includes(JSON.stringify(w.message))));
         if (p1Warn && !window.allowSecondBatch) {
-          return JSON.stringify({
+          return '<std_audit>ok</std_audit>\\n' + JSON.stringify({
             patch: [{
               op: 'add',
               path: p1Warn.originPath + '/mods',
@@ -2073,7 +2074,7 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
           return new Promise(resolve => { window.resolvePendingSecondBatch = resolve; });
         }
         if (bossWarn) {
-          return JSON.stringify({
+          return '<std_audit>ok</std_audit>\\n' + JSON.stringify({
             patch: [{
               op: 'add',
               path: bossWarn.originPath + '/mods',
@@ -2084,7 +2085,7 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
             narrative: [],
           });
         }
-        return JSON.stringify({ patch: [], unresolved: [], narrative: [] });
+        return '<std_audit>ok</std_audit>\\n' + JSON.stringify({ patch: [], unresolved: [], narrative: [] });
       };
       hostMessages.push({ message_id: 21, swipe_id: 0, role: 'assistant', message: ${JSON.stringify(stopNormChar + '\n' + stopNormBattle)} });
       mvuEnvelopes[21] = { swipe_id: 0, stat_data: ${JSON.stringify(stopNormMvu)}, initialized_lorebooks: ['原卡'] };
@@ -2359,6 +2360,371 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
     assert.equal(spawnAndStopCheck.moveLogCount, 1, '被定身打断后不产生第二段 B->C 移动日志');
     assert.equal(spawnAndStopCheck.dollSeenBeforeDamage, true, 'spawn 单位在同事务受击前已在 (4,1) 格现身');
     assert.equal(spawnAndStopCheck.itemTokenCreated, false, 'item spawn 不得创建棋盘单位 token');
+    assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors: [], consoleErrors: [] });
+  });
+
+  await t.test('友方队友背包道具闭环：切人清理、同格多友军瞄准切换、单位情报与酒馆实例卡及 MVU 结算', async () => {
+    const allyBagBattle = [
+      '<battle_init>',
+      'battle|1|ally-bag-b1|友方背包闭环|flat|77',
+      'unit|p1|blue|mvu:主角|猎魔人|2,2',
+      'unit|a1|blue|mvu:关系列表/艾莉亚|艾莉亚|2,2',
+      'unit|e1|red|char_info|哥布林|4,2',
+      '</battle_init>',
+    ].join('\n');
+    const allyBagChar = '<char_info>\n名称: 哥布林\n生命值: 40\n力量: 4\n敏捷: -20\n体质: 4\n智力: 2\n精神: 2\n</char_info>';
+    const allyBagMvu = {
+      主角: {
+        属性: { 力量: 8, 敏捷: 10, 体质: 8, 智力: 6, 精神: 6 },
+        生命值: { 当前: 60, 上限: { _基础: 100, 额外: 0 } },
+        法力值: { 当前: 30, 上限: { _基础: 30, 额外: 0 } },
+        体力值: { 当前: 30, 上限: { _基础: 30, 额外: 0 } },
+        装备: { 猎魔剑: { 类型: '武器', 位置: '主手', 标签: ['单手剑', '攻击: 25'] } },
+        背包: {
+          主角药剂: {
+            类型: '消耗品', 品质: '优良', 数量: 2, 标签: ['[有效距离: 近程(2)]'], 效果: { 疗愈: '恢复12点生命值' },
+            rules: [{ id: 'hero_heal', hook: 'active', program: [{ op: 'heal', target: 'target', amount: 12 }] }],
+          },
+        },
+      },
+      关系列表: {
+        艾莉亚: {
+          属性: { 力量: 6, 敏捷: 10, 体质: 6, 智力: 8, 精神: 8 },
+          生命值: { 当前: 65, 上限: { _基础: 100, 额外: 0 } },
+          法力值: { 当前: 40, 上限: { _基础: 40, 额外: 0 } },
+          体力值: { 当前: 30, 上限: { _基础: 30, 额外: 0 } },
+          装备: { 长弓: { 类型: '武器', 位置: '主手', 标签: ['弓', '双手', '攻击: 20'] } },
+          背包: {
+            圣光药剂: {
+              类型: '消耗品', 品质: '稀有', 数量: 1, 标签: ['[有效距离: 近程(2)]'], 效果: { 疗愈: '恢复20点生命值' },
+              rules: [{ id: 'ally_heal', hook: 'active', program: [{ op: 'heal', target: 'target', amount: 20 }] }],
+            },
+            强心药剂: {
+              类型: '消耗品', 品质: '优良', 数量: 1, target: 'self', 效果: { 疗愈: '恢复15点生命值' },
+              rules: [{ id: 'ally_self_heal', hook: 'active', program: [{ op: 'heal', target: 'self', amount: 15 }] }],
+            },
+            未定药粉: { 类型: '消耗品', 品质: '普通', 数量: 1, 效果: '触发未知神秘祝福' },
+            备用短刀: { 类型: '武器', 品质: '优良', 数量: 1, 标签: ['匕首', '攻击: 15'] },
+          },
+        },
+      },
+    };
+
+    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/tavern.html` });
+    await until(() => run('document.readyState === "complete"'), '友方背包酒馆页加载');
+    await run(`(async () => {
+      window.hostEvents = new Map();
+      window.eventOn = (name, fn) => { hostEvents.set(name, fn); return () => hostEvents.delete(name); };
+      window.eventEmit = (name, payload) => hostEvents.get(name)?.(payload);
+      window.SillyTavern = { substituteParams: value => value };
+      window.deliveredReports = [];
+      const textarea = document.createElement('textarea'); textarea.id = 'send_textarea';
+      textarea.addEventListener('input', () => deliveredReports.push(textarea.value)); document.body.append(textarea);
+      const bundle = await (await fetch('/dist/tavern.iife.js')).text();
+      const iframe = document.createElement('iframe'); iframe.hidden = true; document.body.append(iframe);
+      window.hostMessages = [
+        { message_id: 30, swipe_id: 0, role: 'assistant', message: ${JSON.stringify(allyBagChar + '\n' + allyBagBattle)} },
+      ];
+      window.mvuEnvelopes = {
+        30: { swipe_id: 0, stat_data: ${JSON.stringify(allyBagMvu)}, initialized_lorebooks: ['原卡'] },
+      };
+      window.mvuWrites = [];
+      window.Mvu = {
+        getMvuData({ message_id }) { return structuredClone(mvuEnvelopes[message_id]); },
+        replaceMvuData(next, { message_id }) { mvuWrites.push({ messageId: message_id, next: structuredClone(next) }); mvuEnvelopes[message_id] = structuredClone(next); },
+      };
+      window.getLastMessageId = () => hostMessages.at(-1).message_id;
+      window.getChatMessages = () => hostMessages;
+      window.generateRaw = async () => '<std_audit>ok</std_audit>\\n' + JSON.stringify({ patch: [], unresolved: [], narrative: [] });
+      iframe.contentWindow.eval(bundle);
+    })()`);
+    await until(() => run('!!window.__fatedTacticalTavern'), '友方背包 overlay 挂载');
+    await run(`window.__fatedTacticalTavern.open()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState()?.scenarioId === 'ally-bag-b1'`), '友方背包战局加载');
+    await until(() => run(`!document.querySelector('#start-battle')?.disabled`), '友方背包开战按钮就绪');
+
+    // 1. 酒馆角色实例维护卡展示背包（艾莉亚有背包分区，哥布林无背包分区）
+    await click('[data-tab="instances"]');
+    await until(() => run(`document.querySelectorAll('[data-page="instances"] article.fated-instance').length >= 3`), '实例页渲染 3 名角色');
+    const instanceBagCheck = await run(`(() => {
+      const cards = [...document.querySelectorAll('[data-page="instances"] article.fated-instance')];
+      const expandBtn = document.querySelector('[data-page="instances"] [data-fold-all="false"]');
+      if (expandBtn) expandBtn.click();
+      const readCard = unitId => {
+        const card = document.querySelector('[data-page="instances"] article.fated-instance[data-unit-id="' + unitId + '"]');
+        const headings = [...(card?.querySelectorAll('.fated-char-section h5') ?? [])].map(h => h.textContent.trim());
+        const bagSec = [...(card?.querySelectorAll('.fated-char-section') ?? [])].find(s => s.querySelector('h5')?.textContent.trim().startsWith('背包'));
+        return { headings, bagText: bagSec?.textContent ?? '' };
+      };
+      return {
+        ally: readCard('a1'),
+        enemy: readCard('e1'),
+      };
+    })()`);
+    assert.ok(instanceBagCheck.ally.headings.some(h => h.startsWith('背包')), '艾莉亚实例卡应渲染「背包」分区');
+    assert.match(instanceBagCheck.ally.bagText, /\[背包备用\] 备用短刀/);
+    assert.match(instanceBagCheck.ally.bagText, /圣光药剂/);
+    assert.match(instanceBagCheck.ally.bagText, /×1/);
+    assert.ok(!instanceBagCheck.enemy.headings.some(h => h.startsWith('背包')), '敌军哥布林实例卡不得渲染「背包」分区');
+
+    // 2. 切回战斗页并开战：检查共享回合切人 + 切人清空残留瞄准提示 + Esc 清空提示
+    await click('[data-tab="sandbox"]');
+    await run(`document.querySelector('#start-battle').click()`);
+    await until(() => run(`document.querySelector('#battle-opening')?.hidden === true`), '战局开战');
+
+    // 选中主角 p1，点自身格 (2,2) -> 打开背包道具 -> 点主角药剂进入 bagAim -> 验证施放者署名提示
+    const bagAimSwitchCheck = await run(`(async () => {
+      const pickActor = id => document.querySelector('#linked-squad [data-actor-id="' + id + '"]')?.click();
+      const openActorMenu = id => {
+        pickActor(id);
+        document.querySelector('#board [data-x="2"][data-y="2"]').click();
+        const opt = document.querySelector('#target-unit-options [data-target-id="' + id + '"]');
+        if (opt && !opt.closest('#target-unit-options').hidden && opt.getAttribute('aria-pressed') !== 'true') opt.click();
+      };
+      openActorMenu('p1');
+      await new Promise(r => setTimeout(r, 30));
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('背包道具'))?.click();
+      await new Promise(r => setTimeout(r, 30));
+      const heroBagTexts = [...document.querySelectorAll('#action-toolbar button')].map(b => b.textContent);
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('主角药剂'))?.click();
+      await new Promise(r => setTimeout(r, 30));
+      const heroAimError = document.querySelector('#action-error')?.textContent ?? '';
+
+      // 切人到队友 a1：必须退出 bagAim 且清空残留 #action-error
+      pickActor('a1');
+      await new Promise(r => setTimeout(r, 30));
+      const afterSwitchError = document.querySelector('#action-error')?.textContent ?? '';
+
+      // 在 a1 上进入 bagAim 后按 Esc：也必须清空残留 #action-error
+      openActorMenu('a1');
+      await new Promise(r => setTimeout(r, 30));
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('背包道具'))?.click();
+      await new Promise(r => setTimeout(r, 30));
+      const allyBagTexts = [...document.querySelectorAll('#action-toolbar button')].map(b => b.textContent);
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('强心药剂'))?.click();
+      await new Promise(r => setTimeout(r, 30));
+      const allyAimError = document.querySelector('#action-error')?.textContent ?? '';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(r => setTimeout(r, 30));
+      const afterEscError = document.querySelector('#action-error')?.textContent ?? '';
+
+      return { heroBagTexts, heroAimError, afterSwitchError, allyBagTexts, allyAimError, afterEscError };
+    })()`);
+    assert.ok(bagAimSwitchCheck.heroBagTexts.some(t => t.includes('主角药剂')), '主角背包子菜单应列出主角药剂');
+    assert.ok(!bagAimSwitchCheck.heroBagTexts.some(t => t.includes('圣光药剂')), '主角背包子菜单不得混入队友圣光药剂');
+    assert.match(bagAimSwitchCheck.heroAimError, /^猎魔人：请选择主角药剂的目标（Esc 取消）$/);
+    assert.equal(bagAimSwitchCheck.afterSwitchError, '', '切换队友时必须清空上一名角色的 bagAim 瞄准提示');
+    assert.ok(bagAimSwitchCheck.allyBagTexts.some(t => t.includes('圣光药剂')), '队友背包子菜单应列出圣光药剂');
+    assert.match(bagAimSwitchCheck.allyAimError, /^艾莉亚：请选择强心药剂的目标（Esc 取消）$/);
+    assert.equal(bagAimSwitchCheck.afterEscError, '', 'Esc 退出 bagAim 时必须清空残留瞄准提示');
+
+    // 3. 同格双友军（p1 与 a1 同在 2,2）：
+    //    (a) a1 瞄准 self 道具「强心药剂」点击 (2,2) -> 自动锁定 a1（不报错、不展示切换器）
+    //    (b) a1 瞄准 ally 道具「圣光药剂」点击 (2,2) -> 展示 #target-unit-options 并在确认浮卡内切换同格目标到 p1，确认施放扣 a1 AP/库存，不扣主角库存
+    //    (c) a1 从背包换装「备用短刀」
+    const sameCellAndSwap = await run(`(async () => {
+      const waitIdle = async () => {
+        const t0 = performance.now();
+        while (document.querySelector('.ft-app')?.dataset.busy === 'true' && performance.now() - t0 < 8000) {
+          await new Promise(r => setTimeout(r, 30));
+        }
+      };
+      const openSelfBag = async id => {
+        document.querySelector('#linked-squad [data-actor-id="' + id + '"]')?.click();
+        document.querySelector('#board [data-x="2"][data-y="2"]').click();
+        const opt = document.querySelector('#target-unit-options [data-target-id="' + id + '"]');
+        if (opt && !opt.closest('#target-unit-options').hidden && opt.getAttribute('aria-pressed') !== 'true') opt.click();
+        await new Promise(r => setTimeout(r, 30));
+      };
+
+      // (a) self 道具在同格双友军下点中 p1 token，也必须自动锁定施放者 a1
+      await openSelfBag('a1');
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('背包道具'))?.click();
+      await new Promise(r => setTimeout(r, 20));
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('强心药剂'))?.click();
+      await new Promise(r => setTimeout(r, 20));
+      const p1Token = document.querySelector('#board [data-x="2"][data-y="2"] [data-unit-id="p1"]');
+      (p1Token ?? document.querySelector('#board [data-x="2"][data-y="2"]')).click();
+      await new Promise(r => setTimeout(r, 30));
+      const selfConfirm = {
+        cardHidden: document.querySelector('#target-actions').hidden,
+        switcherHidden: document.querySelector('#target-unit-options').hidden,
+        confirmText: document.querySelector('#confirm-action').textContent,
+        previewText: document.querySelector('#tactical-preview').textContent,
+        err: document.querySelector('#action-error').textContent,
+      };
+      document.querySelector('#close-target').click();
+      await new Promise(r => setTimeout(r, 20));
+
+      // (b) ally 道具在同格双友军下点 (2,2)：保留 #target-unit-options，切换目标不退回一级菜单，最终给 p1 治疗
+      const before = window.__fatedTacticalTavern.getState();
+      const beforeP1Hp = before.units.p1.hp;
+      const beforeP1Ap = before.units.p1.ap;
+      const heroPotionId = Object.keys(before.units.p1.inventory)[0];
+      const beforeHeroCount = before.units.p1.inventory[heroPotionId];
+      const allyHealId = Object.keys(before.units.a1.inventory).find(id => before.skills[id]?.name === '圣光药剂');
+
+      await openSelfBag('a1');
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('背包道具'))?.click();
+      await new Promise(r => setTimeout(r, 20));
+      [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('圣光药剂'))?.click();
+      await new Promise(r => setTimeout(r, 20));
+      document.querySelector('#board [data-x="2"][data-y="2"]').click();
+      await new Promise(r => setTimeout(r, 30));
+      const switcherBtns = [...document.querySelectorAll('#target-unit-options .ft-target-unit')].map(b => ({
+        id: b.dataset.targetId, pressed: b.getAttribute('aria-pressed'), text: b.textContent,
+      }));
+      // 先切到 a1 再切到 p1，确认两种切换都留在确认浮卡内
+      document.querySelector('#target-unit-options [data-target-id="a1"]')?.click();
+      await new Promise(r => setTimeout(r, 20));
+      const switchedToA1 = {
+        pressed: document.querySelector('#target-unit-options [data-target-id="a1"]')?.getAttribute('aria-pressed'),
+        confirmHidden: document.querySelector('#confirm-action').hidden,
+        toolbarCount: document.querySelectorAll('#action-toolbar button').length,
+      };
+      document.querySelector('#target-unit-options [data-target-id="p1"]')?.click();
+      await new Promise(r => setTimeout(r, 20));
+      const switchedToP1 = {
+        pressed: document.querySelector('#target-unit-options [data-target-id="p1"]')?.getAttribute('aria-pressed'),
+        confirmHidden: document.querySelector('#confirm-action').hidden,
+      };
+      document.querySelector('#confirm-action').click();
+      await waitIdle();
+
+      const afterHeal = window.__fatedTacticalTavern.getState();
+
+      // (c) 推进到第 2 轮（动作槽刷新），队友从背包换装「备用短刀」
+      const waitDeadline = Date.now() + 12000;
+      while (Date.now() < waitDeadline) {
+        await waitIdle();
+        const cur = window.__fatedTacticalTavern.getState();
+        const activeU = cur.units[cur.order[cur.turn]];
+        if (cur.round >= 2 && activeU?.team === 'blue' && cur.units.a1.used?.action === 0) break;
+        if (activeU?.team === 'blue') {
+          const btn = document.querySelector('#end-turn');
+          if (btn && !btn.disabled) btn.click();
+        } else {
+          const aiBtn = document.querySelector('#ai-step');
+          if (aiBtn && !aiBtn.disabled) aiBtn.click();
+        }
+        await new Promise(r => setTimeout(r, 120));
+      }
+      await waitIdle();
+      await openSelfBag('a1');
+      const swapBtn = [...document.querySelectorAll('#action-toolbar button')].find(b => b.textContent.includes('备用短刀'));
+      const swapFound = Boolean(swapBtn);
+      swapBtn?.click();
+      await new Promise(r => setTimeout(r, 40));
+      if (!document.querySelector('#confirm-action').hidden) document.querySelector('#confirm-action').click();
+      await waitIdle();
+      const afterSwap = window.__fatedTacticalTavern.getState();
+      const swappedWeaponName = afterSwap.equipment[afterSwap.items[afterSwap.units.a1.mainHand]?.templateId]?.name;
+
+      return {
+        selfConfirm,
+        switcherBtns,
+        switchedToA1,
+        switchedToP1,
+        beforeP1Hp,
+        afterP1Hp: afterHeal.units.p1.hp,
+        beforeP1Ap,
+        afterP1Ap: afterHeal.units.p1.ap,
+        afterA1Ap: afterHeal.units.a1.ap,
+        afterA1ActionUsed: afterHeal.units.a1.used.action,
+        allyHealAfter: afterHeal.units.a1.inventory[allyHealId] ?? 0,
+        heroCountBefore: beforeHeroCount,
+        heroCountAfter: afterHeal.units.p1.inventory[heroPotionId],
+        swapFound,
+        swappedWeaponName,
+      };
+    })()`);
+    assert.equal(sameCellAndSwap.selfConfirm.cardHidden, false, 'self 道具点击同格双友军格应打开确认浮卡');
+    assert.equal(sameCellAndSwap.selfConfirm.switcherHidden, true, 'self 道具不需要展示同格目标切换器');
+    assert.equal(sameCellAndSwap.selfConfirm.err, '', 'self 道具同格自动选自身不应报错');
+    assert.match(sameCellAndSwap.selfConfirm.confirmText, /强心药剂/);
+    assert.equal(sameCellAndSwap.switcherBtns.length, 2, 'ally 单体道具在同格双友军下应保留 #target-unit-options 两位候选');
+    assert.equal(sameCellAndSwap.switchedToA1.pressed, 'true');
+    assert.equal(sameCellAndSwap.switchedToA1.confirmHidden, false, '点击同格目标切换按钮不得退出确认浮卡');
+    assert.equal(sameCellAndSwap.switchedToA1.toolbarCount, 0, '切换同格目标不得退回一级动作菜单');
+    assert.equal(sameCellAndSwap.switchedToP1.pressed, 'true');
+    assert.equal(sameCellAndSwap.switchedToP1.confirmHidden, false);
+    assert.equal(sameCellAndSwap.afterP1Hp, sameCellAndSwap.beforeP1Hp + 20, '切换目标到主角并确认后主角应恢复 20 HP');
+    assert.equal(sameCellAndSwap.afterA1Ap, 1, '队友共享回合开动并消耗自身 1 AP 后剩余 1 AP');
+    assert.equal(sameCellAndSwap.afterA1ActionUsed, 1, '应占用队友自身动作槽');
+    assert.equal(sameCellAndSwap.afterP1Ap, sameCellAndSwap.beforeP1Ap, '不得扣除主角 AP');
+    assert.equal(sameCellAndSwap.allyHealAfter, 0, '队友圣光药剂库存应减至 0');
+    assert.equal(sameCellAndSwap.heroCountAfter, sameCellAndSwap.heroCountBefore, '不得误扣主角背包库存');
+    assert.equal(sameCellAndSwap.swapFound, true, '队友菜单应提供从背包换装备用短刀');
+    assert.equal(sameCellAndSwap.swappedWeaponName, '备用短刀', '队友主手应切换为备用短刀');
+
+    // 4. 单位情报抽屉：蓝方有包队友显示「背包」且实时反映圣光药剂已用完、未定药粉带「待标准化」、[备用] 长弓；敌军不显示「背包」
+    const unitDrawerCheck = await run(`(async () => {
+      const readUnit = id => {
+        document.querySelector('#turn-order [data-unit-id="' + id + '"]')?.click();
+        const card = document.querySelector('#unit-card');
+        const headings = [...card.querySelectorAll('h3.ft-section')].map(h => h.textContent.trim());
+        const bag = card.querySelector('[data-unit-bag]');
+        return { headings, bagText: bag?.textContent ?? '', pendingText: bag?.querySelector('.ft-bag-pending')?.textContent ?? '' };
+      };
+      return { ally: readUnit('a1'), enemy: readUnit('e1') };
+    })()`);
+    assert.ok(unitDrawerCheck.ally.headings.includes('背包'), '单位情报抽屉应为有包队友显示「背包」分区');
+    assert.doesNotMatch(unitDrawerCheck.ally.bagText, /圣光药剂/, '已耗尽的圣光药剂应实时从背包分区消失');
+    assert.match(unitDrawerCheck.ally.bagText, /强心药剂 ×1/);
+    assert.match(unitDrawerCheck.ally.bagText, /未定药粉 ×1/);
+    assert.equal(unitDrawerCheck.ally.pendingText, '待标准化', '未标准化背包道具应带待标准化静音提示');
+    assert.match(unitDrawerCheck.ally.bagText, /\[备用\] 长弓/, '换下的原主手长弓应显示为 [备用] 武器');
+    assert.ok(!unitDrawerCheck.enemy.headings.includes('背包'), '敌军单位情报抽屉不得渲染「背包」分区');
+
+    // 5. 战后结算：击杀敌军 -> 验证 [data-mvu-summary] 清晰展示关系列表队友背包移除摘要（非原始 JSON 坨）与消耗品战报投影
+    await click('[data-tab="sandbox"]');
+    await run(`(() => {
+      const st = window.__fatedTacticalTavern.getState();
+      const enemyHp = st.pools[st.units.e1.pools.hp].id;
+      const editor = document.querySelector('#sandbox-editor');
+      editor.value = JSON.stringify([{ type: 'adjust_pool', poolId: enemyHp, operation: 'set', value: 0 }]);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await run(`document.querySelector('#sandbox-preview').click()`);
+    await until(() => run(`document.querySelector('#sandbox-output').textContent.length > 0`), '友方背包战局沙盒试算');
+    await run(`document.querySelector('#sandbox-commit').click()`);
+    await until(() => run(`window.__fatedTacticalTavern.getState()?.outcome === 'blue'`), '友方背包战局胜利');
+    await until(() => run(`!document.querySelector('[data-mvu-settlement]').hidden`), '显示 MVU 结算条');
+    const settlementCheck = await run(`(() => ({
+      summary: document.querySelector('[data-mvu-summary]')?.textContent ?? '',
+      desktopOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }))()`);
+    assert.match(settlementCheck.summary, /关系列表\/艾莉亚\/背包\/圣光药剂：数量 1 → 移除（已耗尽）/, 'MVU 结算摘要应清晰展示队友耗尽物品的移除文案而非原始 JSON');
+    assert.doesNotMatch(settlementCheck.summary, /\{"类型"/, 'MVU 结算摘要不得泄漏整段物品对象 JSON');
+    assert.equal(settlementCheck.desktopOverflow, false, '桌面视口不得出现横向滚动');
+    // 确认写回 MVU 且战报包含消耗品结算
+    await run(`document.querySelector('[data-mvu-writeback]').click()`);
+    await until(() => run('window.mvuWrites.length === 1'), '友方背包 MVU 写回完成');
+    const writebackCheck = await run(`(() => ({
+      allyHasHealPotion: Object.prototype.hasOwnProperty.call(window.mvuEnvelopes[30].stat_data.关系列表.艾莉亚.背包, '圣光药剂'),
+      heroPotionCount: window.mvuEnvelopes[30].stat_data.主角.背包.主角药剂.数量,
+      report: window.deliveredReports[0] ?? '',
+    }))()`);
+    assert.equal(writebackCheck.allyHasHealPotion, false, '耗尽的队友圣光药剂写回后应从 MVU 背包移除');
+    assert.equal(writebackCheck.heroPotionCount, 2, '主角未使用的药剂数量写回后保持不变');
+    assert.match(writebackCheck.report, /消耗品结算/, '战报应包含消耗品结算分区');
+    assert.match(writebackCheck.report, /圣光药剂/, '战报消耗品结算应列出队友消耗的圣光药剂');
+
+    // 6. 390px 移动端视口检查（结算条 + 战斗页 + 实例页均无横向溢出）
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await new Promise(r => setTimeout(r, 80));
+    const mobileCheck = await run(`(() => {
+      const checkOverflow = () => document.documentElement.scrollWidth > document.documentElement.clientWidth;
+      const sandboxOverflow = checkOverflow();
+      document.querySelector('[data-drawer-menu]')?.click();
+      document.querySelector('[data-tab="instances"]')?.click();
+      const instancesOverflow = checkOverflow();
+      document.querySelector('.fated-drawer-shell [data-close-drawer]')?.click();
+      const battleOverflow = checkOverflow();
+      return { sandboxOverflow, instancesOverflow, battleOverflow };
+    })()`);
+    await send('Emulation.clearDeviceMetricsOverride');
+    assert.deepEqual(mobileCheck, { sandboxOverflow: false, instancesOverflow: false, battleOverflow: false }, '390px 移动端下三页均不得出现横向溢出');
     assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors: [], consoleErrors: [] });
   });
 });
