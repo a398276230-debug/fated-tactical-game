@@ -95,6 +95,7 @@ import './creature_type_pipeline_tests.mjs';
 import './live_battle_patch_tests.mjs';
 import './movement_reaction_segments_tests.mjs';
 import './normalization_quality_gate_tests.mjs';
+import './attack_check_tests.mjs';
 import './protocol_check_merge_tests.mjs';
 import './protocol_v176_combat_tests.mjs';
 import './protocol_v176_quality_tests.mjs';
