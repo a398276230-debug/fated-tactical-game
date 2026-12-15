@@ -945,6 +945,7 @@ var vmUnitFields = {
   ap: "\u5F53\u524D\u5269\u4F59\u884C\u52A8\u70B9",
   apMax: "\u672C\u56DE\u5408\u884C\u52A8\u70B9\u4E0A\u9650\uFF08\u7F3A\u7701 2\uFF09",
   reactionAvailable: "\u672C\u56DE\u5408\u53CD\u5E94\u662F\u5426\u53EF\u7528",
+  inTurn: "\u662F\u5426\u5904\u4E8E\u81EA\u5DF1\u7684\u884C\u52A8\u56DE\u5408\uFF08\u542B\u53EF\u884C\u52A8\u7684\u968F\u4E3B\u4E0E\u5171\u4EAB\u56DE\u5408\u6210\u5458\uFF0C\u4E0D\u6309\u5269\u4F59 AP \u5224\u65AD\uFF09",
   inExtraTurn: "\u662F\u5426\u4E3A\u5F53\u524D\u989D\u5916\u56DE\u5408\u7684\u5BBF\u4E3B",
   stance: "\u5F53\u524D\u67B6\u52BF\uFF0C\u65E0\u67B6\u52BF\u65F6\u4E3A null",
   fled: "\u662F\u5426\u5DF2\u9003\u79BB\u6218\u573A",
@@ -987,6 +988,13 @@ function unitField(context, unit, field2) {
     return value ?? (Number.isFinite(hp) ? hp > 0 && !own2(unit, "fled") : void 0);
   }
   if (unit != null) {
+    if (field2 === "inTurn") {
+      const state = context.state, id3 = own2(unit, "id");
+      if (!state || !id3 || state.outcome) return false;
+      const owner = activeTurnOwnerId(state);
+      const anchor = isLinkedMode(unit) ? unit.turnAnchorId : id3;
+      return (id3 === owner || anchor === owner || Boolean(state.vm?.sharedTurn)) && canRouteActor(state, id3);
+    }
     if (field2 === "inExtraTurn") {
       const ownerId = path(context, "state", "vm", "activeExtraTurn", "unitId");
       return ownerId != null && ownerId === own2(unit, "id");
@@ -1110,6 +1118,9 @@ register("distanceM", "\u6548\u679C\u4E3B\u4F53\u5230\u5F53\u524D\u76EE\u6807\u7
 register("weapon.attack", "\u4E8B\u4EF6\u6B66\u5668\u6A21\u677F\u7684\u653B\u51FB\u529B", (context) => own2(callback(context, "weapon"), "attack"));
 register("weapon.range", "\u4E8B\u4EF6\u6B66\u5668\u6A21\u677F\u7684\u57FA\u7840\u5C04\u7A0B", (context) => own2(callback(context, "weapon"), "range"));
 for (const [name, description] of Object.entries({
+  automatic: "\u539F\u751F\u6253\u51FB\u662F\u5426\u81EA\u52A8\u547D\u4E2D\uFF08\u65E0\u9700\u547D\u4E2D\u9AB0\uFF0C\u8C41\u514D\u53E6\u8BA1\uFF09",
+  followup: "\u662F\u5426\u4E3A\u53CC\u6301\u526F\u624B\u8FFD\u51FB",
+  hostile: "\u52A8\u4F5C\u8BA1\u5212\u662F\u5426\u4E3A\u654C\u5BF9\u884C\u52A8",
   skillId: "\u672C\u6B21\u884C\u52A8\u65BD\u653E\u7684\u6280\u80FD ID\uFF08\u666E\u653B\u6216\u975E\u6280\u80FD\u4E8B\u4EF6\u4E3A null\uFF1B\u9650\u5B9A\u672C\u6280\u80FD\u89E6\u53D1\u5199 event.skillId == skill.id\uFF09",
   actionType: "\u672C\u6B21\u884C\u52A8\u7C7B\u578B\uFF08attack/skill/move/sprint/disengage/interact/brace/block/charge/scan/flee/reload/switch_weapon/use_item\uFF09",
   apCost: "\u672C\u6B21\u884C\u52A8\u6D88\u8017\u7684\u884C\u52A8\u70B9",
@@ -2887,6 +2898,8 @@ var EVENT_SCALAR_KEYS = Object.freeze([
   "steps",
   "shared",
   "sharedFromId",
+  "automatic",
+  "followup",
   "hostile",
   "ignoreDodge",
   "ignoreLOS",
@@ -6688,7 +6701,7 @@ var vmHost = {
       sourceId: frame.sourceId,
       eventRef: frame.eventRef,
       data: frame.data,
-      plan: { center: profile, targets: [profile] },
+      plan: { center: profile, targets: [profile], hostile: frame.plan.hostile },
       weapon: weapon2,
       followup: true,
       started: true
@@ -6699,15 +6712,11 @@ var vmHost = {
     for (const id3 of ids) {
       const unit = own13(state.units, id3);
       for (const status of Object.values(unit?.statuses ?? {})) {
-        const expires = [status.expireOn].flat().some((rule2) => rule2?.hook === hook2 && (rule2.filter === void 0 || evaluateExpr(rule2.filter, {
-          state,
-          self: unit,
-          status,
-          event,
-          source: own13(state.units, status.sourceId),
-          target: own13(state.units, event.targetId),
-          attacker: own13(state.units, event.actorId)
-        })));
+        const expires = [status.expireOn].flat().some((rule2) => rule2?.hook === hook2 && (rule2.filter === void 0 || evaluateExpr(rule2.filter, carrierScope(state, {
+          entity: status,
+          carrier: { type: "status", id: status.id, ownerId: id3 },
+          nativeOwnerId: id3
+        }, id3, event))));
         if (!expires) continue;
         removeStatus(state, unit, status, "expired", unit, vmHost, { sourceId: id3 }, { hook: hook2 });
       }
@@ -8193,6 +8202,14 @@ function resolveArmorPierce(state, actor, template, weapon2, strike) {
     percent: clamp4(modStat(state, actor, "armorPiercePercent", rules.armorPenetration ?? 0, strike), -1, 1)
   };
 }
+function strikeOrigin(state, actor, point4) {
+  return point4 ? {
+    ...actor,
+    x: point4.x,
+    y: point4.y,
+    altitude: point4.altitude ?? (point4.z === void 0 ? 0 : point4.z - elevation(state, point4))
+  } : actor;
+}
 function targetProfile(state, actor, target2, at3, template, context = {}) {
   const { weapon: weapon2, origin = actor, teleport: teleport2, cover = false } = context;
   const geometry = reaches(state, origin, at3, template, weapon2?.ammo);
@@ -8200,8 +8217,15 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
   const arc = target2 && !cover ? facingArc(target2, origin) : "front";
   const backstab = !cover && arc !== "front" && geometry.melee;
   const intent = context.intent ?? "normal";
+  const saveStat = !cover && target2 ? template.save : null;
+  const areaStrike = hasStrikeDamage(template) && (template.shape ?? "single") !== "single";
+  const automatic = Boolean(areaStrike || !weapon2 && (!hasStrikeDamage(template) || saveStat || template.autoHit));
+  const skipHitCheck = !saveStat && (areaStrike || !weapon2 && !hasStrikeDamage(template));
   const strike = {
     target: target2,
+    automatic,
+    followup: Boolean(context.followup),
+    hostile: context.hostile ?? Boolean(weapon2),
     distance: geometry.distance,
     melee: geometry.melee,
     arrow,
@@ -8262,13 +8286,10 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
   const advantages = Math.max(0, delta2) + Number(Boolean(teleport2)) + (template.advantage ?? 0) + Math.max(0, tierDice);
   const disadvantages = Math.max(0, -delta2) + (template.disadvantage ?? 0) + Math.max(0, -tierDice);
   const advantage = Math.sign(advantages - disadvantages);
-  const saveStat = !cover && target2 ? template.save : null;
   const saveDC = saveStat ? resolveDC(state, actor, template.saveDC ?? 12 + Math.floor(effectiveStat(state, actor, "int") / 2)) + modStat(state, actor, "dcBonus", 0, { target: target2, checkKind: "save", stat: saveStat }) : null;
   const saveContext = { attacker: actor, target: target2, checkKind: "save", stat: saveStat };
   const saveBonus = saveStat ? effectiveStat(state, target2, saveStat) + modStat(state, target2, "resistBonus", 0, saveContext) + modStat(state, target2, "checkBonus", 0, saveContext) : 0;
   const saveChance2 = saveStat ? saveChance(saveDC, saveBonus) : 0;
-  const areaStrike = hasStrikeDamage(template) && (template.shape ?? "single") !== "single";
-  const automatic = areaStrike || !weapon2 && (!template.damage || saveStat || template.autoHit);
   const hitChance = automatic || guaranteeHit ? 1 : saveChance(4, accuracy, advantages, disadvantages) - (accuracy + 1 >= 4 ? 1 - saveChance(2, 0, advantages, disadvantages) : 0);
   const critChance2 = saveStat ? 0 : guaranteeCrit ? 1 : automatic ? 0 : critChance(advantages, disadvantages);
   const loadout = weapon2 ?? (context.skillId && template.damage && actor.stance === "dual_wield" ? weaponInfo(state, actor) : null);
@@ -8391,8 +8412,8 @@ function targetProfile(state, actor, target2, at3, template, context = {}) {
     hitChance,
     critChance: critChance2,
     expectedD20,
-    automatic: Boolean(automatic),
-    ...areaStrike && !saveStat && { skipHitCheck: true },
+    automatic,
+    ...skipHitCheck && { skipHitCheck },
     execution,
     incapacitated,
     tierDiff,
@@ -8916,12 +8937,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   if (hostile && (!aoe || action.targetId) && aimedUnit && sameCell(aimedUnit, center) && forbidden(aimedUnit)) return fail2(forbiddenTargetError);
   if (action.targetId && (!aimedUnit || !sameCell(aimedUnit, center))) return fail2("\u76EE\u6807\u5355\u4F4D\u4E0D\u5728\u6307\u5B9A\u683C");
   const aim = template.target === "cell" || aoe ? center : aimedUnit ?? center;
-  const origin = actionOrigin ? {
-    ...unit,
-    x: actionOrigin.x,
-    y: actionOrigin.y,
-    altitude: actionOrigin.altitude ?? (actionOrigin.z === void 0 ? 0 : actionOrigin.z - elevation(state, actionOrigin))
-  } : unit;
+  const origin = strikeOrigin(state, unit, actionOrigin);
   const ammo = attack && !shieldBash ? weapon2.ammo : null;
   const geometry = reaches(state, origin, aim, template, ammo);
   if (needsAimDirection(state, unit, origin, center, template, geometry.range, targeting)) {
@@ -8977,14 +8993,14 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   const intentLock = controlPolicy2.intentLock;
   const resolvedIntent = areaAttack || !hostile ? "normal" : intentLock ?? declaredIntent;
   const targets2 = targetUnits.map((t) => ({
-    ...targetProfile(state, unit, t, t, templateForHit, { weapon: attack && !shieldBash ? weapon2 : null, origin, intent: resolvedIntent, skillId: action.skillId }),
+    ...targetProfile(state, unit, t, t, templateForHit, { weapon: attack && !shieldBash ? weapon2 : null, origin, hostile, intent: resolvedIntent, skillId: action.skillId }),
     bonusDice: action.bonusDice ?? 0,
     intent: resolvedIntent,
     nonLethal: action.nonLethal ?? unit.nonLethal ?? false
   }));
   if (template.target !== "cell" && hasStrikeDamage(template)) {
     for (const c of values3(state.covers).filter((c2) => c2.hp > 0 && cells2.some((at3) => sameCell(at3, c2))).sort(byId3)) {
-      targets2.push({ ...targetProfile(state, unit, c, c, templateForHit, { weapon: attack && !shieldBash ? weapon2 : null, origin, cover: true, intent: resolvedIntent }), kind: "cover" });
+      targets2.push({ ...targetProfile(state, unit, c, c, templateForHit, { weapon: attack && !shieldBash ? weapon2 : null, origin, hostile, cover: true, intent: resolvedIntent, skillId: action.skillId }), kind: "cover" });
     }
   }
   if (template.heal != null) {
@@ -9381,12 +9397,12 @@ function knockback(state, actor, target2, effect) {
   record(state, actor, "knockback", `${target2.name}\u906D\u5230\u51FB\u9000`, { targetId: target2.id, from, to });
   if (steps && alive5(target2)) applyMediumEntry(state, vmHost, null, target2, to);
 }
-function retargetStrike(state, actor, action, target2, plan, previous = {}) {
-  const weapon2 = action.type === "attack" ? weaponInfo(state, actor) : null;
+function retargetStrike(state, actor, action, target2, plan, previous = {}, context = {}) {
+  const weapon2 = context.weapon ?? (action.type === "attack" ? weaponInfo(state, actor) : null);
   const template = action.type === "shield_bash" ? shieldBashTemplate : weapon2?.template ?? actionSkill(state, actor, action.skillId) ?? normalAttack;
   return {
     ...previous,
-    ...targetProfile(state, actor, target2, target2, template, { weapon: weapon2, skillId: action.skillId, cover: previous.kind === "cover", intent: previous.intent ?? plan.intent }),
+    ...targetProfile(state, actor, target2, target2, template, { ...context, weapon: weapon2, hostile: plan.hostile, skillId: action.skillId, cover: previous.kind === "cover", intent: previous.intent ?? plan.intent }),
     bonusDice: previous.bonusDice ?? action.bonusDice ?? 0,
     nonLethal: previous.nonLethal ?? action.nonLethal ?? actor.nonLethal ?? false
   };
@@ -9412,9 +9428,11 @@ function continueStrike({ state, frame, host, options }) {
   }
   const target2 = tableEntry(profile.kind === "cover" ? state.covers : state.units, profile.id);
   const beforeTargetPosition = frame.beforeTargetPosition;
-  if (!frame.phase && target2 && beforeTargetPosition && (actor.x !== beforeTargetPosition.x || actor.y !== beforeTargetPosition.y)) {
-    profile = retargetStrike(state, actor, action, target2, plan, profile);
-    frame.profile = profile;
+  if (!frame.phase && target2) {
+    const origin = beforeTargetPosition && sameCell(actor, beforeTargetPosition) ? strikeOrigin(state, actor, actionEvent?.origin) : actor;
+    const refreshed = retargetStrike(state, actor, action, target2, plan, profile, { origin, weapon: weapon2, followup: frame.followup });
+    if (frame.followup) refreshed.disadvantages = profile.disadvantages;
+    frame.profile = profile = refreshed;
   }
   const next = () => {
     frame.pc++;
@@ -9430,6 +9448,9 @@ function continueStrike({ state, frame, host, options }) {
     targetId: target2?.id ?? null,
     skillId: action.skillId ?? null,
     actionType: action.type,
+    automatic: profile.automatic,
+    followup: Boolean(frame.followup),
+    hostile: Boolean(plan.hostile),
     melee: profile.melee,
     backstab: profile.backstab,
     arrow: profile.arrow,
@@ -9662,7 +9683,7 @@ function continueStrike({ state, frame, host, options }) {
     if (alive5(recipient) && recipient.team !== actor.team && off?.template?.damage && off.template.hand === "off_hand" && actor.sp >= cost && (event.rating?.multiplier ?? 0) >= 0.8 && validReach(state, actor, recipient, off.template, ammo) && (!ammo || weapon2.infiniteAmmo || resourcePool(state, actor, ammo.resource, off.instance)?.amount > 0)) {
       actor.followupUsed = true;
       const followWeapon = { ...off, template: { ...off.template, power: off.template.power ?? level * 15 }, ammo, stance: "dual_wield" };
-      const follow = targetProfile(state, actor, recipient, recipient, followWeapon.template, { weapon: followWeapon });
+      const follow = targetProfile(state, actor, recipient, recipient, followWeapon.template, { weapon: followWeapon, followup: true });
       follow.disadvantages = event.rating.multiplier >= 1.3 ? 0 : Math.max(1, follow.disadvantages);
       record(state, actor, "followup", `${actor.name}\u4F7F\u7528${off.template.name}\u8FFD\u51FB${recipient.name}`, { targetId: recipient.id, cost, weaponId: off.instance.id });
       setResourceTotal(state, actor, "sp", actor.sp - cost, actor.id, "\u526F\u624B\u8FFD\u51FB");
@@ -21223,6 +21244,11 @@ function unitFrom(record3, participant, index, equipment, skills, items, sink, i
       mods: parsed.mods,
       pools: readPools(r.pools, notes2)
     };
+    if (r.vars !== void 0) {
+      if (object3(r.vars) && Object.keys(r.vars).length <= 200 && Object.entries(r.vars).every(([key7, value]) => id2(key7) && validCarrierScalar(value))) {
+        skills[sid].vars = { ...r.vars };
+      } else notes2.push(`\u300C${skillName}\u300Dvars \u65E0\u6548\uFF1A\u6700\u591A 200 \u4E2A\u5408\u6CD5 ID \u952E\uFF0C\u521D\u503C\u987B\u4E3A\u6570\u503C\u3001\u5E03\u5C14\u503C\u6216\u5B57\u7B26\u4E32`);
+    }
     if (damageType2) skills[sid].damageType = damageType2;
     for (const key7 of ["mp", "sp"]) if ((r[key7] ?? costs[key7]) != null) skills[sid][key7] = bound(r[key7] ?? costs[key7], 0, 25e3);
     const accuracy = r.accuracy ?? (passive ? void 0 : r.\u547D\u4E2D ?? parsed.fields.accuracy);
@@ -23876,7 +23902,7 @@ rules \u662F\u89C4\u5219\u6570\u7EC4\u3002\u89C4\u5219\uFF1A{${fields2(defs2.rul
 \u6807\u8BC6\u7B26\u683C\u5F0F\uFF1A\u89C4\u5219\uFF0F\u6A21\u677F\uFF0F\u53D8\u91CF ID \u5339\u914D ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$\uFF1Btag \u5339\u914D ^[a-z0-9][a-z0-9_-]{0,31}$\uFF1B\u72B6\u6001\u4E0E\u8F7D\u4F53\u9876\u5C42 flags \u679A\u4E3E\u4E3A ${statusFlags.join(" / ")}\u3002\u4F24\u5BB3\u7C7B\u578B\u5171 14 \u9879\uFF1Aphysical(\u7269\u7406)\u3001energy(\u80FD\u91CF)\u3001mental(\u7CBE\u795E)\u3001true(\u771F\u5B9E)\u3001fire(\u706B\u7130)\u3001cold(\u51B0\u971C)\u3001lightning(\u96F7\u7535)\u3001thunder(\u96F7\u9E23)\u3001acid(\u9178\u8680)\u3001poison(\u6BD2\u7D20)\u3001necrotic(\u6697\u8680)\u3001radiant(\u5149\u8000)\u3001force(\u529B\u573A)\u3001psychic(\u5FC3\u7075)\uFF0C\u6216\u4F7F\u7528\u5DF2\u767B\u8BB0 customElements ID\u3002\u5143\u7D20\u7269\u7406\u7279\u8D28\u5171 8 \u9879\uFF1Aheat(\u9AD8\u6E29)\u3001ignite(\u5F15\u71C3)\u3001cold(\u5BD2\u971C)\u3001wet(\u6D78\u6DA6)\u3001shock(\u5BFC\u7535)\u3001corrode(\u8680\u89E3)\u3001flammable(\u53EF\u71C3)\u3001gust(\u6C14\u6D6A)\u3002\u5F15\u64CE\u5185\u7F6E\u7269\u7406\u5A92\u4ECB\u4E0E\u9644\u7740\u76F8\u53D8\uFF08fire \u9ED8\u8BA4 heat+ignite\u3001cold \u9ED8\u8BA4 cold\u3001lightning \u9ED8\u8BA4 shock\u3001thunder \u9ED8\u8BA4 gust\u3001acid \u9ED8\u8BA4 corrode\uFF1B\u8F7D\u4F53 tags \u53EF\u9644\u5E26\u4E0A\u8FF0\u7279\u8D28\u540D\uFF1BcustomElements \u53EF\u9009\u58F0\u660E 1\u20264 \u9879 traits\uFF09\uFF1A\u5E38\u89C4\u6C34/\u706B/\u51B0/\u96F7/\u98CE/\u9178\u6280\u80FD\u53EA\u9700\u7167\u5E38\u586B\u5199 damageType \u6216\u5143\u7D20 tags\uFF0C\u843D\u70B9\u4F1A\u81EA\u52A8\u7ED3\u7B97\u6C34\u4F53\u5BFC\u7535\u3001\u878D\u51B0\u5316\u6C7D\u3001\u5F15\u71C3\u6CB9\u6C61\u6BD2\u7634\u3001\u5439\u79FB\u4E91\u96FE\u53CA\u7206\u6876\u63A9\u4F53\u8054\u52A8\uFF0C\u5207\u52FF\u5728\u6BCF\u4E2A\u6280\u80FD\u91CC\u624B\u5199\u5197\u957F\u7684\u73AF\u5883\u68C0\u6D4B\u6307\u4EE4\uFF01
 
 \u3010\u5168\u5C40\u4E8B\u4EF6\u7BA1\u7EBF\u4E0E\u8F7D\u4F53\u4F5C\u7528\u57DF\u3011
-\u2022 \u5355\u6B21\u884C\u52A8\u7ED3\u7B97\u5E8F\uFF1A[\u51C6\u5165\u4E0E\u8BA1\u8D39\u9884\u68C0\uFF1Amods \u4F9D\u6B21\u7ED3\u7B97\u5404\u6C60 costFlat/costMult \u7F29\u653E\u3001costRedirect \u8DE8\u6C60\u4EE3\u4ED8\u53CA forbidAction \u52A8\u4F5C\u51C6\u5165\u95E8\u7981] \u2192 before_action\uFF08\u8986\u76D6\u5168\u90E8\u7ED3\u7B97\u52A8\u4F5C\uFF1A\u6263\u8D39\u500D\u7387\u7F29\u653E\u3001\u53D6\u6D88\u884C\u52A8\u3001\u6539\u5199\u751F\u6548\u8D77\u70B9 origin \u4E0E\u65E0\u89C6\u89C6\u7EBF ignoreLOS\uFF1B\u671F\u95F4\u82E5\u6539\u53D8\u6301\u6709\u8005 controlPolicy.intentLock \u4F1A\u81EA\u52A8\u91CD\u89C4\u5212\u5E76\u5237\u65B0 event.intent\uFF09\u2192 before_target\uFF08\u53D6\u6D88\u6307\u5411\u3001redirectTarget \u8986\u5199\u4E3A\u5355\u4E00\u76EE\u6807\u6216 replaceTarget:{from,to} \u5355\u70B9\u66FF\u8EAB\u627F\u4F24\u5E76\u4FDD\u7559\u5176\u4F59\u8303\u56F4\u76EE\u6807\u3001\u4F24\u5BB3\u500D\u7387\u7F29\u653E\uFF1B\u53EF\u8BFB event.backX/event.backY \u83B7\u53D6\u4E3B\u76EE\u6807\u80CC\u540E\u4E00\u683C\u5750\u6807\uFF09\u2192 before_check\uFF08\u6539 DC/\u52A0\u503C/\u4F18\u52A3\u52BF\u3001\u65E0\u89C6\u95EA\u907F\u3001\u4FDD\u5E95\u8BC4\u7EA7\u3001\u5F3A\u5236\u5224\u5B9A\u7ED3\u679C\uFF0C\u53EF\u8BFB event.stat \u533A\u5206 str/agi/con/int/spi\uFF09\u2192 after_natural_roll\uFF08\u81EA\u7136 d20 \u51FA\u9AB0\u540E\u8BFB event.naturalRoll \u5E76\u53EF\u7528 replaceNaturalRoll \u6539\u9AB0\uFF09\u2192 after_check\uFF08\u53EF\u8BFB event.passed/hit/saved/rating/critical/naturalRoll \u5904\u7406\u95EA\u907F\u53CD\u51FB\u6216\u7EDD\u95EA\u5C42\u6570\u6D88\u8017\uFF09\u2192 [\u6A21\u677F\u4E3B\u51FB/\u6CBB\u7597 \u6216 hook:"active" \u89C4\u5219\u6267\u884C] \u2192 before_commit\uFF08\u5728 damage/heal/resource \u843D\u76D8\u524D\u7EDF\u4E00\u62E6\u622A\uFF0C\u6309 event.commitKind \u533A\u5206\u7C7B\u578B\uFF0C\u53EF\u8BFB event.targetId/pool/finalAmount/sourceRuleId/weaponId/critical/ratingMultiplier\uFF0C\u652F\u6301 ask \u4EA4\u4E92\u622A\u53D6\u5E76\u6539\u5199 cancel/finalAmount/damageType[\u652F\u630114\u79CD\u5185\u7F6E\u4E0E\u5DF2\u767B\u8BB0 customElements]/preserveLife\uFF09\u2192 [HP \u5F52\u96F6\u65F6\uFF1A\u5148\u8DD1 on_lethal_p1 \u5904\u7406\u9057\u8A00\u3001\u6CBB\u7597\u6216\u6362\u6C60 \u2192 \u4ECD \u22640 \u518D\u8DD1 on_lethal_p2 \u5904\u7406 heal \u6216 preventDeath \u514D\u6B7B\u9501\u8840\uFF08\u4E24\u9636\u6BB5\u5747\u53EF\u8BFB event.rawAmount/finalAmount/dealt/absorbed/overkill \u83B7\u53D6\u672C\u6B21\u81F4\u6B7B\u4F24\u5BB3\u91CF\uFF09\u2192 \u4ECD \u22640 \u624D\u7ED3\u7B97 on_death / on_ally_death\uFF08\u9ED8\u8BA4\u901A\u77E5\u5B58\u6D3B\u53CB\u519B\uFF0C\u53EF\u8BFB event.deadId/killerId\uFF09/ on_kill] \u2192 after_damage / after_heal\uFF08\u53EF\u8BFB event.healing/rawAmount/finalAmount/pool\uFF0C\u6309 target.id == self.id \u6216 attacker.id == self.id \u533A\u5206\u53D7\u7597\u4E0E\u65BD\u7597\uFF09\u2192 after_hit \u2192 after_action\uFF08\u6574\u6B21\u52A8\u4F5C\u53CA\u51B2\u91CF\u5168\u90E8\u7ED3\u7B97\u5B8C\u6BD5\u4E14\u884C\u52A8\u8005\u5B58\u6D3B\u65F6\u89E6\u53D1 1 \u6B21\uFF09\u3002
+\u2022 \u5355\u6B21\u884C\u52A8\u7ED3\u7B97\u5E8F\uFF1A[\u51C6\u5165\u4E0E\u8BA1\u8D39\u9884\u68C0\uFF1Amods \u4F9D\u6B21\u7ED3\u7B97\u5404\u6C60 costFlat/costMult \u7F29\u653E\u3001costRedirect \u8DE8\u6C60\u4EE3\u4ED8\u53CA forbidAction \u52A8\u4F5C\u51C6\u5165\u95E8\u7981] \u2192 before_action\uFF08\u8986\u76D6\u5168\u90E8\u7ED3\u7B97\u52A8\u4F5C\uFF1A\u6263\u8D39\u500D\u7387\u7F29\u653E\u3001\u53D6\u6D88\u884C\u52A8\u3001\u6539\u5199\u751F\u6548\u8D77\u70B9 origin \u4E0E\u65E0\u89C6\u89C6\u7EBF ignoreLOS\uFF1B\u671F\u95F4\u82E5\u6539\u53D8\u6301\u6709\u8005 controlPolicy.intentLock \u4F1A\u81EA\u52A8\u91CD\u89C4\u5212\u5E76\u5237\u65B0 event.intent\uFF09\u2192 before_target\uFF08\u53D6\u6D88\u6307\u5411\u3001redirectTarget \u8986\u5199\u4E3A\u5355\u4E00\u76EE\u6807\u6216 replaceTarget:{from,to} \u5355\u70B9\u66FF\u8EAB\u627F\u4F24\u5E76\u4FDD\u7559\u5176\u4F59\u8303\u56F4\u76EE\u6807\u3001\u4F24\u5BB3\u500D\u7387\u7F29\u653E\uFF1B\u53EF\u8BFB event.backX/event.backY \u83B7\u53D6\u4E3B\u76EE\u6807\u80CC\u540E\u4E00\u683C\u5750\u6807\uFF09\u2192 hook:"active"\uFF08\u5148\u6267\u884C\u89C4\u5219\u53CA\u5176\u5B50\u7ED3\u7B97\uFF0C\u518D\u9010\u76EE\u6807\u5237\u65B0\u6A21\u677F\u4E3B\u51FB\uFF09\u2192 before_check\uFF08\u6539 DC/\u52A0\u503C/\u4F18\u52A3\u52BF\u3001\u65E0\u89C6\u95EA\u907F\u3001\u4FDD\u5E95\u8BC4\u7EA7\u3001\u5F3A\u5236\u5224\u5B9A\u7ED3\u679C\uFF0C\u53EF\u8BFB event.stat \u533A\u5206 str/agi/con/int/spi\uFF09\u2192 after_natural_roll\uFF08\u81EA\u7136 d20 \u51FA\u9AB0\u540E\u8BFB event.naturalRoll \u5E76\u53EF\u7528 replaceNaturalRoll \u6539\u9AB0\uFF09\u2192 after_check\uFF08\u53EF\u8BFB event.passed/hit/saved/rating/critical/naturalRoll \u5904\u7406\u95EA\u907F\u53CD\u51FB\u6216\u7EDD\u95EA\u5C42\u6570\u6D88\u8017\uFF09\u2192 [\u6A21\u677F\u4E3B\u51FB/\u6CBB\u7597] \u2192 before_commit\uFF08\u5728 damage/heal/resource \u843D\u76D8\u524D\u7EDF\u4E00\u62E6\u622A\uFF0C\u6309 event.commitKind \u533A\u5206\u7C7B\u578B\uFF0C\u53EF\u8BFB event.targetId/pool/finalAmount/sourceRuleId/weaponId/critical/ratingMultiplier\uFF0C\u652F\u6301 ask \u4EA4\u4E92\u622A\u53D6\u5E76\u6539\u5199 cancel/finalAmount/damageType[\u652F\u630114\u79CD\u5185\u7F6E\u4E0E\u5DF2\u767B\u8BB0 customElements]/preserveLife\uFF09\u2192 [HP \u5F52\u96F6\u65F6\uFF1A\u5148\u8DD1 on_lethal_p1 \u5904\u7406\u9057\u8A00\u3001\u6CBB\u7597\u6216\u6362\u6C60 \u2192 \u4ECD \u22640 \u518D\u8DD1 on_lethal_p2 \u5904\u7406 heal \u6216 preventDeath \u514D\u6B7B\u9501\u8840\uFF08\u4E24\u9636\u6BB5\u5747\u53EF\u8BFB event.rawAmount/finalAmount/dealt/absorbed/overkill \u83B7\u53D6\u672C\u6B21\u81F4\u6B7B\u4F24\u5BB3\u91CF\uFF09\u2192 \u4ECD \u22640 \u624D\u7ED3\u7B97 on_death / on_ally_death\uFF08\u9ED8\u8BA4\u901A\u77E5\u5B58\u6D3B\u53CB\u519B\uFF0C\u53EF\u8BFB event.deadId/killerId\uFF09/ on_kill] \u2192 after_damage / after_heal\uFF08\u53EF\u8BFB event.healing/rawAmount/finalAmount/pool\uFF0C\u6309 target.id == self.id \u6216 attacker.id == self.id \u533A\u5206\u53D7\u7597\u4E0E\u65BD\u7597\uFF09\u2192 after_hit \u2192 after_action\uFF08\u6574\u6B21\u52A8\u4F5C\u53CA\u51B2\u91CF\u5168\u90E8\u7ED3\u7B97\u5B8C\u6BD5\u4E14\u884C\u52A8\u8005\u5B58\u6D3B\u65F6\u89E6\u53D1 1 \u6B21\uFF09\u3002
 \u2022 event.intent \u5355\u5B57\u6BB5\u6536\u655B\u4E0E\u5B89\u5168\u8FB9\u754C\uFF1A\u4EC5\u654C\u5BF9\u6253\u51FB\u94FE\u6302\u8F7D\u5B57\u7B26\u4E32\u679A\u4E3E event.intent\uFF08normal / function / core / kill / concept\uFF1B\u8303\u56F4\u4E0E\u975E\u654C\u5BF9\u884C\u52A8\u5F52\u5E76\u4E3A 'normal'\uFF09\u3002\u68C0\u5B9A\u524D\u53CA\u68C0\u5B9A\u4E2D\uFF08before_action / before_target / before_check / after_natural_roll / intentBonus \u4E0E intentDifficulty \u6C42\u503C\uFF09\u4E3A\u58F0\u660E\u610F\u56FE\uFF1B\u4E00\u65E6\u610F\u56FE\u68C0\u5B9A\u5931\u8D25\uFF08\u542B\u4F4E\u76EE\u6807\u4E24\u9636\u5F3A\u5236\u5931\u8D25\u3001concept_immune \u4F4D\u683C\u62E6\u622A\u6216\u5BF9\u6297\u672A\u8FC7\uFF09\uFF0C\u8BE5\u53D7\u51FB\u5206\u652F\u5728 after_check / prepareDamage / before_commit / after_damage / on_lethal_* / on_death / on_kill / after_hit \u4E2D\u81EA\u52A8\u56DE\u9000\u4E3A 'normal'\uFF08\u5199 when:"event.intent != 'normal'" \u6216 event.intent == 'core' \u5728\u68C0\u5B9A\u540E\u5929\u7136\u4EC5\u5728\u610F\u56FE\u5B9E\u9645\u6210\u7ACB\u65F6\u751F\u6548\uFF09\u3002\u4F4D\u79FB\u3001\u56DE\u5408\u9996\u5C3E\u3001\u7EAF\u72B6\u6001\u53CA\u72EC\u7ACB\u5468\u671F\u7ED3\u7B97\u4E0D\u6302\u8F7D intent\uFF08undefined\uFF0C\u4E09\u503C\u903B\u8F91\u4E0B != 'normal' \u4E0E == 'normal' \u5747\u8FD4\u56DE null \u4E0D\u8BEF\u5224\uFF0C\u5224\u65E0\u610F\u56FE\u7528 event.intent == null\uFF09\uFF1B\u540C\u4E3B\u8BED\u900F\u4F20\u4FDD\u8BC1\u4EC5\u884C\u52A8\u53D1\u8D77\u8005\u81EA\u8EAB\u7684\u8FFD\u4F24\u7EE7\u627F\u751F\u6548 intent\uFF0C\u53D7\u51FB\u65B9\u53CD\u4F24\u4E0D\u7EE7\u627F\u653B\u65B9\u610F\u56FE\u3002
 \u2022 \u72EC\u7ACB\u751F\u547D\u5468\u671F\u94A9\u5B50\uFF1Aafter_move\uFF08\u5B9E\u9645\u4F4D\u79FB\u6216\u9AD8\u5EA6\u53D8\u5316\u540E\u89E6\u53D1\uFF0Cattacker/target \u6307\u79FB\u52A8\u5355\u4F4D\uFF0C\u53EF\u8BFB event.fromX/fromY/toX/toY\uFF09\uFF1Bbefore_status / after_status_applied\uFF08\u72B6\u6001\u843D\u76D8\u540E\u8BFB event.statusId/category/tier\uFF09/ after_status_removed / on_status_immunized\uFF08\u72B6\u6001\u88AB\u514D\u75AB\u6216\u62E6\u622A\u65F6\u8BFB event.statusId/immunityOwnerId\uFF1B\u72B6\u6001\u89C4\u5219\u5185 status.* \u6307\u5411\u672C\u5BBF\u4E3B\u72B6\u6001\u81EA\u8EAB\u800C\u975E\u5F85\u65BD\u52A0\u72B6\u6001\uFF09\uFF1Bon_summon_evict\uFF08\u540C\u6E90\u65E7\u53EC\u5524\u7269\u88AB\u9876\u66FF\u6216\u5230\u671F\u6D88\u6563\u524D\u89E6\u53D1\uFF0Ctarget \u4E3A\u65E7\u53EC\u5524\u7269\uFF0Csource \u4E0E attacker \u4E3A\u53EC\u5524\u8005\uFF0Cevent.sourceSkillId \u4E3A\u539F\u53EC\u5524\u6280\u80FD ID\u2014\u2014\u88AB\u52A8\u76D1\u542C\u5DF1\u65B9\u53EC\u5524\u7269\u6D88\u6563\u68C0 source.id == self.id \u6216 target.summoned && target.sourceId == self.id\uFF0C\u5207\u52FF\u4E0E\u88AB\u52A8\u6280\u80FD\u81EA\u8EAB skill.id \u6BD4\u8F83\uFF09\uFF1Bturn_start / turn_end\uFF08\u5355\u4F4D\u56DE\u5408\u9996\u5C3E\uFF09\uFF1Bround_start / round_end\uFF08\u5927\u8F6E\u9996\u5C3E\u5168\u573A\u5B58\u6D3B\u5355\u4F4D\u89E6\u53D1\uFF0C\u53EF\u8BFB round\uFF09\u3002\u4EFB\u610F\u94A9\u5B50\u5747\u53EF\u4F7F\u7528 ask \u6302\u8D77\u7B49\u5F85\u9009\u62E9\u3002
 \u2022 \u76D1\u542C\u8303\u56F4\u4E0E\u7B2C\u4E09\u65B9\u53CD\u5E94\uFF08listenScope\uFF09\uFF1Amods \u4EC5\u5BF9\u8F7D\u4F53\u5F53\u524D\u53D7\u4F17\u751F\u6548\uFF0C\u4ECE\u4E0D\u5168\u5C40\u5E7F\u64AD\uFF1B\u975E active \u89C4\u5219\u9ED8\u8BA4 listenScope:"participants"\uFF0C\u4EC5\u6D3E\u53D1\u7ED9\u4E8B\u4EF6\u53C2\u4E0E\u8005\uFF08\u653B\u9632/\u68C0\u5B9A/\u4F24\u7597/\u72B6\u6001\u94A9\u5B50\u901A\u77E5\u53D1\u8D77\u65B9\u4E0E\u76EE\u6807\u53CC\u65B9\uFF0Con_lethal_p1/p2 \u4E0E on_death \u4EC5\u901A\u77E5\u6FD2\u6B7B/\u9635\u4EA1\u8005\u53CA\u540C\u547D\u6C60\u6210\u5458\uFF0Cafter_move \u4E0E round_start/end \u9ED8\u8BA4\u5168\u573A\u5B58\u6D3B\u5355\u4F4D\uFF0Con_ally_death \u9ED8\u8BA4\u5B58\u6D3B\u53CB\u519B\uFF09\u3002\u7F16\u5199\u7B2C\u4E09\u65B9\u65C1\u89C2\u53CD\u5E94\u2014\u2014\u5982\u6CD5\u672F\u53CD\u5236\uFF08\u76D1\u542C\u654C\u65B9 before_action \u65BD\u6CD5\u5E76 cancel:true\uFF09\u3001\u65C1\u89C2\u66FF\u4F24/\u63F4\u62A4\uFF08\u76D1\u542C\u53CB\u519B before_target \u7528 replaceTarget \u6216 before_commit \u5206\u4F24\uFF09\u3001\u6216\u8DE8\u5355\u4F4D\u76D1\u542C\u4ED6\u4EBA on_death\uFF08\u5982\u53EC\u5524\u8005\u76D1\u542C target.summoned && target.sourceId == self.id\uFF09\u2014\u2014\u5FC5\u987B\u663E\u5F0F\u8BBE listenScope:"board"\uFF08\u4EC5\u5B58\u6D3B\u6301\u6709\u8005\u54CD\u5E94\uFF09\uFF1B\u6D88\u8017\u53CD\u5E94\u69FD\u65F6\u914D usesPerRound:1 \u5E76\u6267\u884C {"op":"resource","target":"self","pool":"reaction","mode":"sub","amount":1,"requireFull":true}\uFF08filter \u53EF\u5148\u68C0 self.resource.reaction >= 1\uFF1BrequireFull:true \u6263\u51CF\u5931\u8D25\u65F6\u81EA\u52A8\u4E2D\u6B62\u672C\u89C4\u5219\u540E\u7EED\u6307\u4EE4\uFF09\u3002
@@ -23910,6 +23936,7 @@ zoneArea\uFF08\u89C1\u4E0A\u65B9 zone \u7684 area\uFF09\uFF1Asingle \u4EC5\u4E2D
 \u3010\u8868\u8FBE\u5F0F\u4E0E\u9009\u62E9\u5668\u3011
 Expr \u4E3A JSON \u6570\u5B57\u3001\u5E03\u5C14\u503C\u6216\u5B89\u5168\u8868\u8FBE\u5F0F\u5B57\u7B26\u4E32\u3002\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\u652F\u6301\u5355\u53CC\u5F15\u53F7\uFF0C\u7A7A\u503C\u7528 null\uFF0C\u652F\u6301 + - !\u3001\u7B97\u672F\u3001\u6BD4\u8F83\u3001&&\u3001||\u3001?: \u4E09\u5143\u4E0E\u62EC\u53F7\u3002\u4E25\u683C\u4F7F\u7528\u6CE8\u518C\u53D8\u91CF\u4E0E\u51FD\u6570\u7B7E\u540D\uFF0C\u65E0\u6570\u7EC4\u5B57\u9762\u91CF\u6216\u4EFB\u610F\u5C5E\u6027\u8DEF\u5F84\u3002
 let.name\u3001bind\u3001out\u3001outCount \u5B9A\u4E49\u65F6\u5199\u88F8\u540D\u79F0\uFF0C\u8BFB\u53D6\u65F6\u4E00\u5F8B\u52A0 vars. \u524D\u7F00\uFF08scope:"owner" \u6309\u5F53\u524D\u89C4\u5219\u6240\u5C5E\u8F7D\u4F53\u5199\u5165\uFF1A\u88C5\u5907\u8BFB item.vars.<\u540D>\u3001\u6280\u80FD\u8BFB skill.vars.<\u540D>\u3001\u72B6\u6001\u8BFB status.vars.<\u540D>\u3001\u533A\u57DF\u8BFB zone.vars.<\u540D>\u3001\u4EC5\u5355\u4F4D\u81EA\u8EAB\u89C4\u5219\u8BFB self.vars.<\u540D>\uFF1B\u672A\u5199\u5165\u524D\u4E3A null\uFF0C\u7A7A\u503C\u515C\u5E95\u7528\u4E09\u5143\u8868\u8FBE\u5F0F (x == null ? 0 : x)\uFF0C\u4E25\u7981\u8C03\u7528\u672A\u6CE8\u518C\u7684 coalesce \u51FD\u6570\uFF01\uFF09\u3002\u5B9E\u4F53\u5F15\u7528\u53EF\u76F4\u63A5\u4F5C target:"vars.<\u540D>"\u3001\u8BFB\u5B57\u6BB5 vars.<\u540D>.hp \u6216\u4F20\u5165\u67E5\u8BE2\u51FD\u6570\u3002
+\u2022 \u6BCF\u7B2C3\u6B21\u653B\u51FB\u547D\u4E2D\u68C0\u5B9A+10\uFF0C\u6280\u80FD\u521D\u59CB vars:{n:0}\uFF0Cmods:[{stat:"checkBonus",checkKind:"attack",flat:10,when:"skill.vars.n % 3 == 2"}] \u53EF\u9884\u89C8\u3002after_check \u4EE5 attacker.id == self.id && event.checkKind == 'attack' && !event.automatic \u8FC7\u6EE4\uFF0C\u7528 let(scope:"owner") \u5C06 n \u52A01\uFF0C\u5931\u624B\u4E5F\u8BA1\u3002\u6BCF\u81EA\u5DF1\u56DE\u5408\u9996\u6B21\u6539\u5224 n==0\uFF0Cturn_start \u6E05\u96F6\uFF0C\u4FEE\u9970\u548C\u8BA1\u6570\u5747\u52A0 self.inTurn\uFF08\u542B\u968F\u4E3B\u4E0E\u5171\u4EAB\u6210\u5458\uFF0C\u72EC\u7ACB\u4E8EAP\uFF09\u3002\u539F\u751F\u6253\u51FB\u53EA\u8BFB event.automatic \u514D\u547D\u4E2D\u9AB0\u3001event.followup \u526F\u624B\u8FFD\u51FB\u3001event.hostile \u654C\u5BF9\u884C\u52A8\u3002\u65E0\u4F24\u65E0\u8C41\u514D\u6280\u80FD\u53CA\u65E0\u8C41\u514D\u8303\u56F4\u4E3B\u51FB\u8DF3\u8FC7\u68C0\u5B9A\uFF0C\u591A\u6BB5\u6BCF\u76EE\u6807\u68C0\u5B9A\u4E00\u6B21\u3002
 \u2022 \u5BF9\u79F0\u53EA\u8BFB\u9762\u4E0E\u6807\u7B7E\u67E5\u8BE2\uFF1Ahas_tag(entity, '<tag>') \u652F\u6301 self / attacker / target / source / opponent / candidate / status / zone / skill / item / event \u53CA vars.<\u540D> \u5168\u4F5C\u7528\u57DF\uFF08\u52A8\u4F5C\u9636\u6BB5\u2014\u2014\u542B mods \u51C6\u5165/forbidAction\u3001before_action\u3001after_action\u2014\u2014event \u81EA\u52A8\u5408\u5E76\u5F53\u524D\u52A8\u4F5C\u6280\u80FD\u4E0E\u5173\u8054\u6B66\u5668/\u9053\u5177\u6807\u7B7E\uFF0C\u6253\u51FB\u4E0E\u63D0\u4EA4\u9636\u6BB5\u8BF7\u67E5 event.damageType\u3001event.skillId \u6216\u8F7D\u4F53 has_tag(skill/item, ...)\uFF1B\u67E5\u6807\u7B7E\u4E00\u5F8B\u8C03 has_tag(...)\uFF0C\u4E25\u7981\u76F4\u63A5\u8BFB .tags \u5C5E\u6027\uFF09\u3002\`has_creature_type(opponent,'\u9B54\u7269')\` \u67E5\u8BE2\u672C\u6B21\u4EA4\u6218\u5BF9\u624B\u7684\u79CD\u65CF\u3002\u8FDB\u653B\u65F6\u5BF9\u624B\u4E3A\u53D7\u65B9\uFF0C\u9632\u5B88\u65F6\u4E3A\u5B9E\u9645\u653B\u65B9\uFF0C\u65E0\u4EA4\u6218\u5BF9\u624B\u65F6\u4E0D\u547D\u4E2D\u3002\u2018\u5BF9\u9B54\u7269\u5168\u5C5E\u6027\u68C0\u5B9A\u503C+3\u2019\u5199 \`{"stat":"checkBonus","flat":3,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'checkBonus',flat:3,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u9650\u5B9A \`checkKind\`\uFF0C\u4E5F\u9002\u7528\u4E8E\u666E\u901A\u653B\u51FB\uFF1B\u2018\u53D7\u9B54\u7269\u4F24\u5BB3\u51CF\u5C1115%\u2019\u5199 \`{"stat":"damageReduction","flat":0.15,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'damageReduction',flat:0.15,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u6539\u4E94\u7EF4\u6216 incomingDamageMult\u3002\u975E\u654C\u5BF9\u9B54\u7269\u4E0D\u4E3B\u52A8\u53D1\u8D77\u6218\u6597\u5C5E\u4E8E\u5C40\u5916\u3002\u4E8B\u4EF6\u53EF\u8BFB event.actionType\u3001event.apCost/hpCost/mpCost/spCost/poolCost/poolCostId\uFF08\u7F29\u653E\u53CA\u4EE3\u4ED8\u540E\u5B9E\u4ED8\u503C\uFF09\u3001event.isRanged/melee/infiniteAmmo\u3001event.skillId/itemId/weaponId/weaponTemplateId\uFF1B\u4E8B\u4EF6\u6B66\u5668\u53EF\u8BFB weapon.attack/weapon.range\uFF1B\u5168\u4F53\u5355\u4F4D\u4F5C\u7528\u57DF\uFF08self/attacker/target/source/opponent/candidate/vars.<\u540D>\uFF09\u5BF9\u79F0\u53EF\u8BFB .altitude\uFF08\u79BB\u5730\u9AD8\u5EA6\uFF0C\u5730\u9762\u4E3A 0\uFF09/.sourceId/.summonGroup/.sourceSkillId\uFF08\u542B\u88C5\u5907\u865A\u62DF\u6280\u80FD equip:<\u5B9E\u4F8BID>:<\u89C4\u5219ID>\uFF09/.level/.reactionAvailable\u3002
 \u2022 \u9876\u5C42\u73AF\u5883\u6807\u91CF\u4E0E\u6218\u573A\u65F6\u6BB5\uFF08timeOfDay\uFF09\uFF1A\u9876\u5C42\u88F8\u53D8\u91CF timeOfDay \u8BFB\u53D6\u5F53\u524D\u6218\u573A\u65F6\u6BB5\uFF08\u5BBF\u4E3B\u6309\u697C\u5C42 <tp> \u65F6\u95F4\u4F18\u5148\u3001MVU \u4E16\u754C.\u65F6\u95F4\u56DE\u9000\u81EA\u52A8\u6CE8\u5165 state.time\uFF09\uFF0C\u95ED\u5408\u679A\u4E3E\u4E0E\u4E2D\u6587\u8BCD\u6761\u6620\u5C04\u56FA\u5B9A\u4E3A 4 \u6863\uFF1A'dawn'\uFF0805:00\u201307:59\uFF1A\u6E05\u6668\uFF0F\u9ECE\u660E\uFF0F\u62C2\u6653\uFF09\u3001'day'\uFF0808:00\u201316:59\uFF1A\u767D\u5929\uFF0F\u767D\u663C\uFF0F\u6B63\u5348\uFF09\u3001'dusk'\uFF0817:00\u201319:29\uFF1A\u508D\u665A\uFF0F\u9EC4\u660F\uFF0F\u65E5\u66AE\uFF09\u3001'night'\uFF0819:30\u201304:59\uFF1A\u591C\u665A\uFF0F\u591C\u95F4\uFF0F\u6DF1\u591C\uFF0F\u5348\u591C\uFF0F\u51CC\u6668\uFF09\u3002\u5E38\u9A7B\u4FEE\u9970\u5199 mods.when\uFF08\u5982\u591C\u95F4\u4F7F\u7528\u672C\u628A\u6B66\u5668\u589E\u4F24 50%\uFF1A{"stat":"damageMult","mult":1.5,"when":"timeOfDay == 'night' && event.weaponId == item.id"}\uFF09\uFF0C\u89E6\u53D1\u6216\u5206\u652F\u5199 rule.filter \u6216 {"op":"if","cond":"timeOfDay == 'night'","then":[{"op":"heal","target":"self","amount":20}]}\u3002\u65E0 state.time \u65F6\u672A\u77E5\u65F6\u6BB5\u4E0D\u89E6\u53D1\u65F6\u6BB5\u8BCD\u6761\uFF08timeOfDay \u4E3A undefined\uFF0C\u4E09\u503C\u903B\u8F91\u4E0B == 'night' \u4E0E != 'night' \u5747\u4E3A null \u4E0D\u6210\u7ACB\uFF1B\u201C\u767D\u663C\uFF0F\u975E\u591C\u95F4\u751F\u6548\u201D\u7EDF\u4E00\u5199\u6B63\u5411\u679A\u4E3E\u5982 "timeOfDay == 'day'" \u6216 "timeOfDay != null && timeOfDay != 'night'"\uFF0C\u5224\u65E0\u65F6\u95F4\u7528 timeOfDay == null\uFF09\u3002\u4E25\u7981\u5199\u6210 event.timeOfDay\u3001time.timeOfDay\u3001time.hour\u3001state.time.timeOfDay \u6216 self.timeOfDay\uFF08\u5747\u6821\u9A8C\u5931\u8D25\uFF1B\u5F15\u64CE\u4E0D\u5B58\u5728 actor.* / state.* / battle.* / time.* \u4F2A\u547D\u540D\u7A7A\u95F4\uFF0C\u4E5F\u4E0D\u5F00\u653E\u7CBE\u786E\u949F\u70B9\u5B57\u6BB5\uFF09\uFF01\u5176\u4F59\u9876\u5C42\u6807\u91CF\uFF1Around\uFF08\u5F53\u524D\u5927\u8F6E \u22651\uFF09\u3001turn\uFF08\u4ECE 0 \u8D77\u7684\u5E38\u89C4\u5148\u653B\u6E38\u6807\uFF0C\u989D\u5916\u56DE\u5408\u53EF\u590D\u7528\uFF0C\u975E\u4E2A\u4EBA\u56DE\u5408\u6570\uFF09\u3001distance / distanceM\uFF08self \u5230 target \u4E09\u7EF4\u683C\u8DDD\uFF0F\u7C73\u8DDD\uFF0C\u65E0 target \u65F6\u4E3A null\uFF09\u3001cellM / boardW / boardH\uFF08\u683C\u5BBD\u7C73\u6570\u4E0E\u68CB\u76D8\u5217\u884C\u6570\uFF09\u3001pool\uFF08\u4EC5\u8D44\u6E90\u63D0\u4EA4\u5185\u90E8\u5E27\u5F53\u524D\u6C60\u952E\uFF0C\u94A9\u5B50\u5185\u8BFB event.pool\uFF09\uFF1Bskill.* \u65E0 skill.power\uFF08\u6280\u80FD\u5A01\u529B\u8BFB event.power\uFF09\u3002
 \u2022 \u8D44\u6E90\u6C60\u4E0E\u8DE8\u8F7D\u4F53\u81EA\u5B9A\u4E49\u6C60\uFF1Aself.resource.<\u6C60> \u4E0E resource(self, '<\u6C60>') \u8BFB\u53D6\u5355\u4F4D\u7EA7\u6C60\uFF08\u5185\u7F6E hp / mp / sp\u3001\u4F2A\u6C60 attack / action / move / reaction \u53CA unitPools \u58F0\u660E\u7684\u547D\u540D\u6C60\uFF09\uFF1B\u88C5\u5907\u89C4\u5219\u4F5C\u7528\u57DF\u7528 item.resource.<\u6C60> \u8BFB\u53D6\u5F53\u524D\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF0C\u7F3A\u7701\u4E3A 0\uFF0C\u4E0D\u5F97\u518D\u8BFB\u53D6 event.souls \u7B49\u4E1A\u52A1\u7279\u5224\u5B57\u6BB5\u3002equipment / skill / unit / summonTemplates \u6A21\u677F\u53EF\u58F0\u660E unitPools:{"<\u6C60ID>":{name?:\u6587\u672C,cap:\u6570\u503C\u6216 Expr,initial?:\u6570\u503C\u6216 Expr}}\uFF1B\u521D\u59CB\u5316\u65F6\u540C\u4E00\u5355\u4F4D\u7684\u540C\u540D\u58F0\u660E\u5408\u5E76\u4E3A\u4E00\u4E2A\u5355\u4F4D\u6C60\uFF0Ccurrent \u9ED8\u8BA4 initial ?? 0\uFF08\u672A\u586B initial \u65F6\u4E3A 0\uFF09\uFF0C\u8DE8\u8F7D\u4F53\u6280\u80FD\u76F4\u63A5\u590D\u7528\u540C\u4E00 poolId\u3002resource \u7684 local:true \u4EC5\u8BFB\u5199\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF1B\u666E\u901A resource \u5148\u67E5\u5355\u4F4D\u6C60\uFF0C\u6280\u80FD resourceCost:{resource:"<\u6C60ID>",amount:N} \u540C\u6837\u6309\u88C5\u5907\u5B9E\u4F8B\u6C60\u3001\u5355\u4F4D\u6C60\u987A\u5E8F\u6263\u8D39\u3002\u88C5\u5907 pools \u4ECD\u7528\u4E8E\u672C\u88C5\u5907 ammo \u7B49\u5B9E\u4F8B\u6C60\uFF0C\u4E0D\u8981\u7528\u5B83\u66FF\u4EE3 unitPools\u3002\u8DE8\u6279\u6807\u51C6\u5316\u5FC5\u987B\u590D\u7528 roster \u672B\u5C3E <role_readonly_index> \u7684 sharedPoolLedger \u4E2D\u65E2\u6709 poolId\uFF0C\u4E0D\u5F97\u4E3A\u540C\u4E00\u5171\u4EAB\u6C60\u53E6\u8D77\u8FD1\u4E49 ID\u3002
