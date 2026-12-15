@@ -6,6 +6,8 @@ import { authorityContest, authorityFor, authorityProse, protectionCarrier } fro
 import { emitSpatialImpulse, makeActionImpulse, movementBudget } from './combat-actions.js';
 import { elementTraits } from './elements.js';
 import { carrierEffectiveTier } from './vm-carriers.js';
+import { currentTurnSerial, syncLinkedGroupSlots } from './turn-routing.js';
+import { MAX_SLOT_QUOTA_PER_TURN, MAX_EXTRA_TURNS_PER_UNIT_ROUND, MAX_EXTRA_TURNS_PER_ROUND } from './vm-schema.js';
 import { cleanupSourceBoundEntities, hasActiveConcentration } from './vm-lifecycle.js';
 
 const alive = unit => unit?.hp > 0 && !unit.fled;
@@ -14,15 +16,17 @@ const pseudoPool = new Set(['attack', 'action', 'move', 'reaction']);
 function pseudoState(state, unit, key) {
   if (key === 'move') { const b = movementBudget(state, unit); return { current: b.remainingCells, max: b.maxBoardSteps }; }
   if (key === 'reaction') return { current: unit.reactionAvailable === false ? 0 : 1, max: 1 };
-  return { current: Math.max(0, 1 - (unit.used?.[key] ?? 0)), max: 1 };
+  const max = unit.turnQuota?.[key] ?? 1;
+  return { current: Math.max(0, max - (unit.used?.[key] ?? 0)), max };
 }
 function applyPseudo(state, unit, key, mode, amount) {
   if (!Number.isInteger(amount)) return false;
-  const before = pseudoState(state, unit, key).current;
+  const { current: before, max } = pseudoState(state, unit, key);
   let current = mode === 'set' ? amount : mode === 'add' ? before + amount : mode === 'sub' ? before - amount : NaN;
   if (mode === 'add_max' || mode === 'sub_max' || mode === 'set_max') return false;
   if (!Number.isFinite(current)) return false;
-  current = Math.max(0, Math.min(pseudoState(state, unit, key).max, current));
+  const canGrow = mode === 'add' && (key === 'attack' || key === 'action');
+  current = Math.max(0, Math.min(canGrow ? MAX_SLOT_QUOTA_PER_TURN : max, current));
   if (key === 'move') {
     const delta = (current - before) * 1000;
     if (delta < 0) unit.moveSpentPermille = (unit.moveSpentPermille ?? 0) - delta;
@@ -36,10 +40,15 @@ function applyPseudo(state, unit, key, mode, amount) {
   } else if (key === 'reaction') {
     unit.reactionAvailable = current > 0;
   } else {
-    unit.used[key] = 1 - current;
-    // `ap` is the aggregate remaining split-slot budget. Keep it in sync
-    // with slot refunds/confiscations; movement is deliberately not AP.
+    // Refund spent slots first. Only the overflow increases this turn's AP ceiling.
+    const quota = Math.max(max, current);
+    if (quota > max) {
+      (unit.turnQuota ??= { attack: 1, action: 1 })[key] = quota;
+      unit.apMax = Math.min(1_000_000_000, (unit.apMax ?? 2) + quota - max);
+    }
+    unit.used[key] = quota - current;
     unit.ap = Math.max(0, Math.min(unit.apMax ?? 2, unit.ap + current - before));
+    syncLinkedGroupSlots(state, unit, key, unit.used[key]);
   }
   return true;
 }
@@ -86,8 +95,45 @@ function commitOp(env) {
   }
 }
 
+function commitGrantTurn({ state, frame, context, op, options, select, host }) {
+  if (options.dryRun || state.outcome) return;
+  const { vm } = state;
+  const sourceId = context.self?.id ?? frame.sourceId;
+  if (typeof sourceId !== 'string') return;
+  const { timing = 'after_current', solo = false } = op;
+  const counts = vm.extraTurnCounts ?? {};
+  const started = Object.values(counts).reduce((total, count) => total + count, 0);
+  const queue = vm.extraTurnQueue ?? [];
+  for (const target of select(op.target)) {
+    if (!alive(target) || entry(state.units, target.id) !== target) continue;
+    const unitId = target.id;
+    const pending = queue.filter(ticket => ticket.unitId === unitId).length;
+    let reason;
+    if (vm.activeExtraTurn?.unitId === unitId && op.allowChain !== true) reason = '额外回合内禁止再次为自身排队';
+    else if ((entry(counts, unitId) ?? 0) + pending >= MAX_EXTRA_TURNS_PER_UNIT_ROUND) reason = '本轮个人额外回合已达上限';
+    else if (started + queue.length >= MAX_EXTRA_TURNS_PER_ROUND) reason = '本轮全场额外回合已达上限';
+    if (reason) {
+      host.log(state, context.self, 'warning', `${target.name}：${reason}`, { unitId, sourceId, ruleId: frame.ruleId });
+      continue;
+    }
+    // Imported tickets may have IDs independent of the VM's frame/event counter.
+    const baseId = `extra_${++vm.serial}`;
+    let id = baseId;
+    for (let suffix = 1; vm.activeExtraTurn?.id === id || queue.some(item => item.id === id); suffix++) {
+      id = `${baseId}_${suffix}`;
+    }
+    const ticket = { id, unitId, sourceId, timing, solo,
+      grantedRound: state.round, grantedSerial: currentTurnSerial(state) ?? 0 };
+    const boundary = timing === 'after_current' ? queue.findIndex(item => item.timing === 'round_end') : -1;
+    queue.splice(boundary < 0 ? queue.length : boundary, 0, ticket);
+    vm.extraTurnQueue = queue;
+    host.log(state, context.self, 'extra_turn_queued', `${target.name}获得额外回合`,
+      { unitId, sourceId, timing, solo, ticketId: ticket.id });
+  }
+}
+
 export const commitOps = {
-  damage: commitOp, heal: commitOp, resource: commitOp,
+  damage: commitOp, heal: commitOp, resource: commitOp, grant_turn: commitGrantTurn,
   link_pool({ state, context, select, op, host }) {
     const ids = select(op.units).filter(unit => entry(state.units, unit.id) === unit).map(unit => unit.id);
     if (ids.length < (op.mode === 'link' ? 2 : 1)) return;

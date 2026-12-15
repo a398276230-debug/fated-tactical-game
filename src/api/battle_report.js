@@ -224,9 +224,18 @@ export function formatBattleReportText(report, unitNames = {}) {
           rows.push(text);
           if (detail.order?.length) rows.push(`新顺序：${detail.order.map(id => name(event, id)).join(' → ')}`);
           break;
-        case 'turn':
-          turn = { text: replaceUnitNames(event, text), actor, parts: [] }; rows.push(turn);
+        case 'extra_turn_queued': {
+          const timing = detail.timing === 'round_end' ? '本轮结束前' : '当前回合结束后';
+          const source = detail.sourceId && detail.sourceId !== detail.unitId ? `，来源 ${name(event, detail.sourceId)}` : '';
+          add(`${name(event, detail.unitId)}获得额外回合（${timing}${detail.solo ? '，独占' : ''}${source}）${attributionText(detail)}`);
           break;
+        }
+        case 'turn': {
+          const title = detail.extraTurn === true
+            ? `${name(event, actor)}开始额外回合${detail.solo ? '（独占）' : ''}` : replaceUnitNames(event, text);
+          turn = { text: title, actor, parts: [] }; rows.push(turn);
+          break;
+        }
         case 'end':
           if (turn && !turn.parts.length) turn.parts.push('未行动，结束回合');
           turn = null;

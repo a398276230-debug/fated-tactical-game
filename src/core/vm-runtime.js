@@ -12,7 +12,7 @@ import { evaluateExpr } from './formula.js';
 import { ruleAvailability } from './vm-rule-limits.js';
 import { validVmSourceSkillId } from './vm-schema.js';
 import { vmAttribution, normalizeProse } from './log-attribution.js';
-import { actionActor, syncLinkedGroupSlots } from './turn-routing.js';
+import { actionActor, activeTurnOwnerId, currentTurnSerial, syncLinkedGroupSlots } from './turn-routing.js';
 import { continueSpatialImpulse } from './element-impulse.js';
 
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
@@ -94,6 +94,10 @@ export function dispatchVMHook(state, hook, event) {
   const parent = state.vm.stack.at(-1) ?? { sourceId: event.actorId };
   const idle = state.vm.stack.length === 0;
   if (idle) state.vm.stepsRemaining = 2000;
+  if (hook === 'turn_start' || hook === 'turn_end') {
+    const ticket = state.vm.activeExtraTurn;
+    event = { ...event, extraTurn: Boolean(ticket), soloTurn: ticket?.solo === true };
+  }
   scheduleHooks(state, parent, hook, newEvent(state, event), vmHost);
   if (idle) stepVM(state, vmHost);
 }
@@ -146,7 +150,7 @@ export const vmHost = {
       const unit = own(state.units, id);
       for (const status of Object.values(unit?.statuses ?? {})) {
         const expires = [status.expireOn].flat().some(rule => rule?.hook === hook &&
-          (rule.filter === undefined || evaluateExpr(rule.filter, { self: unit, status, event,
+          (rule.filter === undefined || evaluateExpr(rule.filter, { state, self: unit, status, event,
             source: own(state.units, status.sourceId), target: own(state.units, event.targetId),
             attacker: own(state.units, event.actorId) })));
         if (!expires) continue;
@@ -171,11 +175,26 @@ export const vmHost = {
   },
   enterRule(state, frame, key) {
     const { rule } = frame;
-    const { usesLeft, cooldownRemaining, sameTurn, roundUsed, stamp } = ruleAvailability(state, rule, key);
+    const { usesLeft, cooldownRemaining, sameTurn, turnUsed, roundUsed, stamp } = ruleAvailability(state, rule, key);
     if (usesLeft <= 0 || cooldownRemaining > 0) return false;
     if (rule.usesPerBattle !== undefined) (state.vm.uses ??= {})[key] = (own(state.vm.uses, key) ?? 0) + 1;
     if (rule.usesPerTurn !== undefined || rule.usesPerRound !== undefined || rule.cooldownTurns !== undefined) {
-      (state.vm.ruleTurns ??= {})[key] = { round: state.round, turn: state.turn, count: sameTurn ? stamp.count + 1 : 1,
+      const turnSerial = currentTurnSerial(state);
+      const vm = state.vm;
+      const shared = vm.sharedTurn ?? vm.suspendedSharedTurn;
+      // The first regular phase uses the compact v11 stamp. Independent
+      // turns always carry their clock, including after a legacy restore.
+      const explicitClock = turnSerial != null && (turnSerial !== 1 || shared || vm.activeExtraTurn);
+      let sharedCounts;
+      if (shared && rule.usesPerTurn && stamp?.round === state.round) {
+        sharedCounts = { ...stamp.sharedCounts };
+        const previous = shared.serials?.[state.order[stamp.turn]];
+        if (!sameTurn && previous != null && (stamp.turnSerial ?? previous) === previous) sharedCounts[previous] = stamp.count;
+        delete sharedCounts[turnSerial];
+      }
+      (vm.ruleTurns ??= {})[key] = { round: state.round, turn: state.turn,
+        ...(explicitClock && { turnSerial }), count: turnUsed + 1,
+        ...(sharedCounts && Object.keys(sharedCounts).length && { sharedCounts }),
         ...(rule.usesPerRound !== undefined && { roundCount: roundUsed + 1 }) };
     }
     return true;
@@ -188,7 +207,7 @@ export const vmHost = {
   resource: (state, unit, key) => {
     if (!unit) return undefined;
     if (key === 'move') return movementBudget(state, unit).remainingCells;
-    if (key === 'attack' || key === 'action') return Math.max(0, 1 - (unit.used?.[key] ?? 0));
+    if (key === 'attack' || key === 'action') return Math.max(0, (unit.turnQuota?.[key] ?? 1) - (unit.used?.[key] ?? 0));
     if (key === 'reaction') return unit.reactionAvailable === false ? 0 : 1;
     return getPool(state, unit.id, key)?.current;
   },
@@ -265,7 +284,7 @@ export const vmHost = {
     if (needsTarget(action.type) && action.x === undefined && !planned.center) return { ok: false, error: '缺少目标坐标' };
     if (overrides.interactiveId && planned.interactiveId !== overrides.interactiveId) return { ok: false, error: '原互动点已不可用' };
     const primary = planned.targets?.find(row => row.id === planned.targetId) ?? planned.targets?.[0];
-    const basePower = evaluateExpr(skill?.power, { self: actor, source: actor, attacker: actor, units: state.units });
+    const basePower = evaluateExpr(skill?.power, { state, self: actor, source: actor, attacker: actor, units: state.units });
     const power = skill?.power == null ? 0 : primary?.power ?? (Number.isFinite(basePower) ? basePower : 0);
     return { ...planned, center: planned.center ?? { x: action.x ?? actor.x, y: action.y ?? actor.y }, targetIds: planned.corpseId ? [planned.corpseId] : (planned.targets ?? []).filter(row => row.kind !== 'cover').map(row => row.id),
       costTemplate: skill ?? (planned.poolCostId ? { resourceCost: { resource: planned.poolCostId } } : null),
@@ -339,15 +358,22 @@ export function vmStateIssue(state) {
   if (!Number.isInteger(vm.stepsRemaining)) return issue('/vm/stepsRemaining', '步数必须为整数');
   if (Boolean(vm.stack.length) !== Boolean(vm.pendingAsk)) return issue('/vm/pendingAsk', '必须与非空 VM 栈成对存在');
   if (!plain(pools)) return issue('/pools', '资源池表必须为对象');
-  for (const key of ['startingTurn', 'endingTurn']) if (vm[key] !== undefined && (!vm.pendingAsk
-      || typeof vm[key] !== 'string' || vm[key] !== state.order?.[state.turn] || !own(state.units, vm[key])
-      || key === 'startingTurn' && vm.endingTurn !== undefined)) return issue(`/vm/${key}`, '挂起回合与当前单位不一致');
   const shared = vm.sharedTurn;
   if (shared !== undefined) {
     if (!plain(shared)) return issue('/vm/sharedTurn', '共享回合必须为对象');
     if (!Number.isInteger(shared.start) || shared.start < 0) return issue('/vm/sharedTurn/start', '起点超出队列');
     if (!Number.isInteger(shared.end) || shared.end < shared.start || shared.end >= (state.order?.length ?? 0)) return issue('/vm/sharedTurn/end', '终点超出共享窗口');
     for (const key of ['started', 'ended']) if (!Array.isArray(shared[key]) || !shared[key].every(id => typeof id === 'string')) return issue(`/vm/sharedTurn/${key}`, '必须为单位 ID 数组');
+  }
+  for (const key of ['startingTurn', 'endingTurn']) {
+    const id = vm[key];
+    if (id === undefined) continue;
+    const closingMember = key === 'endingTurn' && !vm.activeExtraTurn && shared?.started.includes(id)
+      && !shared.ended.includes(id) && state.order.slice(shared.start, shared.end + 1).includes(id);
+    if (!vm.pendingAsk || typeof id !== 'string' || !own(state.units, id)
+        || (id !== activeTurnOwnerId(state) && !closingMember) || (key === 'startingTurn' && vm.endingTurn !== undefined)) {
+      return issue(`/vm/${key}`, '挂起回合与当前单位不一致');
+    }
   }
   const remaining = vm.endingStatuses;
   if (remaining !== undefined && (!vm.endingTurn || !Array.isArray(remaining)

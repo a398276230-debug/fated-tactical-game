@@ -7,7 +7,7 @@ import { PHYSICAL_STATUSES, TACTICAL_STATUSES } from '../presets/status-defaults
 import { applyAction, currentUnit, loadoutStance, equippedActiveSkills, preview, refreshOutcome, settleTurn, skillAvailability, STATUSES, stealthCheck, syncEquipmentEffects, isAiControlled } from '../core/combat.js';
 import { chooseUnitStep } from '../core/battle-ai.js';
 import { isUntouchedOpening } from '../core/combat-actions.js';
-import { linkedGroupKey, linkedUnitsOf } from '../core/turn-routing.js';
+import { linkedGroupKey, linkedTurnMembers } from '../core/turn-routing.js';
 import { applyCommand } from './commands.js';
 import { validateState } from './validation.js';
 import { formatBattleReportText, summarizeConsumables, summarizeSummons } from './battle_report.js';
@@ -46,6 +46,24 @@ function isMissingSummonProvenance({ path, before, after }) {
     || (path.length === 4 && path[0] === 'vm' && ['stack', 'events'].includes(path[1]));
 }
 
+// v11 predates independent turns. Only replay may supply missing metadata,
+// never replace a stored serial, a non-default quota or a queued ticket.
+function missingTurnMetadata({ path, before, after }) {
+  if (after !== undefined) return false;
+  const [root, key, field, , nested] = path;
+  if (root === 'units') {
+    if (path.length === 3 && field === 'turnQuota') return before?.attack === 1 && before.action === 1;
+    return path.length === 5 && field === 'statuses' && nested === 'appliedTurnSerial';
+  }
+  if (root === 'tape') return path.length === 3 && field === 'turnSerial';
+  if (root !== 'vm') return false;
+  if (path.length === 2) return key === 'turnSerial' || (key === 'extraTurnCounts' && !Object.keys(before).length);
+  if (path.length === 3) return key === 'sharedTurn' && field === 'serials';
+  if (path.length !== 4) return false;
+  return (key === 'ruleTurns' && path[3] === 'turnSerial')
+    || (key === 'events' && ['extraTurn', 'soloTurn'].includes(path[3]) && before === false);
+}
+
 function restoreChoiceDetails(replayed, saved) {
   if (!Array.isArray(saved.logs) || saved.logs.length !== replayed.logs.length) return saved;
   const logs = saved.logs.map((log, index) => {
@@ -59,7 +77,7 @@ function restoreChoiceDetails(replayed, saved) {
   return { ...saved, logs };
 }
 
-function upgradeLegacyTape(replayed, saved, origin) {
+function upgradeLegacyTape(replayed, saved, origin, legacyTurns) {
   if (saved.vm?.stack?.length || replayed.vm?.stack?.length || !Array.isArray(replayed.tape)) return saved;
   const originCount = origin.tape?.length ?? 0;
   const newRecords = replayed.tape.slice(originCount);
@@ -67,6 +85,7 @@ function upgradeLegacyTape(replayed, saved, origin) {
   if (legacyRecords.length === newRecords.length && !legacyRecords.some(record => record.parameters)) return saved;
   const legacyTape = [...replayed.tape.slice(0, originCount), ...legacyRecords.map((record, i) => {
     const { parameters, seq, ...legacy } = record;
+    if (legacyTurns && !own(saved.tape?.[originCount + i] ?? {}, 'turnSerial')) delete legacy.turnSerial;
     return { seq: originCount + i + 1, ...legacy };
   })];
   if (diff(legacyTape.length ? legacyTape : origin.tape, saved.tape).length) return saved;
@@ -148,8 +167,11 @@ export function createGameAPI() {
       next = result;
     }
     // Earlier snapshots may omit metadata that replay can reconstruct.
-    const saved = upgradeLegacyTape(next, restoreChoiceDetails(next, snapshot.state), start);
-    if (diff(next, saved).some(change => !isMissingSummonProvenance(change))) fail('快照状态与命令日志重放不一致');
+    const legacyTurns = start.vm?.turnSerial === undefined && snapshot.state.vm?.turnSerial === undefined;
+    const saved = upgradeLegacyTape(next, restoreChoiceDetails(next, snapshot.state), start, legacyTurns);
+    if (diff(next, saved).some(change => !isMissingSummonProvenance(change) && !(legacyTurns && missingTurnMetadata(change)))) {
+      fail('快照状态与命令日志重放不一致');
+    }
     origin = start;
     state = next;
     frames = history;
@@ -230,7 +252,7 @@ export function createGameAPI() {
     getStateSummary() {
       const s = current();
       return { revision, scenarioId: s.scenarioId, title: s.title, mode: s.mode, ruleset: s.ruleset, round: s.round,
-        currentUnitId: s.order[s.turn] ?? null, order: [...s.order], outcome: s.outcome,
+        currentUnitId: currentUnit(s)?.id ?? null, order: [...s.order], outcome: s.outcome,
         units: api.listUnits() };
     },
     listStatusTemplates() {
@@ -310,7 +332,7 @@ export function createGameAPI() {
       const s = current();
       const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !isAiControlled(s, owner)) return { ok: false };
-      const actors = [owner, ...linkedUnitsOf(s, owner.id).filter(unit => unit.team === owner.team && isAiControlled(s, unit))];
+      const actors = [owner, ...linkedTurnMembers(s, owner.id).filter(unit => unit.team === owner.team && isAiControlled(s, unit))];
       const candidates = actors.map(unit => ({ unit, action: chooseUnitStep(s, unit.id) })).filter(entry => entry.action);
       // A linked_group owns one shared attack/action budget. Select the member
       // with the useful action first, rather than consuming the slot by roster order.
@@ -330,9 +352,9 @@ export function createGameAPI() {
     stepLinked() {
       if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
-      const owner = s.units[s.order[s.turn]];
+      const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !owner || isAiControlled(s, owner)) return { ok: false };
-      for (const unit of linkedUnitsOf(s, owner.id)) {
+      for (const unit of linkedTurnMembers(s, owner.id)) {
         if (unit.team !== owner.team || isAiControlled(s, unit)) continue;
         const action = chooseUnitStep(s, unit.id);
         if (action) return api.playAction(action);

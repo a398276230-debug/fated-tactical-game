@@ -9,6 +9,7 @@ const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const healthGap = unit => unit.maxHp - unit.hp;
 const samePosition = (a, b) => a.x === b.x && a.y === b.y;
+const hasSlot = (unit, slot) => (unit.used?.[slot] ?? 0) < (unit.turnQuota?.[slot] ?? 1);
 
 function targetingPolicy(state, actor) {
   const { controlPolicy, forbiddenTargetIds, charmTeam } = aggregateModifiers(state, actor.id);
@@ -87,7 +88,7 @@ export function tactics(state, actor, action, plan, { isEnemy } = targetingPolic
       const control = op.op === 'apply_status' && status?.category === 'control';
       const profile = (plan.targets ?? []).find(row => (row.recipientId ?? row.id) === target.id);
       if (control && profile?.expectedDamage > 0 && !target.statuses[op.statusId]) {
-        score += enemy ? 7 + (target.used.attack ? 2 : 0) : -7;
+        score += enemy ? 7 + (hasSlot(target, 'attack') ? 0 : 2) : -7;
       }
       if (op.op === 'remove_status' && Object.values(target.statuses ?? {}).some(value => ['debuff', 'control', 'dot'].includes(value.category))) score += enemy ? -4 : 8;
     }
@@ -386,7 +387,8 @@ export function chooseAction(state, actor = currentUnit(state)) {
     const dest = exit && (exit.path.slice().reverse().find(p=>move.cells.some(c=>samePosition(c,p))) ?? bankStep(move));
     return dest ? {type:'move',x:dest.x,y:dest.y} : {...END};
   }
-  if (state.battleType === 'suppress' && state.suppressingTeam !== actor.team && !actor.used.attack && !actor.statuses.suppressed) {
+  const canAttack = actor.ap > 0 && hasSlot(actor, 'attack');
+  if (state.battleType === 'suppress' && state.suppressingTeam !== actor.team && canAttack && !actor.statuses.suppressed) {
     const held = Object.values(state.units).filter(t=>t.team===actor.team && t.hp>0 && !t.fled && t.statuses.suppressed).sort(byId);
     for (const ally of held) {
       const rescue={type:'free_ally',targetId:ally.id,x:ally.x,y:ally.y};
@@ -471,7 +473,12 @@ export function chooseAction(state, actor = currentUnit(state)) {
   const riskyDestinations = new Set((ordinary.cells ?? []).filter(c => c.opportunities?.length).map(c => `${c.x},${c.y}`));
   const movements = [];
   const visitedThisTurn = new Set();
-  for (const entry of state.logs ?? []) if (entry.round === state.round && entry.actor === actor.id && ['move', 'sprint', 'disengage'].includes(entry.type)) {
+  // A new turn (including the anchor's extra turn) renews movement in the same round.
+  for (let i = (state.logs?.length ?? 0) - 1; i >= 0; i--) {
+    const entry = state.logs[i];
+    if (entry.round !== state.round) break;
+    if (entry.type === 'turn' && (entry.actor === actor.id || entry.actor === actor.turnAnchorId)) break;
+    if (entry.actor !== actor.id || !['move', 'sprint', 'disengage'].includes(entry.type)) continue;
     for (const point of [entry.detail?.from, entry.detail?.to]) if (point && Number.isInteger(point.x) && Number.isInteger(point.y)) visitedThisTurn.add(`${point.x},${point.y}`);
   }
   for (const type of ['move', 'sprint', 'disengage']) {
@@ -487,7 +494,6 @@ export function chooseAction(state, actor = currentUnit(state)) {
       const high = elevation(state, cell) - z0;
       const cover = coverQuality(state, cell, objectives) - startingCover;
       const zoneDelta = zoneCellScore(state, actor, cell) - zoneCellScore(state, actor, actor);
-      const canAttack = actor.ap > 0 && !actor.used.attack;
       let score = (canAttack ? (projectedDepth ? 1.8 + projectedDepth * .55 : progress * .35) : 0)
         + high * .8 + cover + zoneDelta;
       if (zoneCellScore(state, actor, actor) <= -14 && zoneDelta > 0) score += Math.min(50, 14 + zoneDelta);
@@ -505,7 +511,7 @@ export function chooseAction(state, actor = currentUnit(state)) {
     ? movements.sort((a, b) => b.score - a.score || a.cell.y - b.cell.y || a.cell.x - b.cell.x || a.type.localeCompare(b.type)) : movements;
   for (const { type, cell, slot, available, score: movementScore } of evaluatedMoves) {
     let score = movementScore;
-    if (available > 0 && (!actor.used.attack || !actor.used.action)) {
+    if (available > 0 && (canAttack || hasSlot(actor, 'action'))) {
       const moved = { ...actor, x: cell.x, y: cell.y, ap: available,
         facing: cell.steps === 0 ? actor.facing : facingToward(cell.path.at(-2) ?? actor, cell),
         used: slot ? { ...actor.used, [slot]: (actor.used[slot] ?? 0) + 1 } : { ...actor.used } };
@@ -513,9 +519,9 @@ export function chooseAction(state, actor = currentUnit(state)) {
       // Evaluate both channels: after an attack, an action-slot skill or item
       // is still legal and can be the reason to move.  aimedOptions itself
       // re-validates the shared slots through preview.
-      const attackFollowup = !moved.used.attack
+      const attackFollowup = hasSlot(moved, 'attack')
         ? aimedOptions(shadow, moved, true).map(choice => choice.score) : [];
-      const actionFollowup = !moved.used.action && moved.used.attack
+      const actionFollowup = hasSlot(moved, 'action') && !hasSlot(moved, 'attack')
         ? aimedOptions(shadow, moved, false, true).filter(choice => choice.score >= 10).map(choice => choice.score) : [];
       const attackValue = Math.max(0, ...attackFollowup);
       const actionValue = Math.max(0, ...actionFollowup);
@@ -532,7 +538,7 @@ export function chooseAction(state, actor = currentUnit(state)) {
   // Ending while a legal attack slot is still available throws away a whole
   // resource. Keep higher-value movement, brace, reload, or skill choices,
   // but use the best legal attack whenever END would otherwise win.
-  if (!actor.used.attack && actor.used.action) {
+  if (canAttack && !hasSlot(actor, 'action')) {
     const positiveAttacks = attackChoices.filter(choice => choice.score > 0);
     if (positiveAttacks.length) best = positiveAttacks.reduce((choice, current) => choice.score > current.score ? choice : current);
   } else if (healingChoices.length && ['move', 'sprint', 'disengage', 'end'].includes(best.action.type)) {

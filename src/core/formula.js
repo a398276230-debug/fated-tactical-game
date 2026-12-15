@@ -1,5 +1,6 @@
 // Expression identifiers and queries expose a bounded, read-only combat context.
 import { resolveEffectiveTier, scaleRatio } from './combat_protocol.js';
+import { currentTurnSerial } from './turn-routing.js';
 import { ownDataValue } from './util.js';
 import { hasCreatureType } from './creature-types.js';
 import { facingArc, hasLOS } from './spatial.js';
@@ -31,6 +32,7 @@ const vmUnitFields = {
   sourceSkillId: '生成该召唤物的技能 ID（无记录时为 null）',
   name: '单位名称', templateId: '模板 ID', moved: '本回合累计位移格数',
   ap: '当前剩余行动点', apMax: '本回合行动点上限（缺省 2）', reactionAvailable: '本回合反应是否可用',
+  inExtraTurn: '是否为当前额外回合的宿主',
   stance: '当前架势，无架势时为 null', fled: '是否已逃离战场', moraleState: '士气状态（steady/shaken/routed）',
   facing: '当前朝向 N/S/E/W', lastMoveDir: '最近一次水平位移主方向 N/S/E/W，无记录时为 null'
 };
@@ -39,7 +41,7 @@ const entityScopes = new Set([...Object.keys(unitScopes), 'status', 'zone']);
 const tagScopes = new Set([...entityScopes, 'skill', 'item', 'event']);
 const statusFields = { id: '状态实例 ID', templateId: '状态模板 ID', category: '状态类别', originClass: '状态来源分类', tier: '状态层级', stacks: '状态层数', remainingTurns: '剩余回合',
   sourceId: '状态来源单位 ID', durationType: '状态持续类型' };
-const tapeFields = { round: '记录轮数', turn: '记录时的行动者索引', actorId: '行动者 ID', team: '行动者阵营', actionType: '行动类型', skillId: '技能 ID' };
+const tapeFields = { turnSerial: '记录所属的独立回合序号', round: '记录轮数', turn: '记录时的行动者索引', actorId: '行动者 ID', team: '行动者阵营', actionType: '行动类型', skillId: '技能 ID' };
 const refTypes = new Set(['unit', 'status', 'zone', 'item']);
 const isObject = value => value != null && typeof value === 'object' && !Array.isArray(value);
 const frameValue = (context, id) => path(context, 'vars', id);
@@ -62,6 +64,10 @@ function unitField(context, unit, field) {
     return value ?? (Number.isFinite(hp) ? hp > 0 && !own(unit, 'fled') : undefined);
   }
   if (unit != null) {
+    if (field === 'inExtraTurn') {
+      const ownerId = path(context, 'state', 'vm', 'activeExtraTurn', 'unitId');
+      return ownerId != null && ownerId === own(unit, 'id');
+    }
     if (field === 'apMax') return value ?? 2;
     if (field === 'reactionAvailable') return value !== false;
     if (field === 'fled') return Boolean(value);
@@ -157,6 +163,10 @@ register('item.id', '当前规则所属装备实例的 ID（非装备载体时�
 register('item.templateId', '当前规则所属装备模板的 ID（非装备载体时为 null）', context => path(context, 'item', 'templateId'));
 register('zone.x', '区域中心横坐标', context => path(context, 'zone', 'area', 'center', 'x'));
 register('zone.y', '区域中心纵坐标', context => path(context, 'zone', 'area', 'center', 'y'));
+register('event.extraTurn', '当前是否为额外回合', context => path(context, 'event', 'extraTurn')
+  ?? (path(context, 'state', 'vm', 'activeExtraTurn') != null));
+register('event.soloTurn', '当前是否为独占额外回合', context => path(context, 'event', 'soloTurn')
+  ?? (path(context, 'state', 'vm', 'activeExtraTurn', 'solo') === true));
 register('event.triggered', '动作是否由 perform 触发', context => path(context, 'event', 'triggered'));
 register('event.chainDepth', 'perform 动作嵌套层数', context => path(context, 'event', 'chainDepth'));
 register('zone.remainingTurns', '区域剩余回合', context => path(context, 'zone', 'remainingTurns'));
@@ -173,6 +183,7 @@ for (const [scope, fields] of Object.entries({ status: statusFields, tape: tapeF
     }
   }
 }
+register('turnSerial', '当前回合序号', context => context.state ? currentTurnSerial(context.state) : own(context, 'turnSerial'));
 register('round', '当前轮数', context => own(context, 'round'));
 register('turn', '当前行动者在先攻顺序中的索引（从 0 开始）', context => own(context, 'turn'));
 register('timeOfDay', '战场时段（dawn/day/dusk/night）', context => own(context, 'timeOfDay'));

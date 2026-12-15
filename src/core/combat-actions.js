@@ -8,7 +8,7 @@ import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, rating
 import { elementMitigationCategory, elementTraits } from './elements.js';
 import { applyMediumEntry, hasIceEntry, isMedium, mediumRank } from './element-media.js';
 import { previewSpatialImpulse, resolveSpatialImpulse } from './element-impulse.js';
-import { validVmExpiry as validExpiry } from './vm-schema.js';
+import { validVmExpiry as validExpiry, MAX_EXTRA_TURNS_PER_ROUND } from './vm-schema.js';
 import { evaluateExpr } from './formula.js';
 import { zoneContains } from './vm-select.js';
 import { aggregateModifiers, applyStatMod, collectRules, itemRules, incomingDistanceOffset, carrierScope, carrierEffectiveTier, unitSkipped, reactionBlocked } from './vm-carriers.js';
@@ -21,8 +21,8 @@ import { getPool, updatePoolCurrent } from './vm-pools.js';
 import { movementProgressText } from './log-attribution.js';
 import { authorityContest, authorityFor, authorityProse, protectionCarrier } from './vm-authority.js';
 import { resolveStatusApplication } from './status-application.js';
-import { cleanupSourceBoundEntities } from './vm-lifecycle.js';
-import { actionActor, canRouteActor, isLinkedMode, linkedGroupKey, linkedUnitsOf as routedLinkedUnitsOf, manualSharedWindowIndices } from './turn-routing.js';
+import { cleanupSourceBoundEntities, pruneExtraTurnQueue, clearTurnSchedule } from './vm-lifecycle.js';
+import { actionActor, activeTurnOwnerId, currentTurnSerial, linkedTurnMembers, canRouteActor, isLinkedMode, linkedGroupKey, linkedUnitsOf as routedLinkedUnitsOf, manualSharedWindowIndices } from './turn-routing.js';
 export { getStatusTemplate, STATUSES };
 export const corpses = state => Object.values(state.units).filter(unit => unit.hp <= 0 && !unit.fled && !unit.corpseConsumed);
 
@@ -51,7 +51,7 @@ const sightOptions = (state, observer, target) => ({
 });
 const clearSight = (state, from, to, observer = from) => hasLOS(state, from, to, sightOptions(state, observer, to));
 const statusOf = (unit, id) => Object.hasOwn(unit.statuses ?? {}, id) ? unit.statuses[id] : undefined;
-export const currentUnit = state => Object.hasOwn(state.units, state.order[state.turn]) ? state.units[state.order[state.turn]] : undefined;
+export const currentUnit = state => tableEntry(state.units, activeTurnOwnerId(state));
 export function isAiControlled(state, unit) {
   return Boolean(unit && (unit.team === 'red' || aggregateModifiers(state, unit.id).controlPolicy.mindControl));
 }
@@ -97,7 +97,7 @@ export function switchableWeapons(state, unit, { includeBag = canUnitUseItems(st
 }
 const equipped = (state, unit) => [...new Set([unit.mainHand ?? unit.weapon, unit.offHand, unit.shield, ...gearFor(state, unit).map(g => g.instance?.id)].filter(Boolean))].map(id => equipmentFor(state, id)).filter(({ template }) => !template?.boundTo || template.boundTo === unit.id);
 const effectiveStat = (state, unit, key) => modStat(state, unit, key, stat(unit, key));
-const resolveDC = (state, actor, dc) => evaluateExpr(dc, { self: actor, source: actor, round: state.round, turn: state.turn }) ?? 12;
+const resolveDC = (state, actor, dc) => evaluateExpr(dc, { state, self: actor, source: actor, round: state.round, turn: state.turn }) ?? 12;
 
 const resourcePool = (state, unit, resource, instance) => {
   for (const item of equipped(state, unit)) {
@@ -167,13 +167,12 @@ function retireFromContest(state, unit, source) {
 }
 export function refreshOutcome(state) {
   // A shared phase stays open while its VM continuation can still change the result.
-  if (state.vm?.sharedTurn && state.vm.pendingAsk) return state.outcome;
+  if ((state.vm?.sharedTurn || state.vm?.activeExtraTurn) && state.vm.pendingAsk) return state.outcome;
   const outcome = evaluateOutcome(state);
-  if (outcome && state.vm?.sharedTurn) {
+  if (outcome && state.vm) {
     const owner = currentUnit(state);
-    if (owner) owner.ap = 0;
-    delete state.vm.sharedTurn;
-    delete state.vm.activePhaseId;
+    if (owner && (state.vm.sharedTurn || state.vm.activeExtraTurn)) owner.ap = 0;
+    clearTurnSchedule(state);
   }
   return outcome;
 }
@@ -328,6 +327,7 @@ export const linkedUnitsOf = routedLinkedUnitsOf;
 
 function resetUnitTurn(state, unit) {
   delete unit.followupUsed;
+  unit.turnQuota = { attack: 1, action: 1 };
   unit.used = { attack: 0, action: 0 };
   unit.moved = 0;
   unit.moveCarryInPermille = unit.moveCarryPermille ?? 0;
@@ -342,9 +342,15 @@ export function initializeSummonTurn(state, unit) {
   if (unit.turnMode === 'independent') return;
   unit.ap = 0;
   unit.apMax = unit.turnMode === 'none' ? 0 : turnAP(state, unit);
-  if (isLinkedMode(unit) && state.vm?.activePhaseId === unit.turnAnchorId) {
+  if (isLinkedMode(unit) && !state.vm?.activeExtraTurn?.solo && state.vm?.activePhaseId === unit.turnAnchorId) {
     resetUnitTurn(state, unit);
-    Object.assign(unit.used, state.vm.linkedGroupUsed?.[linkedGroupKey(unit)]);
+    const key = linkedGroupKey(unit);
+    const peer = key && routedLinkedUnitsOf(state, unit.turnAnchorId).find(other => other !== unit && linkedGroupKey(other) === key);
+    if (peer?.turnQuota) {
+      unit.turnQuota = { ...peer.turnQuota };
+      unit.apMax = Math.min(1_000_000_000, unit.apMax + unit.turnQuota.attack + unit.turnQuota.action - 2);
+    }
+    Object.assign(unit.used, state.vm.linkedGroupUsed?.[key]);
     unit.ap = Math.max(0, unit.apMax - unit.used.attack - unit.used.action);
     if (state.vm.startingMembers) state.vm.startingMembers.push(unit.id);
   }
@@ -354,13 +360,13 @@ function endTurn(state, unit) {
   if (!unit) return;
   initializeVMWorld(state);
   delete state.vm.activePhaseId;
-  const members = [...routedLinkedUnitsOf(state, unit.id), unit];
+  const members = [...linkedTurnMembers(state, unit.id), unit];
   for (const member of members) {
     member.ap = 0;
     if (member.surprised) delete member.surprised;
   }
   for (const key of Object.keys(state.vm.linkedGroupUsed ?? {})) {
-    if (key.startsWith(`${unit.id}:`)) delete state.vm.linkedGroupUsed[key];
+    if (!state.vm.activeExtraTurn?.solo && key.startsWith(`${unit.id}:`)) delete state.vm.linkedGroupUsed[key];
   }
   state.vm.endingTurn = unit.id;
   state.vm.endingPhase = { members: members.map(member => member.id), stage: 0 };
@@ -383,7 +389,7 @@ function continueTurnEnd(state) {
     }
     if (phase.stage < 2) {
       phase.stage = 2;
-      advanceVMAnchorTurn(state, id);
+      if (!state.vm.activeExtraTurn?.solo) advanceVMAnchorTurn(state, id);
       if (state.vm.pendingAsk) return;
     }
     phase.members.shift();
@@ -399,7 +405,9 @@ function completeTurnEnd(state, unit, remaining = Object.keys(unit.statuses)) {
     const status = statusOf(unit, id);
     if (!status) continue;
     if (status.durationType !== 'battle_turns') continue;
-    if (status.appliedRound === state.round && status.appliedTurn === state.turn) continue;
+    if (status.appliedTurnSerial != null && currentTurnSerial(state) != null
+      ? status.appliedTurnSerial === currentTurnSerial(state)
+      : status.appliedRound === state.round && status.appliedTurn === state.turn) continue;
     if (--status.remainingTurns > 0) continue;
     if (id === 'downed' && state.heroicDowned && alive(unit)) {
       commitVMEffect(state, { op: 'damage', targetId: unit.id, sourceId: status.sourceId ?? unit.id,
@@ -417,7 +425,9 @@ function completeTurnEnd(state, unit, remaining = Object.keys(unit.statuses)) {
 export function settleTurn(state) {
   if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
   if (state.vm) delete state.vm.settlingTurn;
-  for (let checked = 0; checked < state.order.length; checked++) {
+  let regular = 0;
+  for (let checked = 0; checked < state.order.length + MAX_EXTRA_TURNS_PER_ROUND; checked++) {
+    if (!state.vm?.activeExtraTurn && regular++ >= state.order.length) break;
     const unit = currentUnit(state);
     if (state.outcome) return;
     if (unit && (state.vm?.startingTurn === unit.id || (alive(unit) && !unit.fled))) {
@@ -431,13 +441,13 @@ export function settleTurn(state) {
       if (state.vm.startingTurn === unit.id) continueUnitTurnStart(state);
       if (state.vm.pendingAsk) return;
       if (refreshOutcome(state)) { unit.ap = 0; return; }
-      if (unit.fled) { advanceCursor(state); if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; } continue; }
+      if (unit.fled) { if (!advanceCursor(state)) return; if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; } continue; }
       if (alive(unit) && !unitSkipped(state, unit)) return;
       if (alive(unit)) record(state, unit, 'skip', `${unit.name}${unit.surprised && state.round === 1 ? '因受惊' : '因控制'}跳过行动`);
       endTurn(state, unit);
       if (state.vm?.pendingAsk || refreshOutcome(state)) return;
     }
-    advanceCursor(state);
+    if (!advanceCursor(state)) return;
     if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
   }
   const stalled = currentUnit(state);
@@ -445,14 +455,19 @@ export function settleTurn(state) {
 }
 
 function beginUnitTurn(state, unit) {
-  resetUnitTurn(state, unit);
-  const linked = routedLinkedUnitsOf(state, unit.id);
   initializeVMWorld(state);
+  const vm = state.vm;
+  vm.turnSerial = (vm.turnSerial ?? 0) + 1;
+  if (vm.sharedTurn) (vm.sharedTurn.serials ??= {})[unit.id] = vm.turnSerial;
+  resetUnitTurn(state, unit);
+  const linked = linkedTurnMembers(state, unit.id);
   state.vm.activePhaseId = unit.id;
   for (const member of linked) resetUnitTurn(state, member);
   state.vm.startingTurn = unit.id;
   state.vm.startingMembers = [unit.id, ...linked.map(member => member.id)];
-  record(state, unit, 'turn', `${unit.name}开始回合`, { turn: state.turn });
+  const ticket = vm.activeExtraTurn;
+  record(state, unit, 'turn', `${unit.name}开始${ticket ? '额外' : ''}回合`, { turn: state.turn,
+    ...(ticket && { extraTurn: true, solo: ticket.solo, ticketId: ticket.id, turnSerial: vm.turnSerial }) });
   continueUnitTurnStart(state);
 }
 
@@ -497,19 +512,89 @@ function resetFacing(state) {
     if (target && alive(target)) unit.facing = signFacing(unit, target);
   }
 }
+// Save only turn-local resources. HP, positions, statuses and round limits keep evolving.
+const budgetKeys = ['ap', 'apMax', 'used', 'turnQuota', 'moved', 'reactionAvailable', 'moveSpentPermille',
+  'moveBonusPermille', 'moveCarryInPermille', 'moveBanked', 'followupUsed'];
+
+function suspendBudget(state, ticket) {
+  const vm = state.vm;
+  if (vm.sharedTurn) {
+    vm.suspendedSharedTurn = vm.sharedTurn;
+    delete vm.sharedTurn;
+  }
+  const shared = vm.suspendedSharedTurn;
+  if (!shared) return;
+  shared.savedBudgets ??= [];
+  const members = [state.units[ticket.unitId], ...(ticket.solo ? [] : routedLinkedUnitsOf(state, ticket.unitId))];
+  for (const unit of members) {
+    const owner = isLinkedMode(unit) ? unit.turnAnchorId : unit.id;
+    if (!shared.started.includes(owner) || shared.ended.includes(owner) || shared.savedBudgets.some(row => row.id === unit.id)) continue;
+    const budget = { id: unit.id };
+    for (const key of budgetKeys) if (unit[key] !== undefined) budget[key] = structuredClone(unit[key]);
+    shared.savedBudgets.push(budget);
+  }
+}
+
+function popNextExtraTurn(state, roundEnd) {
+  const vm = state.vm;
+  if (state.outcome || !vm?.extraTurnQueue?.length) return false;
+  pruneExtraTurnQueue(state);
+  const ticket = vm.extraTurnQueue[0];
+  if (!ticket || (!roundEnd && ticket.timing === 'round_end')) return false;
+  vm.extraTurnQueue.shift();
+  suspendBudget(state, ticket);
+  vm.activeExtraTurn = ticket;
+  const counts = vm.extraTurnCounts ??= {};
+  counts[ticket.unitId] = (tableEntry(counts, ticket.unitId) ?? 0) + 1;
+  return true;
+}
+
+// True means the selected phase still needs settleTurn. A resumed phase is already open.
 function advanceCursor(state) {
-  if (state.turn + 1 < state.order.length) { state.turn++; return; }
-  advanceVMRound(state);
+  const vm = state.vm;
+  delete vm.activeExtraTurn;
+  if (popNextExtraTurn(state, !vm.suspendedSharedTurn && state.turn + 1 >= state.order.length)) return true;
+  if (vm.suspendedSharedTurn) {
+    const shared = vm.sharedTurn = vm.suspendedSharedTurn;
+    delete vm.suspendedSharedTurn;
+    for (const budget of shared.savedBudgets) {
+      const unit = tableEntry(state.units, budget.id);
+      if (!alive(unit) || unit.fled) continue;
+      for (const key of budgetKeys) {
+        if (Object.hasOwn(budget, key)) unit[key] = budget[key];
+        else delete unit[key];
+      }
+      const group = linkedGroupKey(unit);
+      if (group) (vm.linkedGroupUsed ??= {})[group] = { ...unit.used };
+    }
+    delete shared.savedBudgets;
+    resumeSharedTurn(state);
+    return false;
+  }
+  if (state.turn + 1 < state.order.length) state.turn++;
+  else advanceVMRound(state);
+  return true;
 }
 
 export function continueRound({ state, frame, host }) {
-  if (frame.pc++ === 0) {
+  if (frame.pc++ === 0 && !state.vm.roundEndDispatched) {
     host.hooks(state, frame, 'round_end', host.event(state, { round: state.round }));
     return;
   }
+  if (state.vm.roundEndDispatched) {
+    delete state.vm.roundEndDispatched;
+    frame.pc = 2;
+  }
   if (frame.pc === 2) {
     if (refreshOutcome(state)) { state.vm.stack.pop(); return; }
+    // A grant emitted by round_end itself still belongs to the closing round.
+    if (popNextExtraTurn(state, true)) {
+      state.vm.roundEndDispatched = true;
+      state.vm.stack.pop();
+      return;
+    }
     state.turn = 0; state.round++;
+    state.vm.extraTurnCounts = {};
     if (state.spatialTerrain || values(state.zones).length || values(state.units).some(unit => unit.summoned && unit.remainingTurns != null)) advanceVMSpatial(state);
     return;
   }
@@ -549,8 +634,11 @@ export function beginBattle(state, openingRolls) {
   initializeVMWorld(state);
   syncEquipmentEffects(state);
   const initiative = initiativeOrder(state, unit => openingRolls?.get(unit.id) ?? randomDie(state, 20));
-  delete state.vm.activePhaseId;
+  clearTurnSchedule(state);
   delete state.vm.linkedGroupUsed;
+  state.vm.turnSerial = 0;
+  state.vm.extraTurnQueue = [];
+  state.vm.extraTurnCounts = {};
   state.order = initiative.map(entry => entry.unitId);
   for (const unit of values(state.units)) {
     unit.stance ??= loadoutStance(state, unit);
@@ -558,6 +646,7 @@ export function beginBattle(state, openingRolls) {
     unit.ap = 0;
     delete unit.followupUsed;
     unit.used = { attack: 0, action: 0 };
+    unit.turnQuota = { attack: 1, action: 1 };
     unit.moved = 0;
     delete unit.moveCarryInPermille;
     delete unit.moveSpentPermille;
@@ -567,6 +656,7 @@ export function beginBattle(state, openingRolls) {
     for (const status of values(unit.statuses)) {
       delete status.appliedRound;
       delete status.appliedTurn;
+      delete status.appliedTurnSerial;
     }
   }
   record(state, null, 'initiative', '敏捷 + d20：确定先攻次序', { initiative, openingRng: state.rng });
@@ -830,7 +920,8 @@ function paymentError(state, unit, ap, slot, template, { hp, mp, sp, poolCost, p
   if (forbid) return { error: forbidReason, forbidden: true };
   if ((ap === 2 && (locks.attack || locks.action)) || locks[slot] || (skill && (locks.cast || (ap === 0 && locks.action)))) return { error: '对应行动槽已锁定', forbidden: skill };
   if (ap > 0 && unit.ap < ap) return `需要 ${ap} AP`;
-  if (ap > 0 && (ap === 2 ? unit.used.attack || unit.used.action : unit.used[slot])) {
+  const exhausted = key => unit.used[key] >= (unit.turnQuota?.[key] ?? 1);
+  if (ap > 0 && (ap === 2 ? exhausted('attack') || exhausted('action') : exhausted(slot))) {
     return '本回合对应的行动槽已使用';
   }
   if (hp > 0 && hp >= unit.hp) return insufficientHP;
@@ -1406,6 +1497,7 @@ export function preview(state, action, options = {}) {
 function previewAction(state, action, { simulateRules = true, actionOrigin, actingUnit, ignoreRange = false, ignoreLOS = false, deferGeometry = false, limitClock = state } = {}) {
   if (state.outcome) return fail('战斗已经结束');
   const unit = actingUnit ?? actionActor(state, action);
+  if (!unit && action?.actorId != null) return fail('该单位不能在当前阶段行动');
   if (!alive(unit) && action?.type !== 'end') return fail('当前单位不能行动');
   if (!action || typeof action !== 'object' || Array.isArray(action)) return fail('动作格式错误');
   const { type, skillId } = action;
@@ -2379,7 +2471,8 @@ export function applyAction(state, action) {
     const index = indices.find(value => state.order[value] === action.actorId);
     if (index !== undefined && index !== state.turn && !state.units[action.actorId].summoned) {
       state.vm ??= {};
-      state.vm.sharedTurn ??= { start: indices[0], end: indices.at(-1), started: [state.order[state.turn]], ended: [] };
+      state.vm.sharedTurn ??= { start: indices[0], end: indices.at(-1), started: [state.order[state.turn]], ended: [],
+        serials: { [state.order[state.turn]]: state.vm.turnSerial ?? 0 } };
       state.turn = index;
       state.vm.activePhaseId = action.actorId;
       if (!state.vm.sharedTurn.started.includes(action.actorId)) {
@@ -2411,7 +2504,7 @@ export function applyAction(state, action) {
         const ending = state.units[state.vm.endingTurn];
         continueTurnEnd(state);
         if (state.vm.sharedTurn) finishSharedTurnEnd(state, ending);
-        else if (!state.vm.pendingAsk && !refreshOutcome(state)) { advanceCursor(state); settleTurn(state); }
+        else if (!state.vm.pendingAsk && !refreshOutcome(state) && advanceCursor(state)) settleTurn(state);
       } else if (!result.pendingAsk && state.vm.startingTurn) {
         settleTurn(state);
       } else if (!result.pendingAsk && state.vm.settlingTurn) {
@@ -2596,16 +2689,22 @@ export function continueNativeAction({ state, frame, actor, plan, event, overrid
 
 function finishSharedTurnEnd(state, actor) {
   if (state.vm.pendingAsk || refreshOutcome(state)) return;
+  state.vm.sharedTurn.ended.push(actor.id);
+  resumeSharedTurn(state);
+}
+
+function resumeSharedTurn(state) {
   const shared = state.vm.sharedTurn;
-  shared.ended.push(actor.id);
-  const next = manualSharedWindowIndices(state).find(index => {
+  const indices = manualSharedWindowIndices(state);
+  const next = [state.turn, ...indices].find(index => {
     const unit = state.units[state.order[index]];
-    return unit && !shared.ended.includes(unit.id) && alive(unit) && !isAiControlled(state, unit);
+    return unit && !unit.fled && !shared.ended.includes(unit.id) && alive(unit) && !isAiControlled(state, unit);
   });
   if (next === undefined) {
     delete state.vm.sharedTurn;
     state.turn = shared.end;
-    advanceCursor(state);
+    if (advanceCursor(state)) settleTurn(state);
+  } else if (popNextExtraTurn(state, false)) {
     settleTurn(state);
   } else {
     state.turn = next;
@@ -2632,12 +2731,12 @@ function finishAction(state, actor, type) {
     if (type === 'end' || !canAct(actor)) {
       endTurn(state, actor);
       finishSharedTurnEnd(state, actor);
-    }
+    } else if (popNextExtraTurn(state, false)) settleTurn(state);
     return;
   }
   const turnOwner = currentUnit(state) ?? actor;
   if (!turnOwner) return;
-  const linked = routedLinkedUnitsOf(state, turnOwner.id).filter(member => member.team === turnOwner.team);
+  const linked = linkedTurnMembers(state, turnOwner.id).filter(member => member.team === turnOwner.team);
   const canStillAct = member => {
     if (!alive(member) || member.fled || unitSkipped(state, member)) return false;
     if (member.ap > 0) return true;
@@ -2648,6 +2747,6 @@ function finishAction(state, actor, type) {
   };
   if (type === 'end' || !alive(turnOwner) || turnOwner.fled || ![turnOwner, ...linked].some(canStillAct)) {
     if (!turnOwner.fled || linked.length) endTurn(state, turnOwner);
-    if (!state.vm?.pendingAsk && !refreshOutcome(state)) { advanceCursor(state); settleTurn(state); }
+    if (!state.vm?.pendingAsk && !refreshOutcome(state) && advanceCursor(state)) settleTurn(state);
   }
 }

@@ -127,7 +127,7 @@ export function carrierScope(state, row, ownerId, event, queries = {}) {
   const attacker = eventUnit(state, event.actorId ?? event.actor ?? event.attackerId ?? event.attacker
     ?? event.sourceId ?? event.source ?? event.killerId ?? event.killer) ?? source;
   return {
-    self, source, target, attacker, opponent: eventOpponent(state, self, event, target), event: { ...event, actor: attacker, source, target },
+    state, self, source, target, attacker, opponent: eventOpponent(state, self, event, target), event: { extraTurn: !!state.vm?.activeExtraTurn, soloTurn: !!state.vm?.activeExtraTurn?.solo, ...event, actor: attacker, source, target },
     vars: row.entity.vars,
     status: row.carrier.type === 'status' ? row.entity : undefined,
     zone: row.carrier.type === 'zone' ? row.entity : undefined,
@@ -143,7 +143,7 @@ export function carrierScope(state, row, ownerId, event, queries = {}) {
         && Number.isFinite(b?.x) && Number.isFinite(b?.y) ? hasLOS(state, a, b) : false }),
     elevation: entity => pointElevation(state, entity),
     resource: (unit, key) => key === 'move' ? (unit ? movementBudget(state, unit).remainingCells : 0)
-      : key === 'attack' || key === 'action' ? Math.max(0, 1 - (unit?.used?.[key] ?? 0))
+      : key === 'attack' || key === 'action' ? Math.max(0, (unit?.turnQuota?.[key] ?? 1) - (unit?.used?.[key] ?? 0))
       : key === 'reaction' && unit ? (unit.reactionAvailable === false ? 0 : 1)
       : getPool(state, unit?.id, key, 'unit')?.current ?? own(unit, key),
     itemResource: (item, key) => getPool(state, item?.id, key, 'item')?.current ?? 0,

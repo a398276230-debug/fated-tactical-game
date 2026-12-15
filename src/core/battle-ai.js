@@ -1,10 +1,12 @@
 import { applyAction, canUnitUseItems, equippedActiveSkills, isAiControlled, isPassiveSkill, movementBudget, preview, resolveTauntState, skillAvailability, switchableWeapons } from './combat.js';
 import { elevation, atBattleEdge } from './spatial.js';
-import { canRouteActor, linkedUnitsOf } from './turn-routing.js';
+import { activeTurnOwnerId, canRouteActor, currentTurnSerial, linkedTurnMembers } from './turn-routing.js';
 import { chooseAction } from './ai.js';
 import { aggregateModifiers } from './vm-carriers.js';
 const RULES = `你是命定战术沙盘的敌方陪玩 AI。你的身份是 user 一方的对手，只控制当前连续行动的敌方角色，不替玩家做决定。
-行动：每回合每个角色有 2 点 AP（1个攻击槽和1个动作槽）以及独立的移动力预算。常规移动（move）消耗移动力预算、0 AP、不占槽位，在移动力耗尽前可分多次在行动前后自由走位；疾跑（sprint，追加一倍基础移动力并移动）、撤离（disengage，本次移动免借机且无视阻挡）、纵跃（jump，跨越低障与地面媒介，离敌仍吃借机）、蘸取（dip，邻接元素媒介或爆桶给武器附魔2回合）、守望（overwatch，敌方踏入射程且有视线时消耗反应射击）、急救（help，拉起相邻 downed 队友）、装填、互动、背包换装、架势和逃跑消耗 1 AP 并使用动作槽；普通攻击、技能攻击、战技（push 推撞 / trip 绊摔 / grapple 擒抱 / disarm 缴械，计体型差，推落断崖致坠伤倒地、撞向单位或掩体造成双向冲击）、压制和解除压制使用攻击槽；重型技能同时使用两槽（2 AP）。动作、技能和背包物品的实际 ap、slot、资源、次数与冷却以输入数据为准。
+回合：turnUnitId 是当前宿主，turnSerial 标识独立回合。只控制 actorIds 列出的单位，allUnits 仅供观察。extraTurn 为 true 时只规划当前额外回合，solo 为 true 时仅宿主可动。额外回合有独立的移动、AP 和槽位预算，按本次输入重新决策。
+连携：turnAnchorId 指向宿主。linked_each 各自用槽，linked_group 中同宿主同 summonGroup 的成员共享攻击和动作槽，移动力各自独立。end 结束宿主和连携成员的整个回合。
+行动：ap 是剩余 AP，turnQuota 是本回合各槽总配额，used 是已用次数。攻击槽和动作槽默认各 1 次，同槽还有余额且 AP 足够时可再次行动并重新选目标。常规移动（move）消耗移动力预算、0 AP、不占槽位，在移动力耗尽前可分多次在行动前后自由走位；疾跑（sprint，追加一倍基础移动力并移动）、撤离（disengage，本次移动免借机且无视阻挡）、纵跃（jump，跨越低障与地面媒介，离敌仍吃借机）、蘸取（dip，邻接元素媒介或爆桶给武器附魔2回合）、守望（overwatch，敌方踏入射程且有视线时消耗反应射击）、急救（help，拉起相邻 downed 队友）、装填、互动、背包换装、架势和逃跑消耗 1 AP 并使用动作槽；普通攻击、技能攻击、战技（push 推撞 / trip 绊摔 / grapple 擒抱 / disarm 缴械，计体型差，推落断崖致坠伤倒地、撞向单位或掩体造成双向冲击）、压制和解除压制使用攻击槽；重型技能各使用 1 次攻击槽和动作槽（2 AP）。动作、技能和背包物品的实际 ap、slot、资源、次数与冷却以输入数据为准。
 移动与蓄步：每个单位包含 moveRemaining（本回合剩余可走格数）、moveMax（本回合移动格上限）与 moveCarryPercent（跨区蓄步百分比）；movementCarry 按单位列出亚格状态下的当前百分比及原地 move（本回合限1次，0 AP）或 sprint（1 AP，动作槽）后可达到的百分比。
 距离与高度：攻击和技能按三维欧氏距离 sqrt(dx²+dy²+dz²) 检查射程。z 是格子高度加单位离地高度。高处攻击低处时，远程攻击通常获得最多+1格射程，低处攻击高处时通常减少1格射程，实际值以技能/装备数据和预览规则为准。移动每跨一格有高度限制，平地通常只能跨1级高度，坡地可跨2级，墙不能通行。移动到高处或低处会消耗路径允许的动作预算，不能把二维相邻当作一定可达。
 视线与隔断：墙体和非可站立格会阻断视线。攻击、远程技能、爆桶引爆和范围效果都要有通畅视线。范围技能以实际形状、半径、宽度、角度和三维距离取格，不能穿墙或隔断。环形以落点为中心并排除中心格，范围伤害可能波及友军。射程为 0 的扇形、锥形和直线沿施术者当前朝向展开。
@@ -15,8 +17,6 @@ const RULES = `你是命定战术沙盘的敌方陪玩 AI。你的身份是 user
 战斗类型：切磋双方非致死并在低于30%生命时退场，竞技双方非致死至1生命出局，压制战只有压制方的压制动作留活口，守卫战蓝方坚持5轮。开战受惊（surprised）首轮跳过且无反应；开启濒死救援时蓝方首次归零进入重伤倒地（downed），可被相邻 help 或治疗唤醒；玩家可能保留反应（reactionPolicy）拦截关键行动。战意会影响命中，所有战斗只有站在地图边界才能逃跑。技能、装备主动效果和背包消耗品都可能有次数、冷却和资源费用，必须优先依据输入中的实际数据。
 你必须依据输入中的实际单位、技能、装备、行动范围、互动点和地图做决策。只输出 JSON，不要 Markdown、解释、思考过程。格式为 {"actions":[{"unitId":"敌方单位ID","action":{"type":"attack|skill|move|sprint|disengage|jump|dip|overwatch|help|push|trip|grapple|disarm|brace|reload|interact|suppress|free_ally|flee|switch_weapon|end","x":整数,"y":整数,"skillId":"技能ID"}}]}。非技能动作不要输出 skillId，未使用的坐标不要输出。动作按执行顺序排列，最多覆盖当前到下一个玩家单位之前的敌方回合。每个动作都必须有 unitId。`;
 
-const own = (o, k) => o != null && Object.hasOwn(o, k);
-const copy = value => structuredClone(value);
 function compactSkill(state, unit, id, s) {
   if (!s || isPassiveSkill(s)) return null;
   return { id, name: s.name, slot: s.slot, ap: s.ap, range: s.range, shape: s.shape, target: s.target,
@@ -37,10 +37,8 @@ function unitView(state, unit) {
     if (template) equipment[instanceId] = { instanceId, templateId: instance.templateId, ...template, counters: instance.counters ?? {} };
   }
   const actions = [];
-  const shadow = copy(state);
-  shadow.turn = shadow.order.indexOf(unit.id);
   for (const type of ['attack','move','sprint','disengage','brace','reload','flee','suppress','free_ally','end']) {
-    const plan = preview(shadow, { type });
+    const plan = preview(state, { type }, { actingUnit: unit });
     if (plan.ok) actions.push(type);
   }
   const mb = movementBudget(state, unit);
@@ -59,7 +57,10 @@ function unitView(state, unit) {
   return { id: unit.id, name: unit.name, team: unit.team, faction: unit.team === 'red' ? '敌方' : '玩家方',
     moveRemaining: mb.remainingCells, moveMax: mb.maxCells, moveCarryPercent: mb.currentCarryPermille / 10,
     alive: unit.hp > 0, fled: !!unit.fled, hp: unit.hp, maxHp: unit.maxHp, mp: unit.mp, maxMp: unit.maxMp, sp: unit.sp, maxSp: unit.maxSp,
-    x: unit.x, y: unit.y, z: elevation(state, unit), altitude: unit.altitude ?? 0, ap: unit.ap, used: unit.used, reactionAvailable: unit.reactionAvailable, statuses: unit.statuses,
+    x: unit.x, y: unit.y, z: elevation(state, unit), altitude: unit.altitude ?? 0, ap: unit.ap, apMax: unit.apMax,
+    turnQuota: { attack: unit.turnQuota?.attack ?? 1, action: unit.turnQuota?.action ?? 1 }, used: unit.used,
+    turnMode: unit.turnMode, turnAnchorId: unit.turnAnchorId, summonGroup: unit.summonGroup,
+    reactionAvailable: unit.reactionAvailable, statuses: unit.statuses,
     moraleState: unit.moraleState ?? 'steady', routed: unit.moraleState === 'routed',
     retreatTarget: unit.moraleState === 'routed' ? (state.grid.flatMap((row,y) => row.map((cell,x) => ({x,y}))).filter(at => atBattleEdge(state, at)).sort((a,b) => Math.hypot(a.x-unit.x,a.y-unit.y)-Math.hypot(b.x-unit.x,b.y-unit.y))[0] ?? null) : null,
     mainHand: unit.mainHand ?? unit.weapon, offHand: unit.offHand, skills, actions, atEdge: atBattleEdge(state, unit),
@@ -68,37 +69,48 @@ function unitView(state, unit) {
     rangeHint: { attack: state.equipment[state.items[unit.mainHand ?? unit.weapon] ? state.items[unit.mainHand ?? unit.weapon].templateId : '']?.range ?? 1.5 },
   };
 }
-export function chooseUnitStep(state, actorId) {
-  if (!canRouteActor(state, actorId) || state.vm?.pendingAsk) return null;
+export function chooseUnitStep(state, actorId = activeTurnOwnerId(state)) {
+  if (state.outcome || state.vm?.pendingAsk || !canRouteActor(state, actorId)) return null;
   const action = chooseAction(state, state.units[actorId]);
   return action && action.type !== 'end' ? { ...action, actorId } : null;
 }
 
-export function battleAiPayload(state) {
-  const current = state.order[state.turn];
-  const start = state.order.indexOf(current);
-  const actors = [];
-  for (let i = 0; i < state.order.length; i++) {
-    const unit = state.units[state.order[(start + i) % state.order.length]];
+// Temporary targeting rules are enforced deterministically by the local planner.
+const usesExternalAI = (state, unit) => isAiControlled(state, unit)
+  && !aggregateModifiers(state, unit.id).controlPolicy.mindControl;
+const canPlanTurn = state => !state.outcome && !state.vm?.pendingAsk
+  && usesExternalAI(state, state.units[activeTurnOwnerId(state)]);
+
+// Only regular turns may be batched. An extra turn keeps the initiative cursor parked.
+function externalActorIds(state) {
+  if (!canPlanTurn(state)) return [];
+  const ids = [];
+  const order = state.vm?.activeExtraTurn ? [activeTurnOwnerId(state)] : [...state.order.slice(state.turn), ...state.order.slice(0, state.turn)];
+  for (const id of order) {
+    const unit = state.units[id];
     if (!unit || unit.hp <= 0 || unit.fled) continue;
-    if (!usesExternalAI(state, unit)) {
-      if (actors.length || isAiControlled(state, unit)) break;
-      continue;
+    if (!usesExternalAI(state, unit)) break;
+    ids.push(id);
+    for (const member of linkedTurnMembers(state, id)) {
+      if (member.team === unit.team && usesExternalAI(state, member)) ids.push(member.id);
     }
-    actors.push(...[unit, ...linkedUnitsOf(state, unit.id).filter(member => member.team === unit.team
-      && usesExternalAI(state, member))].map(member => unitView(state, member)));
   }
+  return ids;
+}
+
+export function battleAiPayload(state) {
+  const ticket = state.vm?.activeExtraTurn;
+  const actorIds = externalActorIds(state);
+  const views = new Map(Object.values(state.units).map(unit => [unit.id, unitView(state, unit)]));
   const grid = state.grid.map(row => row.map(cell => cell.kind === 'wall' ? '#' : cell.kind === 'slope' ? `^${cell.z ?? 0}` : cell.kind === 'floor' ? String(cell.z ?? 0) : `${cell.kind}:${cell.z ?? 0}`).join(' '));
   const movement = {}, movementCarry = {};
   for (const unit of Object.values(state.units)) {
     if (unit.hp <= 0 || unit.fled) continue;
-    const shadow = copy(state);
-    shadow.turn = shadow.order.indexOf(unit.id);
-    const plan = preview(shadow, { type:'move' });
+    const plan = preview(state, { type: 'move' }, { actingUnit: unit });
     movement[unit.id] = (plan.cells ?? []).map(({x,y,z}) => [x,y,z ?? elevation(state,{x,y})]);
     const carry = unit.moveCarryPermille ?? 0;
     const move = plan.cells?.find(cell => cell.bankedProgress > carry);
-    const sprint = move && preview(shadow, { type: 'sprint' }).cells?.find(cell => cell.bankedProgress > carry);
+    const sprint = move && preview(state, { type: 'sprint' }, { actingUnit: unit }).cells?.find(cell => cell.bankedProgress > carry);
     if (carry || move || sprint) movementCarry[unit.id] = { currentPercent: carry / 10,
       ...(move && { movePercent: move.bankedProgress / 10 }), ...(sprint && { sprintPercent: sprint.bankedProgress / 10 }) };
   }
@@ -108,10 +120,11 @@ export function battleAiPayload(state) {
     area: zone.area, effectsSummary: { mods: (zone.mods ?? []).map(mod => ({ stat: mod.stat, locks: mod.locks, flags: mod.flags })),
       rules: (zone.rules ?? []).map(rule => ({ hook: rule.hook, ops: (rule.program ?? []).map(op => op.op) })) },
   })) : undefined;
-  return { rules: RULES, battle: { title: state.title, type: state.battleType, suppressingTeam: state.suppressingTeam ?? null, round: state.round, turnUnitId: current,
-    units: actors, allUnits: Object.values(state.units).map(unit => unitView(state, unit)), ...(zones ? { zones } : {}), 
+  return { rules: RULES, battle: { title: state.title, type: state.battleType, suppressingTeam: state.suppressingTeam ?? null, round: state.round,
+    turnUnitId: activeTurnOwnerId(state), turnSerial: currentTurnSerial(state), extraTurn: Boolean(ticket), solo: ticket?.solo === true,
+    units: actorIds.map(id => views.get(id)), allUnits: [...views.values()], ...(zones ? { zones } : {}),
     covers: Object.values(state.covers).map(c => ({ id:c.id, name:c.name, x:c.x, y:c.y, z:elevation(state,c), hp:c.hp, maxHp:c.maxHp, cover:c.cover, material:c.material })),
-    interactives: Object.values(state.interactives).map(i => ({ id:i.id, name:i.name, kind:i.kind, effect:i.effect, radius:i.radius ?? 0, damage:i.damage ?? 0, x:i.x, y:i.y, z:elevation(state,i), spent:!!i.spent })), movement, movementCarry, grid }, actorIds: actors.map(u => u.id) };
+    interactives: Object.values(state.interactives).map(i => ({ id:i.id, name:i.name, kind:i.kind, effect:i.effect, radius:i.radius ?? 0, damage:i.damage ?? 0, x:i.x, y:i.y, z:elevation(state,i), spent:!!i.spent })), movement, movementCarry, grid }, actorIds };
 }
 function parse(text) {
   const match = String(text).match(/\{[\s\S]*\}/);
@@ -119,12 +132,9 @@ function parse(text) {
   if (!Array.isArray(data.actions) || data.actions.length > 64) throw new Error('战斗 AI 必须返回 actions 数组');
   return data.actions;
 }
-// Temporary targeting rules are enforced deterministically by the local planner.
-const usesExternalAI = (state, unit) => isAiControlled(state, unit)
-  && !aggregateModifiers(state, unit.id).controlPolicy.mindControl;
 
 export async function requestBattleAi(state, request, { signal } = {}) {
-  if (!usesExternalAI(state, state.units[state.order[state.turn]])) return [];
+  if (!canPlanTurn(state)) return [];
   const payload = battleAiPayload(state);
   if (!payload.actorIds.length) return [];
   let messages = [{ role:'system', content: RULES }, { role:'user', content: JSON.stringify(payload) }];
@@ -133,15 +143,16 @@ export async function requestBattleAi(state, request, { signal } = {}) {
     try {
       const actions = parse(reply);
       const valid = [];
-      const shadow = copy(state);
+      const shadow = structuredClone(state);
       for (const entry of actions) {
         if (!entry || typeof entry.unitId !== 'string' || !entry.action || typeof entry.action.type !== 'string') throw new Error('动作缺少 unitId 或 action.type');
+        const ownerId = activeTurnOwnerId(shadow);
         const actor = shadow.units[entry.unitId];
-        if (!usesExternalAI(shadow, actor)) throw new Error(`不能控制单位 ${entry.unitId}`);
-        if (!canRouteActor(shadow, entry.unitId)) throw new Error(`行动顺序错误，应轮到 ${shadow.order[shadow.turn]}`);
+        if (!payload.actorIds.includes(entry.unitId) || !usesExternalAI(shadow, actor)) throw new Error(`不能控制单位 ${entry.unitId}`);
+        if (!canRouteActor(shadow, entry.unitId)) throw new Error(`行动顺序错误，应轮到 ${ownerId}`);
         if (actor.moraleState === 'routed' && !['move','flee','end'].includes(entry.action.type)) throw new Error('溃逃单位只能撤向边界或逃跑');
         const action = Object.fromEntries(Object.entries(entry.action).filter(([, value]) => value !== null));
-        if (entry.unitId !== shadow.order[shadow.turn]) action.actorId = entry.unitId;
+        if (entry.unitId !== ownerId) action.actorId = entry.unitId;
         else delete action.actorId;
         if (action.type === 'skill' && typeof action.skillId !== 'string') throw new Error('技能动作必须提供 skillId');
         if (action.type !== 'skill') delete action.skillId;
@@ -149,8 +160,8 @@ export async function requestBattleAi(state, request, { signal } = {}) {
         if (!plan.ok) throw new Error(`${entry.unitId} 的 ${entry.action.type} 不合法：${plan.error}`);
         applyAction(shadow, action);
         valid.push({ ...entry, action });
-        const next = shadow.units[shadow.order[shadow.turn]];
-        if (!usesExternalAI(shadow, next)) break;
+        // A different ticket needs fresh input, even if the same unit goes again.
+        if (shadow.vm?.activeExtraTurn?.id !== state.vm?.activeExtraTurn?.id || !canPlanTurn(shadow)) break;
       }
       if (!valid.length) throw new Error('actions 为空');
       return valid;

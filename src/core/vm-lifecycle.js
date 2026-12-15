@@ -5,6 +5,24 @@ const alive = unit => unit?.hp > 0 && !unit.fled;
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
 const sourceBound = entity => entity.bindToSource === true || entity.concentration === true;
 
+// Tickets belong to the beneficiary. Losing the granting source does not cancel them.
+export function pruneExtraTurnQueue(state) {
+  const vm = state.vm;
+  if (vm?.extraTurnQueue?.length) {
+    vm.extraTurnQueue = vm.extraTurnQueue.filter(ticket => alive(own(state.units, ticket.unitId)));
+  }
+}
+
+export function clearTurnSchedule(state) {
+  const vm = state.vm;
+  delete vm.activeExtraTurn;
+  delete vm.sharedTurn;
+  delete vm.suspendedSharedTurn;
+  delete vm.roundEndDispatched;
+  delete vm.activePhaseId;
+  if (vm.extraTurnQueue) vm.extraTurnQueue = [];
+}
+
 export function lifecycleFields(declaration, template, event, ref = 'init') {
   return {
     ...((declaration.bindToSource ?? event?.bindToSource ?? template?.bindToSource) === true && { bindToSource: true }),

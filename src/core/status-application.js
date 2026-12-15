@@ -1,3 +1,4 @@
+import { currentTurnSerial } from './turn-routing.js';
 import { evaluateExpr, validExpr } from './formula.js';
 import { validVmExpiry } from './vm-schema.js';
 import { authorityFor } from './vm-authority.js';
@@ -33,7 +34,7 @@ export function resolveStatusApplication(state, target, statusId, input = {}, { 
   const replace = requestedMode === 'replace';
   const effectiveSourceId = sourcePresent ? input.sourceId : replace ? null : previous?.sourceId ?? null;
   const source = own(state.units, effectiveSourceId) ?? target;
-  const context = { self: source, source, target, event: {}, status: previous ?? null,
+  const context = { state, self: source, source, target, event: {}, status: previous ?? null,
     vars: input.contextVars ?? previous?.vars ?? {} };
   const capValue = sourceValue(template.maxStacks ?? 1, context);
   const cap = finite(capValue, NaN, strict, '层数上限');
@@ -91,6 +92,7 @@ export function resolveStatusApplication(state, target, statusId, input = {}, { 
   }
   status.appliedRound = state.round;
   status.appliedTurn = state.turn;
+  if (currentTurnSerial(state) != null) status.appliedTurnSerial = currentTurnSerial(state);
   if (!replace && previous?.pools) status.pools = previous.pools;
   return { nextStatus: status, previous, previousKey: previousEntry?.[0] ?? null, slotKey: previousKey, replacePrevious: Boolean(previous && replace) };
 }

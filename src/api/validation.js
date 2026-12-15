@@ -9,6 +9,7 @@ import { validateCustomElements } from '../core/elements.js';
 import { INTENTS, MORALE, MORALE_STATES, QUALITY_TIER, STANCES, UNIT_STATS, moraleLabels } from '../core/combat_protocol.js';
 import { timeOfDay } from '../core/battle_time.js';
 import { validVmOpcode, vmRuleError, vmStatModError, validVmTag, validVmSourceSkillId, validVmExpiry, validVmPureSelector, carrierFields, validCarrierScalar } from '../core/vm-schema.js';
+import { MAX_SLOT_QUOTA_PER_TURN, MAX_EXTRA_TURNS_PER_UNIT_ROUND, MAX_EXTRA_TURNS_PER_ROUND } from '../core/vm-schema.js';
 import { vmStateIssue } from '../core/vm-runtime.js';
 
 function validateRules(rules, state) {
@@ -208,10 +209,12 @@ export function skillTemplate(v, state) {
   requireThat(own(v, 'save') === own(v, 'saveDC'), 'save/saveDC');
   for (const k of ['damage', 'heal']) if (own(v, k)) dice(v[k], state);
 }
+const turnSerial = value => int(value, 0, Number.MAX_SAFE_INTEGER);
 export function statusValue(v, key, state, ownerId) {
+  checkOptional(v, 'appliedTurnSerial', turnSerial);
   if (own(v ?? {}, 'templateId')) {
-    fields(v, ['id', 'name', 'templateId', 'ownerId', 'sourceId', 'stacks', 'remainingTurns', 'durationType', 'stackMode'], ['maxStacks', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'pools', 'appliedRound', 'appliedTurn', 'concentrationRef', 'originClass', 'vars', 'icon', 'category', 'description', 'expireOn', 'flags', 'tags', 'tier', 'mods', 'rules', 'bindToSource', 'concentration', 'sourceScoped']);
-    const { templateId, ownerId: owner, sourceId, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, originClass, ...rest } = v;
+    fields(v, ['id', 'name', 'templateId', 'ownerId', 'sourceId', 'stacks', 'remainingTurns', 'durationType', 'stackMode'], ['maxStacks', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'pools', 'appliedRound', 'appliedTurn', 'appliedTurnSerial', 'concentrationRef', 'originClass', 'vars', 'icon', 'category', 'description', 'expireOn', 'flags', 'tags', 'tier', 'mods', 'rules', 'bindToSource', 'concentration', 'sourceScoped']);
+    const { templateId, ownerId: owner, sourceId, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, appliedTurnSerial, concentrationRef, originClass, ...rest } = v;
     validateLifecycle(v, true);
     const template = getStatusTemplate(state, templateId);
     const { vars, ...definitionFields } = rest;
@@ -238,7 +241,7 @@ export function statusValue(v, key, state, ownerId) {
   }
   const t = getStatusTemplate(state, key);
   requireThat(id(key) && t, '状态 ID');
-  fields(v, ['id', 'templateId', 'ownerId', 'name', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'stacks'], ['icon', 'category', 'description', 'sourceId', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'appliedRound', 'appliedTurn', 'expireOn', ...carrierFields, ...lifecycleInstanceFields]);
+  fields(v, ['id', 'templateId', 'ownerId', 'name', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'stacks'], ['icon', 'category', 'description', 'sourceId', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'appliedRound', 'appliedTurn', 'appliedTurnSerial', 'expireOn', ...carrierFields, ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   checkOptional(v, 'expireOn', x => x === null || validVmExpiry(x));
@@ -256,8 +259,23 @@ export function validateCell(v) {
 }
 const unitKeys = ['id','name','team','x','y','facing','hp','maxHp','mp','maxMp','sp','maxSp','ap','used','stats','armor','size','move','weapon','gear','skills','statuses'];
 const protocolUnitKeys = ['followupUsed','level','mainHand','offHand','shield','bodyLengthM','tier','mc','nonLethal','intent','bonusDice','penaltyDice','stance','protagonist','moraleType','moraleState','greatswordMode','attunementCharges','initiativePercent','attackInit','actionInit','flatInitiative','lockedTargetId','moraleCheckedRound'];
+function turnBudget(v) {
+  fields(v.used, ['action', 'attack']);
+  if (own(v, 'turnQuota')) fields(v.turnQuota, ['action', 'attack'], [], 'turnQuota');
+  for (const slot of ['action', 'attack']) {
+    const quota = v.turnQuota?.[slot];
+    if (v.turnQuota) requireThat(int(quota, 1, MAX_SLOT_QUOTA_PER_TURN), `turnQuota.${slot}`);
+    // Pre-quota v11 units allowed up to two spent slots.
+    requireThat(int(v.used[slot], 0, quota ?? 2), `used.${slot}`);
+  }
+  checkOptional(v, 'apMax', x => int(x, 0, 1000000000));
+  requireThat(int(v.ap, 0, v.apMax ?? 2), 'ap');
+  for (const key of ['moved', 'moveSpentPermille', 'moveBonusPermille']) checkOptional(v, key, x => int(x, 0, 1000000000));
+  checkOptional(v, 'moveCarryInPermille', x => int(x, 0, 999));
+  for (const key of ['moveBanked', 'followupUsed', 'reactionAvailable']) checkOptional(v, key, x => typeof x === 'boolean');
+}
 export function unitValue(v, key, state) {
-  fields(v, unitKeys, ['initialMaxHp','initialMaxMp','initialMaxSp','apMax','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ['initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own(v, 'pools')) poolBindings(v.pools);
@@ -270,8 +288,8 @@ export function unitValue(v, key, state) {
   checkOptional(v, 'durationAnchorId', id);
   if (own(v, 'altitude')) requireThat(int(v.altitude, 0, 12), '离地高度');
   checkOptional(v, 'summoned', x => x === true);
-  for (const key of ['initialMaxHp', 'initialMaxMp', 'initialMaxSp', 'apMax']) checkOptional(v, key, x => int(x, 0, 1000000000));
-  checkOptional(v, 'moved', x => int(x, 0, 1000000000));
+  for (const key of ['initialMaxHp', 'initialMaxMp', 'initialMaxSp']) checkOptional(v, key, x => int(x, 0, 1000000000));
+  turnBudget(v);
   checkOptional(v, 'rawMove', x => num(x, 0, 1000));
   checkOptional(v, 'moveM', x => num(x, 0, 1000000));
   checkOptional(v, 'moveCarryPermille', x => int(x, 0, 999));
@@ -280,24 +298,19 @@ export function unitValue(v, key, state) {
   checkOptional(v, 'durationUnit', x => v.summoned === true && v.remainingTurns !== undefined
     && (x === 'rounds' && v.durationAnchorId === undefined || x === 'anchor_turns' && id(v.durationAnchorId)));
   checkOptional(v, 'durationAnchorId', x => v.durationUnit === 'anchor_turns' && id(x));
-  checkOptional(v, 'moveCarryInPermille', x => int(x, 0, 999));
-  checkOptional(v, 'moveSpentPermille', x => int(x, 0, 1000000000));
-  checkOptional(v, 'moveBonusPermille', x => int(x, 0, 1000000000));
-  checkOptional(v, 'moveBanked', x => typeof x === 'boolean');
   for (const k of ['fled','corpseConsumed']) checkOptional(v, k, x => typeof x === 'boolean');
   checkOptional(v, 'corpseOf', id);
   checkOptional(v, 'diedAt', x => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
   checkOptional(v, 'creatureType', creatureTypeValue);
   for (const k of ['resources','inventory']) if (own(v, k)) table(v[k], x => requireThat(int(x, 0, 1e9), k));
-  checkOptional(v, 'reactionAvailable', x => typeof x === 'boolean');
   checkOptional(v, 'surprised', x => typeof x === 'boolean');
   checkOptional(v, 'reactionPolicy', x => ['ask', 'hold'].includes(x));
   requireThat(v.id === key && text(v.name) && team(v.team) && inGrid(state, v.x, v.y), '棋子');
   list(v.facing, 2, x => int(x, -1, 1), '朝向');
   requireThat(v.facing.length === 2 && v.facing.some(Boolean), '朝向');
   for (const [r, max] of [['hp','maxHp'], ['mp','maxMp'], ['sp','maxSp']]) requireThat((v.pools ? num : int)(v[max], r === 'hp' ? 1 : 0, 1000000000) && (v.pools ? num : int)(v[r], 0, v[max]), r);
-  fields(v.used, ['action', 'attack']); fields(v.stats, attrs);
-  requireThat(attrs.every(k => int(v.stats[k], -20, 50)) && int(v.ap, 0, v.apMax ?? 2) && int(v.used.action, 0, 2) && int(v.used.attack, 0, 2)
+  fields(v.stats, attrs);
+  requireThat(attrs.every(k => int(v.stats[k], -20, 50))
     && int(v.armor, 0, 1000000) && int(v.size, 1, 5) && int(v.move, 0, 1000000), '单位数值');
   requireThat(v.weapon === null || id(v.weapon), 'weapon');
   for (const slot of ['mainHand','offHand','shield']) checkOptional(v, slot, x => x === null || id(x));
@@ -306,7 +319,6 @@ export function unitValue(v, key, state) {
   checkOptional(v, 'moraleCheckedRound', x => int(x, 1, 1000000));
   checkOptional(v, 'initiativePercent', x => num(x, -1, 10)); checkOptional(v, 'flatInitiative', x => int(x, -1000, 1000));
   for (const field of ['attackInit','actionInit']) checkOptional(v, field, x => Array.isArray(x) && x.length <= 16 && x.every(n => int(n, -1000, 1000)));
-  checkOptional(v, 'followupUsed', x => typeof x === 'boolean');
   checkOptional(v, 'level', x => Number.isSafeInteger(x) && x >= 1);
   checkOptional(v, 'lockedTargetId', x => x === null || id(x));
   checkOptional(v, 'intent', x => typeof x === 'string' && Object.hasOwn(INTENTS, x));
@@ -362,7 +374,8 @@ function tapeValue(tape, state) {
   let round = 1;
   list(tape, 100000, record => {
     fields(record, ['seq', 'round', 'turn', 'actorId', 'team', 'actionType', 'skillId', 'targetSpec', 'origin'],
-      ['aimed', 'interactiveId', 'parameters']);
+      ['aimed', 'interactiveId', 'parameters', 'turnSerial']);
+    checkOptional(record, 'turnSerial', turnSerial);
     requireThat(Number.isSafeInteger(record.seq) && record.seq === seq + 1 && int(record.round, round, state.round)
       && int(record.turn, 0, 199) && id(record.actorId) && team(record.team)
       && isTapeAction(record.actionType)
@@ -485,6 +498,71 @@ function summonTemplateValue(v, state) {
   checkOptional(v, 'durationUnit', x => ['rounds', 'anchor_turns'].includes(x));
   validateSummonLoadout(spawnPanel, state);
 }
+function suspendedWindow(state, window) {
+  const label = '/vm/suspendedSharedTurn';
+  fields(window, ['start', 'end', 'started', 'ended', 'savedBudgets'], ['serials'], label);
+  const { start, end, started, ended, savedBudgets } = window;
+  requireThat(state.vm.activeExtraTurn && !state.vm.sharedTurn && int(start, 0, end)
+    && int(end, start, state.order.length - 1), label);
+  const members = new Set(state.order.slice(start, end + 1));
+  list(started, members.size, key => members.has(key), `${label}/started`);
+  const opened = new Set(started);
+  list(ended, opened.size, key => opened.has(key), `${label}/ended`);
+  requireThat(opened.size === started.length && new Set(ended).size === ended.length, label);
+  if (own(window, 'serials')) table(window.serials, (value, key) => {
+    requireThat(opened.has(key) && turnSerial(value), `${label}/serials`);
+  });
+  const saved = new Set();
+  list(savedBudgets, 200, budget => {
+    fields(budget, ['id', 'ap', 'used'],
+      ['apMax', 'turnQuota', 'moved', 'reactionAvailable', 'moveSpentPermille', 'moveBonusPermille', 'moveCarryInPermille', 'moveBanked', 'followupUsed'], `${label}/savedBudgets`);
+    turnBudget(budget);
+    if (!has(state.units, budget.id) || saved.has(budget.id)) return false;
+    saved.add(budget.id);
+    return true;
+  }, `${label}/savedBudgets`);
+}
+
+function turnSchedule(state) {
+  const { vm } = state;
+  checkOptional(vm, 'turnSerial', turnSerial);
+  checkOptional(vm, 'roundEndDispatched', value => value === true && !!vm.activeExtraTurn);
+  if (vm.sharedTurn?.serials) table(vm.sharedTurn.serials, (value, id) => {
+    requireThat(vm.sharedTurn.started.includes(id) && int(value, 0, vm.turnSerial ?? 0), '/vm/sharedTurn/serials');
+  });
+  const ids = new Set();
+  function ticket(value, label) {
+    fields(value, ['id', 'unitId', 'sourceId', 'timing', 'solo', 'grantedRound', 'grantedSerial'], [], label);
+    requireThat(text(value.id, 256) && !ids.has(value.id) && has(state.units, value.unitId) && text(value.sourceId, 256)
+      && ['after_current', 'round_end'].includes(value.timing) && typeof value.solo === 'boolean'
+      && value.grantedRound === state.round && int(value.grantedSerial, 0, vm.turnSerial ?? 0), label);
+    ids.add(value.id);
+  }
+  // Counts already include the active ticket. Only pending tickets consume additional room.
+  const totals = new Map();
+  let starts = 0;
+  if (own(vm, 'extraTurnCounts')) table(vm.extraTurnCounts, (count, key) => {
+    requireThat(int(count, 0, MAX_EXTRA_TURNS_PER_UNIT_ROUND), `/vm/extraTurnCounts/${key}`);
+    totals.set(key, count);
+    starts += count;
+  });
+  requireThat(starts <= MAX_EXTRA_TURNS_PER_ROUND, '/vm/extraTurnCounts');
+  if (vm.activeExtraTurn != null) {
+    ticket(vm.activeExtraTurn, '/vm/activeExtraTurn');
+    requireThat(!vm.sharedTurn && totals.get(vm.activeExtraTurn.unitId) > 0, '/vm/activeExtraTurn');
+  }
+  let roundEnd = false;
+  if (own(vm, 'extraTurnQueue')) list(vm.extraTurnQueue, MAX_EXTRA_TURNS_PER_ROUND - starts, (item, index) => {
+    ticket(item, `/vm/extraTurnQueue/${index}`);
+    if (item.timing === 'round_end') roundEnd = true;
+    else if (roundEnd) return false;
+    const count = (totals.get(item.unitId) ?? 0) + 1;
+    totals.set(item.unitId, count);
+    return count <= MAX_EXTRA_TURNS_PER_UNIT_ROUND;
+  }, '/vm/extraTurnQueue');
+  if (vm.suspendedSharedTurn != null) suspendedWindow(state, vm.suspendedSharedTurn);
+}
+
 export function validateState(s) {
   fields(s, ['scenarioId','title','mode','ruleset','round','turn','order','units','items','equipment','skills','grid','covers','interactives','rng','logs','outcome'], ['statusTemplates','zones','time','summonTemplates','spatialTerrain','spatialSerial','battleType','battleConclusion','heroicDowned','suppressingTeam','vm','pools','tape','scale','customElements','elementalPhysics']);
   checkOptional(s, 'elementalPhysics', value => ['off', 'standard'].includes(value));
@@ -590,6 +668,7 @@ export function validateState(s) {
   requireThat(new Set(s.order).size === s.order.length && int(s.turn, 0, Math.max(0, s.order.length - 1))
     && Object.values(s.units).every(u => u.summoned && ['linked_group', 'linked_each', 'none'].includes(u.turnMode)
       ? !s.order.includes(u.id) : u.hp <= 0 || s.order.includes(u.id)), '先攻索引');
+  if (own(s, 'vm')) turnSchedule(s);
   requireThat(Array.isArray(s.logs) && s.logs.length <= 100000, '日志');
   for (const log of s.logs) {
     fields(log, ['round','actor','type','text','detail'], ['positions']);

@@ -4,6 +4,7 @@ import { emitSpatialImpulse, makeActionImpulse } from './combat-actions.js';
 import { newEvent, pushFrame, scheduleHooks } from './tactical-vm.js';
 import { resolvePoint } from './vm-select.js';
 import { aggregateModifiers } from './vm-carriers.js';
+import { currentTurnSerial } from './turn-routing.js';
 
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
 const MAX_ACTION_CHAIN_DEPTH = 3;
@@ -179,6 +180,7 @@ export function continueAction({ state, frame, host, options }) {
       .filter(key => Object.hasOwn(action, key)).map(key => [key, action[key]]));
     state.tape ??= [];
     state.tape.push({ seq: (state.tape.at(-1)?.seq ?? 0) + 1, round: state.round, turn: state.turn,
+      ...(currentTurnSerial(state) != null && { turnSerial: currentTurnSerial(state) }),
       actorId: actor.id, team: actor.team, actionType: action.type, skillId: action.skillId ?? null,
       targetSpec: { ...event.center, targetId: isStrikeAction(action, plan) ? event.targetId : plan.targetIds[0] ?? plan.targetId ?? null, answers: frame.answers },
       origin: { x: event.origin.x, y: event.origin.y },
