@@ -1,6 +1,6 @@
 // Expression identifiers and queries expose a bounded, read-only combat context.
 import { resolveEffectiveTier, scaleRatio } from './combat_protocol.js';
-import { currentTurnSerial } from './turn-routing.js';
+import { activeTurnOwnerId, canRouteActor, currentTurnSerial, isLinkedMode } from './turn-routing.js';
 import { ownDataValue } from './util.js';
 import { hasCreatureType } from './creature-types.js';
 import { facingArc, hasLOS } from './spatial.js';
@@ -32,6 +32,7 @@ const vmUnitFields = {
   sourceSkillId: '生成该召唤物的技能 ID（无记录时为 null）',
   name: '单位名称', templateId: '模板 ID', moved: '本回合累计位移格数',
   ap: '当前剩余行动点', apMax: '本回合行动点上限（缺省 2）', reactionAvailable: '本回合反应是否可用',
+  inTurn: '是否处于自己的行动回合（含可行动的随主与共享回合成员，不按剩余 AP 判断）',
   inExtraTurn: '是否为当前额外回合的宿主',
   stance: '当前架势，无架势时为 null', fled: '是否已逃离战场', moraleState: '士气状态（steady/shaken/routed）',
   facing: '当前朝向 N/S/E/W', lastMoveDir: '最近一次水平位移主方向 N/S/E/W，无记录时为 null'
@@ -64,6 +65,13 @@ function unitField(context, unit, field) {
     return value ?? (Number.isFinite(hp) ? hp > 0 && !own(unit, 'fled') : undefined);
   }
   if (unit != null) {
+    if (field === 'inTurn') {
+      const state = context.state, id = own(unit, 'id');
+      if (!state || !id || state.outcome) return false;
+      const owner = activeTurnOwnerId(state);
+      const anchor = isLinkedMode(unit) ? unit.turnAnchorId : id;
+      return (id === owner || anchor === owner || Boolean(state.vm?.sharedTurn)) && canRouteActor(state, id);
+    }
     if (field === 'inExtraTurn') {
       const ownerId = path(context, 'state', 'vm', 'activeExtraTurn', 'unitId');
       return ownerId != null && ownerId === own(unit, 'id');
@@ -197,6 +205,9 @@ register('distanceM', '效果主体到当前目标的三维米距', context => n
 register('weapon.attack', '事件武器模板的攻击力', context => own(callback(context, 'weapon'), 'attack'));
 register('weapon.range', '事件武器模板的基础射程', context => own(callback(context, 'weapon'), 'range'));
 for (const [name, description] of Object.entries({
+  automatic: '原生打击是否自动命中（无需命中骰，豁免另计）',
+  followup: '是否为双持副手追击',
+  hostile: '动作计划是否为敌对行动',
   skillId: '本次行动施放的技能 ID（普攻或非技能事件为 null；限定本技能触发写 event.skillId == skill.id）',
   actionType: '本次行动类型（attack/skill/move/sprint/disengage/interact/brace/block/charge/scan/flee/reload/switch_weapon/use_item）',
   apCost: '本次行动消耗的行动点', slot: '本次行动占用的行动槽，无则为 null',

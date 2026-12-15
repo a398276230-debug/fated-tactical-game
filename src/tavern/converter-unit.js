@@ -1,6 +1,6 @@
 import { id as validId, validateState } from '../api/validation.js';
 import { DISTANCE_TABLE, sizeClassFor, stanceFor, stanceRules, moraleTypeFor, TIER_CELL_M, QUALITY_TIER, resolveEffectiveTier, scaledCells, tierFromCellM, defaultMoveFromAgi, boardMoveCellsFromMoveM } from '../core/combat_protocol.js';
-import { validVmRule, validVmStatMod } from '../core/vm-schema.js';
+import { validVmRule, validVmStatMod, validCarrierScalar } from '../core/vm-schema.js';
 import { validExpr } from '../core/formula.js';
 import { creatureTokens } from '../core/creature-types.js';
 import { initializeVMWorld } from '../core/vm-runtime.js';
@@ -496,6 +496,11 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
       ...(hits != null ? { hits } : {}),
       rules, mods: parsed.mods, pools: readPools(r.pools, notes),
     };
+    if (r.vars !== undefined) {
+      if (object(r.vars) && Object.keys(r.vars).length <= 200 && Object.entries(r.vars).every(([key, value]) => validId(key) && validCarrierScalar(value))) {
+        skills[sid].vars = { ...r.vars };
+      } else notes.push(`「${skillName}」vars 无效：最多 200 个合法 ID 键，初值须为数值、布尔值或字符串`);
+    }
     if (damageType) skills[sid].damageType = damageType;
     for (const key of ['mp', 'sp']) if ((r[key] ?? costs[key]) != null) skills[sid][key] = bound(r[key] ?? costs[key], 0, 25000);
     const accuracy = r.accuracy ?? (passive ? undefined : r.命中 ?? parsed.fields.accuracy);

@@ -142,7 +142,7 @@ export const vmHost = {
   },
   followup(state, frame, weapon, profile) {
     pushFrame(state, { native: 'strike', ownerId: frame.ownerId, sourceId: frame.sourceId,
-      eventRef: frame.eventRef, data: frame.data, plan: { center: profile, targets: [profile] }, weapon, followup: true, started: true });
+      eventRef: frame.eventRef, data: frame.data, plan: { center: profile, targets: [profile], hostile: frame.plan.hostile }, weapon, followup: true, started: true });
   },
   expireMatchingStatuses(state, hook, event) {
     const ids = new Set([event.actorId, event.targetId, ...eventOwners(state, hook, event)]);
@@ -150,9 +150,9 @@ export const vmHost = {
       const unit = own(state.units, id);
       for (const status of Object.values(unit?.statuses ?? {})) {
         const expires = [status.expireOn].flat().some(rule => rule?.hook === hook &&
-          (rule.filter === undefined || evaluateExpr(rule.filter, { state, self: unit, status, event,
-            source: own(state.units, status.sourceId), target: own(state.units, event.targetId),
-            attacker: own(state.units, event.actorId) })));
+          (rule.filter === undefined || evaluateExpr(rule.filter, carrierScope(state, {
+            entity: status, carrier: { type: 'status', id: status.id, ownerId: id }, nativeOwnerId: id,
+          }, id, event))));
         if (!expires) continue;
         removeStatus(state, unit, status, 'expired', unit, vmHost, { sourceId: id }, { hook });
       }

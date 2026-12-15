@@ -1168,6 +1168,11 @@ function resolveArmorPierce(state, actor, template, weapon, strike) {
     percent: clamp(modStat(state, actor, 'armorPiercePercent', rules.armorPenetration ?? 0, strike), -1, 1) };
 }
 
+function strikeOrigin(state, actor, point) {
+  return point ? { ...actor, x: point.x, y: point.y,
+    altitude: point.altitude ?? (point.z === undefined ? 0 : point.z - elevation(state, point)) } : actor;
+}
+
 function targetProfile(state, actor, target, at, template, context = {}) {
   const { weapon, origin = actor, teleport, cover = false } = context;
   const geometry = reaches(state, origin, at, template, weapon?.ammo);
@@ -1175,7 +1180,12 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const arc = target && !cover ? facingArc(target, origin) : 'front';
   const backstab = !cover && arc !== 'front' && geometry.melee;
   const intent = context.intent ?? 'normal';
-  const strike = { target, distance: geometry.distance, melee: geometry.melee, arrow, backstab, highGround: geometry.dz > 0,
+  const saveStat = !cover && target ? template.save : null;
+  const areaStrike = hasStrikeDamage(template) && (template.shape ?? 'single') !== 'single';
+  const automatic = Boolean(areaStrike || !weapon && (!hasStrikeDamage(template) || saveStat || template.autoHit));
+  const skipHitCheck = !saveStat && (areaStrike || !weapon && !hasStrikeDamage(template));
+  const strike = { target, automatic, followup: Boolean(context.followup), hostile: context.hostile ?? Boolean(weapon),
+    distance: geometry.distance, melee: geometry.melee, arrow, backstab, highGround: geometry.dz > 0,
     weaponId: weapon?.instance?.id, actionType: weapon ? 'attack' : 'skill', skillId: context.skillId, school: template.school,
     damageType: template.damage?.type ?? template.damageType, weaponTemplateId: weapon?.instance?.templateId,
     checkKind: 'attack', intent, stat: template.damage?.stat ?? template.stat ?? (geometry.melee ? 'str' : 'agi') };
@@ -1238,7 +1248,6 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const advantages = Math.max(0, delta) + Number(Boolean(teleport)) + (template.advantage ?? 0) + Math.max(0, tierDice);
   const disadvantages = Math.max(0, -delta) + (template.disadvantage ?? 0) + Math.max(0, -tierDice);
   const advantage = Math.sign(advantages - disadvantages);
-  const saveStat = !cover && target ? template.save : null;
   const saveDC = saveStat ? (resolveDC(state, actor, template.saveDC ?? 12 + Math.floor(effectiveStat(state, actor, 'int') / 2))
     + modStat(state, actor, 'dcBonus', 0, { target, checkKind: 'save', stat: saveStat })) : null;
   const saveContext = { attacker: actor, target, checkKind: 'save', stat: saveStat };
@@ -1246,8 +1255,6 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     + modStat(state, target, 'resistBonus', 0, saveContext)
     + modStat(state, target, 'checkBonus', 0, saveContext) : 0;
   const saveChance = saveStat ? saveOdds(saveDC, saveBonus) : 0;
-  const areaStrike = hasStrikeDamage(template) && (template.shape ?? 'single') !== 'single';
-  const automatic = areaStrike || !weapon && (!template.damage || saveStat || template.autoHit);
   const hitChance = automatic || guaranteeHit ? 1 : saveOdds(4, accuracy, advantages, disadvantages)
     - (accuracy + 1 >= 4 ? 1 - saveOdds(2, 0, advantages, disadvantages) : 0);
   const critChance = saveStat ? 0 : guaranteeCrit ? 1 : automatic ? 0 : criticalOdds(advantages, disadvantages);
@@ -1326,7 +1333,7 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     ...(context.skillId && { skillId: context.skillId }), ...(weapon?.instance?.id && { weaponId: weapon.instance.id }),
     stat: template.damage?.stat ?? template.stat ?? (geometry.melee ? 'str' : 'agi'), intent, intentDifficulty: intentSpec.difficulty, intentMultiplier: intentSpec.multiplier,
     cover: penalty, coverId: protectedBy?.id ?? null, advantage, advantages, disadvantages, hitChance, critChance, expectedD20,
-    automatic: Boolean(automatic), ...(areaStrike && !saveStat && { skipHitCheck: true }), execution, incapacitated, tierDiff, tierDice, ignoreDodge: ignorePositiveDodge, guaranteeHit, guaranteeCrit, guaranteeMiss, arrow, saveStat, saveDC, saveBonus, saveChance, multiplier, damageType, armorPierce, protocolInitial, power, hits,
+    automatic, ...(skipHitCheck && { skipHitCheck }), execution, incapacitated, tierDiff, tierDice, ignoreDodge: ignorePositiveDodge, guaranteeHit, guaranteeCrit, guaranteeMiss, arrow, saveStat, saveDC, saveBonus, saveChance, multiplier, damageType, armorPierce, protocolInitial, power, hits,
     dodgeBonus: dodge, rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, 'damage', multiplier, { ...strike, damageType }),
     offHand: Boolean(weapon?.offHand?.template), armor: reduction.armor, damagePipeline: reduction.armorMultiplier,
@@ -1743,8 +1750,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   if (hostile && (!aoe || action.targetId) && aimedUnit && sameCell(aimedUnit, center) && forbidden(aimedUnit)) return fail(forbiddenTargetError);
   if (action.targetId && (!aimedUnit || !sameCell(aimedUnit, center))) return fail('目标单位不在指定格');
   const aim = template.target === 'cell' || aoe ? center : aimedUnit ?? center;
-  const origin = actionOrigin ? { ...unit, x: actionOrigin.x, y: actionOrigin.y,
-    altitude: actionOrigin.altitude ?? (actionOrigin.z === undefined ? 0 : actionOrigin.z - elevation(state, actionOrigin)) } : unit;
+  const origin = strikeOrigin(state, unit, actionOrigin);
   const ammo = attack && !shieldBash ? weapon.ammo : null;
   const geometry = reaches(state, origin, aim, template, ammo);
   if (needsAimDirection(state, unit, origin, center, template, geometry.range, targeting)) {
@@ -1785,11 +1791,11 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   const declaredIntent = action.intent ?? unit.intent ?? 'normal';
   const intentLock = controlPolicy.intentLock;
   const resolvedIntent = areaAttack || !hostile ? 'normal' : intentLock ?? declaredIntent;
-  const targets = targetUnits.map(t => ({ ...targetProfile(state, unit, t, t, templateForHit, { weapon: attack && !shieldBash ? weapon : null, origin, intent: resolvedIntent, skillId: action.skillId }),
+  const targets = targetUnits.map(t => ({ ...targetProfile(state, unit, t, t, templateForHit, { weapon: attack && !shieldBash ? weapon : null, origin, hostile, intent: resolvedIntent, skillId: action.skillId }),
     bonusDice: action.bonusDice ?? 0, intent: resolvedIntent, nonLethal: action.nonLethal ?? unit.nonLethal ?? false }));
   if (template.target !== 'cell' && hasStrikeDamage(template)) {
     for (const c of values(state.covers).filter(c => c.hp > 0 && cells.some(at => sameCell(at, c))).sort(byId)) {
-      targets.push({ ...targetProfile(state, unit, c, c, templateForHit, { weapon: attack && !shieldBash ? weapon : null, origin, cover: true, intent: resolvedIntent }), kind: 'cover' });
+      targets.push({ ...targetProfile(state, unit, c, c, templateForHit, { weapon: attack && !shieldBash ? weapon : null, origin, hostile, cover: true, intent: resolvedIntent, skillId: action.skillId }), kind: 'cover' });
     }
   }
   if (template.heal != null) {
@@ -2080,10 +2086,10 @@ function knockback(state, actor, target, effect) {
   if (steps && alive(target)) applyMediumEntry(state, vmHost, null, target, to);
 }
 
-export function retargetStrike(state, actor, action, target, plan, previous = {}) {
-  const weapon = action.type === 'attack' ? weaponInfo(state, actor) : null;
+export function retargetStrike(state, actor, action, target, plan, previous = {}, context = {}) {
+  const weapon = context.weapon ?? (action.type === 'attack' ? weaponInfo(state, actor) : null);
   const template = action.type === 'shield_bash' ? shieldBashTemplate : weapon?.template ?? actionSkill(state, actor, action.skillId) ?? normalAttack;
-  return { ...previous, ...targetProfile(state, actor, target, target, template, { weapon, skillId: action.skillId, cover: previous.kind === 'cover', intent: previous.intent ?? plan.intent }),
+  return { ...previous, ...targetProfile(state, actor, target, target, template, { ...context, weapon, hostile: plan.hostile, skillId: action.skillId, cover: previous.kind === 'cover', intent: previous.intent ?? plan.intent }),
     bonusDice: previous.bonusDice ?? action.bonusDice ?? 0, nonLethal: previous.nonLethal ?? action.nonLethal ?? actor.nonLethal ?? false };
 }
 
@@ -2104,12 +2110,17 @@ export function continueStrike({ state, frame, host, options }) {
   if (!profile) { state.vm.stack.pop(); return; }
   const target = tableEntry(profile.kind === 'cover' ? state.covers : state.units, profile.id);
   const beforeTargetPosition = frame.beforeTargetPosition;
-  if (!frame.phase && target && beforeTargetPosition && (actor.x !== beforeTargetPosition.x || actor.y !== beforeTargetPosition.y)) {
-    profile = retargetStrike(state, actor, action, target, plan, profile);
-    frame.profile = profile;
+  if (!frame.phase && target) {
+    const origin = beforeTargetPosition && sameCell(actor, beforeTargetPosition)
+      ? strikeOrigin(state, actor, actionEvent?.origin) : actor;
+    const refreshed = retargetStrike(state, actor, action, target, plan, profile, { origin, weapon, followup: frame.followup });
+    // The main-hand rating sets the follow-up disadvantage before this frame starts.
+    if (frame.followup) refreshed.disadvantages = profile.disadvantages;
+    frame.profile = profile = refreshed;
   }
   const next = () => { frame.pc++; delete frame.phase; delete frame.profile; delete frame.awaitEvent; delete frame.preRolled; delete frame.intentOutcome; delete frame.hitIndex; };
   const detail = { actorId: actor.id, targetId: target?.id ?? null, skillId: action.skillId ?? null, actionType: action.type,
+    automatic: profile.automatic, followup: Boolean(frame.followup), hostile: Boolean(plan.hostile),
     melee: profile.melee, backstab: profile.backstab, arrow: profile.arrow, opportunityAttack: Boolean(frame.weapon && !frame.followup),
     weaponTemplateId: weapon?.instance?.templateId ?? null, instanceId: weapon?.instance?.id ?? null, weaponId: weapon?.instance?.id ?? null, damageType: profile.damageType,
     intent: profile.intent ?? 'normal', isSingle: plan.isSingle ?? true, isArea: !(plan.isSingle ?? true), isRanged: profile.arrow || !profile.melee };
@@ -2263,7 +2274,7 @@ export function continueStrike({ state, frame, host, options }) {
       && (!ammo || weapon.infiniteAmmo || resourcePool(state, actor, ammo.resource, off.instance)?.amount > 0)) {
       actor.followupUsed = true;
       const followWeapon = { ...off, template: { ...off.template, power: off.template.power ?? level * 15 }, ammo, stance: 'dual_wield' };
-      const follow = targetProfile(state, actor, recipient, recipient, followWeapon.template, { weapon: followWeapon });
+      const follow = targetProfile(state, actor, recipient, recipient, followWeapon.template, { weapon: followWeapon, followup: true });
       follow.disadvantages = event.rating.multiplier >= 1.3 ? 0 : Math.max(1, follow.disadvantages);
       record(state, actor, 'followup', `${actor.name}使用${off.template.name}追击${recipient.name}`, { targetId: recipient.id, cost, weaponId: off.instance.id });
       setResourceTotal(state, actor, 'sp', actor.sp - cost, actor.id, '副手追击');
