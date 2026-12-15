@@ -1,6 +1,6 @@
 # 架构与模块边界
 
-核对基线：v0.6.8（2026-12-13）
+核对基线：v0.6.8（2026-12-15）
 
 ## 1. 入口和产物
 
@@ -32,6 +32,16 @@
 - `combat-actions.js`：状态、修饰、几何预览、回合推进和动作执行的当前统一实现节点。
 
 对外导出从 `combat.js` 查起；内部也有直连实现的依赖，例如 `vm-commit.js` 从 `combat-actions.js` 取移动预算与元素冲量。拆分时须同时核对两类调用者。
+
+#### 先攻与额外回合
+
+`state.order` 保持单位 ID 唯一，`state.turn` 留在常规先攻下标。`turn-routing.js` 的 `activeTurnOwnerId(state)` 优先读取 `state.vm.activeExtraTurn.unitId`，`currentUnit(state)`、预览、API、战术 AI 和 Battle AI 都按该宿主路由。`linkedTurnMembers(state, ownerId)` 返回本阶段可连携的成员。`solo:true` 时返回空数组。外部 AI 收到 `turnUnitId`、`turnSerial`、`extraTurn`、`solo`，单位视图含 `ap`、`apMax`、`used`、`turnQuota`。
+
+`vm-commit.js` 只负责 `grant_turn` 入队。`extraTurnQueue` 中每张票包含 `id`、`unitId`、`sourceId`、`timing`、`solo`、`grantedRound`、`grantedSerial`。`combat-actions.js` 在结算边界取票，`extraTurnCounts` 在开票执行时加一，换轮清空。死亡或逃离者的待执行票被清除，胜负已定直接终止。轮末钩子自身发票时由 `roundEndDispatched` 防止重复派发。`extra_turn_queued` 与 `turn` 分别记录授予和实际开始。
+
+`vm.turnSerial` 自 1 起逐回合递增。共享窗口用 `sharedTurn.serials` 保留各宿主原序号，`currentTurnSerial(state)` 返回当前成员实际序号。额外回合开始前，窗口移到 `suspendedSharedTurn`，`savedBudgets` 仅保存即将被重置的未结束成员预算。恢复时保留实际位置、血量、状态和大轮限次。`ruleTurns` 用 `sharedCounts` 保留被打断阶段的每回合限次。
+
+快照仍为 v11。票据、挂起预算、规则戳、状态施加序号、`tape[].turnSerial` 与 `pendingAsk` 随 JSON 保存。恢复时从 `origin` 重放事务并核对 `state`。旧版缺省普通配额和序号可由重放补全，已有票据或序号不允许被篡改。`answer` 继续原阶段，不重复开回合。
 
 ### Converter
 

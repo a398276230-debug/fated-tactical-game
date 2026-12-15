@@ -1,6 +1,6 @@
 # Tactical VM DSL
 
-核对基线：v0.6.8（2026-12-13）
+核对基线：v0.6.8（2026-12-15）
 
 现行效果协议是 RISC 风格的战术 VM。规则由 hook、条件、程序和正交指令组成；业务词汇通过组合 `mods`、`rules`、资源、锁和事件实现，不新增业务宏。
 
@@ -55,7 +55,7 @@
 
 `before_action` / `after_action` 不限于打击，也覆盖移动、装填、互动等动作；结束回合、结束战斗与回答挂起选择仍走独立路径。规则缺省监听参与者（`listenScope: "participants"`）；第三方反制可用 `listenScope: "board"`、`usesPerRound: 1`，并用 `resource` 从 `reaction` 伪池扣 1（`requireFull: true` 时没有反应则中止当前规则）。
 
-## 3. Opcodes（17）
+## 3. Opcodes（18）
 
 | opcode | 用途 |
 | --- | --- |
@@ -76,12 +76,27 @@
 | `despawn` | 清除指定 VM 实体 |
 | `revive` | 复活并遵守 `blockRevive` |
 | `perform` | `actionKind` 为 `attack`、`skill`（需 `skillId`）或 `replay`（需 `tapeRecord`），压入子动作 |
+| `grant_turn` | 为 `target` 排入一个可自由决策的独立回合 |
 
 - `let.name`、`for_each.bind`、`out`、`outCount` 定义时写裸名，读取写 `vars.<名>`。owner 写入改从 `item/skill/status/zone/self.vars.<名>` 读取。`for_each` 省略 `bind` 时，单位候选成为子帧 `target`；提供 `bind` 则保留原目标。
 - `check.kind` 必填，可选 `chance/save/contest/d20/attack`。例如 `{"op":"check","kind":"chance","dc":50}` 用 d100 与阈值比较；没有 `chance:50` 字段。`rawNatural:true` 忽略自然骰面替换，不是重掷。
 - `ask` 必填 `chooser/kind/prompt/out/aiPolicy`。`entity/cell` 用 `select`，`option` 用 `options:[{id,label}]`，`number` 用 `min/max`。各类均支持 `first`；此外 entity 可用 `highest_threat`，cell 可用 `best_offensive_cell/safest_cell`，number 可用 `min/max`。仅 entity 可用 `maxSelect` 多选，再用 `from:"vars.<名>"` 遍历。
 
 每个 opcode 都必须在 `vm-schema.js` 的 `opNotes` 有中文用途与易错点说明；缺注释的节点不会生成 schema。
+
+### 3.1 同回合加槽、独立回合与子动作
+
+- 本回合多一次攻击用 `{"op":"resource","target":"self","pool":"attack","mode":"add","amount":1}`。动作槽用 `action`。`add` 先退已用槽，溢出扩容，每类最多 4 槽。新增容量同时增加 `apMax`，实际余额变化同步到 `ap`。`set`、`sub` 不扩容。`resource(self, 'attack')` 读未用槽。`unit.turnQuota` 每次开回合恢复为攻击、动作各 1。2 AP 行动各用一槽。
+- 独立回合用 `grant_turn`。必填 `target` 可取 `self`、`target` 或单位选择器。`timing` 默认 `after_current`，在当前回合收尾后插队，已打开的共享窗口可在动作结算后挂起。`round_end` 等常规先攻走完，在轮末钩子前执行。同级先进先出。`solo` 和 `allowChain` 均为布尔值，默认 `false`。`solo:true` 仅宿主可动，连携召唤物保持原预算，锚点计时暂停。`allowChain:true` 允许在自身额外回合内再次给自己排队。已开始和待执行合计每人每轮最多 2 次，全场每轮最多 6 次。超限或默认禁止的自我连锁记录 `warning`。预览、已结束战斗和失效目标不发票。
+- 立即追加指定技能、普攻或重放行动用 `perform`。子动作沿用当前回合。筛选本回合磁带可写 `candidate.actorId == self.id && candidate.turnSerial == turnSerial`。旧记录没有序号时可按 `round`、`turn` 匹配。
+
+击杀后获得独占回合的规则示例
+
+```json
+{"id":"kill_turn","hook":"on_kill","program":[{"op":"grant_turn","target":"self","timing":"after_current","solo":true}]}
+```
+
+额外回合完整触发 `turn_start` 和 `turn_end`。`event.extraTurn`、`event.soloTurn`、`self.inExtraTurn` 只读，前两者描述当前阶段，最后一项只对票据宿主为真。`turnSerial` 标识当前打开的回合。`usesPerTurn` 随独立回合刷新，`usesPerRound` 在同一大轮内累计。
 
 ## 4. stat mods、锁和 flags
 

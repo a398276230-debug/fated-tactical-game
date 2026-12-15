@@ -1,6 +1,6 @@
 # VM 状态系统
 
-核对基线：v0.6.6（2026-12-08）
+核对基线：v0.6.8（2026-12-15）
 
 战局的 `state.statusTemplates` 定义角色状态。`src/api/validation.js` 校验模板，`src/core/vm-carriers.js` 聚合运行时效果。除战局模板外，还有 9 个基础动作状态、4 个物理状态（`wet`、`oiled`、`burning`、`chilled`）和 4 个战术状态（`dipped`、`overwatch`、`downed`、`wounded`）可供查找；只有 `suppressed` 禁止战局重定义。
 
@@ -53,7 +53,8 @@
 
 ## 4. 生命周期
 
-- `battle_turns` 在持有者回合结束时递减，但跳过与本次施加相同的 `round`、`turn`，减至零时到期。
+- `battle_turns` 在持有者回合结束时递减，减至零时到期。施加或刷新记录 `appliedTurnSerial`，与 `currentTurnSerial(state)` 相同时免扣。旧快照缺序号时回退到 `appliedRound`、`appliedTurn`。同一先攻下标的额外回合有独立序号，因此常规回合施加的 1 回合增益会保留至额外回合末。共享窗口恢复后沿用原成员的序号。
+- 独立回合照常派发 `turn_start` 和 `turn_end`，周期伤害和治疗正常结算。`solo:true` 时连携召唤物不参与这些钩子，挂在该锚点的 `anchor_turns` 不递减。大轮时钟保持不变。
 - `until_removed` 直到显式移除或 `expireOn` 命中。
 - `persistent` 不按回合递减；导出跨战持久状态时只选这一类，不等于普通战场快照只保存这一类。
 - `stackMode` 为 `refresh`、`replace`、`stack` 或 `extend` 时，分别按本次值刷新、先移除旧实例再替换、累加层数或延长时长。未显式传时长时，`stack` 取原剩余与模板时长的较大值，`extend` 在原剩余上加 `extendTurns`（默认 1）。层数受 `maxStacks` 约束，剩余时长限 1–100。
