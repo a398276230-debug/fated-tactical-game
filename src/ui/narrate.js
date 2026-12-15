@@ -228,8 +228,23 @@ export function narrate(log, state) {
         lines: rows.map((r, i) => `${i + 1}. ${nameOf(state, r.unitId)}：d20 得 ${r.roll} + 敏捷 ${r.agility}${r.flatInit ? ` ${sign(r.flatInit)}` : ''} = ${num(r.total)}`) });
     }
     case 'initiative_order': return out({ icon: '🔀', lines: (d.order ?? []).length ? [`新顺序：${d.order.map(id => nameOf(state, id)).join(' → ')}`] : [] });
-    case 'turn': return out({ tone: 'turn', icon: '⏳', title: `轮到 ${actor} 行动`, quiet: true });
+    case 'extra_turn_queued': {
+      const recipient = nameOf(state, d.unitId ?? log.actor);
+      const giver = d.sourceId && d.sourceId !== d.unitId ? nameOf(state, d.sourceId) : null;
+      const timingTag = d.timing === 'round_end' ? '轮末' : '';
+      const soloTag = d.solo ? '独占' : '';
+      const kind = `${timingTag}${soloTag}额外回合`;
+      const title = giver ? `${giver}授予${recipient}一个${kind}` : `${recipient}获得一个${kind}`;
+      const timingLine = d.timing === 'round_end' ? '时机：本轮结束前执行' : '时机：当前回合结束后插队执行';
+      const lines = [timingLine, ...(d.solo ? ['独占回合：仅自身可行动和攻击'] : [])];
+      return out({ tone: 'turn', icon: '⚡', title, lines, targetId: d.unitId ?? d.targetId ?? null });
+    }
+    case 'turn':
+      return d.extraTurn
+        ? out({ tone: 'turn', icon: '⚡', title: `${actor}开始额外回合${d.solo ? '（独占）' : ''}`, lines: d.solo ? ['独占额外回合：仅自身可行动和攻击'] : [] })
+        : out({ tone: 'turn', icon: '⏳', title: `轮到 ${actor} 行动`, quiet: true });
     case 'end': return out({ icon: '⏹', title: `${actor} 结束回合`, quiet: true });
+    case 'warning': return out({ tone: 'status', icon: '⚠️', title: log.text || '规则提示', targetId: d.unitId ?? d.targetId ?? null });
     case 'skip': return out({ tone: 'status', icon: '💫', title: `${actor} 受控制，跳过本回合` });
     case 'action': return out({ icon: '▶', title: log.text, quiet: true });
     case 'choice': return out(d.choice ? choiceProse(d.choice, actor, id => nameOf(state, id)) : {});

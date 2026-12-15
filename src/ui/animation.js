@@ -320,7 +320,14 @@ export function createPlayback(root, { show, onIdle } = {}) {
     const unit = state.units?.[log.actor];
     switch (log.type) {
       case 'turn':
-        if (unit) await banner(`${unit.name}`, `${unit.team === 'blue' ? '我方行动' : '敌方行动'} · 第 ${log.round} 回合`, unit.team, unit.team === 'blue' ? BANNER_MS * .8 : BANNER_MS);
+        if (unit) {
+          const phaseLabel = d.extraTurn ? `额外回合${d.solo ? ' · 独占' : ''}` : '行动';
+          await banner(`${unit.name}`, `${unit.team === 'blue' ? '我方' : '敌方'}${phaseLabel} · 第 ${log.round} 回合`, unit.team, unit.team === 'blue' ? BANNER_MS * .8 : BANNER_MS);
+        }
+        return;
+      case 'extra_turn_queued':
+        caption(entry);
+        await wait(320);
         return;
       case 'action': ribbon(log.text, unit?.team); await wait(250); return;
       case 'move': case 'sprint': case 'disengage': case 'jump': {
@@ -453,6 +460,16 @@ export function createPlayback(root, { show, onIdle } = {}) {
 
   function applyVisualLog(state, log, after) {
     const detail = log.detail ?? {};
+    if (log.type === 'turn') {
+      if (detail.extraTurn === true && log.actor) {
+        state.vm ??= {};
+        state.vm.activeExtraTurn = { id: detail.ticketId ?? 'extra_visual', unitId: log.actor, solo: detail.solo === true };
+      } else {
+        if (state.vm) delete state.vm.activeExtraTurn;
+        if (Number.isInteger(detail.turn)) state.turn = detail.turn;
+      }
+      return;
+    }
     if (log.type === 'spawn') {
       if (detail.itemId != null || detail.reason) return;
       if (detail.evicted && detail.unitId) {

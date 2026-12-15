@@ -1,9 +1,9 @@
 // 静态呈现：棋盘、HUD、抽屉内容。动画演出在 animation.js，文字叙述在 narrate.js。
 import { resourceLabel } from '../core/resource_names.js';
 const effectLabel = rule => rule.label ?? rule.id;
-import { preview as rulesPreview, corpses, unitStandingStats, movementBudget, isAiControlled } from '../core/combat.js';
+import { currentUnit, preview as rulesPreview, corpses, unitStandingStats, movementBudget, isAiControlled } from '../core/combat.js';
 import { elevation } from '../core/spatial.js';
-import { linkedUnitsOf, sharedSquadUnits } from '../core/turn-routing.js';
+import { linkedTurnMembers, linkedUnitsOf, sharedSquadUnits } from '../core/turn-routing.js';
 import { createScopedPreviewCache } from './preview-cache.js';
 import { unitSkipped } from '../core/vm-carriers.js';
 import { zoneContains } from '../core/vm-select.js';
@@ -18,6 +18,7 @@ const MEDIUM_MARKS = Object.freeze({
   steam: '汽', smoke: '烟', poison_cloud: '毒雾', electrified_steam: '雷雾',
 });
 
+const AP_CRYSTAL_DOM_LIMIT = 8;
 const STATUS_ICON = { buff: '↑', debuff: '↓', control: '⊘', dot: '✹', hot: '✚', shield: '⬡' };
 const SHAPES = { circle: '圆形范围', ring: '环形范围', cone: '锥形范围', fan: '扇形范围', line: '直线范围' };
 const ARROWS = { '-1,-1': '↙', '0,-1': '↓', '1,-1': '↘', '-1,0': '←', '1,0': '→', '-1,1': '↖', '0,1': '↑', '1,1': '↗' };
@@ -119,6 +120,10 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     const { node, head } = token(unit.name, Array.from(unit.name)[0] ?? '?', z, isActive ? 'is-active' : '', unit.team);
     node.dataset.unitId = unit.id;
     node.setAttribute('aria-pressed', String(chosen));
+    if (isActive && state.vm?.activeExtraTurn?.unitId === unit.id) {
+      node.dataset.extraTurn = 'active';
+      if (state.vm.activeExtraTurn.solo === true) node.dataset.extraSolo = 'true';
+    }
     const taunts = tauntStatusesOf(state, unit);
     if (taunts.length) node.dataset.taunted = 'true';
     if (taunterSet?.has(unit.id)) node.dataset.taunterTarget = 'true';
@@ -231,7 +236,9 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
         reach ? '可以走到这里' : '', answerable ? '可选择此格' : ''].filter(Boolean).join(' · ');
       if (isHover) inspection = label;
       const bodies = bodiesAt.get(xy) ?? [];
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map(zone => [zone.medium, zone.name]), className, disabled, label, answerable]);
+      const activeExtra = state.vm?.activeExtraTurn;
+      const hasExtraHost = Boolean(activeExtra && stack.some(u => u.id === activeExtra.unitId));
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map(zone => [zone.medium, zone.name]), className, disabled, label, answerable]);
       if (slot.signature === signature) continue;
       slot.signature = signature;
       cell.disabled = disabled;
@@ -288,27 +295,131 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     }
   }
 
+  function queuedExtraTurnsByUnit(state) {
+    const map = new Map();
+    for (const ticket of state.vm?.extraTurnQueue ?? []) {
+      const unit = ticket?.unitId ? get(state.units, ticket.unitId) : null;
+      if (!unit || unit.hp <= 0 || unit.fled) continue;
+      if (!map.has(ticket.unitId)) map.set(ticket.unitId, []);
+      map.get(ticket.unitId).push(ticket);
+    }
+    return map;
+  }
+
+  function formatQueuedBadge(tickets) {
+    const count = tickets.length;
+    const afterCount = tickets.filter(t => t.timing !== 'round_end').length;
+    const roundEndCount = tickets.filter(t => t.timing === 'round_end').length;
+    const soloCount = tickets.filter(t => t.solo === true).length;
+    const timingKey = afterCount && roundEndCount ? 'mixed' : roundEndCount ? 'round_end' : 'after_current';
+    const shortLabel = timingKey === 'mixed'
+      ? `待×${count}·插队/轮末`
+      : timingKey === 'round_end'
+        ? `待×${count}·轮末`
+        : `待×${count}·插队`;
+    const parts = [
+      afterCount ? `插队 ${afterCount} 次` : '',
+      roundEndCount ? `轮末 ${roundEndCount} 次` : '',
+      soloCount ? `含独占 ${soloCount} 次` : '',
+    ].filter(Boolean);
+    return {
+      count,
+      timingKey,
+      shortLabel,
+      detailTitle: `待执行额外回合 ×${count}${parts.length ? `（${parts.join('，')}）` : ''}`,
+    };
+  }
+
+  function effectiveBudget(state, unit, owner) {
+    if (!unit) return { ap: 0, apMax: 2, attackLeft: 0, actionLeft: 0, attackQuota: 1, actionQuota: 1, ended: false, unstarted: false };
+    const anchorId = unit.turnAnchorId ?? unit.id;
+    const shared = !state.vm?.activeExtraTurn ? state.vm?.sharedTurn : null;
+    const ended = Boolean(shared?.ended?.includes(anchorId));
+    const unstarted = Boolean(!state.vm?.activeExtraTurn && owner && anchorId !== owner.id
+      && !shared?.started?.includes(anchorId));
+    const overflow = Math.max(0, (unit.turnQuota?.attack ?? 1) - 1) + Math.max(0, (unit.turnQuota?.action ?? 1) - 1);
+    const rawApMax = Math.max(0, Number.isFinite(unit.apMax) ? unit.apMax : 2);
+    if (state.outcome || ended) {
+      const apMax = unstarted ? Math.max(0, rawApMax - overflow) : rawApMax;
+      return { ap: 0, apMax, attackLeft: 0, actionLeft: 0, attackQuota: 1, actionQuota: 1, ended, unstarted };
+    }
+    if (unstarted) {
+      const apMax = Math.max(0, rawApMax - overflow);
+      return { ap: apMax, apMax, attackLeft: 1, actionLeft: 1, attackQuota: 1, actionQuota: 1, ended: false, unstarted: true };
+    }
+    const ap = Math.max(0, Number.isFinite(unit.ap) ? unit.ap : 0);
+    const attackQuota = Math.max(1, Math.min(4, unit.turnQuota?.attack ?? 1));
+    const actionQuota = Math.max(1, Math.min(4, unit.turnQuota?.action ?? 1));
+    const attackLeft = Math.max(0, attackQuota - (unit.used?.attack ?? 0));
+    const actionLeft = Math.max(0, actionQuota - (unit.used?.action ?? 0));
+    return { ap, apMax: rawApMax, attackLeft, actionLeft, attackQuota, actionQuota, ended: false, unstarted: false };
+  }
+
   function renderTurnOrder(state, current, selected) {
     const node = $('turn-order');
     const old = new Map([...node.children].map(b => [b.dataset.unitId, b]));
-    const chips = state.order.map(id => {
+    const activeExtra = state.vm?.activeExtraTurn ?? null;
+    const queuedMap = queuedExtraTurnsByUnit(state);
+    const orderIds = state.order ?? [];
+    const inOrder = new Set(orderIds);
+    const entries = [];
+    if (current && !inOrder.has(current.id)) entries.push({ id: current.id, offOrder: 'active' });
+    for (const id of orderIds) entries.push({ id, offOrder: null });
+    for (const id of queuedMap.keys()) {
+      if (!inOrder.has(id) && id !== current?.id) entries.push({ id, offOrder: 'queued' });
+    }
+    const chips = entries.map(({ id, offOrder }) => {
       const u = get(state.units, id);
       if (!u) return null;
       const chip = old.get(id) ?? Object.assign(el('button'), { type: 'button' });
       chip.className = `turn-chip${u.hp <= 0 ? ' is-defeated' : ''}`;
       chip.dataset.unitId = id; chip.dataset.faction = u.team;
+      delete chip.dataset.extraTurn;
+      delete chip.dataset.extraSolo;
+      delete chip.dataset.extraQueued;
+      delete chip.dataset.offOrder;
+      if (offOrder) chip.dataset.offOrder = offOrder;
       chip.replaceChildren(el('span', 'chip-face', Array.from(u.name)[0]), el('span', '', u.name.split(' · ')[0]));
       const count = linkedUnitsOf(state, id).length;
       if (count) chip.append(el('span', 'ft-linked-count', `+${count}`));
+      const titleParts = [`${side(u.team)} ${u.name}`, `生命 ${u.hp}/${u.maxHp}`];
+      const isExtraActive = Boolean(activeExtra && activeExtra.unitId === id);
+      if (isExtraActive) {
+        chip.dataset.extraTurn = 'active';
+        const activeBadge = el('span', 'ft-extra-badge is-active', '⚡ 额外回合');
+        activeBadge.dataset.extraBadge = 'active';
+        chip.append(activeBadge);
+        if (activeExtra.solo === true) {
+          chip.dataset.extraSolo = 'true';
+          const soloBadge = el('span', 'ft-extra-solo', '独占');
+          soloBadge.dataset.extraSolo = 'true';
+          chip.append(soloBadge);
+          titleParts.push('额外回合进行中（独占）');
+        } else {
+          titleParts.push('额外回合进行中');
+        }
+      }
+      const queued = queuedMap.get(id) ?? [];
+      if (queued.length) {
+        const info = formatQueuedBadge(queued);
+        chip.dataset.extraQueued = String(info.count);
+        const queuedBadge = el('span', 'ft-extra-badge is-queued', info.shortLabel);
+        queuedBadge.dataset.extraBadge = 'queued';
+        queuedBadge.dataset.extraCount = String(info.count);
+        queuedBadge.dataset.extraTiming = info.timingKey;
+        queuedBadge.title = info.detailTitle;
+        chip.append(queuedBadge);
+        titleParts.push(info.detailTitle);
+      }
       const taunts = tauntStatusesOf(state, u);
       if (taunts.length) {
         chip.dataset.taunted = 'true';
         const srcNames = [...new Set(taunts.map(s => sourceUnitName(state, s.sourceId)).filter(Boolean))].join('、');
-        chip.title = `${side(u.team)} ${u.name} · 生命 ${u.hp}/${u.maxHp} · 被【${srcNames || '敌方'}】嘲讽`;
+        titleParts.push(`被【${srcNames || '敌方'}】嘲讽`);
       } else {
         delete chip.dataset.taunted;
-        chip.title = `${side(u.team)} ${u.name} · 生命 ${u.hp}/${u.maxHp}`;
       }
+      chip.title = titleParts.join(' · ');
       chip.setAttribute('aria-current', String(id === current?.id));
       chip.setAttribute('aria-pressed', String(id === selected));
       return chip;
@@ -319,51 +430,117 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
 
   function renderSquad(state, owner, actor, ui) {
     const node = $('linked-squad');
-    const members = owner && !state.outcome && !isAiControlled(state, owner)
-      ? sharedSquadUnits(state).filter(unit => unit.team === owner.team && !isAiControlled(state, unit)) : [];
-    node.hidden = members.length < 2;
-    $('linked-collaborate').hidden = !members.some(unit => unit.turnAnchorId === owner?.id && unit.summoned);
-    node.inert = !!ui.busy || !!ui.askLocked;
     const collaborate = $('linked-collaborate');
-    collaborate.disabled = node.inert;
-    collaborate.setAttribute('aria-pressed', String(!!ui.autoCollaborate));
+    const soloExtra = state.vm?.activeExtraTurn?.solo === true;
+    const inExtra = Boolean(state.vm?.activeExtraTurn);
+    const rawMembers = owner && !state.outcome && !isAiControlled(state, owner) && !soloExtra
+      ? (inExtra
+        ? [owner, ...linkedTurnMembers(state, owner.id)]
+        : sharedSquadUnits(state))
+      : [];
+    const members = rawMembers.filter(unit => unit.team === owner?.team && !isAiControlled(state, unit));
+    const linkablePets = owner && !state.outcome && !isAiControlled(state, owner) && !soloExtra
+      ? linkedTurnMembers(state, owner.id).filter(unit => unit.team === owner.team && !isAiControlled(state, unit))
+      : [];
+    node.hidden = soloExtra || members.length < 2;
+    collaborate.hidden = soloExtra || !linkablePets.length;
+    node.inert = !!ui.busy || !!ui.askLocked;
+    collaborate.disabled = node.inert || soloExtra || !linkablePets.length;
+    collaborate.setAttribute('aria-pressed', String(!soloExtra && !!ui.autoCollaborate));
+    if (node.hidden) {
+      if (node.children.length) node.replaceChildren();
+      return;
+    }
     const previous = new Map([...node.children].map(button => [button.dataset.actorId, button]));
     const buttons = members.map(unit => {
       const button = previous.get(unit.id) ?? Object.assign(el('button', 'game-button'), { type: 'button' });
       button.dataset.actorId = unit.id;
       button.setAttribute('aria-pressed', String(unit.id === actor?.id));
       const move = rulesPreview(state, { type: 'move', actorId: unit.id });
-      const anchorId = unit.turnAnchorId ?? unit.id;
-      const ended = state.vm?.sharedTurn?.ended?.includes(anchorId) ?? false;
-      const unstarted = anchorId !== owner.id && !state.vm?.sharedTurn?.started?.includes(anchorId);
-      const ap = ended ? 0 : unstarted ? unit.apMax ?? 2 : unit.ap;
+      const budget = effectiveBudget(state, unit, owner);
+      const { ap, apMax, attackLeft, actionLeft, ended } = budget;
       const remaining = !ended && move.ok ? move.moveRemaining ?? 0 : 0;
       const skipped = unit.statuses?.downed || unitSkipped(state, unit);
       button.disabled = ended || skipped || unit.hp <= 0 || unit.fled;
       button.className = `game-button${ended ? ' is-ended' : ''}${skipped ? ' is-skipped' : ''}`;
+      button.title = `${unit.name} · ${ap}/${apMax} AP · 攻击 ×${attackLeft} · 动作 ×${actionLeft} · 移 ${remaining} 格`;
       button.replaceChildren(el('span', 'chip-face', Array.from(unit.name)[0]), el('span', '', `${unit.name} · ${ap} AP · 移 ${remaining} 格`));
       return button;
     });
     if (buttons.length !== node.children.length || buttons.some((button, i) => button !== node.children[i])) node.replaceChildren(...buttons);
   }
 
-  function renderActor(state, u) {
+  function renderActor(state, u, owner) {
     const node = $('actor-card');
-    if (!u) { node.replaceChildren(el('span', 'muted', '等待行动')); delete node.dataset.faction; return; }
+    if (!u) {
+      node.replaceChildren(el('span', 'muted', '等待行动'));
+      delete node.dataset.faction;
+      delete node.dataset.extraTurn;
+      delete node.dataset.extraSolo;
+      return;
+    }
+    const activeExtra = state.vm?.activeExtraTurn ?? null;
+    const isExtraPhase = Boolean(activeExtra && owner && activeExtra.unitId === owner.id);
     node.dataset.faction = u.team;
+    if (isExtraPhase) {
+      node.dataset.extraTurn = 'active';
+      if (activeExtra.solo === true) node.dataset.extraSolo = 'true';
+      else delete node.dataset.extraSolo;
+    } else {
+      delete node.dataset.extraTurn;
+      delete node.dataset.extraSolo;
+    }
     const name = el('div', 'ft-actor-name');
     name.append(el('span', '', u.name), el('small', '', `${side(u.team)} · 第 ${state.round} 回合`));
+    if (isExtraPhase) {
+      const badge = el('span', 'ft-extra-badge is-active', '⚡ 额外回合');
+      badge.dataset.extraBadge = 'active';
+      name.append(badge);
+      if (activeExtra.solo === true) {
+        const solo = el('span', 'ft-extra-solo', '独占');
+        solo.dataset.extraSolo = 'true';
+        name.append(solo);
+      }
+    }
     const bars = el('div', 'ft-bars');
     bars.append(bar('hp', u.hp, u.maxHp), bar('mp', u.mp, u.maxMp), bar('sp', u.sp, u.maxSp));
     appendMovementCarry(bars, u, state);
     const meta = el('div', 'ft-actor-meta');
-    const ap = state.outcome ? 0 : u.ap;
-    const crystals = el('span', '', '');
-    crystals.append(el('span', '', '行动力 '), ...[0, 1].map(i => el('span', `ap-crystal${i >= ap ? ' is-used' : ''}`, i < ap ? '◆' : '◇')));
-    crystals.setAttribute('aria-label', `剩余 ${ap} / 2 AP`);
+    const { ap, apMax, attackLeft, actionLeft, attackQuota, actionQuota } = effectiveBudget(state, u, owner);
+    const total = Math.max(apMax, ap);
+    const crystals = el('span', 'ft-ap-meter', '');
+    crystals.dataset.ap = String(ap);
+    crystals.dataset.apMax = String(apMax);
+    crystals.setAttribute('aria-label', `剩余 ${ap} / ${apMax} AP`);
+    crystals.title = `行动力 ${ap} / ${apMax} AP（2 AP 重型技能需同时消耗 1 攻击槽与 1 动作槽）`;
+    if (total === 0) {
+      crystals.append(el('span', '', '行动力 '), el('span', 'ap-crystal-count', '0 / 0'));
+    } else if (total <= AP_CRYSTAL_DOM_LIMIT) {
+      crystals.append(el('span', '', '行动力 '), ...Array.from({ length: total }, (_, i) => el('span', `ap-crystal${i >= ap ? ' is-used' : ''}`, i < ap ? '◆' : '◇')));
+    } else {
+      crystals.dataset.apCompact = 'true';
+      crystals.append(el('span', '', '行动力 '), el('span', 'ap-crystal-count', `◆ ${ap} / ${apMax}`));
+    }
     meta.append(crystals);
+    const slotChip = el('span', 'ft-chip ft-slot-chip', `攻击 ×${attackLeft} · 动作 ×${actionLeft}`);
+    slotChip.dataset.attackRemaining = String(attackLeft);
+    slotChip.dataset.actionRemaining = String(actionLeft);
+    slotChip.dataset.attackQuota = String(attackQuota);
+    slotChip.dataset.actionQuota = String(actionQuota);
+    if (attackQuota > 1 || actionQuota > 1) slotChip.dataset.quotaBoosted = 'true';
+    slotChip.title = `攻击槽剩余 ${attackLeft}/${attackQuota} · 动作槽剩余 ${actionLeft}/${actionQuota}`;
+    meta.append(slotChip);
+    const queued = queuedExtraTurnsByUnit(state).get(u.id) ?? [];
+    if (queued.length) {
+      const info = formatQueuedBadge(queued);
+      const queuedChip = el('span', 'ft-chip ft-extra-badge is-queued', info.shortLabel);
+      queuedChip.dataset.extraBadge = 'queued';
+      queuedChip.dataset.extraCount = String(info.count);
+      queuedChip.dataset.extraTiming = info.timingKey;
+      queuedChip.title = info.detailTitle;
+      meta.append(queuedChip);
+    }
     if (u.moraleState && u.moraleState !== 'steady') meta.append(el('span','ft-chip',`战意${moraleLabels[u.moraleState]}`));
-    meta.append(el('span', 'ft-chip', `动作${u.used?.action ? '已用' : '可用'} · 攻击${u.used?.attack ? '已用' : '可用'}`));
     if (u.sprinting === true) {
       const sprintChip = el('span', 'ft-chip', '🏃 疾跑暴露（距离修正×1.5）');
       sprintChip.dataset.statusId = 'sprinting';
@@ -645,7 +822,8 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
   }
 
   function render(state, ui = {}) {
-    const current = get(state.units, state.order[state.turn]);
+    if (!state) return;
+    const current = currentUnit(state);
     const selected = ui.selectedId ?? current?.id;
     const action = ui.action ?? null, hover = ui.hover ?? null;
     const actor = get(state.units, ui.actorId) ?? current;
@@ -655,6 +833,7 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     const run = cmd => canAct ? previewCached(previewScope, { ...cmd, actorId: actor.id }) : null;
     const fresh = last?.state !== state;
     const actorChanged = last?.actorId !== actor?.id;
+    const currentChanged = last?.currentId !== current?.id;
     if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {
       const cells = p => new Set((p?.ok ? p.cells : []).map(c => key(c.x, c.y)));
       const atkPreview = run({ type: 'attack' });
@@ -710,9 +889,9 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       $('round-badge').textContent = `第 ${state.round} 回合 · ${width}×${height} · 1格=${formatM(cellM)} (${formatM(width * cellM)}×${formatM(height * cellM)})`;
       renderFeatures(state);
     }
-    if (fresh || last?.selected !== selected) renderTurnOrder(state, current, selected);
-    if (fresh || actorChanged) renderActor(state, actor);
-    if (fresh || actorChanged || last?.canAct !== canAct || last?.autoCollaborate !== ui.autoCollaborate) renderSquad(state, current, actor, ui);
+    if (fresh || currentChanged || last?.selected !== selected) renderTurnOrder(state, current, selected);
+    if (fresh || actorChanged || currentChanged) renderActor(state, actor, current);
+    if (fresh || actorChanged || currentChanged || last?.canAct !== canAct || last?.autoCollaborate !== ui.autoCollaborate || last?.busy !== ui.busy || last?.askLocked !== ui.askLocked) renderSquad(state, current, actor, ui);
     $('sprint-indicator').textContent = ui.sprint ? '疾跑范围已显示 · 充能疾跑耗 1 AP（动作槽）' : '';
     renderBoard(state, { selected, action, hover, preview: result, current, askLocked: ui.askLocked, askCells: ui.askCells, entityChoices: ui.entityChoices, taunterSet, actionTaunterSet });
     if (ui.target || (action && hover)) renderPreview(state, action, hover, range, result, actor);
@@ -720,15 +899,17 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       const feature = get(state.covers, ui.inspectedId) ?? get(state.interactives, ui.inspectedId);
       renderUnitCard(state, feature ? null : get(state.units, selected), feature);
     }
+    const extraSuffix = state.vm?.activeExtraTurn ? '额外回合' : '行动';
     $('battle-status').textContent = state.outcome
       ? (state.outcome === 'draw' ? '战斗结束：平局' : `战斗结束：${state.outcome === 'blue' ? '我方胜利' : '敌方胜利'}`)
-      : ui.askLocked || ui.waitingToStart ? '' : canAct ? '点击格子选择目标，再选要做的事' : current ? `${current.name} 正在行动……` : '';
-    last = { state, canAct, selected, actorId: actor?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint };
+      : ui.askLocked || ui.waitingToStart ? '' : canAct ? '点击格子选择目标，再选要做的事' : current ? `${current.name} 正在${extraSuffix}……` : '';
+    last = { state, canAct, selected, actorId: actor?.id, currentId: current?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint, busy: ui.busy, askLocked: ui.askLocked };
   }
 
   /** 按钮可用性不等动画，总是立刻跟随真实战局。 */
   function renderControls(state, waitingToStart = false) {
-    const current = get(state.units, state.order[state.turn]);
+    if (!state) return;
+    const current = currentUnit(state);
     const askLocked = !waitingToStart && !!state.vm?.pendingAsk;
     $('turn-controls').hidden = askLocked;
     $('turn-order').inert = askLocked;

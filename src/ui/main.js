@@ -2,7 +2,8 @@ import { createGameAPI } from '../api/game_api.js';
 import { SCENARIOS } from '../presets/scenarios.js';
 import { createRenderer, ACTION_LABELS, ACTION_HINTS } from './render.js';
 import { createPlayback } from './animation.js';
-import { equippedActiveSkills, isAiControlled, isPassiveSkill, switchableWeapons, visibleEnemy, preview as rulesPreview } from '../core/combat.js';
+import { currentUnit, equippedActiveSkills, isAiControlled, isPassiveSkill, switchableWeapons, visibleEnemy, preview as rulesPreview } from '../core/combat.js';
+import { activeTurnOwnerId, canRouteActor, currentTurnSerial } from '../core/turn-routing.js';
 import { createScopedPreviewCache } from './preview-cache.js';
 import { placeTargetCard } from './target_card.js';
 import { coverBetween, distance3D, elevation, hasLOS } from '../core/spatial.js';
@@ -67,13 +68,22 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     const message = openingPreparation || '确认双方站位后开始行动。';
     if (status.textContent !== message) status.textContent = message;
   }
-  const active = (s = state) => s?.units[s.order[s.turn]];
+  const active = (s = state) => (s ? currentUnit(s) : undefined);
+  const phaseChanged = (a, b) => !a || !b || Boolean(b.outcome)
+    || activeTurnOwnerId(a) !== activeTurnOwnerId(b)
+    || a.vm?.turnSerial !== b.vm?.turnSerial
+    || a.vm?.activeExtraTurn?.id !== b.vm?.activeExtraTurn?.id
+    || currentTurnSerial(a) !== currentTurnSerial(b);
   const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
-  const mayActManually = (s, unit = active(s)) => Boolean(!waitingToStart() && actorEligible(s, unit) && !s.outcome
-    && !isAiControlled(s, active(s)) && !isAiControlled(s, unit));
+  const mayActManually = (s, unit = active(s)) => {
+    const owner = active(s);
+    return Boolean(!waitingToStart() && s && !s.outcome && owner && unit
+      && canRouteActor(s, unit.id) && actorEligible(s, unit)
+      && !isAiControlled(s, owner) && !isAiControlled(s, unit));
+  };
   const routed = command => actorId && command.actorId === undefined && !['answer', 'end'].includes(command.type) ? { ...command, actorId } : command;
-  const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(routed(command)));
-  const previewSelected = command => previewCached(live, command);
+  const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(command));
+  const previewSelected = command => previewCached(live, routed(command));
   const view = createRenderer(root, id => Object.hasOwn(portraits, id) ? portraits[id] : [],
     (source, command) => source === live ? previewSelected(command) : rulesPreview(source, command));
   const TARGETED = new Set(['attack', 'skill', 'lock_on', 'free_ally', 'help', 'suppress', 'grapple', 'disarm', 'trip', 'push', 'shield_bash']);
@@ -409,20 +419,30 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   // ---------- 敌方自动 ----------
   async function runBattleAiTurn() {
     const initial = live;
-    if (waitingToStart() || !battleAiRequest || !$('llm-enemy-ai')?.checked || battleAiBusy || !initial || pendingAsk() || initial.outcome || !isAiControlled(initial, active(initial))) return false;
+    const initialOwner = active(initial);
+    if (waitingToStart() || !battleAiRequest || !$('llm-enemy-ai')?.checked || battleAiBusy
+      || !initial || pendingAsk() || initial.outcome
+      || !initialOwner || !canRouteActor(initial, initialOwner.id) || !isAiControlled(initial, initialOwner)) return false;
     battleAiBusy = true;
     try {
       const entries = await requestBattleAi(initial, battleAiRequest);
+      if (signal?.aborted || !live || live.outcome || pendingAsk()) return false;
+      if (live !== initial || phaseChanged(initial, live)) return false;
       let executed = false, expected = initial;
       for (const entry of entries) {
-        if (signal?.aborted || live !== expected || pendingAsk()) break;
-        const actor = live.units[entry.unitId];
-        if (!isAiControlled(live, actor) || !isAiControlled(live, active(live)) || live.outcome) break;
+        if (signal?.aborted || !live || live !== expected || pendingAsk() || live.outcome) break;
+        if (phaseChanged(initial, live)) break;
+        const owner = active(live);
+        const entryActorId = entry.action?.actorId ?? entry.unitId;
+        const actor = live.units?.[entryActorId];
+        if (!owner || !actor || !canRouteActor(live, owner.id) || !canRouteActor(live, actor.id)
+          || !isAiControlled(live, actor) || !isAiControlled(live, owner)) break;
         const plan = game.previewAction(entry.action);
         if (!plan.ok) throw new Error(plan.error || '外部战斗 AI 返回了非法动作');
         game.playAction(entry.action);
         expected = live;
         executed = true;
+        if (phaseChanged(initial, live) || pendingAsk() || live.outcome) break;
       }
       return executed;
     } catch (error) {
@@ -432,25 +452,35 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   }
   function schedule() {
     window.clearTimeout(timer);
-    if (waitingToStart() || busy || playback.busy || pendingAsk() || live?.outcome || battleAiBusy) return;
-    if (isAiControlled(live, active(live))) {
+    if (waitingToStart() || busy || playback.busy || pendingAsk() || !live || live.outcome || battleAiBusy) return;
+    const owner = active(live);
+    if (!owner || !canRouteActor(live, owner.id)) return;
+    if (isAiControlled(live, owner)) {
       if ($('auto-ai').checked) timer = window.setTimeout(stepEnemy, Number($('ai-speed').value) || 350);
-    } else if (active(live) && autoCollaborate) timer = window.setTimeout(stepCollaborate, 120);
+    } else if (autoCollaborate && !live.vm?.activeExtraTurn?.solo) timer = window.setTimeout(stepCollaborate, 120);
   }
   function stepCollaborate() {
-    if (waitingToStart() || !autoCollaborate || busy || pendingAsk()) return;
+    if (waitingToStart() || !autoCollaborate || busy || pendingAsk() || !live || live.outcome) return;
+    const owner = active(live);
+    if (!owner || !canRouteActor(live, owner.id) || isAiControlled(live, owner) || live.vm?.activeExtraTurn?.solo) {
+      autoCollaborate = false;
+      draw();
+      return;
+    }
     if (!safely(() => game.stepLinked())?.ok) {
       autoCollaborate = false;
       draw();
     }
   }
   async function stepEnemy() {
-    if (waitingToStart() || pendingAsk() || battleAiBusy) return;
+    if (waitingToStart() || pendingAsk() || battleAiBusy || !live || live.outcome) return;
     const before = live;
     const usedExternal = await runBattleAiTurn();
-    if (signal?.aborted) return;
-    if (!usedExternal && live === before && !pendingAsk() && !live?.outcome && isAiControlled(live, active(live))) safely(() => game.stepEnemy());
-    else if (live !== before) schedule();
+    if (signal?.aborted || !live || live.outcome || pendingAsk()) return;
+    const owner = active(live);
+    if (!owner || !canRouteActor(live, owner.id) || !isAiControlled(live, owner)) return;
+    if (!usedExternal && live === before && !phaseChanged(before, live)) safely(() => game.stepEnemy());
+    else if (live !== before || phaseChanged(before, live)) schedule();
   }
   function pauseAI() { $('auto-ai').checked = false; storage.setItem('fated-tactical/auto', 'false'); window.clearTimeout(timer); }
 
@@ -461,7 +491,10 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     const before = live;
     live = game.getBattleState();
     if (!live.outcome) victoryPending = false;
-    else if (before && !before.outcome) victoryPending = true;
+    else if (before && !before.outcome) {
+      victoryPending = true;
+      window.clearTimeout(timer);
+    }
     try {
       storage.setItem(storageKey, JSON.stringify(game.exportBattleSnapshot()));
       if (snapshotSaveFailed) { snapshotSaveFailed = false; error(''); }
@@ -469,13 +502,17 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     renderOpening();
     view.renderControls(live, waitingToStart());
     if (pendingAsk()) {
+      window.clearTimeout(timer);
       closeDrawer();
       for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close();
     }
-    if (active(before)?.id !== active(live)?.id || live.outcome) {
+    if (phaseChanged(before, live)) {
       actorId = undefined;
       autoCollaborate = false;
-    } else if (!live.units[actorId]?.hp || !mayActManually(live, live.units[actorId])) actorId = undefined;
+    } else if (actorId !== undefined && (!live.units[actorId]?.hp || !canRouteActor(live, actorId) || !mayActManually(live, live.units[actorId]))) {
+      actorId = undefined;
+    }
+    if (live.vm?.activeExtraTurn?.solo) autoCollaborate = false;
     resetSelection();
     if (continues(before, live) && playback.enqueue(before, live)) { window.clearTimeout(timer); return; }
     playback.reset();
@@ -483,7 +520,16 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   }
   const execute = command => safely(() => {
     if (waitingToStart()) return;
-    if (command.type !== 'answer' && (pendingAsk() || !mayActManually(live, live?.units[actorId]))) return;
+    if (command.type !== 'answer') {
+      const unit = command.type === 'end'
+        ? active(live)
+        : command.actorId !== undefined
+          ? live?.units?.[command.actorId]
+          : actorId !== undefined
+            ? live?.units?.[actorId]
+            : active(live);
+      if (pendingAsk() || !unit || !canRouteActor(live, unit.id) || !mayActManually(live, unit)) return;
+    }
     const result = game.playAction(routed(command));
     if (result.ok && command.type === 'sprint') sprint = false;
     if (result && result.ok === false) error(result.error);
@@ -530,8 +576,10 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     const clickedToken = input?.target?.closest?.('.tactical-cell-units > [data-unit-id]');
     const clickedUnitId = clickedToken?.dataset.unitId;
     if (clickedUnitId && clickedUnitId !== actor?.id && !activeBagSkill
-      && [...$('linked-squad').children].some(button => button.dataset.actorId === clickedUnitId)
-      && actorEligible(state, state.units[clickedUnitId])) {
+      && !$('linked-squad').hidden
+      && [...$('linked-squad').children].some(button => button.dataset.actorId === clickedUnitId && !button.disabled)
+      && canRouteActor(state, clickedUnitId)
+      && mayActManually(state, state.units[clickedUnitId])) {
       selectActor(clickedUnitId);
       return;
     }
@@ -642,7 +690,11 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
         (rangePlan && (!rangePlan.ok || (Array.isArray(rangePlan.cells) && rangePlan.cells.length === 0)))
         || /可用其他武器或技能触及/.test(plan.error ?? '')
       ));
-      const showDisabled = limited || ((plan.tauntBlocked || plan.forbidden) && relevantForbidden(type, template)) || (type === 'flee' && plan.error?.includes('边界'));
+      const heavySlotBlocked = type === 'skill' && template && (template.ap ?? 1) >= 2
+        && (actor?.ap ?? 0) >= (template.ap ?? 1)
+        && plan.error === '本回合对应的行动槽已使用'
+        && relevantForbidden(type, template);
+      const showDisabled = limited || heavySlotBlocked || ((plan.tauntBlocked || plan.forbidden) && relevantForbidden(type, template)) || (type === 'flee' && plan.error?.includes('边界'));
       if ((plan.ok || showDisabled) && !(plan.interactiveId && options.some(o => o.plan.interactiveId === plan.interactiveId))) {
         const label = plan.bankedProgress != null ? (type === 'sprint' ? '疾跑推进' : '蓄步推进')
           : skillName ?? (skill || itemId || plan.interactiveId || type === 'end_encounter' ? plan.name : ACTION_LABELS[type]);
@@ -848,7 +900,8 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
   const reactionNext = policy => policy === 'auto' ? 'ask' : policy === 'ask' ? 'hold' : 'auto';
 
   function selectActor(id) {
-    if (pendingAsk() || busy || !mayActManually(state, state.units[id])) return;
+    const targetUnit = state?.units?.[id];
+    if (pendingAsk() || busy || !targetUnit || !canRouteActor(state, id) || !mayActManually(state, targetUnit)) return;
     actorId = id === active()?.id ? undefined : id;
     closeTarget();
     selectedId = id;
@@ -872,7 +925,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       if (button) selectActor(button.dataset.actorId);
     });
     on('linked-collaborate', 'click', () => {
-      if (pendingAsk() || busy || !mayActManually(live)) return;
+      if (pendingAsk() || busy || !mayActManually(live) || live?.vm?.activeExtraTurn?.solo) return;
       autoCollaborate = !autoCollaborate;
       draw();
       schedule();
