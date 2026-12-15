@@ -9,6 +9,10 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fixtureWorldbookVersion } from './_helpers/versions.mjs';
+import { buildScenario } from '../src/presets/scenarios.js';
+import { createGameAPI } from '../src/api/game_api.js';
+import { currentUnit } from '../src/core/combat.js';
+import { updatePoolCurrent } from '../src/core/vm-pools.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -2727,4 +2731,576 @@ ${battleFixture(battleId).replace('</battle_init>', `${mechanical ? '效果|fog|
     assert.deepEqual(mobileCheck, { sandboxOverflow: false, instancesOverflow: false, battleOverflow: false }, '390px 移动端下三页均不得出现横向溢出');
     assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors: [], consoleErrors: [] });
   });
+});
+
+test('真实 Chrome：额外回合、加槽、共享窗口挂起恢复、AI 接管与待选重载', { timeout: 90000 }, async t => {
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/favicon.ico') { res.writeHead(204).end(); return; }
+      const filePath = resolve(root, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
+      if (!filePath.startsWith(resolve(root) + sep)) { res.writeHead(403).end(); return; }
+      const type = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css' }[extname(filePath)];
+      res.writeHead(200, { 'Content-Type': `${type ?? 'application/octet-stream'}; charset=utf-8` }).end(await readFile(filePath));
+    } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const profile = await mkdtemp(join(tmpdir(), 'fated-extra-turn-chrome-'));
+  let spawnError;
+  const child = spawn(chrome, [
+    '--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`, 'about:blank',
+  ], { stdio: 'ignore' });
+  child.on('error', e => { spawnError = e; });
+  let socket;
+  t.after(async () => {
+    socket?.close();
+    child.kill();
+    server.close();
+    await pause(400);
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  });
+  const port = await until(async () => {
+    if (spawnError) throw spawnError;
+    try { return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; } catch { return null; }
+  }, 'Chrome CDP 端口');
+  const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  socket = new WebSocket(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl);
+  await new Promise((resolveOpen, rejectOpen) => {
+    socket.addEventListener('open', resolveOpen, { once: true });
+    socket.addEventListener('error', rejectOpen, { once: true });
+  });
+  let serial = 0;
+  const responses = new Map(), pageErrors = [], consoleErrors = [];
+  socket.addEventListener('message', ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) {
+      const reply = responses.get(m.id); responses.delete(m.id);
+      if (m.error) reply.reject(new Error(`${reply.method}: ${m.error.message}`)); else reply.resolve(m.result);
+    } else if (m.method === 'Runtime.exceptionThrown') pageErrors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') consoleErrors.push(m.params.args.map(a => a.description ?? a.value));
+    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') consoleErrors.push(m.params.entry.text);
+  });
+  const send = (method, params = {}) => new Promise((resolveMsg, rejectMsg) => {
+    responses.set(++serial, { method, resolve: resolveMsg, reject: rejectMsg });
+    socket.send(JSON.stringify({ id: serial, method, params }));
+  });
+  await send('Runtime.enable'); await send('Page.enable'); await send('Log.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
+  const run = async expression => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const baseUrl = `http://127.0.0.1:${server.address().port}/index.html`;
+  await send('Page.navigate', { url: baseUrl });
+  await until(() => run('Boolean(window.FatedTacticalGame && document.querySelector("#board .tactical-cell"))'), '独立战术页面初始化');
+
+  const loadSnapshot = async (snapshot, { anim = '0', autoAi = 'false' } = {}) => {
+    await run(`(() => {
+      localStorage.setItem('fated-tactical/battle-v1', ${JSON.stringify(JSON.stringify(snapshot))});
+      localStorage.setItem('fated-tactical/anim', ${JSON.stringify(anim)});
+      localStorage.setItem('fated-tactical/auto', ${JSON.stringify(autoAi)});
+    })()`);
+    await send('Page.reload', { ignoreCache: true });
+    await until(() => run('Boolean(window.FatedTacticalGame && document.querySelector("#board .tactical-cell"))'), '快照重载完成');
+    await run(`(() => {
+      const startBtn = document.querySelector('#start-battle');
+      const opening = document.querySelector('#battle-opening');
+      if (opening && !opening.hidden && startBtn && !startBtn.disabled) startBtn.click();
+    })()`);
+    await until(() => run('document.querySelector(".ft-app")?.dataset.busy !== "true"'), '等待演出空闲');
+  };
+  const cellSel = (x, y) => `#board [data-x="${x}"][data-y="${y}"]`;
+  const clickDom = async selector => {
+    const ok = await run(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el || el.disabled) return false;
+      el.click();
+      return true;
+    })()`);
+    assert.equal(ok, true, `应能点击 ${selector}`);
+    await pause(40);
+  };
+  const confirmIfOpen = async () => {
+    await run(`(() => {
+      const btn = document.querySelector('#confirm-action');
+      if (btn && !btn.hidden && !btn.disabled) btn.click();
+    })()`);
+    await pause(40);
+  };
+  const selfSkill = (name, slot, ...program) => ({
+    name, ap: 1, slot, target: 'self', range: 0, shape: 'single',
+    rules: [{ id: 'use', hook: 'active', program }],
+  });
+  const makeApi = state => {
+    const api = createGameAPI();
+    api.createBattle({ kind: 'custom_state', state });
+    return api;
+  };
+
+  // ---------- 场景 1：单回合加槽、选两个不同目标、棱晶/槽位/2 AP 重型技能禁用原因与下回合重置 ----------
+  await t.test('1. 单回合加攻击槽、双目标普攻、重型技能禁用原因与下回合重置', async () => {
+    const s = buildScenario('ruins');
+    const hero = currentUnit(s);
+    const [enemy1, enemy2] = Object.values(s.units).filter(u => u.team === 'red');
+    hero.x = 2; hero.y = 2;
+    enemy1.x = 3; enemy1.y = 2;
+    enemy2.x = 2; enemy2.y = 3;
+    for (const u of Object.values(s.units)) {
+      if (u.team === 'red' && u.id !== enemy1.id && u.id !== enemy2.id) updatePoolCurrent(s, u.pools.hp, 'set', 0);
+    }
+    hero.skills.push('boost_atk', 'heavy_cleave');
+    s.skills.boost_atk = selfSkill('迅刃充能', 'action', { op: 'resource', target: 'self', pool: 'attack', mode: 'add', amount: 1 });
+    s.skills.heavy_cleave = {
+      name: '重型破阵斩', ap: 2, slot: 'attack', target: 'enemy', range: 2, shape: 'single',
+      damage: { count: 2, sides: 6, stat: 'str', type: 'physical' },
+    };
+    const api = makeApi(s);
+    await loadSnapshot(api.exportBattleSnapshot());
+
+    const initial = await run(`(() => ({
+      aria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+      crystals: document.querySelectorAll('#actor-card .ap-crystal').length,
+      usedCrystals: document.querySelectorAll('#actor-card .ap-crystal.is-used').length,
+      slots: document.querySelector('#actor-card .ft-slot-chip')?.textContent,
+    }))()`);
+    assert.deepEqual(initial, { aria: '剩余 2 / 2 AP', crystals: 2, usedCrystals: 0, slots: '攻击 ×1 · 动作 ×1' });
+
+    await clickDom(cellSel(2, 2));
+    await clickDom('#action-toolbar [data-skill-id="boost_atk"]');
+    await confirmIfOpen();
+
+    const boosted = await run(`(() => ({
+      aria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+      crystals: document.querySelectorAll('#actor-card .ap-crystal').length,
+      usedCrystals: document.querySelectorAll('#actor-card .ap-crystal.is-used').length,
+      slots: document.querySelector('#actor-card .ft-slot-chip')?.textContent,
+      boosted: document.querySelector('#actor-card .ft-slot-chip')?.dataset.quotaBoosted,
+    }))()`);
+    assert.deepEqual(boosted, { aria: '剩余 2 / 3 AP', crystals: 3, usedCrystals: 1, slots: '攻击 ×2 · 动作 ×0', boosted: 'true' });
+
+    // 选目标 1，检查 2 AP 重型技能禁用原因，再执行第一次普攻
+    await clickDom(cellSel(3, 2));
+    const heavyCheck = await run(`(() => {
+      const btn = document.querySelector('#action-toolbar [data-skill-id="heavy_cleave"]');
+      return btn ? { disabled: btn.disabled, title: btn.title, text: btn.textContent } : null;
+    })()`);
+    assert.ok(heavyCheck, '加槽且剩 2 AP 时点敌人应显示被行动槽禁用的 2 AP 重型技能');
+    assert.equal(heavyCheck.disabled, true);
+    assert.match(heavyCheck.title, /本回合对应的行动槽已使用/);
+    assert.match(heavyCheck.text, /本回合对应的行动槽已使用/);
+
+    await clickDom('#action-toolbar [data-action="attack"]');
+    await confirmIfOpen();
+    const afterFirst = await run(`(() => ({
+      aria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+      usedCrystals: document.querySelectorAll('#actor-card .ap-crystal.is-used').length,
+      slots: document.querySelector('#actor-card .ft-slot-chip')?.textContent,
+    }))()`);
+    assert.deepEqual(afterFirst, { aria: '剩余 1 / 3 AP', usedCrystals: 2, slots: '攻击 ×1 · 动作 ×0' });
+
+    // 选第二个不同目标并执行第二次普攻
+    await clickDom(cellSel(2, 3));
+    await clickDom('#action-toolbar [data-action="attack"]');
+    await confirmIfOpen();
+    const afterSecond = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const targets = st.logs.filter(l => l.type === 'roll' && l.actor === ${JSON.stringify(hero.id)}).map(l => l.detail?.targetId);
+      return {
+        targets,
+        aria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+        slots: document.querySelector('#actor-card .ft-slot-chip')?.textContent,
+      };
+    })()`);
+    assert.deepEqual(afterSecond.targets, [enemy1.id, enemy2.id], '两次普攻应分别作用在两个不同目标上');
+    assert.equal(afterSecond.aria, '剩余 0 / 3 AP');
+    assert.equal(afterSecond.slots, '攻击 ×0 · 动作 ×0');
+
+    // 推进到下一轮回到主角回合，验证棱晶和槽位完整重置
+    for (let step = 0; step < 16; step++) {
+      const info = await run(`(() => {
+        const st = window.FatedTacticalGame.getBattleState();
+        const cur = st.units[st.vm?.activeExtraTurn?.unitId ?? st.order[st.turn]];
+        return { round: st.round, id: cur?.id, team: cur?.team };
+      })()`);
+      if (info.round >= 2 && info.id === hero.id) break;
+      if (info.team === 'blue') await clickDom('#end-turn');
+      else await clickDom('#ai-step');
+    }
+    const resetCheck = await run(`(() => ({
+      aria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+      crystals: document.querySelectorAll('#actor-card .ap-crystal').length,
+      usedCrystals: document.querySelectorAll('#actor-card .ap-crystal.is-used').length,
+      slots: document.querySelector('#actor-card .ft-slot-chip')?.textContent,
+      boosted: document.querySelector('#actor-card .ft-slot-chip')?.dataset.quotaBoosted ?? null,
+    }))()`);
+    assert.deepEqual(resetCheck, { aria: '剩余 2 / 2 AP', crystals: 2, usedCrystals: 0, slots: '攻击 ×1 · 动作 ×1', boosted: null });
+  });
+
+  // ---------- 场景 2：同宿主连续两张额外回合票焦点重置/独占隐藏协同 + 敌方击杀额外回合 AI 接管 ----------
+  await t.test('2. 连续两张额外回合票焦点重置、连携/独占切换与敌方击杀额外回合 AI 接管', async () => {
+    const s = buildScenario('ruins');
+    const hero = currentUnit(s);
+    const ally = s.units.oracle;
+    hero.skills.push('summon_pet', 'double_extra');
+    s.skills.summon_pet = selfSkill('召唤连携傀儡', 'action', {
+      op: 'spawn', entityKind: 'unit', spec: { name: '星辉灵偶', turnMode: 'linked_group', remainingTurns: 4, durationUnit: 'anchor_turns' },
+    });
+    s.skills.double_extra = selfSkill('双段额外回合', 'attack',
+      { op: 'grant_turn', target: 'self', timing: 'after_current', solo: false },
+      { op: 'grant_turn', target: 'self', timing: 'after_current', solo: true },
+    );
+    const api = makeApi(s);
+    await loadSnapshot(api.exportBattleSnapshot());
+    const orderBefore = await run('window.FatedTacticalGame.getBattleState().order');
+
+    await clickDom(cellSel(hero.x, hero.y));
+    await clickDom('#action-toolbar [data-skill-id="summon_pet"]');
+    await confirmIfOpen();
+    await clickDom(cellSel(hero.x, hero.y));
+    await clickDom('#action-toolbar [data-skill-id="double_extra"]');
+    await confirmIfOpen();
+
+    const queuedUi = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const pet = Object.values(st.units).find(u => u.summoned);
+      const chip = document.querySelector('#turn-order [data-unit-id="${hero.id}"]');
+      return {
+        petId: pet?.id,
+        petPos: pet ? { x: pet.x, y: pet.y } : null,
+        order: st.order,
+        activeBadge: Boolean(chip?.querySelector('[data-extra-badge="active"]')),
+        queuedCount: chip?.querySelector('[data-extra-badge="queued"]')?.dataset.extraCount ?? null,
+        queuedText: chip?.querySelector('[data-extra-badge="queued"]')?.textContent ?? null,
+      };
+    })()`);
+    assert.ok(queuedUi.petId);
+    assert.deepEqual(queuedUi.order, orderBefore, '入队后不改动 state.order');
+    assert.equal(queuedUi.activeBadge, false, '入队时不得显示为进行中额外回合');
+    assert.equal(queuedUi.queuedCount, '2');
+    assert.match(queuedUi.queuedText, /待×2·插队/);
+
+    // 结束普通回合 -> 进入第 1 张非独占额外回合
+    await clickDom('#end-turn');
+    const firstExtra = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const chip = document.querySelector('#turn-order [data-unit-id="${hero.id}"]');
+      const squadIds = [...document.querySelectorAll('#linked-squad [data-actor-id]')].map(b => b.dataset.actorId);
+      return {
+        order: st.order,
+        activeExtra: st.vm?.activeExtraTurn,
+        activeText: chip?.querySelector('[data-extra-badge="active"]')?.textContent ?? '',
+        soloBadge: Boolean(chip?.querySelector('[data-extra-solo="true"]')),
+        queuedCount: chip?.querySelector('[data-extra-badge="queued"]')?.dataset.extraCount ?? null,
+        squadHidden: document.querySelector('#linked-squad').hidden,
+        collabHidden: document.querySelector('#linked-collaborate').hidden,
+        squadIds,
+      };
+    })()`);
+    assert.deepEqual(firstExtra.order, orderBefore);
+    assert.equal(firstExtra.activeExtra?.unitId, hero.id);
+    assert.equal(firstExtra.activeExtra?.solo, false);
+    assert.match(firstExtra.activeText, /⚡ 额外回合/);
+    assert.equal(firstExtra.soloBadge, false);
+    assert.equal(firstExtra.queuedCount, '1');
+    assert.equal(firstExtra.squadHidden, false);
+    assert.equal(firstExtra.collabHidden, false);
+    assert.deepEqual(firstExtra.squadIds, [hero.id, queuedUi.petId], '非独占额外回合应关闭队友共享，仅保留宿主与连携召唤物');
+
+    // 切到连携召唤物行动
+    await clickDom(`#linked-squad [data-actor-id="${queuedUi.petId}"]`);
+    const focusedPet = await run('document.querySelector("#actor-card .ft-actor-name > span")?.textContent');
+    assert.equal(focusedPet, '星辉灵偶');
+
+    // 结束第 1 张额外回合 -> 自动进入同一宿主的第 2 张独占额外回合，焦点重置回宿主并隐藏协同控件
+    await clickDom('#end-turn');
+    const secondExtra = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const chip = document.querySelector('#turn-order [data-unit-id="${hero.id}"]');
+      return {
+        activeExtra: st.vm?.activeExtraTurn,
+        actorName: document.querySelector('#actor-card .ft-actor-name > span')?.textContent,
+        cardExtra: document.querySelector('#actor-card').dataset.extraTurn,
+        cardSolo: document.querySelector('#actor-card').dataset.extraSolo,
+        chipSolo: Boolean(chip?.querySelector('[data-extra-solo="true"]')),
+        queuedBadge: Boolean(chip?.querySelector('[data-extra-badge="queued"]')),
+        squadHidden: document.querySelector('#linked-squad').hidden,
+        collabHidden: document.querySelector('#linked-collaborate').hidden,
+        allyPos: { x: st.units[${JSON.stringify(ally.id)}].x, y: st.units[${JSON.stringify(ally.id)}].y },
+        petPos: { x: st.units[${JSON.stringify(queuedUi.petId)}].x, y: st.units[${JSON.stringify(queuedUi.petId)}].y },
+      };
+    })()`);
+    assert.equal(secondExtra.activeExtra?.unitId, hero.id);
+    assert.equal(secondExtra.activeExtra?.solo, true);
+    assert.equal(secondExtra.actorName, hero.name, '连续第二张票应强制重置焦点回宿主，不残留连携召唤物');
+    assert.equal(secondExtra.cardExtra, 'active');
+    assert.equal(secondExtra.cardSolo, 'true');
+    assert.equal(secondExtra.chipSolo, true);
+    assert.equal(secondExtra.queuedBadge, false);
+    assert.equal(secondExtra.squadHidden, true);
+    assert.equal(secondExtra.collabHidden, true);
+
+    // 独占额外回合期间点击棋盘上的召唤物与队友，不得切代行
+    await clickDom(cellSel(secondExtra.petPos.x, secondExtra.petPos.y));
+    assert.equal(await run('document.querySelector("#actor-card .ft-actor-name > span")?.textContent'), hero.name);
+    await clickDom(cellSel(secondExtra.allyPos.x, secondExtra.allyPos.y));
+    assert.equal(await run('document.querySelector("#actor-card .ft-actor-name > span")?.textContent'), hero.name);
+
+    // 390px 移动端视口检查额外回合 HUD 无横向溢出
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await pause(80);
+    const mobileOverflow = await run('document.documentElement.scrollWidth > document.documentElement.clientWidth');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
+    assert.equal(mobileOverflow, false, '390px 移动端展示额外回合与独占徽标不得出现横向溢出');
+
+    // 子场景 2B：敌方击杀触发额外回合后，自动 AI 接管走完额外回合再归还蓝方
+    const aiState = buildScenario('ruins');
+    const blueHero = aiState.units.swordsman;
+    const bait = aiState.units.oracle;
+    const boss = aiState.units.scout;
+    blueHero.x = 0; blueHero.y = 0;
+    bait.x = 2; bait.y = 2;
+    updatePoolCurrent(aiState, bait.pools.hp, 'set', 1);
+    boss.x = 3; boss.y = 2;
+    boss.skills.push('boss_exec');
+    aiState.skills.boss_exec = {
+      name: '处决斩', ap: 1, slot: 'attack', target: 'enemy', range: 2, shape: 'single',
+      rules: [{ id: 'exec', hook: 'active', program: [{ op: 'damage', target: 'target', damageType: 'true', amount: 50 }] }],
+    };
+    boss.rules = [{ id: 'kill_extra', hook: 'on_kill', program: [{ op: 'grant_turn', target: 'self', timing: 'after_current', solo: true }] }];
+    for (const u of Object.values(aiState.units)) {
+      if ((u.team === 'red' && u.id !== boss.id) || (u.team === 'blue' && u.id !== blueHero.id && u.id !== bait.id)) {
+        updatePoolCurrent(aiState, u.pools.hp, 'set', 0);
+      }
+    }
+    aiState.order = [blueHero.id, boss.id, bait.id, ...aiState.order.filter(id => ![blueHero.id, boss.id, bait.id].includes(id))];
+    aiState.turn = 0;
+    const aiApi = makeApi(aiState);
+    await loadSnapshot(aiApi.exportBattleSnapshot(), { autoAi: 'true' });
+    await run(`(() => {
+      const sel = document.querySelector('#ai-speed');
+      if (sel) { sel.value = '80'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      const auto = document.querySelector('#auto-ai');
+      if (auto && !auto.checked) { auto.checked = true; auto.dispatchEvent(new Event('change', { bubbles: true })); }
+    })()`);
+    await clickDom('#end-turn');
+    await until(() => run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const cur = st.units[st.vm?.activeExtraTurn?.unitId ?? st.order[st.turn]];
+      return st.round >= 2 && cur?.id === ${JSON.stringify(blueHero.id)} && !st.vm?.activeExtraTurn;
+    })()`), '敌方击杀触发额外回合后应由自动 AI 接管执行并把回合交回蓝方');
+    const aiSummary = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      return {
+        baitHp: st.units[${JSON.stringify(bait.id)}].hp,
+        queued: st.logs.filter(l => l.type === 'extra_turn_queued' && l.detail?.unitId === ${JSON.stringify(boss.id)}).length,
+        extraStarts: st.logs.filter(l => l.type === 'turn' && l.actor === ${JSON.stringify(boss.id)} && l.detail?.extraTurn === true).length,
+        bossEnds: st.logs.filter(l => l.type === 'end' && l.actor === ${JSON.stringify(boss.id)}).length,
+      };
+    })()`);
+    assert.equal(aiSummary.baitHp, 0);
+    assert.equal(aiSummary.queued, 1);
+    assert.equal(aiSummary.extraStarts, 1);
+    assert.equal(aiSummary.bossEnds, 2, '敌方常规回合 + 额外回合应各正常结束一次');
+  });
+
+  // ---------- 场景 3：蓝方共享窗口中挂起进入额外回合，恢复队友与原预算且不串 AP/移动力 ----------
+  await t.test('3. 共享窗口挂起进入额外回合，结束后精确恢复队友预算与位置且不串 AP/移动力', async () => {
+    const s = buildScenario('ruins');
+    const hero = currentUnit(s);
+    const ally = s.units.oracle;
+    hero.skills.push('solo_extra');
+    s.skills.solo_extra = selfSkill('剑客独占再动', 'attack', { op: 'grant_turn', target: 'self', timing: 'after_current', solo: true });
+    const api = makeApi(s);
+    await loadSnapshot(api.exportBattleSnapshot());
+
+    // 切到队友 oracle，移动 1 格并消耗 1 AP 架势防御
+    await clickDom(`#linked-squad [data-actor-id="${ally.id}"]`);
+    const stepCell = await run(`(() => {
+      const plan = window.FatedTacticalGame.previewAction({ type: 'move', actorId: ${JSON.stringify(ally.id)} });
+      return plan.cells?.find(c => c.steps === 1) ?? null;
+    })()`);
+    assert.ok(stepCell, '队友应有一步可达格');
+    await clickDom(cellSel(stepCell.x, stepCell.y));
+    await clickDom('#action-toolbar [data-action="move"]');
+    await clickDom(cellSel(stepCell.x, stepCell.y));
+    await clickDom('#action-toolbar [data-action="brace"]');
+    await confirmIfOpen();
+
+    const beforeSuspend = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const mv = window.FatedTacticalGame.previewAction({ type: 'move', actorId: ${JSON.stringify(ally.id)} });
+      const u = st.units[${JSON.stringify(ally.id)}];
+      return { x: u.x, y: u.y, ap: u.ap, used: u.used, moveRemaining: mv.ok ? mv.moveRemaining : 0 };
+    })()`);
+    assert.equal(beforeSuspend.ap, 1);
+    assert.deepEqual(beforeSuspend.used, { attack: 0, action: 1 });
+
+    // 切回主角触发独占额外回合（共享窗口在动作结算边界立即挂起并开启额外回合）
+    await clickDom(`#linked-squad [data-actor-id="${hero.id}"]`);
+    await clickDom(cellSel(hero.x, hero.y));
+    await clickDom('#action-toolbar [data-skill-id="solo_extra"]');
+    await confirmIfOpen();
+
+    const duringExtra = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      return {
+        hasSuspended: Boolean(st.vm?.suspendedSharedTurn),
+        activeExtra: st.vm?.activeExtraTurn,
+        squadHidden: document.querySelector('#linked-squad').hidden,
+        apAria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+      };
+    })()`);
+    assert.equal(duringExtra.hasSuspended, true);
+    assert.equal(duringExtra.activeExtra?.unitId, hero.id);
+    assert.equal(duringExtra.activeExtra?.solo, true);
+    assert.equal(duringExtra.squadHidden, true);
+    assert.equal(duringExtra.apAria, '剩余 2 / 2 AP');
+
+    // 额外回合内主角消耗 1 AP 架势防御并结束额外回合 -> 恢复共享窗口，切到队友验证原预算与位置未串
+    await clickDom(cellSel(hero.x, hero.y));
+    await clickDom('#action-toolbar [data-action="brace"]');
+    await confirmIfOpen();
+    await clickDom('#end-turn');
+
+    const resumedHero = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      return {
+        hasActiveExtra: Boolean(st.vm?.activeExtraTurn),
+        hasShared: Boolean(st.vm?.sharedTurn),
+        heroAp: st.units[${JSON.stringify(hero.id)}].ap,
+        heroUsed: st.units[${JSON.stringify(hero.id)}].used,
+        squadHidden: document.querySelector('#linked-squad').hidden,
+      };
+    })()`);
+    assert.equal(resumedHero.hasActiveExtra, false);
+    assert.equal(resumedHero.hasShared, true);
+    assert.equal(resumedHero.heroAp, 1, '恢复共享窗口后主角应恢复挂起前剩余 1 AP');
+    assert.deepEqual(resumedHero.heroUsed, { attack: 1, action: 0 }, '额外回合内消耗的动作槽不应串到恢复后的共享窗口');
+    assert.equal(resumedHero.squadHidden, false);
+
+    // 切到队友 oracle 检查挂起前保存的位置、AP、槽位与移动力精确一致
+    await clickDom(`#linked-squad [data-actor-id="${ally.id}"]`);
+    await clickDom('[data-open-drawer="log"]');
+    const afterResume = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      const mv = window.FatedTacticalGame.previewAction({ type: 'move', actorId: ${JSON.stringify(ally.id)} });
+      const logText = document.querySelector('#combat-log')?.textContent ?? '';
+      return {
+        ally: { x: st.units[${JSON.stringify(ally.id)}].x, y: st.units[${JSON.stringify(ally.id)}].y, ap: st.units[${JSON.stringify(ally.id)}].ap, used: st.units[${JSON.stringify(ally.id)}].used },
+        moveRemaining: mv.ok ? mv.moveRemaining : 0,
+        apAria: document.querySelector('#actor-card .ft-ap-meter')?.getAttribute('aria-label'),
+        slotText: document.querySelector('#actor-card .ft-slot-chip')?.textContent,
+        logText,
+      };
+    })()`);
+    assert.deepEqual(afterResume.ally, { x: beforeSuspend.x, y: beforeSuspend.y, ap: 1, used: { attack: 0, action: 1 } });
+    assert.equal(afterResume.moveRemaining, beforeSuspend.moveRemaining);
+    assert.equal(afterResume.apAria, '剩余 1 / 2 AP');
+    assert.equal(afterResume.slotText, '攻击 ×1 · 动作 ×0');
+    assert.match(afterResume.logText, /获得一个独占额外回合/);
+    assert.match(afterResume.logText, /开始额外回合（独占）/);
+    assert.doesNotMatch(afterResume.logText, /extra_\d+/, '前端日志不得泄漏内部 ticketId');
+  });
+
+  // ---------- 场景 4：额外回合首尾 pendingAsk 重载后回答只播报一次 + 击杀最后敌人直接胜利并停止 AI ----------
+  await t.test('4. 额外回合首尾挂起选择重载回答只播报一次，击杀最后敌人直接胜利并停止 AI', async () => {
+    for (const hook of ['turn_start', 'turn_end']) {
+      const s = buildScenario('ruins');
+      const hero = currentUnit(s);
+      hero.protagonist = true;
+      hero.rules = [{
+        id: `ask_${hook}`, hook, filter: 'event.extraTurn && event.soloTurn && self.inExtraTurn',
+        program: [
+          { op: 'ask', chooser: 'self', kind: 'option', out: 'pick', prompt: `额外回合${hook === 'turn_start' ? '开场' : '结尾'}抉择`, aiPolicy: 'first',
+            options: [{ id: 'alpha', label: '迅捷架势' }, { id: 'beta', label: '坚毅架势' }] },
+          { op: 'let', name: 'picked', value: 'vars.pick', scope: 'owner' },
+        ],
+      }];
+      hero.skills.push('again');
+      s.skills.again = selfSkill('额外回合', 'attack', { op: 'grant_turn', target: 'self', timing: 'after_current', solo: true });
+      const api = makeApi(s);
+      assert.equal(api.playAction({ type: 'skill', skillId: 'again', x: hero.x, y: hero.y }).ok, true);
+      assert.equal(api.playAction({ type: 'end' }).ok, true);
+      if (hook === 'turn_end') assert.equal(api.playAction({ type: 'end' }).ok, true);
+      assert.ok(api.getBattleState().vm.pendingAsk, `${hook} 应已挂起选择`);
+
+      // 真实浏览器重载恢复挂起选择（开启默认动画速度 1 测试播报不重复）
+      await loadSnapshot(api.exportBattleSnapshot(), { anim: '1' });
+      const askUi = await run(`(() => ({
+        askHidden: document.querySelector('#pending-ask').hidden,
+        prompt: document.querySelector('#pending-ask-prompt')?.textContent ?? '',
+        controlsHidden: document.querySelector('#turn-controls').hidden,
+        extraActive: Boolean(document.querySelector('#turn-order [data-unit-id="${hero.id}"] [data-extra-badge="active"]')),
+      }))()`);
+      assert.equal(askUi.askHidden, false);
+      assert.match(askUi.prompt, hook === 'turn_start' ? /开场抉择/ : /结尾抉择/);
+      assert.equal(askUi.controlsHidden, true);
+      assert.equal(askUi.extraActive, true);
+
+      await clickDom('#pending-ask-choices button');
+      await until(() => run('document.querySelector("#pending-ask").hidden && document.querySelector(".ft-app")?.dataset.busy !== "true"'), `${hook} 回答后恢复`);
+      if (hook === 'turn_start') await clickDom('#end-turn');
+      await until(() => run('document.querySelector(".ft-app")?.dataset.busy !== "true"'), '等待结束演出完成');
+
+      const settled = await run(`(() => {
+        const st = window.FatedTacticalGame.getBattleState();
+        return {
+          picked: st.units[${JSON.stringify(hero.id)}].vars?.picked,
+          extraStarts: st.logs.filter(l => l.type === 'turn' && l.detail?.extraTurn === true).length,
+          heroEnds: st.logs.filter(l => l.type === 'end' && l.actor === ${JSON.stringify(hero.id)}).length,
+          currentId: st.units[st.vm?.activeExtraTurn?.unitId ?? st.order[st.turn]]?.id,
+        };
+      })()`);
+      assert.equal(settled.picked, 'alpha');
+      assert.equal(settled.extraStarts, 1, `${hook} 重载回答后额外回合开始日志只应出现一次`);
+      assert.equal(settled.heroEnds, 2, `${hook} 重载回答后不应重复结束回合`);
+      assert.equal(settled.currentId, s.order[1]);
+    }
+
+    // 4C：击杀最后一名敌人时直接胜利，不开启无效额外回合且停止所有 AI
+    const fin = buildScenario('ruins');
+    const hero = currentUnit(fin);
+    const lastEnemy = fin.units.scout;
+    updatePoolCurrent(fin, lastEnemy.pools.hp, 'set', 1);
+    for (const u of Object.values(fin.units)) {
+      if (u.team === 'red' && u.id !== lastEnemy.id) updatePoolCurrent(fin, u.pools.hp, 'set', 0);
+    }
+    hero.rules = [{ id: 'kill_extra', hook: 'on_kill', program: [{ op: 'grant_turn', target: 'self', timing: 'after_current', solo: true }] }];
+    hero.skills.push('finisher');
+    fin.skills.finisher = {
+      name: '终结一击', ap: 1, slot: 'attack', target: 'enemy', range: 10, shape: 'single',
+      rules: [{ id: 'fin', hook: 'active', program: [{ op: 'damage', target: 'target', damageType: 'true', amount: 50 }] }],
+    };
+    const finApi = makeApi(fin);
+    await loadSnapshot(finApi.exportBattleSnapshot(), { autoAi: 'true' });
+
+    await clickDom(cellSel(lastEnemy.x, lastEnemy.y));
+    await clickDom('#action-toolbar [data-skill-id="finisher"]');
+    await confirmIfOpen();
+
+    const victory = await run(`(() => {
+      const st = window.FatedTacticalGame.getBattleState();
+      return {
+        outcome: st.outcome,
+        queueLen: st.vm?.extraTurnQueue?.length ?? 0,
+        activeExtra: st.vm?.activeExtraTurn ?? null,
+        status: document.querySelector('#battle-status')?.textContent ?? '',
+        endDisabled: document.querySelector('#end-turn')?.disabled,
+        aiDisabled: document.querySelector('#ai-step')?.disabled,
+        logCount: st.logs.length,
+      };
+    })()`);
+    assert.equal(victory.outcome, 'blue');
+    assert.equal(victory.queueLen, 0);
+    assert.equal(victory.activeExtra, null);
+    assert.equal(victory.status, '战斗结束：我方胜利');
+    assert.equal(victory.endDisabled, true);
+    assert.equal(victory.aiDisabled, true);
+    await pause(500);
+    assert.equal(await run('window.FatedTacticalGame.getBattleState().logs.length'), victory.logCount, '胜利后应彻底停止 AI，日志不再增长');
+  });
+
+  assert.deepEqual({ pageErrors, consoleErrors }, { pageErrors: [], consoleErrors: [] });
 });

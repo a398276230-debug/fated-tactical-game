@@ -107,6 +107,7 @@ import './extra_turn_vm_tests.mjs';
 import './extra_turn_ai_tests.mjs';
 import './extra_turn_api_tests.mjs';
 import './extra_turn_tavern_tests.mjs';
+import './extra_turn_ui_tests.mjs';
 import './six_topics_prompt_contract_tests.mjs';
 import './prompt_dsl_contract_tests.mjs';
 import './bugfix_audit_20261206_tests.mjs';
