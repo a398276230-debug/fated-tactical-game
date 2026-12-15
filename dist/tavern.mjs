@@ -732,6 +732,103 @@ function applyMediumEntry(state, host, frame, unit, to) {
   return null;
 }
 
+// src/core/turn-routing.js
+function activeTurnOwnerId(state) {
+  return state.vm?.activeExtraTurn?.unitId ?? state.order?.[state.turn];
+}
+function currentTurnSerial(state) {
+  return state.vm?.sharedTurn?.serials?.[activeTurnOwnerId(state)] ?? state.vm?.turnSerial;
+}
+var linkedModes = /* @__PURE__ */ new Set(["linked_group", "linked_each"]);
+var isLinkedMode = (unit) => linkedModes.has(unit?.turnMode);
+function linkedUnitsOf(state, anchorId) {
+  return Object.values(state.units ?? {}).filter((unit) => unit.summoned && unit.turnAnchorId === anchorId && isLinkedMode(unit) && unit.hp > 0 && !unit.fled).sort((a, b) => a.id.localeCompare(b.id));
+}
+function linkedTurnMembers(state, ownerId) {
+  return state.vm?.activeExtraTurn?.solo ? [] : linkedUnitsOf(state, ownerId);
+}
+function linkedGroupKey(unit) {
+  return unit?.turnMode === "linked_group" && unit.summonGroup && unit.turnAnchorId ? `${unit.turnAnchorId}:${unit.summonGroup}` : null;
+}
+function independentManualUnit(unit) {
+  return unit && !unit.summoned && unit.team === "blue" && unit.hp > 0 && !unit.fled;
+}
+function manualSharedWindowIndices(state) {
+  if (state.vm?.activeExtraTurn) return [];
+  const order = state.order ?? [];
+  const shared = state.vm?.sharedTurn;
+  const anchor = shared ? state.units?.[order.slice(shared.start, shared.end + 1).find((id3) => independentManualUnit(state.units?.[id3]))] : state.units?.[activeTurnOwnerId(state)];
+  if (!independentManualUnit(anchor)) return [];
+  const start = shared?.start ?? state.turn;
+  const end = shared?.end ?? (() => {
+    let last = state.turn;
+    for (let index = state.turn + 1; index < order.length; index++) {
+      const unit = state.units?.[order[index]];
+      if (!unit || unit.hp <= 0 || unit.fled) continue;
+      if (!independentManualUnit(unit) || unit.team !== anchor.team) break;
+      last = index;
+    }
+    return last;
+  })();
+  const indices = [];
+  for (let index = start; index <= end; index++) {
+    const unit = state.units?.[order[index]];
+    if (!unit || unit.hp <= 0 || unit.fled) continue;
+    if (!independentManualUnit(unit) || unit.team !== anchor.team) break;
+    indices.push(index);
+  }
+  return indices;
+}
+function sharedSquadUnits(state) {
+  const indices = manualSharedWindowIndices(state);
+  const ended = new Set(state.vm?.sharedTurn?.ended ?? []);
+  const shared = indices.length >= 2 ? indices.flatMap((index) => {
+    const owner2 = state.units[state.order[index]];
+    if (ended.has(owner2.id)) return [];
+    return [owner2, ...linkedUnitsOf(state, owner2.id)];
+  }) : [];
+  const owner = state.units?.[activeTurnOwnerId(state)];
+  const linked = owner && !isAiControlledUnit(owner) ? [owner, ...linkedTurnMembers(state, owner.id)] : [];
+  return [...new Map([...shared, ...linked].map((unit) => [unit.id, unit])).values()];
+}
+function isAiControlledUnit(unit) {
+  return unit?.team === "red" || unit?.controlPolicy?.mindControl;
+}
+function canRouteActor(state, actorId) {
+  const anchor = state.units?.[activeTurnOwnerId(state)];
+  const actor = state.units?.[actorId];
+  if (!anchor || !actor || actor.hp <= 0 || actor.fled) return false;
+  if (state.vm?.activeExtraTurn?.solo) return actor.id === anchor.id;
+  if (actor.id === anchor.id || isLinkedMode(actor) && actor.turnAnchorId === anchor.id && actor.team === anchor.team) return true;
+  return sharedSquadUnits(state).some((unit) => unit.id === actor.id);
+}
+function actionActor(state, action) {
+  const actorId = action?.actorId ?? activeTurnOwnerId(state);
+  return canRouteActor(state, actorId) ? state.units[actorId] : void 0;
+}
+function syncLinkedGroupSlots(state, actor, slot2, used) {
+  if (state.vm?.activeExtraTurn?.unitId === actor.id) return;
+  const key6 = linkedGroupKey(actor);
+  if (!key6 || !["attack", "action"].includes(slot2)) return;
+  state.vm ??= {};
+  state.vm.linkedGroupUsed ??= {};
+  state.vm.linkedGroupUsed[key6] ??= { attack: 0, action: 0 };
+  state.vm.linkedGroupUsed[key6][slot2] = used;
+  for (const unit of linkedUnitsOf(state, actor.turnAnchorId)) {
+    if (linkedGroupKey(unit) !== key6) continue;
+    unit.used ??= { attack: 0, action: 0 };
+    const quota = actor.turnQuota?.[slot2] ?? 1;
+    const delta2 = quota - (unit.turnQuota?.[slot2] ?? 1);
+    if (delta2) {
+      unit.turnQuota ??= { attack: 1, action: 1 };
+      unit.turnQuota[slot2] = quota;
+      unit.apMax = Math.min(1e9, (unit.apMax ?? 2) + delta2);
+    }
+    unit.used[slot2] = used;
+    unit.ap = Math.max(0, (unit.apMax ?? 2) - (unit.used.attack ?? 0) - (unit.used.action ?? 0));
+  }
+}
+
 // src/core/util.js
 var own = (record3, key6) => record3 != null && Object.hasOwn(record3, key6) ? record3[key6] : void 0;
 var ownDataValue = (record3, key6) => record3 == null ? void 0 : Object.getOwnPropertyDescriptor(record3, key6)?.value;
@@ -848,6 +945,7 @@ var vmUnitFields = {
   ap: "\u5F53\u524D\u5269\u4F59\u884C\u52A8\u70B9",
   apMax: "\u672C\u56DE\u5408\u884C\u52A8\u70B9\u4E0A\u9650\uFF08\u7F3A\u7701 2\uFF09",
   reactionAvailable: "\u672C\u56DE\u5408\u53CD\u5E94\u662F\u5426\u53EF\u7528",
+  inExtraTurn: "\u662F\u5426\u4E3A\u5F53\u524D\u989D\u5916\u56DE\u5408\u7684\u5BBF\u4E3B",
   stance: "\u5F53\u524D\u67B6\u52BF\uFF0C\u65E0\u67B6\u52BF\u65F6\u4E3A null",
   fled: "\u662F\u5426\u5DF2\u9003\u79BB\u6218\u573A",
   moraleState: "\u58EB\u6C14\u72B6\u6001\uFF08steady/shaken/routed\uFF09",
@@ -868,7 +966,7 @@ var statusFields = {
   sourceId: "\u72B6\u6001\u6765\u6E90\u5355\u4F4D ID",
   durationType: "\u72B6\u6001\u6301\u7EED\u7C7B\u578B"
 };
-var tapeFields = { round: "\u8BB0\u5F55\u8F6E\u6570", turn: "\u8BB0\u5F55\u65F6\u7684\u884C\u52A8\u8005\u7D22\u5F15", actorId: "\u884C\u52A8\u8005 ID", team: "\u884C\u52A8\u8005\u9635\u8425", actionType: "\u884C\u52A8\u7C7B\u578B", skillId: "\u6280\u80FD ID" };
+var tapeFields = { turnSerial: "\u8BB0\u5F55\u6240\u5C5E\u7684\u72EC\u7ACB\u56DE\u5408\u5E8F\u53F7", round: "\u8BB0\u5F55\u8F6E\u6570", turn: "\u8BB0\u5F55\u65F6\u7684\u884C\u52A8\u8005\u7D22\u5F15", actorId: "\u884C\u52A8\u8005 ID", team: "\u884C\u52A8\u8005\u9635\u8425", actionType: "\u884C\u52A8\u7C7B\u578B", skillId: "\u6280\u80FD ID" };
 var refTypes = /* @__PURE__ */ new Set(["unit", "status", "zone", "item"]);
 var isObject = (value) => value != null && typeof value === "object" && !Array.isArray(value);
 var frameValue = (context, id3) => path(context, "vars", id3);
@@ -889,6 +987,10 @@ function unitField(context, unit, field2) {
     return value ?? (Number.isFinite(hp) ? hp > 0 && !own2(unit, "fled") : void 0);
   }
   if (unit != null) {
+    if (field2 === "inExtraTurn") {
+      const ownerId = path(context, "state", "vm", "activeExtraTurn", "unitId");
+      return ownerId != null && ownerId === own2(unit, "id");
+    }
     if (field2 === "apMax") return value ?? 2;
     if (field2 === "reactionAvailable") return value !== false;
     if (field2 === "fled") return Boolean(value);
@@ -975,6 +1077,8 @@ register("item.id", "\u5F53\u524D\u89C4\u5219\u6240\u5C5E\u88C5\u5907\u5B9E\u4F8
 register("item.templateId", "\u5F53\u524D\u89C4\u5219\u6240\u5C5E\u88C5\u5907\u6A21\u677F\u7684 ID\uFF08\u975E\u88C5\u5907\u8F7D\u4F53\u65F6\u4E3A null\uFF09", (context) => path(context, "item", "templateId"));
 register("zone.x", "\u533A\u57DF\u4E2D\u5FC3\u6A2A\u5750\u6807", (context) => path(context, "zone", "area", "center", "x"));
 register("zone.y", "\u533A\u57DF\u4E2D\u5FC3\u7EB5\u5750\u6807", (context) => path(context, "zone", "area", "center", "y"));
+register("event.extraTurn", "\u5F53\u524D\u662F\u5426\u4E3A\u989D\u5916\u56DE\u5408", (context) => path(context, "event", "extraTurn") ?? path(context, "state", "vm", "activeExtraTurn") != null);
+register("event.soloTurn", "\u5F53\u524D\u662F\u5426\u4E3A\u72EC\u5360\u989D\u5916\u56DE\u5408", (context) => path(context, "event", "soloTurn") ?? path(context, "state", "vm", "activeExtraTurn", "solo") === true);
 register("event.triggered", "\u52A8\u4F5C\u662F\u5426\u7531 perform \u89E6\u53D1", (context) => path(context, "event", "triggered"));
 register("event.chainDepth", "perform \u52A8\u4F5C\u5D4C\u5957\u5C42\u6570", (context) => path(context, "event", "chainDepth"));
 register("zone.remainingTurns", "\u533A\u57DF\u5269\u4F59\u56DE\u5408", (context) => path(context, "zone", "remainingTurns"));
@@ -989,6 +1093,7 @@ for (const [scope, fields4] of Object.entries({ status: statusFields, tape: tape
     }
   }
 }
+register("turnSerial", "\u5F53\u524D\u56DE\u5408\u5E8F\u53F7", (context) => context.state ? currentTurnSerial(context.state) : own2(context, "turnSerial"));
 register("round", "\u5F53\u524D\u8F6E\u6570", (context) => own2(context, "round"));
 register("turn", "\u5F53\u524D\u884C\u52A8\u8005\u5728\u5148\u653B\u987A\u5E8F\u4E2D\u7684\u7D22\u5F15\uFF08\u4ECE 0 \u5F00\u59CB\uFF09", (context) => own2(context, "turn"));
 register("timeOfDay", "\u6218\u573A\u65F6\u6BB5\uFF08dawn/day/dusk/night\uFF09", (context) => own2(context, "timeOfDay"));
@@ -1618,15 +1723,17 @@ function ruleAvailability(state, rule2, key6) {
   const vm = state.vm;
   const stamp = vm?.ruleTurns?.[key6];
   const sameRound = Boolean(stamp && stamp.round === state.round);
-  const sameTurn = sameRound && stamp.turn === state.turn;
+  const turnSerial2 = currentTurnSerial(state);
+  const sameTurn = sameRound && (stamp.turnSerial != null && turnSerial2 != null ? stamp.turnSerial === turnSerial2 : !vm.activeExtraTurn && stamp.turn === state.turn);
+  const turnUsed = sameTurn ? stamp.count : sameRound ? stamp.sharedCounts?.[turnSerial2] ?? 0 : 0;
   const roundUsed = sameRound ? stamp.roundCount ?? stamp.count ?? 0 : 0;
   const usesLeft = Math.min(
     rule2.usesPerBattle === void 0 ? Infinity : Math.max(0, rule2.usesPerBattle - (vm?.uses?.[key6] ?? 0)),
-    rule2.usesPerTurn === void 0 ? Infinity : Math.max(0, rule2.usesPerTurn - (sameTurn ? stamp.count : 0)),
+    rule2.usesPerTurn === void 0 ? Infinity : Math.max(0, rule2.usesPerTurn - turnUsed),
     rule2.usesPerRound === void 0 ? Infinity : Math.max(0, rule2.usesPerRound - roundUsed)
   );
   const cooldownRemaining = rule2.cooldownTurns === void 0 || !stamp ? 0 : Math.max(0, stamp.round + rule2.cooldownTurns - state.round);
-  return { usesLeft, cooldownRemaining, sameTurn, roundUsed, stamp };
+  return { usesLeft, cooldownRemaining, sameTurn, turnUsed, roundUsed, stamp };
 }
 
 // src/core/vm-immunity.js
@@ -2092,12 +2199,13 @@ function carrierScope(state, row2, ownerId, event, queries2 = {}) {
   const target2 = eventUnit(state, event.targetId ?? event.target);
   const attacker = eventUnit(state, event.actorId ?? event.actor ?? event.attackerId ?? event.attacker ?? event.sourceId ?? event.source ?? event.killerId ?? event.killer) ?? source;
   return {
+    state,
     self,
     source,
     target: target2,
     attacker,
     opponent: eventOpponent(state, self, event, target2),
-    event: { ...event, actor: attacker, source, target: target2 },
+    event: { extraTurn: !!state.vm?.activeExtraTurn, soloTurn: !!state.vm?.activeExtraTurn?.solo, ...event, actor: attacker, source, target: target2 },
     vars: row2.entity.vars,
     status: row2.carrier.type === "status" ? row2.entity : void 0,
     zone: row2.carrier.type === "zone" ? row2.entity : void 0,
@@ -2118,7 +2226,7 @@ function carrierScope(state, row2, ownerId, event, queries2 = {}) {
       hasLOS: (a = self, b = target2) => Number.isFinite(a?.x) && Number.isFinite(a?.y) && Number.isFinite(b?.x) && Number.isFinite(b?.y) ? hasLOS(state, a, b) : false
     },
     elevation: (entity) => pointElevation(state, entity),
-    resource: (unit, key6) => key6 === "move" ? unit ? movementBudget(state, unit).remainingCells : 0 : key6 === "attack" || key6 === "action" ? Math.max(0, 1 - (unit?.used?.[key6] ?? 0)) : key6 === "reaction" && unit ? unit.reactionAvailable === false ? 0 : 1 : getPool(state, unit?.id, key6, "unit")?.current ?? own4(unit, key6),
+    resource: (unit, key6) => key6 === "move" ? unit ? movementBudget(state, unit).remainingCells : 0 : key6 === "attack" || key6 === "action" ? Math.max(0, (unit?.turnQuota?.[key6] ?? 1) - (unit?.used?.[key6] ?? 0)) : key6 === "reaction" && unit ? unit.reactionAvailable === false ? 0 : 1 : getPool(state, unit?.id, key6, "unit")?.current ?? own4(unit, key6),
     itemResource: (item, key6) => getPool(state, item?.id, key6, "item")?.current ?? 0,
     inZone: (unit, key6) => entries(state.zones).some(([, zone]) => active(zone) && (zone.id === key6 || zone.templateId === key6 || zone.tags?.includes(key6)) && zoneContains(state, zone, unit)),
     isImmune: (unit, key6, context) => immunity(state, unit, key6, context ?? { source }),
@@ -2728,6 +2836,9 @@ var expr = ref("expr");
 var numericExpr = either(number, formula);
 var booleanExpr = either(bool, formula);
 var entityId = either(id, variable);
+var MAX_SLOT_QUOTA_PER_TURN = 4;
+var MAX_EXTRA_TURNS_PER_UNIT_ROUND = 2;
+var MAX_EXTRA_TURNS_PER_ROUND = 6;
 var EVENT_SCALAR_KEYS = Object.freeze([
   "actionType",
   "actorId",
@@ -2844,7 +2955,9 @@ var EVENT_SCALAR_KEYS = Object.freeze([
   "tier",
   "roll",
   "total",
-  "previous"
+  "previous",
+  "extraTurn",
+  "soloTurn"
 ]);
 var damageTypes = BUILTIN_DAMAGE_TYPES;
 var damageType = { type: "string", pattern: `^${idPattern2}$`, format: "tactical-damage-type" };
@@ -2910,7 +3023,7 @@ var opNotes = Object.freeze({
   ask: '\u5411 chooser \u8BF7\u6C42\u9009\u62E9\uFF0C\u73A9\u5BB6\u53EF\u6302\u8D77\u7ED3\u7B97\uFF0CAI \u6216\u9884\u89C8\u6309 aiPolicy \u81EA\u52A8\u9009\u62E9\uFF1Afirst \u4FDD\u7559\u5019\u9009\u987A\u5E8F\uFF0C\u6570\u503C max/min \u53D6\u7AEF\u70B9\uFF1B\u8FDB\u653B\u683C/\u5B89\u5168\u683C\u5206\u522B\u9760\u8FD1/\u8FDC\u79BB\u6700\u8FD1\u5B58\u6D3B\u654C\u4EBA\uFF1Bhighest_threat \u4F18\u5148\u5B58\u6D3B\u654C\u4EBA\uFF0C\u540C\u7C7B\u6309\u6700\u9AD8\u8FDB\u653B\u5C5E\u6027\u6392\u5E8F\uFF1B\u591A\u9009\u53D6\u6392\u5E8F\u524D maxSelect \u4E2A\u3002\u9009\u683C\u548C\u9009\u5B9E\u4F53\u7528 select\uFF0C\u9009\u9879\u7528 options\uFF0C\u6570\u503C\u7528 min/max\u3002entity \u7684 maxSelect \u5F00\u542F\u591A\u9009\uFF0C\u5C06 ID \u6570\u7EC4\u5199\u5165 out\uFF0Cfor_each \u4EE5 {from:"vars.<\u540D\u79F0>"} \u904D\u5386\u3002out \u5199\u88F8\u540D\u79F0\uFF0C\u5355\u9009\u5B9E\u4F53\u53EF\u7528 vars.<\u540D\u79F0> \u4F5C\u76EE\u6807\u3002',
   damage: "\u8D70\u5B8C\u6574\u4F24\u5BB3\u548C\u81F4\u6B7B\u7BA1\u7EBF\uFF08instantDeath:true \u7ED5\u8FC7\u62A4\u7532\u4E0E\u51CF\u4F24\u76F4\u63A5\u6263\u5149\u76EE\u6807\u751F\u547D\u5E76\u6B63\u5E38\u7ED3\u7B97\u51FB\u6740\uFF09\uFF0Cout \u8BB0\u5F55\u5B9E\u9645\u6263\u8840\u91CF\uFF0C\u5199\u88F8\u540D\u79F0\u3001\u8BFB vars.<\u540D\u79F0>\u3002\u88F8\u6263\u8D44\u6E90\u4F7F\u7528 resource\u3002",
   heal: "\u76F4\u63A5\u6CBB\u7597\u5B58\u6D3B\u6216\u4ECD\u5728 on_lethal_p1/p2 \u7ED3\u7B97\u4E2D\u7684\u5355\u4F4D\uFF08\u5DF2\u843D\u76D8\u6062\u590D\u751F\u547D\uFF0C\u52FF\u518D\u53E0\u52A0 resource \u6539 hp\uFF09\uFF0C\u7ECF\u8FC7\u6CBB\u7597\u500D\u7387\u4E0E\u843D\u76D8\u62E6\u622A\u3002\u6062\u590D\u5176\u4ED6\u6C60\u4F7F\u7528 resource\u3002",
-  resource: "\u76F4\u63A5\u6539\u8D44\u6E90\u6C60\u5E76\u7ECF\u8FC7\u843D\u76D8\u62E6\u622A\u3002pool \u4E0E otherPool \u652F\u6301\u6C60 ID \u6216 vars.<\u540D\u79F0>\uFF0Cpool \u4E5F\u53EF\u7528\u5F15\u7528\u6570\u7EC4\uFF1B\u6570\u503C\u8868\u8FBE\u5F0F\u7528 resource(self, vars.<\u540D\u79F0>) \u8BFB\u53D6\u52A8\u6001\u4F59\u989D\u3002\u5185\u7F6E\u6C60 hp/mp/sp \u6216\u4F2A\u6C60 attack/action/move/reaction\uFF1Aattack/action \u4E3A\u672C\u56DE\u5408\u672A\u7528\u69FD\u4F4D\uFF0Cmove \u4E3A\u672C\u56DE\u5408\u5269\u4F59\u79FB\u52A8\u683C\uFF08\u4E0E\u5B9E\u9645\u79FB\u52A8\u5171\u4EAB\u9884\u7B97\uFF0Cturn_start \u7528 add \u53EF\u8FFD\u52A0\uFF09\uFF0Creaction \u4E0E\u501F\u673A\u653B\u51FB\u3001\u63F4\u62A4\u5171\u7528 0/1 \u53CD\u5E94\u9884\u7B97\u3002\u4F2A\u6C60\u7528 add/sub/set\uFF1Bsub \u914D requireFull:true \u65F6\uFF0C\u4F59\u989D\u4E0D\u8DB3\u5219\u4E0D\u6263\u51CF\u5E76\u4E2D\u6B62\u8C03\u7528\u5E27\u540E\u7EED\u6307\u4EE4\u3002add_max/sub_max/set_max \u6539 HP/MP/SP \u4E0A\u9650\u5E76\u540C\u6B65\u955C\u50CF\uFF0CminRemain \u53EF\u9650\u5236\u6700\u4F4E\u4E0A\u9650\uFF1Bswap \u4F7F\u7528\u5355\u4E2A pool \u548C otherPool\u3002",
+  resource: `\u76F4\u63A5\u6539\u8D44\u6E90\u6C60\u5E76\u7ECF\u8FC7\u843D\u76D8\u62E6\u622A\u3002pool \u4E0E otherPool \u652F\u6301\u6C60 ID \u6216 vars.<\u540D\u79F0>\uFF0Cpool \u4E5F\u53EF\u7528\u5F15\u7528\u6570\u7EC4\uFF1B\u6570\u503C\u8868\u8FBE\u5F0F\u7528 resource(self, vars.<\u540D\u79F0>) \u8BFB\u53D6\u52A8\u6001\u4F59\u989D\u3002\u5185\u7F6E\u6C60 hp/mp/sp \u6216\u4F2A\u6C60 attack/action/move/reaction\uFF1Aattack/action \u4E3A\u672C\u56DE\u5408\u672A\u7528\u69FD\u4F4D\uFF0Cadd \u5148\u9000\u8FD8\u5DF2\u7528\u69FD\uFF0C\u6EA2\u51FA\u65F6\u6269\u5BB9\u5E76\u540C\u6B65\u589E\u52A0 AP\uFF0C\u6BCF\u7C7B\u6700\u591A ${MAX_SLOT_QUOTA_PER_TURN} \u69FD\uFF0Cset \u4E0D\u6269\u5BB9\uFF0Cmove \u4E3A\u672C\u56DE\u5408\u5269\u4F59\u79FB\u52A8\u683C\uFF08\u4E0E\u5B9E\u9645\u79FB\u52A8\u5171\u4EAB\u9884\u7B97\uFF0Cturn_start \u7528 add \u53EF\u8FFD\u52A0\uFF09\uFF0Creaction \u4E0E\u501F\u673A\u653B\u51FB\u3001\u63F4\u62A4\u5171\u7528 0/1 \u53CD\u5E94\u9884\u7B97\u3002\u4F2A\u6C60\u7528 add/sub/set\uFF1Bsub \u914D requireFull:true \u65F6\uFF0C\u4F59\u989D\u4E0D\u8DB3\u5219\u4E0D\u6263\u51CF\u5E76\u4E2D\u6B62\u8C03\u7528\u5E27\u540E\u7EED\u6307\u4EE4\u3002add_max/sub_max/set_max \u6539 HP/MP/SP \u4E0A\u9650\u5E76\u540C\u6B65\u955C\u50CF\uFF0CminRemain \u53EF\u9650\u5236\u6700\u4F4E\u4E0A\u9650\uFF1Bswap \u4F7F\u7528\u5355\u4E2A pool \u548C otherPool\u3002`,
   link_pool: "\u7528 units \u9009\u62E9\u5355\u4F4D\uFF0C\u5C06\u6307\u5B9A\u7684 HP/MP/SP \u6C60\u5408\u5E76\u5171\u4EAB\u6216\u62C6\u56DE\u72EC\u7ACB\u6C60\u3002",
   apply_status: "\u65BD\u52A0\u5DF2\u6CE8\u518C\u7684\u72B6\u6001\u6A21\u677F\uFF0Cvars \u6C42\u503C\u540E\u5B58\u5165\u72B6\u6001\u3002ignoreImmunity:true \u660E\u786E\u6FC0\u6D3B\u514D\u75AB\u7A7F\u900F\uFF0C\u5E76\u6309\u8F7D\u4F53\u4F4D\u683C\u3001\u89D2\u8272\u5C42\u7EA7\u3001\u540C\u5C42 contest \u88C1\u5B9A\uFF1B\u5426\u5219 before_status \u514D\u75AB\u59CB\u7EC8\u751F\u6548\u3002",
   remove_status: '\u5728\u76EE\u6807\u6301\u6709\u7684\u72B6\u6001\u4E2D\u7528 where \u7B5B\u9009\u53EF\u79FB\u9664\u9879\u3002durationType:"persistent" \u5E38\u9A7B\u72B6\u6001\u4E0E undispellable \u72B6\u6001\u5747\u53D7\u4FDD\u62A4\uFF0C\u79FB\u9664\u6216\u6D88\u8017\u5B83\u4EEC\uFF08\u542B\u81EA\u8EAB\u6D88\u8017\u5E38\u9A7B\u8BA1\u6570\u5C42\u6570\uFF09\u5FC5\u987B\u663E\u5F0F\u586B force:true\uFF08\u81EA\u8EAB\u79FB\u9664\u81EA\u8EAB\u5E38\u9A7B\u72B6\u6001\u586B force:true \u76F4\u63A5\u6210\u529F\uFF0C\u5BF9\u4ED6\u4EBA\u751F\u6548\u6309\u6765\u6E90\u4F4D\u683C\u88C1\u5B9A\uFF09\uFF1BoutCount \u5199\u88F8\u540D\u79F0\u3002',
@@ -2919,7 +3032,8 @@ var opNotes = Object.freeze({
   spawn: '\u6309 entityKind \u63D0\u4F9B\u5BF9\u5E94\u7684 spec\uFF1Bat \u6307\u5B9A\u843D\u70B9\u3002\u5355\u4F4D templateId \u53EF\u914D spawnPanel \u8986\u5199\uFF0CcopyOf \u4E0E\u4E8C\u8005\u4E92\u65A5\u3002group \u5728 summoner\uFF08\u9ED8\u8BA4 self\uFF09\u540D\u4E0B\u8DE8\u6280\u80FD\u5171\u4EAB\uFF1BstackPolicy \u53EF\u4E3A replace\uFF08\u9ED8\u8BA4\uFF09\u3001fifo \u6216 cap\uFF0CmaxActive \u9650\u5236\u5B58\u6D3B\u6570\u91CF\u3002remainingTurns \u9ED8\u8BA4\u6309\u5927\u8F6E\u9012\u51CF\uFF0CdurationUnit:"anchor_turns" \u6539\u6309 durationAnchor\uFF08\u9ED8\u8BA4 turnAnchor \u6216\u53EC\u5524\u8005\uFF09\u56DE\u5408\u672B\u9012\u51CF\u3002turnMode \u53EF\u7528 independent\u3001linked_group\u3001linked_each \u6216 none\uFF1BturnAnchor \u9ED8\u8BA4\u53EC\u5524\u8005\u3002',
   despawn: '\u7528 select \u6E05\u9664\u6307\u5B9A\u7684 zone\u3001cover\u3001terrain \u6216 unit\uFF1Bunit \u901A\u5E38\u914D where: "candidate.summoned == true" \u53EA\u79FB\u9664\u53EC\u5524\u7269\uFF0C\u4E0D\u89E6\u53D1\u6B7B\u4EA1/\u4EA1\u8BED\u3002\u7B5B\u9009\u654C\u65B9\u533A\u57DF\u65F6\u7528 candidate.team != null && candidate.team != self.team\uFF1Bterrain \u53EA\u6E05\u9664 VM \u751F\u6210\u7684\u5730\u5F62\u5C42\u3002',
   revive: "\u53EA\u5BF9\u672A\u88AB blockRevive \u7981\u6B62\u7684\u9635\u4EA1\u5355\u4F4D\u751F\u6548\uFF1BhpPercent/mpPercent/spPercent \u4EE5 1 \u4E3A\u6EE1\u989D\u3002",
-  perform: "\u538B\u5165\u72EC\u7ACB\u5B50\u52A8\u4F5C\uFF1Bskill \u7528\u6280\u80FD ID \u6216 vars.<\u540D\u79F0>\uFF0Creplay \u7528 tapeRecord \u5F15\u7528\u78C1\u5E26\u8BB0\u5F55\u3002overrides.origin \u53EF\u6539\u751F\u6548\u539F\u70B9\uFF1B\u8DE8\u8DDD\u79BB\u6216\u963B\u9694\u9700\u663E\u5F0F\u8BBE\u7F6E ignoreRange \u6216 ignoreLOS\u3002"
+  perform: "\u538B\u5165\u72EC\u7ACB\u5B50\u52A8\u4F5C\uFF1Bskill \u7528\u6280\u80FD ID \u6216 vars.<\u540D\u79F0>\uFF0Creplay \u7528 tapeRecord \u5F15\u7528\u78C1\u5E26\u8BB0\u5F55\u3002overrides.origin \u53EF\u6539\u751F\u6548\u539F\u70B9\uFF1B\u8DE8\u8DDD\u79BB\u6216\u963B\u9694\u9700\u663E\u5F0F\u8BBE\u7F6E ignoreRange \u6216 ignoreLOS\u3002",
+  grant_turn: `\u4E3A\u76EE\u6807\u6392\u5165\u989D\u5916\u72EC\u7ACB\u56DE\u5408\uFF0C\u9ED8\u8BA4 after_current\uFF0Cround_end \u5728\u672C\u8F6E\u5E38\u89C4\u56DE\u5408\u7ED3\u675F\u540E\u6267\u884C\u3002solo:true \u4EC5\u672C\u4EBA\u884C\u52A8\u3002\u9ED8\u8BA4\u7981\u6B62\u81EA\u8EAB\u989D\u5916\u56DE\u5408\u518D\u6388\u4E88\u81EA\u8EAB\uFF0CallowChain:true \u53EF\u653E\u5F00\uFF0C\u6BCF\u8F6E\u4ECD\u9650\u6BCF\u4EBA ${MAX_EXTRA_TURNS_PER_UNIT_ROUND} \u6B21\u3001\u5168\u573A ${MAX_EXTRA_TURNS_PER_ROUND} \u6B21\u3002\u672C\u56DE\u5408\u52A0\u69FD\u7528 resource\uFF0C\u7ACB\u5373\u6267\u884C\u5B50\u52A8\u4F5C\u7528 perform\u3002`
 });
 function opcode(op, properties, required, ...conditions) {
   if (!Object.hasOwn(opNotes, op) || !opNotes[op].trim()) throw new Error(`VM \u6307\u4EE4 ${op} \u7F3A\u5C11\u7528\u6CD5\u8BF4\u660E`);
@@ -3248,7 +3362,13 @@ var opcodeSchemas = [
     when("actionKind", literal("skill"), { ...needs("skillId"), not: needs("tapeRecord") }),
     when("actionKind", literal("replay"), { ...needs("tapeRecord"), not: needs("skillId") }),
     when("actionKind", literal("attack"), { not: either(needs("skillId"), needs("tapeRecord")) })
-  )
+  ),
+  opcode("grant_turn", {
+    target,
+    timing: { ...enumOf("after_current", "round_end"), default: "after_current" },
+    solo: { ...bool, default: false },
+    allowChain: { ...bool, default: false }
+  }, ["target"])
 ];
 var vmOpcodes = Object.freeze(opcodeSchemas.map((schema) => schema.properties.op.const));
 var instructionBranches = ["then", "else", "body", "onPass", "onFail", "onCollide"];
@@ -4583,6 +4703,21 @@ var spatialContinuations = Object.freeze({ spatialMove: continueMove, spatialSpa
 var alive2 = (unit) => unit?.hp > 0 && !unit.fled;
 var own8 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
 var sourceBound = (entity) => entity.bindToSource === true || entity.concentration === true;
+function pruneExtraTurnQueue(state) {
+  const vm = state.vm;
+  if (vm?.extraTurnQueue?.length) {
+    vm.extraTurnQueue = vm.extraTurnQueue.filter((ticket) => alive2(own8(state.units, ticket.unitId)));
+  }
+}
+function clearTurnSchedule(state) {
+  const vm = state.vm;
+  delete vm.activeExtraTurn;
+  delete vm.sharedTurn;
+  delete vm.suspendedSharedTurn;
+  delete vm.roundEndDispatched;
+  delete vm.activePhaseId;
+  if (vm.extraTurnQueue) vm.extraTurnQueue = [];
+}
 function lifecycleFields(declaration, template, event, ref2 = "init") {
   return {
     ...(declaration.bindToSource ?? event?.bindToSource ?? template?.bindToSource) === true && { bindToSource: true },
@@ -4671,6 +4806,7 @@ function resolveStatusApplication(state, target2, statusId3, input = {}, { stric
   const effectiveSourceId = sourcePresent ? input.sourceId : replace ? null : previous?.sourceId ?? null;
   const source = own9(state.units, effectiveSourceId) ?? target2;
   const context = {
+    state,
     self: source,
     source,
     target: target2,
@@ -4740,6 +4876,7 @@ function resolveStatusApplication(state, target2, statusId3, input = {}, { stric
   }
   status.appliedRound = state.round;
   status.appliedTurn = state.turn;
+  if (currentTurnSerial(state) != null) status.appliedTurnSerial = currentTurnSerial(state);
   if (!replace && previous?.pools) status.pools = previous.pools;
   return { nextStatus: status, previous, previousKey: previousEntry?.[0] ?? null, slotKey: previousKey, replacePrevious: Boolean(previous && replace) };
 }
@@ -5220,15 +5357,17 @@ function pseudoState(state, unit, key6) {
     return { current: b.remainingCells, max: b.maxBoardSteps };
   }
   if (key6 === "reaction") return { current: unit.reactionAvailable === false ? 0 : 1, max: 1 };
-  return { current: Math.max(0, 1 - (unit.used?.[key6] ?? 0)), max: 1 };
+  const max = unit.turnQuota?.[key6] ?? 1;
+  return { current: Math.max(0, max - (unit.used?.[key6] ?? 0)), max };
 }
 function applyPseudo(state, unit, key6, mode, amount) {
   if (!Number.isInteger(amount)) return false;
-  const before = pseudoState(state, unit, key6).current;
+  const { current: before, max } = pseudoState(state, unit, key6);
   let current = mode === "set" ? amount : mode === "add" ? before + amount : mode === "sub" ? before - amount : NaN;
   if (mode === "add_max" || mode === "sub_max" || mode === "set_max") return false;
   if (!Number.isFinite(current)) return false;
-  current = Math.max(0, Math.min(pseudoState(state, unit, key6).max, current));
+  const canGrow = mode === "add" && (key6 === "attack" || key6 === "action");
+  current = Math.max(0, Math.min(canGrow ? MAX_SLOT_QUOTA_PER_TURN : max, current));
   if (key6 === "move") {
     const delta2 = (current - before) * 1e3;
     if (delta2 < 0) unit.moveSpentPermille = (unit.moveSpentPermille ?? 0) - delta2;
@@ -5242,8 +5381,14 @@ function applyPseudo(state, unit, key6, mode, amount) {
   } else if (key6 === "reaction") {
     unit.reactionAvailable = current > 0;
   } else {
-    unit.used[key6] = 1 - current;
+    const quota = Math.max(max, current);
+    if (quota > max) {
+      (unit.turnQuota ??= { attack: 1, action: 1 })[key6] = quota;
+      unit.apMax = Math.min(1e9, (unit.apMax ?? 2) + quota - max);
+    }
+    unit.used[key6] = quota - current;
     unit.ap = Math.max(0, Math.min(unit.apMax ?? 2, unit.ap + current - before));
+    syncLinkedGroupSlots(state, unit, key6, unit.used[key6]);
   }
   return true;
 }
@@ -5301,10 +5446,58 @@ function commitOp(env) {
     }
   }
 }
+function commitGrantTurn({ state, frame, context, op, options, select, host }) {
+  if (options.dryRun || state.outcome) return;
+  const { vm } = state;
+  const sourceId2 = context.self?.id ?? frame.sourceId;
+  if (typeof sourceId2 !== "string") return;
+  const { timing = "after_current", solo = false } = op;
+  const counts = vm.extraTurnCounts ?? {};
+  const started = Object.values(counts).reduce((total2, count) => total2 + count, 0);
+  const queue = vm.extraTurnQueue ?? [];
+  for (const target2 of select(op.target)) {
+    if (!alive3(target2) || entry(state.units, target2.id) !== target2) continue;
+    const unitId = target2.id;
+    const pending = queue.filter((ticket2) => ticket2.unitId === unitId).length;
+    let reason;
+    if (vm.activeExtraTurn?.unitId === unitId && op.allowChain !== true) reason = "\u989D\u5916\u56DE\u5408\u5185\u7981\u6B62\u518D\u6B21\u4E3A\u81EA\u8EAB\u6392\u961F";
+    else if ((entry(counts, unitId) ?? 0) + pending >= MAX_EXTRA_TURNS_PER_UNIT_ROUND) reason = "\u672C\u8F6E\u4E2A\u4EBA\u989D\u5916\u56DE\u5408\u5DF2\u8FBE\u4E0A\u9650";
+    else if (started + queue.length >= MAX_EXTRA_TURNS_PER_ROUND) reason = "\u672C\u8F6E\u5168\u573A\u989D\u5916\u56DE\u5408\u5DF2\u8FBE\u4E0A\u9650";
+    if (reason) {
+      host.log(state, context.self, "warning", `${target2.name}\uFF1A${reason}`, { unitId, sourceId: sourceId2, ruleId: frame.ruleId });
+      continue;
+    }
+    const baseId = `extra_${++vm.serial}`;
+    let id3 = baseId;
+    for (let suffix = 1; vm.activeExtraTurn?.id === id3 || queue.some((item) => item.id === id3); suffix++) {
+      id3 = `${baseId}_${suffix}`;
+    }
+    const ticket = {
+      id: id3,
+      unitId,
+      sourceId: sourceId2,
+      timing,
+      solo,
+      grantedRound: state.round,
+      grantedSerial: currentTurnSerial(state) ?? 0
+    };
+    const boundary = timing === "after_current" ? queue.findIndex((item) => item.timing === "round_end") : -1;
+    queue.splice(boundary < 0 ? queue.length : boundary, 0, ticket);
+    vm.extraTurnQueue = queue;
+    host.log(
+      state,
+      context.self,
+      "extra_turn_queued",
+      `${target2.name}\u83B7\u5F97\u989D\u5916\u56DE\u5408`,
+      { unitId, sourceId: sourceId2, timing, solo, ticketId: ticket.id }
+    );
+  }
+}
 var commitOps = {
   damage: commitOp,
   heal: commitOp,
   resource: commitOp,
+  grant_turn: commitGrantTurn,
   link_pool({ state, context, select, op, host }) {
     const ids = select(op.units).filter((unit) => entry(state.units, unit.id) === unit).map((unit) => unit.id);
     if (ids.length < (op.mode === "link" ? 2 : 1)) return;
@@ -6265,6 +6458,7 @@ function continueAction({ state, frame, host, options }) {
       seq: (state.tape.at(-1)?.seq ?? 0) + 1,
       round: state.round,
       turn: state.turn,
+      ...currentTurnSerial(state) != null && { turnSerial: currentTurnSerial(state) },
       actorId: actor.id,
       team: actor.team,
       actionType: action.type,
@@ -6350,84 +6544,6 @@ function normalizeProse(text8) {
   return typeof text8 === "string" ? text8.replace(/-?\d+\.\d{3,}/g, (value) => proseNumber(Number(value))) : text8;
 }
 
-// src/core/turn-routing.js
-var linkedModes = /* @__PURE__ */ new Set(["linked_group", "linked_each"]);
-var isLinkedMode = (unit) => linkedModes.has(unit?.turnMode);
-function linkedUnitsOf(state, anchorId) {
-  return Object.values(state.units ?? {}).filter((unit) => unit.summoned && unit.turnAnchorId === anchorId && isLinkedMode(unit) && unit.hp > 0 && !unit.fled).sort((a, b) => a.id.localeCompare(b.id));
-}
-function linkedGroupKey(unit) {
-  return unit?.turnMode === "linked_group" && unit.summonGroup && unit.turnAnchorId ? `${unit.turnAnchorId}:${unit.summonGroup}` : null;
-}
-function independentManualUnit(unit) {
-  return unit && !unit.summoned && unit.team === "blue" && unit.hp > 0 && !unit.fled;
-}
-function manualSharedWindowIndices(state) {
-  const order = state.order ?? [];
-  const anchor = state.units?.[order[state.turn]];
-  if (!anchor || !independentManualUnit(anchor)) return [];
-  const shared = state.vm?.sharedTurn;
-  const start = shared?.start ?? state.turn;
-  const end = shared?.end ?? (() => {
-    let last = state.turn;
-    for (let index = state.turn + 1; index < order.length; index++) {
-      const unit = state.units?.[order[index]];
-      if (!unit || unit.hp <= 0 || unit.fled) continue;
-      if (!independentManualUnit(unit) || unit.team !== anchor.team) break;
-      last = index;
-    }
-    return last;
-  })();
-  const indices = [];
-  for (let index = start; index <= end; index++) {
-    const unit = state.units?.[order[index]];
-    if (!unit || unit.hp <= 0 || unit.fled) continue;
-    if (!independentManualUnit(unit) || unit.team !== anchor.team) break;
-    indices.push(index);
-  }
-  return indices;
-}
-function sharedSquadUnits(state) {
-  const indices = manualSharedWindowIndices(state);
-  const ended = new Set(state.vm?.sharedTurn?.ended ?? []);
-  const shared = indices.length >= 2 ? indices.flatMap((index) => {
-    const owner2 = state.units[state.order[index]];
-    if (ended.has(owner2.id)) return [];
-    return [owner2, ...linkedUnitsOf(state, owner2.id)];
-  }) : [];
-  const owner = state.units?.[state.order?.[state.turn]];
-  const linked = owner && !isAiControlledUnit(owner) ? [owner, ...linkedUnitsOf(state, owner.id)] : [];
-  return [...new Map([...shared, ...linked].map((unit) => [unit.id, unit])).values()];
-}
-function isAiControlledUnit(unit) {
-  return unit?.team === "red" || unit?.controlPolicy?.mindControl;
-}
-function canRouteActor(state, actorId) {
-  const anchor = state.units?.[state.order?.[state.turn]];
-  const actor = state.units?.[actorId];
-  if (!anchor || !actor || actor.hp <= 0 || actor.fled) return false;
-  if (actor.id === anchor.id || isLinkedMode(actor) && actor.turnAnchorId === anchor.id && actor.team === anchor.team) return true;
-  return sharedSquadUnits(state).some((unit) => unit.id === actor.id);
-}
-function actionActor(state, action) {
-  const actorId = action?.actorId ?? state.order?.[state.turn];
-  return canRouteActor(state, actorId) ? state.units[actorId] : void 0;
-}
-function syncLinkedGroupSlots(state, actor, slot2, used) {
-  const key6 = linkedGroupKey(actor);
-  if (!key6 || !["attack", "action"].includes(slot2)) return;
-  state.vm ??= {};
-  state.vm.linkedGroupUsed ??= {};
-  state.vm.linkedGroupUsed[key6] ??= { attack: 0, action: 0 };
-  state.vm.linkedGroupUsed[key6][slot2] = used;
-  for (const unit of linkedUnitsOf(state, actor.turnAnchorId)) {
-    if (linkedGroupKey(unit) !== key6) continue;
-    unit.used ??= { attack: 0, action: 0 };
-    unit.used[slot2] = used;
-    unit.ap = Math.max(0, (unit.apMax ?? 2) - (unit.used.attack ?? 0) - (unit.used.action ?? 0));
-  }
-}
-
 // src/core/vm-runtime.js
 var own13 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
 var values2 = (table4) => Object.values(table4 ?? {});
@@ -6508,6 +6624,10 @@ function dispatchVMHook(state, hook2, event) {
   const parent = state.vm.stack.at(-1) ?? { sourceId: event.actorId };
   const idle = state.vm.stack.length === 0;
   if (idle) state.vm.stepsRemaining = 2e3;
+  if (hook2 === "turn_start" || hook2 === "turn_end") {
+    const ticket = state.vm.activeExtraTurn;
+    event = { ...event, extraTurn: Boolean(ticket), soloTurn: ticket?.solo === true };
+  }
   scheduleHooks(state, parent, hook2, newEvent(state, event), vmHost);
   if (idle) stepVM(state, vmHost);
 }
@@ -6580,6 +6700,7 @@ var vmHost = {
       const unit = own13(state.units, id3);
       for (const status of Object.values(unit?.statuses ?? {})) {
         const expires = [status.expireOn].flat().some((rule2) => rule2?.hook === hook2 && (rule2.filter === void 0 || evaluateExpr(rule2.filter, {
+          state,
           self: unit,
           status,
           event,
@@ -6612,14 +6733,27 @@ var vmHost = {
   },
   enterRule(state, frame, key6) {
     const { rule: rule2 } = frame;
-    const { usesLeft, cooldownRemaining, sameTurn, roundUsed, stamp } = ruleAvailability(state, rule2, key6);
+    const { usesLeft, cooldownRemaining, sameTurn, turnUsed, roundUsed, stamp } = ruleAvailability(state, rule2, key6);
     if (usesLeft <= 0 || cooldownRemaining > 0) return false;
     if (rule2.usesPerBattle !== void 0) (state.vm.uses ??= {})[key6] = (own13(state.vm.uses, key6) ?? 0) + 1;
     if (rule2.usesPerTurn !== void 0 || rule2.usesPerRound !== void 0 || rule2.cooldownTurns !== void 0) {
-      (state.vm.ruleTurns ??= {})[key6] = {
+      const turnSerial2 = currentTurnSerial(state);
+      const vm = state.vm;
+      const shared = vm.sharedTurn ?? vm.suspendedSharedTurn;
+      const explicitClock = turnSerial2 != null && (turnSerial2 !== 1 || shared || vm.activeExtraTurn);
+      let sharedCounts;
+      if (shared && rule2.usesPerTurn && stamp?.round === state.round) {
+        sharedCounts = { ...stamp.sharedCounts };
+        const previous = shared.serials?.[state.order[stamp.turn]];
+        if (!sameTurn && previous != null && (stamp.turnSerial ?? previous) === previous) sharedCounts[previous] = stamp.count;
+        delete sharedCounts[turnSerial2];
+      }
+      (vm.ruleTurns ??= {})[key6] = {
         round: state.round,
         turn: state.turn,
-        count: sameTurn ? stamp.count + 1 : 1,
+        ...explicitClock && { turnSerial: turnSerial2 },
+        count: turnUsed + 1,
+        ...sharedCounts && Object.keys(sharedCounts).length && { sharedCounts },
         ...rule2.usesPerRound !== void 0 && { roundCount: roundUsed + 1 }
       };
     }
@@ -6633,7 +6767,7 @@ var vmHost = {
   resource: (state, unit, key6) => {
     if (!unit) return void 0;
     if (key6 === "move") return movementBudget(state, unit).remainingCells;
-    if (key6 === "attack" || key6 === "action") return Math.max(0, 1 - (unit.used?.[key6] ?? 0));
+    if (key6 === "attack" || key6 === "action") return Math.max(0, (unit.turnQuota?.[key6] ?? 1) - (unit.used?.[key6] ?? 0));
     if (key6 === "reaction") return unit.reactionAvailable === false ? 0 : 1;
     return getPool(state, unit.id, key6)?.current;
   },
@@ -6729,7 +6863,7 @@ var vmHost = {
     if (needsTarget(action.type) && action.x === void 0 && !planned.center) return { ok: false, error: "\u7F3A\u5C11\u76EE\u6807\u5750\u6807" };
     if (overrides2.interactiveId && planned.interactiveId !== overrides2.interactiveId) return { ok: false, error: "\u539F\u4E92\u52A8\u70B9\u5DF2\u4E0D\u53EF\u7528" };
     const primary = planned.targets?.find((row2) => row2.id === planned.targetId) ?? planned.targets?.[0];
-    const basePower = evaluateExpr(skill2?.power, { self: actor, source: actor, attacker: actor, units: state.units });
+    const basePower = evaluateExpr(skill2?.power, { state, self: actor, source: actor, attacker: actor, units: state.units });
     const power = skill2?.power == null ? 0 : primary?.power ?? (Number.isFinite(basePower) ? basePower : 0);
     return {
       ...planned,
@@ -6837,13 +6971,20 @@ function vmStateIssue(state) {
   if (!Number.isInteger(vm.stepsRemaining)) return issue("/vm/stepsRemaining", "\u6B65\u6570\u5FC5\u987B\u4E3A\u6574\u6570");
   if (Boolean(vm.stack.length) !== Boolean(vm.pendingAsk)) return issue("/vm/pendingAsk", "\u5FC5\u987B\u4E0E\u975E\u7A7A VM \u6808\u6210\u5BF9\u5B58\u5728");
   if (!plain2(pools)) return issue("/pools", "\u8D44\u6E90\u6C60\u8868\u5FC5\u987B\u4E3A\u5BF9\u8C61");
-  for (const key6 of ["startingTurn", "endingTurn"]) if (vm[key6] !== void 0 && (!vm.pendingAsk || typeof vm[key6] !== "string" || vm[key6] !== state.order?.[state.turn] || !own13(state.units, vm[key6]) || key6 === "startingTurn" && vm.endingTurn !== void 0)) return issue(`/vm/${key6}`, "\u6302\u8D77\u56DE\u5408\u4E0E\u5F53\u524D\u5355\u4F4D\u4E0D\u4E00\u81F4");
   const shared = vm.sharedTurn;
   if (shared !== void 0) {
     if (!plain2(shared)) return issue("/vm/sharedTurn", "\u5171\u4EAB\u56DE\u5408\u5FC5\u987B\u4E3A\u5BF9\u8C61");
     if (!Number.isInteger(shared.start) || shared.start < 0) return issue("/vm/sharedTurn/start", "\u8D77\u70B9\u8D85\u51FA\u961F\u5217");
     if (!Number.isInteger(shared.end) || shared.end < shared.start || shared.end >= (state.order?.length ?? 0)) return issue("/vm/sharedTurn/end", "\u7EC8\u70B9\u8D85\u51FA\u5171\u4EAB\u7A97\u53E3");
     for (const key6 of ["started", "ended"]) if (!Array.isArray(shared[key6]) || !shared[key6].every((id3) => typeof id3 === "string")) return issue(`/vm/sharedTurn/${key6}`, "\u5FC5\u987B\u4E3A\u5355\u4F4D ID \u6570\u7EC4");
+  }
+  for (const key6 of ["startingTurn", "endingTurn"]) {
+    const id3 = vm[key6];
+    if (id3 === void 0) continue;
+    const closingMember = key6 === "endingTurn" && !vm.activeExtraTurn && shared?.started.includes(id3) && !shared.ended.includes(id3) && state.order.slice(shared.start, shared.end + 1).includes(id3);
+    if (!vm.pendingAsk || typeof id3 !== "string" || !own13(state.units, id3) || id3 !== activeTurnOwnerId(state) && !closingMember || key6 === "startingTurn" && vm.endingTurn !== void 0) {
+      return issue(`/vm/${key6}`, "\u6302\u8D77\u56DE\u5408\u4E0E\u5F53\u524D\u5355\u4F4D\u4E0D\u4E00\u81F4");
+    }
   }
   const remaining = vm.endingStatuses;
   if (remaining !== void 0 && (!vm.endingTurn || !Array.isArray(remaining) || !remaining.every((id3) => typeof id3 === "string"))) return issue("/vm/endingStatuses", "\u56DE\u5408\u7ED3\u675F\u72B6\u6001\u5217\u8868\u65E0\u6548");
@@ -6918,7 +7059,7 @@ var sightOptions = (state, observer, target2) => ({
 });
 var clearSight = (state, from, to, observer = from) => hasLOS(state, from, to, sightOptions(state, observer, to));
 var statusOf2 = (unit, id3) => Object.hasOwn(unit.statuses ?? {}, id3) ? unit.statuses[id3] : void 0;
-var currentUnit = (state) => Object.hasOwn(state.units, state.order[state.turn]) ? state.units[state.order[state.turn]] : void 0;
+var currentUnit = (state) => tableEntry(state.units, activeTurnOwnerId(state));
 function isAiControlled(state, unit) {
   return Boolean(unit && (unit.team === "red" || aggregateModifiers(state, unit.id).controlPolicy.mindControl));
 }
@@ -6963,7 +7104,7 @@ function switchableWeapons(state, unit, { includeBag = canUnitUseItems(state, un
 }
 var equipped = (state, unit) => [...new Set([unit.mainHand ?? unit.weapon, unit.offHand, unit.shield, ...gearFor(state, unit).map((g) => g.instance?.id)].filter(Boolean))].map((id3) => equipmentFor(state, id3)).filter(({ template }) => !template?.boundTo || template.boundTo === unit.id);
 var effectiveStat = (state, unit, key6) => modStat(state, unit, key6, stat2(unit, key6));
-var resolveDC = (state, actor, dc) => evaluateExpr(dc, { self: actor, source: actor, round: state.round, turn: state.turn }) ?? 12;
+var resolveDC = (state, actor, dc) => evaluateExpr(dc, { state, self: actor, source: actor, round: state.round, turn: state.turn }) ?? 12;
 var resourcePool = (state, unit, resource3, instance) => {
   for (const item of equipped(state, unit)) {
     if (instance && item.instance !== instance) continue;
@@ -7038,13 +7179,12 @@ function retireFromContest(state, unit, source) {
   return true;
 }
 function refreshOutcome(state) {
-  if (state.vm?.sharedTurn && state.vm.pendingAsk) return state.outcome;
+  if ((state.vm?.sharedTurn || state.vm?.activeExtraTurn) && state.vm.pendingAsk) return state.outcome;
   const outcome = evaluateOutcome(state);
-  if (outcome && state.vm?.sharedTurn) {
+  if (outcome && state.vm) {
     const owner = currentUnit(state);
-    if (owner) owner.ap = 0;
-    delete state.vm.sharedTurn;
-    delete state.vm.activePhaseId;
+    if (owner && (state.vm.sharedTurn || state.vm.activeExtraTurn)) owner.ap = 0;
+    clearTurnSchedule(state);
   }
   return outcome;
 }
@@ -7199,6 +7339,7 @@ function reactionDecision(state, unit, frame, options, key6, id3, label) {
 }
 function resetUnitTurn(state, unit) {
   delete unit.followupUsed;
+  unit.turnQuota = { attack: 1, action: 1 };
   unit.used = { attack: 0, action: 0 };
   unit.moved = 0;
   unit.moveCarryInPermille = unit.moveCarryPermille ?? 0;
@@ -7212,9 +7353,15 @@ function initializeSummonTurn(state, unit) {
   if (unit.turnMode === "independent") return;
   unit.ap = 0;
   unit.apMax = unit.turnMode === "none" ? 0 : turnAP(state, unit);
-  if (isLinkedMode(unit) && state.vm?.activePhaseId === unit.turnAnchorId) {
+  if (isLinkedMode(unit) && !state.vm?.activeExtraTurn?.solo && state.vm?.activePhaseId === unit.turnAnchorId) {
     resetUnitTurn(state, unit);
-    Object.assign(unit.used, state.vm.linkedGroupUsed?.[linkedGroupKey(unit)]);
+    const key6 = linkedGroupKey(unit);
+    const peer = key6 && linkedUnitsOf(state, unit.turnAnchorId).find((other) => other !== unit && linkedGroupKey(other) === key6);
+    if (peer?.turnQuota) {
+      unit.turnQuota = { ...peer.turnQuota };
+      unit.apMax = Math.min(1e9, unit.apMax + unit.turnQuota.attack + unit.turnQuota.action - 2);
+    }
+    Object.assign(unit.used, state.vm.linkedGroupUsed?.[key6]);
     unit.ap = Math.max(0, unit.apMax - unit.used.attack - unit.used.action);
     if (state.vm.startingMembers) state.vm.startingMembers.push(unit.id);
   }
@@ -7223,13 +7370,13 @@ function endTurn(state, unit) {
   if (!unit) return;
   initializeVMWorld(state);
   delete state.vm.activePhaseId;
-  const members = [...linkedUnitsOf(state, unit.id), unit];
+  const members = [...linkedTurnMembers(state, unit.id), unit];
   for (const member of members) {
     member.ap = 0;
     if (member.surprised) delete member.surprised;
   }
   for (const key6 of Object.keys(state.vm.linkedGroupUsed ?? {})) {
-    if (key6.startsWith(`${unit.id}:`)) delete state.vm.linkedGroupUsed[key6];
+    if (!state.vm.activeExtraTurn?.solo && key6.startsWith(`${unit.id}:`)) delete state.vm.linkedGroupUsed[key6];
   }
   state.vm.endingTurn = unit.id;
   state.vm.endingPhase = { members: members.map((member) => member.id), stage: 0 };
@@ -7251,7 +7398,7 @@ function continueTurnEnd(state) {
     }
     if (phase.stage < 2) {
       phase.stage = 2;
-      advanceVMAnchorTurn(state, id3);
+      if (!state.vm.activeExtraTurn?.solo) advanceVMAnchorTurn(state, id3);
       if (state.vm.pendingAsk) return;
     }
     phase.members.shift();
@@ -7266,7 +7413,7 @@ function completeTurnEnd(state, unit, remaining = Object.keys(unit.statuses)) {
     const status = statusOf2(unit, id3);
     if (!status) continue;
     if (status.durationType !== "battle_turns") continue;
-    if (status.appliedRound === state.round && status.appliedTurn === state.turn) continue;
+    if (status.appliedTurnSerial != null && currentTurnSerial(state) != null ? status.appliedTurnSerial === currentTurnSerial(state) : status.appliedRound === state.round && status.appliedTurn === state.turn) continue;
     if (--status.remainingTurns > 0) continue;
     if (id3 === "downed" && state.heroicDowned && alive5(unit)) {
       commitVMEffect(state, {
@@ -7294,7 +7441,9 @@ function settleTurn(state) {
     return;
   }
   if (state.vm) delete state.vm.settlingTurn;
-  for (let checked = 0; checked < state.order.length; checked++) {
+  let regular = 0;
+  for (let checked = 0; checked < state.order.length + MAX_EXTRA_TURNS_PER_ROUND; checked++) {
+    if (!state.vm?.activeExtraTurn && regular++ >= state.order.length) break;
     const unit = currentUnit(state);
     if (state.outcome) return;
     if (unit && (state.vm?.startingTurn === unit.id || alive5(unit) && !unit.fled)) {
@@ -7312,7 +7461,7 @@ function settleTurn(state) {
         return;
       }
       if (unit.fled) {
-        advanceCursor(state);
+        if (!advanceCursor(state)) return;
         if (state.vm?.pendingAsk) {
           state.vm.settlingTurn = true;
           return;
@@ -7324,7 +7473,7 @@ function settleTurn(state) {
       endTurn(state, unit);
       if (state.vm?.pendingAsk || refreshOutcome(state)) return;
     }
-    advanceCursor(state);
+    if (!advanceCursor(state)) return;
     if (state.vm?.pendingAsk) {
       state.vm.settlingTurn = true;
       return;
@@ -7334,14 +7483,21 @@ function settleTurn(state) {
   if (stalled) stalled.ap = 0;
 }
 function beginUnitTurn(state, unit) {
-  resetUnitTurn(state, unit);
-  const linked = linkedUnitsOf(state, unit.id);
   initializeVMWorld(state);
+  const vm = state.vm;
+  vm.turnSerial = (vm.turnSerial ?? 0) + 1;
+  if (vm.sharedTurn) (vm.sharedTurn.serials ??= {})[unit.id] = vm.turnSerial;
+  resetUnitTurn(state, unit);
+  const linked = linkedTurnMembers(state, unit.id);
   state.vm.activePhaseId = unit.id;
   for (const member of linked) resetUnitTurn(state, member);
   state.vm.startingTurn = unit.id;
   state.vm.startingMembers = [unit.id, ...linked.map((member) => member.id)];
-  record(state, unit, "turn", `${unit.name}\u5F00\u59CB\u56DE\u5408`, { turn: state.turn });
+  const ticket = vm.activeExtraTurn;
+  record(state, unit, "turn", `${unit.name}\u5F00\u59CB${ticket ? "\u989D\u5916" : ""}\u56DE\u5408`, {
+    turn: state.turn,
+    ...ticket && { extraTurn: true, solo: ticket.solo, ticketId: ticket.id, turnSerial: vm.turnSerial }
+  });
   continueUnitTurnStart(state);
 }
 function continueUnitTurnStart(state) {
@@ -7390,25 +7546,97 @@ function resetFacing(state) {
     if (target2 && alive5(target2)) unit.facing = facingToward(unit, target2);
   }
 }
-function advanceCursor(state) {
-  if (state.turn + 1 < state.order.length) {
-    state.turn++;
-    return;
+var budgetKeys = [
+  "ap",
+  "apMax",
+  "used",
+  "turnQuota",
+  "moved",
+  "reactionAvailable",
+  "moveSpentPermille",
+  "moveBonusPermille",
+  "moveCarryInPermille",
+  "moveBanked",
+  "followupUsed"
+];
+function suspendBudget(state, ticket) {
+  const vm = state.vm;
+  if (vm.sharedTurn) {
+    vm.suspendedSharedTurn = vm.sharedTurn;
+    delete vm.sharedTurn;
   }
-  advanceVMRound(state);
+  const shared = vm.suspendedSharedTurn;
+  if (!shared) return;
+  shared.savedBudgets ??= [];
+  const members = [state.units[ticket.unitId], ...ticket.solo ? [] : linkedUnitsOf(state, ticket.unitId)];
+  for (const unit of members) {
+    const owner = isLinkedMode(unit) ? unit.turnAnchorId : unit.id;
+    if (!shared.started.includes(owner) || shared.ended.includes(owner) || shared.savedBudgets.some((row2) => row2.id === unit.id)) continue;
+    const budget2 = { id: unit.id };
+    for (const key6 of budgetKeys) if (unit[key6] !== void 0) budget2[key6] = structuredClone(unit[key6]);
+    shared.savedBudgets.push(budget2);
+  }
+}
+function popNextExtraTurn(state, roundEnd) {
+  const vm = state.vm;
+  if (state.outcome || !vm?.extraTurnQueue?.length) return false;
+  pruneExtraTurnQueue(state);
+  const ticket = vm.extraTurnQueue[0];
+  if (!ticket || !roundEnd && ticket.timing === "round_end") return false;
+  vm.extraTurnQueue.shift();
+  suspendBudget(state, ticket);
+  vm.activeExtraTurn = ticket;
+  const counts = vm.extraTurnCounts ??= {};
+  counts[ticket.unitId] = (tableEntry(counts, ticket.unitId) ?? 0) + 1;
+  return true;
+}
+function advanceCursor(state) {
+  const vm = state.vm;
+  delete vm.activeExtraTurn;
+  if (popNextExtraTurn(state, !vm.suspendedSharedTurn && state.turn + 1 >= state.order.length)) return true;
+  if (vm.suspendedSharedTurn) {
+    const shared = vm.sharedTurn = vm.suspendedSharedTurn;
+    delete vm.suspendedSharedTurn;
+    for (const budget2 of shared.savedBudgets) {
+      const unit = tableEntry(state.units, budget2.id);
+      if (!alive5(unit) || unit.fled) continue;
+      for (const key6 of budgetKeys) {
+        if (Object.hasOwn(budget2, key6)) unit[key6] = budget2[key6];
+        else delete unit[key6];
+      }
+      const group = linkedGroupKey(unit);
+      if (group) (vm.linkedGroupUsed ??= {})[group] = { ...unit.used };
+    }
+    delete shared.savedBudgets;
+    resumeSharedTurn(state);
+    return false;
+  }
+  if (state.turn + 1 < state.order.length) state.turn++;
+  else advanceVMRound(state);
+  return true;
 }
 function continueRound({ state, frame, host }) {
-  if (frame.pc++ === 0) {
+  if (frame.pc++ === 0 && !state.vm.roundEndDispatched) {
     host.hooks(state, frame, "round_end", host.event(state, { round: state.round }));
     return;
+  }
+  if (state.vm.roundEndDispatched) {
+    delete state.vm.roundEndDispatched;
+    frame.pc = 2;
   }
   if (frame.pc === 2) {
     if (refreshOutcome(state)) {
       state.vm.stack.pop();
       return;
     }
+    if (popNextExtraTurn(state, true)) {
+      state.vm.roundEndDispatched = true;
+      state.vm.stack.pop();
+      return;
+    }
     state.turn = 0;
     state.round++;
+    state.vm.extraTurnCounts = {};
     if (state.spatialTerrain || values3(state.zones).length || values3(state.units).some((unit) => unit.summoned && unit.remainingTurns != null)) advanceVMSpatial(state);
     return;
   }
@@ -7445,8 +7673,11 @@ function beginBattle(state, openingRolls) {
   initializeVMWorld(state);
   syncEquipmentEffects(state);
   const initiative2 = initiativeOrder(state, (unit) => openingRolls?.get(unit.id) ?? randomDie(state, 20));
-  delete state.vm.activePhaseId;
+  clearTurnSchedule(state);
   delete state.vm.linkedGroupUsed;
+  state.vm.turnSerial = 0;
+  state.vm.extraTurnQueue = [];
+  state.vm.extraTurnCounts = {};
   state.order = initiative2.map((entry2) => entry2.unitId);
   for (const unit of values3(state.units)) {
     unit.stance ??= loadoutStance(state, unit);
@@ -7454,6 +7685,7 @@ function beginBattle(state, openingRolls) {
     unit.ap = 0;
     delete unit.followupUsed;
     unit.used = { attack: 0, action: 0 };
+    unit.turnQuota = { attack: 1, action: 1 };
     unit.moved = 0;
     delete unit.moveCarryInPermille;
     delete unit.moveSpentPermille;
@@ -7463,6 +7695,7 @@ function beginBattle(state, openingRolls) {
     for (const status of values3(unit.statuses)) {
       delete status.appliedRound;
       delete status.appliedTurn;
+      delete status.appliedTurnSerial;
     }
   }
   record(state, null, "initiative", "\u654F\u6377 + d20\uFF1A\u786E\u5B9A\u5148\u653B\u6B21\u5E8F", { initiative: initiative2, openingRng: state.rng });
@@ -7737,7 +7970,8 @@ function paymentError(state, unit, ap, slot2, template, { hp, mp, sp, poolCost, 
   if (forbid) return { error: forbidReason, forbidden: true };
   if (ap === 2 && (locks.attack || locks.action) || locks[slot2] || skill2 && (locks.cast || ap === 0 && locks.action)) return { error: "\u5BF9\u5E94\u884C\u52A8\u69FD\u5DF2\u9501\u5B9A", forbidden: skill2 };
   if (ap > 0 && unit.ap < ap) return `\u9700\u8981 ${ap} AP`;
-  if (ap > 0 && (ap === 2 ? unit.used.attack || unit.used.action : unit.used[slot2])) {
+  const exhausted = (key6) => unit.used[key6] >= (unit.turnQuota?.[key6] ?? 1);
+  if (ap > 0 && (ap === 2 ? exhausted("attack") || exhausted("action") : exhausted(slot2))) {
     return "\u672C\u56DE\u5408\u5BF9\u5E94\u7684\u884C\u52A8\u69FD\u5DF2\u4F7F\u7528";
   }
   if (hp > 0 && hp >= unit.hp) return insufficientHP;
@@ -8392,6 +8626,7 @@ function preview(state, action, options = {}) {
 function previewAction(state, action, { simulateRules = true, actionOrigin, actingUnit, ignoreRange = false, ignoreLOS = false, deferGeometry = false, limitClock = state } = {}) {
   if (state.outcome) return fail2("\u6218\u6597\u5DF2\u7ECF\u7ED3\u675F");
   const unit = actingUnit ?? actionActor(state, action);
+  if (!unit && action?.actorId != null) return fail2("\u8BE5\u5355\u4F4D\u4E0D\u80FD\u5728\u5F53\u524D\u9636\u6BB5\u884C\u52A8");
   if (!alive5(unit) && action?.type !== "end") return fail2("\u5F53\u524D\u5355\u4F4D\u4E0D\u80FD\u884C\u52A8");
   if (!action || typeof action !== "object" || Array.isArray(action)) return fail2("\u52A8\u4F5C\u683C\u5F0F\u9519\u8BEF");
   const { type, skillId } = action;
@@ -9672,7 +9907,13 @@ function applyAction(state, action) {
     const index = indices.find((value) => state.order[value] === action.actorId);
     if (index !== void 0 && index !== state.turn && !state.units[action.actorId].summoned) {
       state.vm ??= {};
-      state.vm.sharedTurn ??= { start: indices[0], end: indices.at(-1), started: [state.order[state.turn]], ended: [] };
+      state.vm.sharedTurn ??= {
+        start: indices[0],
+        end: indices.at(-1),
+        started: [state.order[state.turn]],
+        ended: [],
+        serials: { [state.order[state.turn]]: state.vm.turnSerial ?? 0 }
+      };
       state.turn = index;
       state.vm.activePhaseId = action.actorId;
       if (!state.vm.sharedTurn.started.includes(action.actorId)) {
@@ -9704,10 +9945,7 @@ function applyAction(state, action) {
         const ending = state.units[state.vm.endingTurn];
         continueTurnEnd(state);
         if (state.vm.sharedTurn) finishSharedTurnEnd(state, ending);
-        else if (!state.vm.pendingAsk && !refreshOutcome(state)) {
-          advanceCursor(state);
-          settleTurn(state);
-        }
+        else if (!state.vm.pendingAsk && !refreshOutcome(state) && advanceCursor(state)) settleTurn(state);
       } else if (!result.pendingAsk && state.vm.startingTurn) {
         settleTurn(state);
       } else if (!result.pendingAsk && state.vm.settlingTurn) {
@@ -9931,16 +10169,21 @@ function continueNativeAction({ state, frame, actor, plan, event, overrides: ove
 }
 function finishSharedTurnEnd(state, actor) {
   if (state.vm.pendingAsk || refreshOutcome(state)) return;
+  state.vm.sharedTurn.ended.push(actor.id);
+  resumeSharedTurn(state);
+}
+function resumeSharedTurn(state) {
   const shared = state.vm.sharedTurn;
-  shared.ended.push(actor.id);
-  const next = manualSharedWindowIndices(state).find((index) => {
+  const indices = manualSharedWindowIndices(state);
+  const next = [state.turn, ...indices].find((index) => {
     const unit = state.units[state.order[index]];
-    return unit && !shared.ended.includes(unit.id) && alive5(unit) && !isAiControlled(state, unit);
+    return unit && !unit.fled && !shared.ended.includes(unit.id) && alive5(unit) && !isAiControlled(state, unit);
   });
   if (next === void 0) {
     delete state.vm.sharedTurn;
     state.turn = shared.end;
-    advanceCursor(state);
+    if (advanceCursor(state)) settleTurn(state);
+  } else if (popNextExtraTurn(state, false)) {
     settleTurn(state);
   } else {
     state.turn = next;
@@ -9967,12 +10210,12 @@ function finishAction(state, actor, type) {
     if (type === "end" || !canAct(actor)) {
       endTurn(state, actor);
       finishSharedTurnEnd(state, actor);
-    }
+    } else if (popNextExtraTurn(state, false)) settleTurn(state);
     return;
   }
   const turnOwner = currentUnit(state) ?? actor;
   if (!turnOwner) return;
-  const linked = linkedUnitsOf(state, turnOwner.id).filter((member) => member.team === turnOwner.team);
+  const linked = linkedTurnMembers(state, turnOwner.id).filter((member) => member.team === turnOwner.team);
   const canStillAct = (member) => {
     if (!alive5(member) || member.fled || unitSkipped(state, member)) return false;
     if (member.ap > 0) return true;
@@ -9983,10 +10226,7 @@ function finishAction(state, actor, type) {
   };
   if (type === "end" || !alive5(turnOwner) || turnOwner.fled || ![turnOwner, ...linked].some(canStillAct)) {
     if (!turnOwner.fled || linked.length) endTurn(state, turnOwner);
-    if (!state.vm?.pendingAsk && !refreshOutcome(state)) {
-      advanceCursor(state);
-      settleTurn(state);
-    }
+    if (!state.vm?.pendingAsk && !refreshOutcome(state) && advanceCursor(state)) settleTurn(state);
   }
 }
 
@@ -10549,10 +10789,12 @@ function skillTemplate(v, state) {
   requireThat(own14(v, "save") === own14(v, "saveDC"), "save/saveDC");
   for (const k of ["damage", "heal"]) if (own14(v, k)) dice3(v[k], state);
 }
+var turnSerial = (value) => int(value, 0, Number.MAX_SAFE_INTEGER);
 function statusValue(v, key6, state, ownerId) {
+  checkOptional(v, "appliedTurnSerial", turnSerial);
   if (own14(v ?? {}, "templateId")) {
-    fields(v, ["id", "name", "templateId", "ownerId", "sourceId", "stacks", "remainingTurns", "durationType", "stackMode"], ["maxStacks", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "pools", "appliedRound", "appliedTurn", "concentrationRef", "originClass", "vars", "icon", "category", "description", "expireOn", "flags", "tags", "tier", "mods", "rules", "bindToSource", "concentration", "sourceScoped"]);
-    const { templateId, ownerId: owner, sourceId: sourceId2, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, concentrationRef, originClass, ...rest } = v;
+    fields(v, ["id", "name", "templateId", "ownerId", "sourceId", "stacks", "remainingTurns", "durationType", "stackMode"], ["maxStacks", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "pools", "appliedRound", "appliedTurn", "appliedTurnSerial", "concentrationRef", "originClass", "vars", "icon", "category", "description", "expireOn", "flags", "tags", "tier", "mods", "rules", "bindToSource", "concentration", "sourceScoped"]);
+    const { templateId, ownerId: owner, sourceId: sourceId2, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, appliedTurnSerial, concentrationRef, originClass, ...rest } = v;
     validateLifecycle(v, true);
     const template = getStatusTemplate(state, templateId);
     const { vars, ...definitionFields } = rest;
@@ -10576,7 +10818,7 @@ function statusValue(v, key6, state, ownerId) {
   }
   const t = getStatusTemplate(state, key6);
   requireThat(id2(key6) && t, "\u72B6\u6001 ID");
-  fields(v, ["id", "templateId", "ownerId", "name", "remainingTurns", "durationType", "stackMode", "maxStacks", "stacks"], ["icon", "category", "description", "sourceId", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "appliedRound", "appliedTurn", "expireOn", ...carrierFields, ...lifecycleInstanceFields]);
+  fields(v, ["id", "templateId", "ownerId", "name", "remainingTurns", "durationType", "stackMode", "maxStacks", "stacks"], ["icon", "category", "description", "sourceId", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "appliedRound", "appliedTurn", "appliedTurnSerial", "expireOn", ...carrierFields, ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   checkOptional(v, "expireOn", (x) => x === null || validVmExpiry(x));
@@ -10591,8 +10833,22 @@ function validateCell(v) {
 }
 var unitKeys = ["id", "name", "team", "x", "y", "facing", "hp", "maxHp", "mp", "maxMp", "sp", "maxSp", "ap", "used", "stats", "armor", "size", "move", "weapon", "gear", "skills", "statuses"];
 var protocolUnitKeys = ["followupUsed", "level", "mainHand", "offHand", "shield", "bodyLengthM", "tier", "mc", "nonLethal", "intent", "bonusDice", "penaltyDice", "stance", "protagonist", "moraleType", "moraleState", "greatswordMode", "attunementCharges", "initiativePercent", "attackInit", "actionInit", "flatInitiative", "lockedTargetId", "moraleCheckedRound"];
+function turnBudget(v) {
+  fields(v.used, ["action", "attack"]);
+  if (own14(v, "turnQuota")) fields(v.turnQuota, ["action", "attack"], [], "turnQuota");
+  for (const slot2 of ["action", "attack"]) {
+    const quota = v.turnQuota?.[slot2];
+    if (v.turnQuota) requireThat(int(quota, 1, MAX_SLOT_QUOTA_PER_TURN), `turnQuota.${slot2}`);
+    requireThat(int(v.used[slot2], 0, quota ?? 2), `used.${slot2}`);
+  }
+  checkOptional(v, "apMax", (x) => int(x, 0, 1e9));
+  requireThat(int(v.ap, 0, v.apMax ?? 2), "ap");
+  for (const key6 of ["moved", "moveSpentPermille", "moveBonusPermille"]) checkOptional(v, key6, (x) => int(x, 0, 1e9));
+  checkOptional(v, "moveCarryInPermille", (x) => int(x, 0, 999));
+  for (const key6 of ["moveBanked", "followupUsed", "reactionAvailable"]) checkOptional(v, key6, (x) => typeof x === "boolean");
+}
 function unitValue(v, key6, state) {
-  fields(v, unitKeys, ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields.filter((field2) => field2 !== "ascensionTier"), "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "turnQuota", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields.filter((field2) => field2 !== "ascensionTier"), "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own14(v, "pools")) poolBindings(v.pools);
@@ -10605,8 +10861,8 @@ function unitValue(v, key6, state) {
   checkOptional(v, "durationAnchorId", id2);
   if (own14(v, "altitude")) requireThat(int(v.altitude, 0, 12), "\u79BB\u5730\u9AD8\u5EA6");
   checkOptional(v, "summoned", (x) => x === true);
-  for (const key7 of ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax"]) checkOptional(v, key7, (x) => int(x, 0, 1e9));
-  checkOptional(v, "moved", (x) => int(x, 0, 1e9));
+  for (const key7 of ["initialMaxHp", "initialMaxMp", "initialMaxSp"]) checkOptional(v, key7, (x) => int(x, 0, 1e9));
+  turnBudget(v);
   checkOptional(v, "rawMove", (x) => num(x, 0, 1e3));
   checkOptional(v, "moveM", (x) => num(x, 0, 1e6));
   checkOptional(v, "moveCarryPermille", (x) => int(x, 0, 999));
@@ -10614,25 +10870,19 @@ function unitValue(v, key6, state) {
   checkOptional(v, "remainingTurns", (x) => int(x, 1, 100));
   checkOptional(v, "durationUnit", (x) => v.summoned === true && v.remainingTurns !== void 0 && (x === "rounds" && v.durationAnchorId === void 0 || x === "anchor_turns" && id2(v.durationAnchorId)));
   checkOptional(v, "durationAnchorId", (x) => v.durationUnit === "anchor_turns" && id2(x));
-  checkOptional(v, "moveCarryInPermille", (x) => int(x, 0, 999));
-  checkOptional(v, "moveSpentPermille", (x) => int(x, 0, 1e9));
-  checkOptional(v, "moveBonusPermille", (x) => int(x, 0, 1e9));
-  checkOptional(v, "moveBanked", (x) => typeof x === "boolean");
   for (const k of ["fled", "corpseConsumed"]) checkOptional(v, k, (x) => typeof x === "boolean");
   checkOptional(v, "corpseOf", id2);
   checkOptional(v, "diedAt", (x) => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
   checkOptional(v, "creatureType", creatureTypeValue);
   for (const k of ["resources", "inventory"]) if (own14(v, k)) table2(v[k], (x) => requireThat(int(x, 0, 1e9), k));
-  checkOptional(v, "reactionAvailable", (x) => typeof x === "boolean");
   checkOptional(v, "surprised", (x) => typeof x === "boolean");
   checkOptional(v, "reactionPolicy", (x) => ["ask", "hold"].includes(x));
   requireThat(v.id === key6 && text2(v.name) && team(v.team) && inGrid(state, v.x, v.y), "\u68CB\u5B50");
   list2(v.facing, 2, (x) => int(x, -1, 1), "\u671D\u5411");
   requireThat(v.facing.length === 2 && v.facing.some(Boolean), "\u671D\u5411");
   for (const [r, max] of [["hp", "maxHp"], ["mp", "maxMp"], ["sp", "maxSp"]]) requireThat((v.pools ? num : int)(v[max], r === "hp" ? 1 : 0, 1e9) && (v.pools ? num : int)(v[r], 0, v[max]), r);
-  fields(v.used, ["action", "attack"]);
   fields(v.stats, attrs2);
-  requireThat(attrs2.every((k) => int(v.stats[k], -20, 50)) && int(v.ap, 0, v.apMax ?? 2) && int(v.used.action, 0, 2) && int(v.used.attack, 0, 2) && int(v.armor, 0, 1e6) && int(v.size, 1, 5) && int(v.move, 0, 1e6), "\u5355\u4F4D\u6570\u503C");
+  requireThat(attrs2.every((k) => int(v.stats[k], -20, 50)) && int(v.armor, 0, 1e6) && int(v.size, 1, 5) && int(v.move, 0, 1e6), "\u5355\u4F4D\u6570\u503C");
   requireThat(v.weapon === null || id2(v.weapon), "weapon");
   for (const slot2 of ["mainHand", "offHand", "shield"]) checkOptional(v, slot2, (x) => x === null || id2(x));
   checkOptional(v, "bodyLengthM", (x) => num(x, 0.01, 1e9));
@@ -10643,7 +10893,6 @@ function unitValue(v, key6, state) {
   checkOptional(v, "initiativePercent", (x) => num(x, -1, 10));
   checkOptional(v, "flatInitiative", (x) => int(x, -1e3, 1e3));
   for (const field2 of ["attackInit", "actionInit"]) checkOptional(v, field2, (x) => Array.isArray(x) && x.length <= 16 && x.every((n) => int(n, -1e3, 1e3)));
-  checkOptional(v, "followupUsed", (x) => typeof x === "boolean");
   checkOptional(v, "level", (x) => Number.isSafeInteger(x) && x >= 1);
   checkOptional(v, "lockedTargetId", (x) => x === null || id2(x));
   checkOptional(v, "intent", (x) => typeof x === "string" && Object.hasOwn(INTENTS, x));
@@ -10712,8 +10961,9 @@ function tapeValue(tape, state) {
     fields(
       record3,
       ["seq", "round", "turn", "actorId", "team", "actionType", "skillId", "targetSpec", "origin"],
-      ["aimed", "interactiveId", "parameters"]
+      ["aimed", "interactiveId", "parameters", "turnSerial"]
     );
+    checkOptional(record3, "turnSerial", turnSerial);
     requireThat(Number.isSafeInteger(record3.seq) && record3.seq === seq + 1 && int(record3.round, round, state.round) && int(record3.turn, 0, 199) && id2(record3.actorId) && team(record3.team) && isTapeAction(record3.actionType) && (record3.actionType === "skill" ? validVmSourceSkillId(record3.skillId) : record3.skillId === null), "VM \u78C1\u5E26\u8BB0\u5F55");
     checkOptional(record3, "aimed", (value) => value === false);
     checkOptional(record3, "interactiveId", (value) => id2(value) && ["attack", "interact"].includes(record3.actionType));
@@ -10824,6 +11074,69 @@ function summonTemplateValue(v, state) {
   checkOptional(v, "durationUnit", (x) => ["rounds", "anchor_turns"].includes(x));
   validateSummonLoadout(spawnPanel2, state);
 }
+function suspendedWindow(state, window2) {
+  const label = "/vm/suspendedSharedTurn";
+  fields(window2, ["start", "end", "started", "ended", "savedBudgets"], ["serials"], label);
+  const { start, end, started, ended, savedBudgets } = window2;
+  requireThat(state.vm.activeExtraTurn && !state.vm.sharedTurn && int(start, 0, end) && int(end, start, state.order.length - 1), label);
+  const members = new Set(state.order.slice(start, end + 1));
+  list2(started, members.size, (key6) => members.has(key6), `${label}/started`);
+  const opened = new Set(started);
+  list2(ended, opened.size, (key6) => opened.has(key6), `${label}/ended`);
+  requireThat(opened.size === started.length && new Set(ended).size === ended.length, label);
+  if (own14(window2, "serials")) table2(window2.serials, (value, key6) => {
+    requireThat(opened.has(key6) && turnSerial(value), `${label}/serials`);
+  });
+  const saved = /* @__PURE__ */ new Set();
+  list2(savedBudgets, 200, (budget2) => {
+    fields(
+      budget2,
+      ["id", "ap", "used"],
+      ["apMax", "turnQuota", "moved", "reactionAvailable", "moveSpentPermille", "moveBonusPermille", "moveCarryInPermille", "moveBanked", "followupUsed"],
+      `${label}/savedBudgets`
+    );
+    turnBudget(budget2);
+    if (!has(state.units, budget2.id) || saved.has(budget2.id)) return false;
+    saved.add(budget2.id);
+    return true;
+  }, `${label}/savedBudgets`);
+}
+function turnSchedule(state) {
+  const { vm } = state;
+  checkOptional(vm, "turnSerial", turnSerial);
+  checkOptional(vm, "roundEndDispatched", (value) => value === true && !!vm.activeExtraTurn);
+  if (vm.sharedTurn?.serials) table2(vm.sharedTurn.serials, (value, id3) => {
+    requireThat(vm.sharedTurn.started.includes(id3) && int(value, 0, vm.turnSerial ?? 0), "/vm/sharedTurn/serials");
+  });
+  const ids = /* @__PURE__ */ new Set();
+  function ticket(value, label) {
+    fields(value, ["id", "unitId", "sourceId", "timing", "solo", "grantedRound", "grantedSerial"], [], label);
+    requireThat(text2(value.id, 256) && !ids.has(value.id) && has(state.units, value.unitId) && text2(value.sourceId, 256) && ["after_current", "round_end"].includes(value.timing) && typeof value.solo === "boolean" && value.grantedRound === state.round && int(value.grantedSerial, 0, vm.turnSerial ?? 0), label);
+    ids.add(value.id);
+  }
+  const totals = /* @__PURE__ */ new Map();
+  let starts = 0;
+  if (own14(vm, "extraTurnCounts")) table2(vm.extraTurnCounts, (count, key6) => {
+    requireThat(int(count, 0, MAX_EXTRA_TURNS_PER_UNIT_ROUND), `/vm/extraTurnCounts/${key6}`);
+    totals.set(key6, count);
+    starts += count;
+  });
+  requireThat(starts <= MAX_EXTRA_TURNS_PER_ROUND, "/vm/extraTurnCounts");
+  if (vm.activeExtraTurn != null) {
+    ticket(vm.activeExtraTurn, "/vm/activeExtraTurn");
+    requireThat(!vm.sharedTurn && totals.get(vm.activeExtraTurn.unitId) > 0, "/vm/activeExtraTurn");
+  }
+  let roundEnd = false;
+  if (own14(vm, "extraTurnQueue")) list2(vm.extraTurnQueue, MAX_EXTRA_TURNS_PER_ROUND - starts, (item, index) => {
+    ticket(item, `/vm/extraTurnQueue/${index}`);
+    if (item.timing === "round_end") roundEnd = true;
+    else if (roundEnd) return false;
+    const count = (totals.get(item.unitId) ?? 0) + 1;
+    totals.set(item.unitId, count);
+    return count <= MAX_EXTRA_TURNS_PER_UNIT_ROUND;
+  }, "/vm/extraTurnQueue");
+  if (vm.suspendedSharedTurn != null) suspendedWindow(state, vm.suspendedSharedTurn);
+}
 function validateState(s) {
   fields(s, ["scenarioId", "title", "mode", "ruleset", "round", "turn", "order", "units", "items", "equipment", "skills", "grid", "covers", "interactives", "rng", "logs", "outcome"], ["statusTemplates", "zones", "time", "summonTemplates", "spatialTerrain", "spatialSerial", "battleType", "battleConclusion", "heroicDowned", "suppressingTeam", "vm", "pools", "tape", "scale", "customElements", "elementalPhysics"]);
   checkOptional(s, "elementalPhysics", (value) => ["off", "standard"].includes(value));
@@ -10919,6 +11232,7 @@ function validateState(s) {
   validatePools(s);
   list2(s.order, 200, (x) => has(s.units, x), "\u5148\u653B\u961F\u5217");
   requireThat(new Set(s.order).size === s.order.length && int(s.turn, 0, Math.max(0, s.order.length - 1)) && Object.values(s.units).every((u) => u.summoned && ["linked_group", "linked_each", "none"].includes(u.turnMode) ? !s.order.includes(u.id) : u.hp <= 0 || s.order.includes(u.id)), "\u5148\u653B\u7D22\u5F15");
+  if (own14(s, "vm")) turnSchedule(s);
   requireThat(Array.isArray(s.logs) && s.logs.length <= 1e5, "\u65E5\u5FD7");
   for (const log of s.logs) {
     fields(log, ["round", "actor", "type", "text", "detail"], ["positions"]);
@@ -11248,6 +11562,7 @@ var byId4 = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 var dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 var healthGap = (unit) => unit.maxHp - unit.hp;
 var samePosition = (a, b) => a.x === b.x && a.y === b.y;
+var hasSlot = (unit, slot2) => (unit.used?.[slot2] ?? 0) < (unit.turnQuota?.[slot2] ?? 1);
 function targetingPolicy(state, actor) {
   const { controlPolicy: controlPolicy2, forbiddenTargetIds, charmTeam } = aggregateModifiers(state, actor.id);
   const allyTeam = controlPolicy2.mindControl === "charm" ? charmTeam : actor.team;
@@ -11316,7 +11631,7 @@ function tactics(state, actor, action, plan, { isEnemy } = targetingPolicy(state
       const control = op.op === "apply_status" && status?.category === "control";
       const profile = (plan.targets ?? []).find((row2) => (row2.recipientId ?? row2.id) === target2.id);
       if (control && profile?.expectedDamage > 0 && !target2.statuses[op.statusId]) {
-        score += enemy ? 7 + (target2.used.attack ? 2 : 0) : -7;
+        score += enemy ? 7 + (hasSlot(target2, "attack") ? 0 : 2) : -7;
       }
       if (op.op === "remove_status" && Object.values(target2.statuses ?? {}).some((value) => ["debuff", "control", "dot"].includes(value.category))) score += enemy ? -4 : 8;
     }
@@ -11582,7 +11897,8 @@ function chooseAction(state, actor = currentUnit(state)) {
     const dest = exit && (exit.path.slice().reverse().find((p) => move2.cells.some((c) => samePosition(c, p))) ?? bankStep(move2));
     return dest ? { type: "move", x: dest.x, y: dest.y } : { ...END };
   }
-  if (state.battleType === "suppress" && state.suppressingTeam !== actor.team && !actor.used.attack && !actor.statuses.suppressed) {
+  const canAttack = actor.ap > 0 && hasSlot(actor, "attack");
+  if (state.battleType === "suppress" && state.suppressingTeam !== actor.team && canAttack && !actor.statuses.suppressed) {
     const held = Object.values(state.units).filter((t) => t.team === actor.team && t.hp > 0 && !t.fled && t.statuses.suppressed).sort(byId4);
     for (const ally of held) {
       const rescue = { type: "free_ally", targetId: ally.id, x: ally.x, y: ally.y };
@@ -11659,7 +11975,11 @@ function chooseAction(state, actor = currentUnit(state)) {
   const riskyDestinations = new Set((ordinary.cells ?? []).filter((c) => c.opportunities?.length).map((c) => `${c.x},${c.y}`));
   const movements = [];
   const visitedThisTurn = /* @__PURE__ */ new Set();
-  for (const entry2 of state.logs ?? []) if (entry2.round === state.round && entry2.actor === actor.id && ["move", "sprint", "disengage"].includes(entry2.type)) {
+  for (let i = (state.logs?.length ?? 0) - 1; i >= 0; i--) {
+    const entry2 = state.logs[i];
+    if (entry2.round !== state.round) break;
+    if (entry2.type === "turn" && (entry2.actor === actor.id || entry2.actor === actor.turnAnchorId)) break;
+    if (entry2.actor !== actor.id || !["move", "sprint", "disengage"].includes(entry2.type)) continue;
     for (const point4 of [entry2.detail?.from, entry2.detail?.to]) if (point4 && Number.isInteger(point4.x) && Number.isInteger(point4.y)) visitedThisTurn.add(`${point4.x},${point4.y}`);
   }
   for (const type of ["move", "sprint", "disengage"]) {
@@ -11675,7 +11995,6 @@ function chooseAction(state, actor = currentUnit(state)) {
       const high = elevation(state, cell) - z0;
       const cover = coverQuality(state, cell, objectives) - startingCover;
       const zoneDelta = zoneCellScore(state, actor, cell) - zoneCellScore(state, actor, actor);
-      const canAttack = actor.ap > 0 && !actor.used.attack;
       let score2 = (canAttack ? projectedDepth ? 1.8 + projectedDepth * 0.55 : progress * 0.35 : 0) + high * 0.8 + cover + zoneDelta;
       if (zoneCellScore(state, actor, actor) <= -14 && zoneDelta > 0) score2 += Math.min(50, 14 + zoneDelta);
       if (cell.bankedProgress != null) {
@@ -11691,7 +12010,7 @@ function chooseAction(state, actor = currentUnit(state)) {
   const evaluatedMoves = state.ruleset === "protocol" ? movements.sort((a, b) => b.score - a.score || a.cell.y - b.cell.y || a.cell.x - b.cell.x || a.type.localeCompare(b.type)) : movements;
   for (const { type, cell, slot: slot2, available, score: movementScore } of evaluatedMoves) {
     let score2 = movementScore;
-    if (available > 0 && (!actor.used.attack || !actor.used.action)) {
+    if (available > 0 && (canAttack || hasSlot(actor, "action"))) {
       const moved = {
         ...actor,
         x: cell.x,
@@ -11701,8 +12020,8 @@ function chooseAction(state, actor = currentUnit(state)) {
         used: slot2 ? { ...actor.used, [slot2]: (actor.used[slot2] ?? 0) + 1 } : { ...actor.used }
       };
       const shadow = { ...state, units: { ...state.units, [actor.id]: moved } };
-      const attackFollowup = !moved.used.attack ? aimedOptions(shadow, moved, true).map((choice) => choice.score) : [];
-      const actionFollowup = !moved.used.action && moved.used.attack ? aimedOptions(shadow, moved, false, true).filter((choice) => choice.score >= 10).map((choice) => choice.score) : [];
+      const attackFollowup = hasSlot(moved, "attack") ? aimedOptions(shadow, moved, true).map((choice) => choice.score) : [];
+      const actionFollowup = hasSlot(moved, "action") && !hasSlot(moved, "attack") ? aimedOptions(shadow, moved, false, true).filter((choice) => choice.score >= 10).map((choice) => choice.score) : [];
       const attackValue = Math.max(0, ...attackFollowup);
       const actionValue = Math.max(0, ...actionFollowup);
       const followup = Math.max(attackValue, actionValue);
@@ -11713,7 +12032,7 @@ function chooseAction(state, actor = currentUnit(state)) {
   }
   const bracing = plan({ type: "brace" });
   if (bracing.ok && !aggregateModifiers(state, actor.id).stats.damageReduction?.flat && baseline <= 5) consider({ action: { type: "brace" }, score: bracing.coverId ? 1.2 : 0.7 });
-  if (!actor.used.attack && actor.used.action) {
+  if (canAttack && !hasSlot(actor, "action")) {
     const positiveAttacks = attackChoices.filter((choice) => choice.score > 0);
     if (positiveAttacks.length) best = positiveAttacks.reduce((choice, current) => choice.score > current.score ? choice : current);
   } else if (healingChoices.length && ["move", "sprint", "disengage", "end"].includes(best.action.type)) {
@@ -11728,7 +12047,9 @@ function chooseAction(state, actor = currentUnit(state)) {
 
 // src/core/battle-ai.js
 var RULES = `\u4F60\u662F\u547D\u5B9A\u6218\u672F\u6C99\u76D8\u7684\u654C\u65B9\u966A\u73A9 AI\u3002\u4F60\u7684\u8EAB\u4EFD\u662F user \u4E00\u65B9\u7684\u5BF9\u624B\uFF0C\u53EA\u63A7\u5236\u5F53\u524D\u8FDE\u7EED\u884C\u52A8\u7684\u654C\u65B9\u89D2\u8272\uFF0C\u4E0D\u66FF\u73A9\u5BB6\u505A\u51B3\u5B9A\u3002
-\u884C\u52A8\uFF1A\u6BCF\u56DE\u5408\u6BCF\u4E2A\u89D2\u8272\u6709 2 \u70B9 AP\uFF081\u4E2A\u653B\u51FB\u69FD\u548C1\u4E2A\u52A8\u4F5C\u69FD\uFF09\u4EE5\u53CA\u72EC\u7ACB\u7684\u79FB\u52A8\u529B\u9884\u7B97\u3002\u5E38\u89C4\u79FB\u52A8\uFF08move\uFF09\u6D88\u8017\u79FB\u52A8\u529B\u9884\u7B97\u30010 AP\u3001\u4E0D\u5360\u69FD\u4F4D\uFF0C\u5728\u79FB\u52A8\u529B\u8017\u5C3D\u524D\u53EF\u5206\u591A\u6B21\u5728\u884C\u52A8\u524D\u540E\u81EA\u7531\u8D70\u4F4D\uFF1B\u75BE\u8DD1\uFF08sprint\uFF0C\u8FFD\u52A0\u4E00\u500D\u57FA\u7840\u79FB\u52A8\u529B\u5E76\u79FB\u52A8\uFF09\u3001\u64A4\u79BB\uFF08disengage\uFF0C\u672C\u6B21\u79FB\u52A8\u514D\u501F\u673A\u4E14\u65E0\u89C6\u963B\u6321\uFF09\u3001\u7EB5\u8DC3\uFF08jump\uFF0C\u8DE8\u8D8A\u4F4E\u969C\u4E0E\u5730\u9762\u5A92\u4ECB\uFF0C\u79BB\u654C\u4ECD\u5403\u501F\u673A\uFF09\u3001\u8638\u53D6\uFF08dip\uFF0C\u90BB\u63A5\u5143\u7D20\u5A92\u4ECB\u6216\u7206\u6876\u7ED9\u6B66\u5668\u9644\u9B542\u56DE\u5408\uFF09\u3001\u5B88\u671B\uFF08overwatch\uFF0C\u654C\u65B9\u8E0F\u5165\u5C04\u7A0B\u4E14\u6709\u89C6\u7EBF\u65F6\u6D88\u8017\u53CD\u5E94\u5C04\u51FB\uFF09\u3001\u6025\u6551\uFF08help\uFF0C\u62C9\u8D77\u76F8\u90BB downed \u961F\u53CB\uFF09\u3001\u88C5\u586B\u3001\u4E92\u52A8\u3001\u80CC\u5305\u6362\u88C5\u3001\u67B6\u52BF\u548C\u9003\u8DD1\u6D88\u8017 1 AP \u5E76\u4F7F\u7528\u52A8\u4F5C\u69FD\uFF1B\u666E\u901A\u653B\u51FB\u3001\u6280\u80FD\u653B\u51FB\u3001\u6218\u6280\uFF08push \u63A8\u649E / trip \u7ECA\u6454 / grapple \u64D2\u62B1 / disarm \u7F34\u68B0\uFF0C\u8BA1\u4F53\u578B\u5DEE\uFF0C\u63A8\u843D\u65AD\u5D16\u81F4\u5760\u4F24\u5012\u5730\u3001\u649E\u5411\u5355\u4F4D\u6216\u63A9\u4F53\u9020\u6210\u53CC\u5411\u51B2\u51FB\uFF09\u3001\u538B\u5236\u548C\u89E3\u9664\u538B\u5236\u4F7F\u7528\u653B\u51FB\u69FD\uFF1B\u91CD\u578B\u6280\u80FD\u540C\u65F6\u4F7F\u7528\u4E24\u69FD\uFF082 AP\uFF09\u3002\u52A8\u4F5C\u3001\u6280\u80FD\u548C\u80CC\u5305\u7269\u54C1\u7684\u5B9E\u9645 ap\u3001slot\u3001\u8D44\u6E90\u3001\u6B21\u6570\u4E0E\u51B7\u5374\u4EE5\u8F93\u5165\u6570\u636E\u4E3A\u51C6\u3002
+\u56DE\u5408\uFF1AturnUnitId \u662F\u5F53\u524D\u5BBF\u4E3B\uFF0CturnSerial \u6807\u8BC6\u72EC\u7ACB\u56DE\u5408\u3002\u53EA\u63A7\u5236 actorIds \u5217\u51FA\u7684\u5355\u4F4D\uFF0CallUnits \u4EC5\u4F9B\u89C2\u5BDF\u3002extraTurn \u4E3A true \u65F6\u53EA\u89C4\u5212\u5F53\u524D\u989D\u5916\u56DE\u5408\uFF0Csolo \u4E3A true \u65F6\u4EC5\u5BBF\u4E3B\u53EF\u52A8\u3002\u989D\u5916\u56DE\u5408\u6709\u72EC\u7ACB\u7684\u79FB\u52A8\u3001AP \u548C\u69FD\u4F4D\u9884\u7B97\uFF0C\u6309\u672C\u6B21\u8F93\u5165\u91CD\u65B0\u51B3\u7B56\u3002
+\u8FDE\u643A\uFF1AturnAnchorId \u6307\u5411\u5BBF\u4E3B\u3002linked_each \u5404\u81EA\u7528\u69FD\uFF0Clinked_group \u4E2D\u540C\u5BBF\u4E3B\u540C summonGroup \u7684\u6210\u5458\u5171\u4EAB\u653B\u51FB\u548C\u52A8\u4F5C\u69FD\uFF0C\u79FB\u52A8\u529B\u5404\u81EA\u72EC\u7ACB\u3002end \u7ED3\u675F\u5BBF\u4E3B\u548C\u8FDE\u643A\u6210\u5458\u7684\u6574\u4E2A\u56DE\u5408\u3002
+\u884C\u52A8\uFF1Aap \u662F\u5269\u4F59 AP\uFF0CturnQuota \u662F\u672C\u56DE\u5408\u5404\u69FD\u603B\u914D\u989D\uFF0Cused \u662F\u5DF2\u7528\u6B21\u6570\u3002\u653B\u51FB\u69FD\u548C\u52A8\u4F5C\u69FD\u9ED8\u8BA4\u5404 1 \u6B21\uFF0C\u540C\u69FD\u8FD8\u6709\u4F59\u989D\u4E14 AP \u8DB3\u591F\u65F6\u53EF\u518D\u6B21\u884C\u52A8\u5E76\u91CD\u65B0\u9009\u76EE\u6807\u3002\u5E38\u89C4\u79FB\u52A8\uFF08move\uFF09\u6D88\u8017\u79FB\u52A8\u529B\u9884\u7B97\u30010 AP\u3001\u4E0D\u5360\u69FD\u4F4D\uFF0C\u5728\u79FB\u52A8\u529B\u8017\u5C3D\u524D\u53EF\u5206\u591A\u6B21\u5728\u884C\u52A8\u524D\u540E\u81EA\u7531\u8D70\u4F4D\uFF1B\u75BE\u8DD1\uFF08sprint\uFF0C\u8FFD\u52A0\u4E00\u500D\u57FA\u7840\u79FB\u52A8\u529B\u5E76\u79FB\u52A8\uFF09\u3001\u64A4\u79BB\uFF08disengage\uFF0C\u672C\u6B21\u79FB\u52A8\u514D\u501F\u673A\u4E14\u65E0\u89C6\u963B\u6321\uFF09\u3001\u7EB5\u8DC3\uFF08jump\uFF0C\u8DE8\u8D8A\u4F4E\u969C\u4E0E\u5730\u9762\u5A92\u4ECB\uFF0C\u79BB\u654C\u4ECD\u5403\u501F\u673A\uFF09\u3001\u8638\u53D6\uFF08dip\uFF0C\u90BB\u63A5\u5143\u7D20\u5A92\u4ECB\u6216\u7206\u6876\u7ED9\u6B66\u5668\u9644\u9B542\u56DE\u5408\uFF09\u3001\u5B88\u671B\uFF08overwatch\uFF0C\u654C\u65B9\u8E0F\u5165\u5C04\u7A0B\u4E14\u6709\u89C6\u7EBF\u65F6\u6D88\u8017\u53CD\u5E94\u5C04\u51FB\uFF09\u3001\u6025\u6551\uFF08help\uFF0C\u62C9\u8D77\u76F8\u90BB downed \u961F\u53CB\uFF09\u3001\u88C5\u586B\u3001\u4E92\u52A8\u3001\u80CC\u5305\u6362\u88C5\u3001\u67B6\u52BF\u548C\u9003\u8DD1\u6D88\u8017 1 AP \u5E76\u4F7F\u7528\u52A8\u4F5C\u69FD\uFF1B\u666E\u901A\u653B\u51FB\u3001\u6280\u80FD\u653B\u51FB\u3001\u6218\u6280\uFF08push \u63A8\u649E / trip \u7ECA\u6454 / grapple \u64D2\u62B1 / disarm \u7F34\u68B0\uFF0C\u8BA1\u4F53\u578B\u5DEE\uFF0C\u63A8\u843D\u65AD\u5D16\u81F4\u5760\u4F24\u5012\u5730\u3001\u649E\u5411\u5355\u4F4D\u6216\u63A9\u4F53\u9020\u6210\u53CC\u5411\u51B2\u51FB\uFF09\u3001\u538B\u5236\u548C\u89E3\u9664\u538B\u5236\u4F7F\u7528\u653B\u51FB\u69FD\uFF1B\u91CD\u578B\u6280\u80FD\u5404\u4F7F\u7528 1 \u6B21\u653B\u51FB\u69FD\u548C\u52A8\u4F5C\u69FD\uFF082 AP\uFF09\u3002\u52A8\u4F5C\u3001\u6280\u80FD\u548C\u80CC\u5305\u7269\u54C1\u7684\u5B9E\u9645 ap\u3001slot\u3001\u8D44\u6E90\u3001\u6B21\u6570\u4E0E\u51B7\u5374\u4EE5\u8F93\u5165\u6570\u636E\u4E3A\u51C6\u3002
 \u79FB\u52A8\u4E0E\u84C4\u6B65\uFF1A\u6BCF\u4E2A\u5355\u4F4D\u5305\u542B moveRemaining\uFF08\u672C\u56DE\u5408\u5269\u4F59\u53EF\u8D70\u683C\u6570\uFF09\u3001moveMax\uFF08\u672C\u56DE\u5408\u79FB\u52A8\u683C\u4E0A\u9650\uFF09\u4E0E moveCarryPercent\uFF08\u8DE8\u533A\u84C4\u6B65\u767E\u5206\u6BD4\uFF09\uFF1BmovementCarry \u6309\u5355\u4F4D\u5217\u51FA\u4E9A\u683C\u72B6\u6001\u4E0B\u7684\u5F53\u524D\u767E\u5206\u6BD4\u53CA\u539F\u5730 move\uFF08\u672C\u56DE\u5408\u96501\u6B21\uFF0C0 AP\uFF09\u6216 sprint\uFF081 AP\uFF0C\u52A8\u4F5C\u69FD\uFF09\u540E\u53EF\u8FBE\u5230\u7684\u767E\u5206\u6BD4\u3002
 \u8DDD\u79BB\u4E0E\u9AD8\u5EA6\uFF1A\u653B\u51FB\u548C\u6280\u80FD\u6309\u4E09\u7EF4\u6B27\u6C0F\u8DDD\u79BB sqrt(dx\xB2+dy\xB2+dz\xB2) \u68C0\u67E5\u5C04\u7A0B\u3002z \u662F\u683C\u5B50\u9AD8\u5EA6\u52A0\u5355\u4F4D\u79BB\u5730\u9AD8\u5EA6\u3002\u9AD8\u5904\u653B\u51FB\u4F4E\u5904\u65F6\uFF0C\u8FDC\u7A0B\u653B\u51FB\u901A\u5E38\u83B7\u5F97\u6700\u591A+1\u683C\u5C04\u7A0B\uFF0C\u4F4E\u5904\u653B\u51FB\u9AD8\u5904\u65F6\u901A\u5E38\u51CF\u5C111\u683C\u5C04\u7A0B\uFF0C\u5B9E\u9645\u503C\u4EE5\u6280\u80FD/\u88C5\u5907\u6570\u636E\u548C\u9884\u89C8\u89C4\u5219\u4E3A\u51C6\u3002\u79FB\u52A8\u6BCF\u8DE8\u4E00\u683C\u6709\u9AD8\u5EA6\u9650\u5236\uFF0C\u5E73\u5730\u901A\u5E38\u53EA\u80FD\u8DE81\u7EA7\u9AD8\u5EA6\uFF0C\u5761\u5730\u53EF\u8DE82\u7EA7\uFF0C\u5899\u4E0D\u80FD\u901A\u884C\u3002\u79FB\u52A8\u5230\u9AD8\u5904\u6216\u4F4E\u5904\u4F1A\u6D88\u8017\u8DEF\u5F84\u5141\u8BB8\u7684\u52A8\u4F5C\u9884\u7B97\uFF0C\u4E0D\u80FD\u628A\u4E8C\u7EF4\u76F8\u90BB\u5F53\u4F5C\u4E00\u5B9A\u53EF\u8FBE\u3002
 \u89C6\u7EBF\u4E0E\u9694\u65AD\uFF1A\u5899\u4F53\u548C\u975E\u53EF\u7AD9\u7ACB\u683C\u4F1A\u963B\u65AD\u89C6\u7EBF\u3002\u653B\u51FB\u3001\u8FDC\u7A0B\u6280\u80FD\u3001\u7206\u6876\u5F15\u7206\u548C\u8303\u56F4\u6548\u679C\u90FD\u8981\u6709\u901A\u7545\u89C6\u7EBF\u3002\u8303\u56F4\u6280\u80FD\u4EE5\u5B9E\u9645\u5F62\u72B6\u3001\u534A\u5F84\u3001\u5BBD\u5EA6\u3001\u89D2\u5EA6\u548C\u4E09\u7EF4\u8DDD\u79BB\u53D6\u683C\uFF0C\u4E0D\u80FD\u7A7F\u5899\u6216\u9694\u65AD\u3002\u73AF\u5F62\u4EE5\u843D\u70B9\u4E3A\u4E2D\u5FC3\u5E76\u6392\u9664\u4E2D\u5FC3\u683C\uFF0C\u8303\u56F4\u4F24\u5BB3\u53EF\u80FD\u6CE2\u53CA\u53CB\u519B\u3002\u5C04\u7A0B\u4E3A 0 \u7684\u6247\u5F62\u3001\u9525\u5F62\u548C\u76F4\u7EBF\u6CBF\u65BD\u672F\u8005\u5F53\u524D\u671D\u5411\u5C55\u5F00\u3002
@@ -11738,7 +12059,6 @@ var RULES = `\u4F60\u662F\u547D\u5B9A\u6218\u672F\u6C99\u76D8\u7684\u654C\u65B9\
 \u5168\u89C8\uFF1AallUnits \u5217\u51FA\u573A\u4E0A\u6BCF\u4E2A\u5355\u4F4D\u7684 id\u3001\u540D\u79F0\u3001\u9635\u8425\u3001\u5B58\u6D3B/\u64A4\u79BB\u3001\u4E09\u7EF4\u4F4D\u7F6E\u3001\u79BB\u5730\u9AD8\u5EA6\u3001HP/MP/SP\u53CA\u4E0A\u9650\u3001\u884C\u52A8\u69FD\u3001\u53CD\u5E94\u3001\u6218\u610F\u3001\u5168\u90E8\u72B6\u6001\u3001\u5F53\u524D\u88C5\u5907\u3001\u88C5\u5907\u8BA1\u6570\u5668\u3001\u80CC\u5305\u3001\u6280\u80FD\u3001\u6280\u80FD\u8303\u56F4\u548C\u53EF\u79FB\u52A8\u683C\u3002\u4E0D\u8981\u53EA\u770B units \u4E2D\u7684\u5F53\u524D\u654C\u65B9\u884C\u52A8\u8005\u3002
 \u6218\u6597\u7C7B\u578B\uFF1A\u5207\u78CB\u53CC\u65B9\u975E\u81F4\u6B7B\u5E76\u5728\u4F4E\u4E8E30%\u751F\u547D\u65F6\u9000\u573A\uFF0C\u7ADE\u6280\u53CC\u65B9\u975E\u81F4\u6B7B\u81F31\u751F\u547D\u51FA\u5C40\uFF0C\u538B\u5236\u6218\u53EA\u6709\u538B\u5236\u65B9\u7684\u538B\u5236\u52A8\u4F5C\u7559\u6D3B\u53E3\uFF0C\u5B88\u536B\u6218\u84DD\u65B9\u575A\u63015\u8F6E\u3002\u5F00\u6218\u53D7\u60CA\uFF08surprised\uFF09\u9996\u8F6E\u8DF3\u8FC7\u4E14\u65E0\u53CD\u5E94\uFF1B\u5F00\u542F\u6FD2\u6B7B\u6551\u63F4\u65F6\u84DD\u65B9\u9996\u6B21\u5F52\u96F6\u8FDB\u5165\u91CD\u4F24\u5012\u5730\uFF08downed\uFF09\uFF0C\u53EF\u88AB\u76F8\u90BB help \u6216\u6CBB\u7597\u5524\u9192\uFF1B\u73A9\u5BB6\u53EF\u80FD\u4FDD\u7559\u53CD\u5E94\uFF08reactionPolicy\uFF09\u62E6\u622A\u5173\u952E\u884C\u52A8\u3002\u6218\u610F\u4F1A\u5F71\u54CD\u547D\u4E2D\uFF0C\u6240\u6709\u6218\u6597\u53EA\u6709\u7AD9\u5728\u5730\u56FE\u8FB9\u754C\u624D\u80FD\u9003\u8DD1\u3002\u6280\u80FD\u3001\u88C5\u5907\u4E3B\u52A8\u6548\u679C\u548C\u80CC\u5305\u6D88\u8017\u54C1\u90FD\u53EF\u80FD\u6709\u6B21\u6570\u3001\u51B7\u5374\u548C\u8D44\u6E90\u8D39\u7528\uFF0C\u5FC5\u987B\u4F18\u5148\u4F9D\u636E\u8F93\u5165\u4E2D\u7684\u5B9E\u9645\u6570\u636E\u3002
 \u4F60\u5FC5\u987B\u4F9D\u636E\u8F93\u5165\u4E2D\u7684\u5B9E\u9645\u5355\u4F4D\u3001\u6280\u80FD\u3001\u88C5\u5907\u3001\u884C\u52A8\u8303\u56F4\u3001\u4E92\u52A8\u70B9\u548C\u5730\u56FE\u505A\u51B3\u7B56\u3002\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981 Markdown\u3001\u89E3\u91CA\u3001\u601D\u8003\u8FC7\u7A0B\u3002\u683C\u5F0F\u4E3A {"actions":[{"unitId":"\u654C\u65B9\u5355\u4F4DID","action":{"type":"attack|skill|move|sprint|disengage|jump|dip|overwatch|help|push|trip|grapple|disarm|brace|reload|interact|suppress|free_ally|flee|switch_weapon|end","x":\u6574\u6570,"y":\u6574\u6570,"skillId":"\u6280\u80FDID"}}]}\u3002\u975E\u6280\u80FD\u52A8\u4F5C\u4E0D\u8981\u8F93\u51FA skillId\uFF0C\u672A\u4F7F\u7528\u7684\u5750\u6807\u4E0D\u8981\u8F93\u51FA\u3002\u52A8\u4F5C\u6309\u6267\u884C\u987A\u5E8F\u6392\u5217\uFF0C\u6700\u591A\u8986\u76D6\u5F53\u524D\u5230\u4E0B\u4E00\u4E2A\u73A9\u5BB6\u5355\u4F4D\u4E4B\u524D\u7684\u654C\u65B9\u56DE\u5408\u3002\u6BCF\u4E2A\u52A8\u4F5C\u90FD\u5FC5\u987B\u6709 unitId\u3002`;
-var copy = (value) => structuredClone(value);
 function compactSkill(state, unit, id3, s) {
   if (!s || isPassiveSkill(s)) return null;
   return {
@@ -11773,10 +12093,8 @@ function unitView(state, unit) {
     if (template) equipment[instanceId] = { instanceId, templateId: instance.templateId, ...template, counters: instance.counters ?? {} };
   }
   const actions = [];
-  const shadow = copy(state);
-  shadow.turn = shadow.order.indexOf(unit.id);
   for (const type of ["attack", "move", "sprint", "disengage", "brace", "reload", "flee", "suppress", "free_ally", "end"]) {
-    const plan = preview(shadow, { type });
+    const plan = preview(state, { type }, { actingUnit: unit });
     if (plan.ok) actions.push(type);
   }
   const mb = movementBudget(state, unit);
@@ -11809,7 +12127,12 @@ function unitView(state, unit) {
     z: elevation(state, unit),
     altitude: unit.altitude ?? 0,
     ap: unit.ap,
+    apMax: unit.apMax,
+    turnQuota: { attack: unit.turnQuota?.attack ?? 1, action: unit.turnQuota?.action ?? 1 },
     used: unit.used,
+    turnMode: unit.turnMode,
+    turnAnchorId: unit.turnAnchorId,
+    summonGroup: unit.summonGroup,
     reactionAvailable: unit.reactionAvailable,
     statuses: unit.statuses,
     moraleState: unit.moraleState ?? "steady",
@@ -11827,35 +12150,41 @@ function unitView(state, unit) {
     rangeHint: { attack: state.equipment[state.items[unit.mainHand ?? unit.weapon] ? state.items[unit.mainHand ?? unit.weapon].templateId : ""]?.range ?? 1.5 }
   };
 }
-function chooseUnitStep(state, actorId) {
-  if (!canRouteActor(state, actorId) || state.vm?.pendingAsk) return null;
+function chooseUnitStep(state, actorId = activeTurnOwnerId(state)) {
+  if (state.outcome || state.vm?.pendingAsk || !canRouteActor(state, actorId)) return null;
   const action = chooseAction(state, state.units[actorId]);
   return action && action.type !== "end" ? { ...action, actorId } : null;
 }
-function battleAiPayload(state) {
-  const current = state.order[state.turn];
-  const start = state.order.indexOf(current);
-  const actors = [];
-  for (let i = 0; i < state.order.length; i++) {
-    const unit = state.units[state.order[(start + i) % state.order.length]];
+var usesExternalAI = (state, unit) => isAiControlled(state, unit) && !aggregateModifiers(state, unit.id).controlPolicy.mindControl;
+var canPlanTurn = (state) => !state.outcome && !state.vm?.pendingAsk && usesExternalAI(state, state.units[activeTurnOwnerId(state)]);
+function externalActorIds(state) {
+  if (!canPlanTurn(state)) return [];
+  const ids = [];
+  const order = state.vm?.activeExtraTurn ? [activeTurnOwnerId(state)] : [...state.order.slice(state.turn), ...state.order.slice(0, state.turn)];
+  for (const id3 of order) {
+    const unit = state.units[id3];
     if (!unit || unit.hp <= 0 || unit.fled) continue;
-    if (!usesExternalAI(state, unit)) {
-      if (actors.length || isAiControlled(state, unit)) break;
-      continue;
+    if (!usesExternalAI(state, unit)) break;
+    ids.push(id3);
+    for (const member of linkedTurnMembers(state, id3)) {
+      if (member.team === unit.team && usesExternalAI(state, member)) ids.push(member.id);
     }
-    actors.push(...[unit, ...linkedUnitsOf(state, unit.id).filter((member) => member.team === unit.team && usesExternalAI(state, member))].map((member) => unitView(state, member)));
   }
+  return ids;
+}
+function battleAiPayload(state) {
+  const ticket = state.vm?.activeExtraTurn;
+  const actorIds = externalActorIds(state);
+  const views = new Map(Object.values(state.units).map((unit) => [unit.id, unitView(state, unit)]));
   const grid = state.grid.map((row2) => row2.map((cell) => cell.kind === "wall" ? "#" : cell.kind === "slope" ? `^${cell.z ?? 0}` : cell.kind === "floor" ? String(cell.z ?? 0) : `${cell.kind}:${cell.z ?? 0}`).join(" "));
   const movement = {}, movementCarry = {};
   for (const unit of Object.values(state.units)) {
     if (unit.hp <= 0 || unit.fled) continue;
-    const shadow = copy(state);
-    shadow.turn = shadow.order.indexOf(unit.id);
-    const plan = preview(shadow, { type: "move" });
+    const plan = preview(state, { type: "move" }, { actingUnit: unit });
     movement[unit.id] = (plan.cells ?? []).map(({ x, y, z }) => [x, y, z ?? elevation(state, { x, y })]);
     const carry = unit.moveCarryPermille ?? 0;
     const move2 = plan.cells?.find((cell) => cell.bankedProgress > carry);
-    const sprint = move2 && preview(shadow, { type: "sprint" }).cells?.find((cell) => cell.bankedProgress > carry);
+    const sprint = move2 && preview(state, { type: "sprint" }, { actingUnit: unit }).cells?.find((cell) => cell.bankedProgress > carry);
     if (carry || move2 || sprint) movementCarry[unit.id] = {
       currentPercent: carry / 10,
       ...move2 && { movePercent: move2.bankedProgress / 10 },
@@ -11879,16 +12208,19 @@ function battleAiPayload(state) {
     type: state.battleType,
     suppressingTeam: state.suppressingTeam ?? null,
     round: state.round,
-    turnUnitId: current,
-    units: actors,
-    allUnits: Object.values(state.units).map((unit) => unitView(state, unit)),
+    turnUnitId: activeTurnOwnerId(state),
+    turnSerial: currentTurnSerial(state),
+    extraTurn: Boolean(ticket),
+    solo: ticket?.solo === true,
+    units: actorIds.map((id3) => views.get(id3)),
+    allUnits: [...views.values()],
     ...zones ? { zones } : {},
     covers: Object.values(state.covers).map((c) => ({ id: c.id, name: c.name, x: c.x, y: c.y, z: elevation(state, c), hp: c.hp, maxHp: c.maxHp, cover: c.cover, material: c.material })),
     interactives: Object.values(state.interactives).map((i) => ({ id: i.id, name: i.name, kind: i.kind, effect: i.effect, radius: i.radius ?? 0, damage: i.damage ?? 0, x: i.x, y: i.y, z: elevation(state, i), spent: !!i.spent })),
     movement,
     movementCarry,
     grid
-  }, actorIds: actors.map((u) => u.id) };
+  }, actorIds };
 }
 function parse2(text8) {
   const match = String(text8).match(/\{[\s\S]*\}/);
@@ -11896,9 +12228,8 @@ function parse2(text8) {
   if (!Array.isArray(data.actions) || data.actions.length > 64) throw new Error("\u6218\u6597 AI \u5FC5\u987B\u8FD4\u56DE actions \u6570\u7EC4");
   return data.actions;
 }
-var usesExternalAI = (state, unit) => isAiControlled(state, unit) && !aggregateModifiers(state, unit.id).controlPolicy.mindControl;
 async function requestBattleAi(state, request, { signal } = {}) {
-  if (!usesExternalAI(state, state.units[state.order[state.turn]])) return [];
+  if (!canPlanTurn(state)) return [];
   const payload = battleAiPayload(state);
   if (!payload.actorIds.length) return [];
   let messages = [{ role: "system", content: RULES }, { role: "user", content: JSON.stringify(payload) }];
@@ -11907,15 +12238,16 @@ async function requestBattleAi(state, request, { signal } = {}) {
     try {
       const actions = parse2(reply);
       const valid2 = [];
-      const shadow = copy(state);
+      const shadow = structuredClone(state);
       for (const entry2 of actions) {
         if (!entry2 || typeof entry2.unitId !== "string" || !entry2.action || typeof entry2.action.type !== "string") throw new Error("\u52A8\u4F5C\u7F3A\u5C11 unitId \u6216 action.type");
+        const ownerId = activeTurnOwnerId(shadow);
         const actor = shadow.units[entry2.unitId];
-        if (!usesExternalAI(shadow, actor)) throw new Error(`\u4E0D\u80FD\u63A7\u5236\u5355\u4F4D ${entry2.unitId}`);
-        if (!canRouteActor(shadow, entry2.unitId)) throw new Error(`\u884C\u52A8\u987A\u5E8F\u9519\u8BEF\uFF0C\u5E94\u8F6E\u5230 ${shadow.order[shadow.turn]}`);
+        if (!payload.actorIds.includes(entry2.unitId) || !usesExternalAI(shadow, actor)) throw new Error(`\u4E0D\u80FD\u63A7\u5236\u5355\u4F4D ${entry2.unitId}`);
+        if (!canRouteActor(shadow, entry2.unitId)) throw new Error(`\u884C\u52A8\u987A\u5E8F\u9519\u8BEF\uFF0C\u5E94\u8F6E\u5230 ${ownerId}`);
         if (actor.moraleState === "routed" && !["move", "flee", "end"].includes(entry2.action.type)) throw new Error("\u6E83\u9003\u5355\u4F4D\u53EA\u80FD\u64A4\u5411\u8FB9\u754C\u6216\u9003\u8DD1");
         const action = Object.fromEntries(Object.entries(entry2.action).filter(([, value]) => value !== null));
-        if (entry2.unitId !== shadow.order[shadow.turn]) action.actorId = entry2.unitId;
+        if (entry2.unitId !== ownerId) action.actorId = entry2.unitId;
         else delete action.actorId;
         if (action.type === "skill" && typeof action.skillId !== "string") throw new Error("\u6280\u80FD\u52A8\u4F5C\u5FC5\u987B\u63D0\u4F9B skillId");
         if (action.type !== "skill") delete action.skillId;
@@ -11923,8 +12255,7 @@ async function requestBattleAi(state, request, { signal } = {}) {
         if (!plan.ok) throw new Error(`${entry2.unitId} \u7684 ${entry2.action.type} \u4E0D\u5408\u6CD5\uFF1A${plan.error}`);
         applyAction(shadow, action);
         valid2.push({ ...entry2, action });
-        const next = shadow.units[shadow.order[shadow.turn]];
-        if (!usesExternalAI(shadow, next)) break;
+        if (shadow.vm?.activeExtraTurn?.id !== state.vm?.activeExtraTurn?.id || !canPlanTurn(shadow)) break;
       }
       if (!valid2.length) throw new Error("actions \u4E3A\u7A7A");
       return valid2;
@@ -12442,10 +12773,18 @@ function formatBattleReportText(report, unitNames = {}) {
           rows2.push(text8);
           if (detail.order?.length) rows2.push(`\u65B0\u987A\u5E8F\uFF1A${detail.order.map((id3) => name(event, id3)).join(" \u2192 ")}`);
           break;
-        case "turn":
-          turn = { text: replaceUnitNames(event, text8), actor, parts: [] };
+        case "extra_turn_queued": {
+          const timing = detail.timing === "round_end" ? "\u672C\u8F6E\u7ED3\u675F\u524D" : "\u5F53\u524D\u56DE\u5408\u7ED3\u675F\u540E";
+          const source = detail.sourceId && detail.sourceId !== detail.unitId ? `\uFF0C\u6765\u6E90 ${name(event, detail.sourceId)}` : "";
+          add(`${name(event, detail.unitId)}\u83B7\u5F97\u989D\u5916\u56DE\u5408\uFF08${timing}${detail.solo ? "\uFF0C\u72EC\u5360" : ""}${source}\uFF09${attributionText(detail)}`);
+          break;
+        }
+        case "turn": {
+          const title = detail.extraTurn === true ? `${name(event, actor)}\u5F00\u59CB\u989D\u5916\u56DE\u5408${detail.solo ? "\uFF08\u72EC\u5360\uFF09" : ""}` : replaceUnitNames(event, text8);
+          turn = { text: title, actor, parts: [] };
           rows2.push(turn);
           break;
+        }
         case "end":
           if (turn && !turn.parts.length) turn.parts.push("\u672A\u884C\u52A8\uFF0C\u7ED3\u675F\u56DE\u5408");
           turn = null;
@@ -12629,7 +12968,7 @@ function formatBattleReportText(report, unitNames = {}) {
 }
 
 // src/api/game_api.js
-var copy2 = (value) => structuredClone(value);
+var copy = (value) => structuredClone(value);
 var fail3 = (message) => {
   throw new Error(message);
 };
@@ -12660,6 +12999,20 @@ function isMissingSummonProvenance({ path: path2, before, after }) {
   if (after !== void 0 || typeof before !== "string" || path2.at(-1) !== "sourceSkillId") return false;
   return path2.length === 3 && path2[0] === "units" || path2.length === 4 && path2[0] === "vm" && ["stack", "events"].includes(path2[1]);
 }
+function missingTurnMetadata({ path: path2, before, after }) {
+  if (after !== void 0) return false;
+  const [root2, key6, field2, , nested] = path2;
+  if (root2 === "units") {
+    if (path2.length === 3 && field2 === "turnQuota") return before?.attack === 1 && before.action === 1;
+    return path2.length === 5 && field2 === "statuses" && nested === "appliedTurnSerial";
+  }
+  if (root2 === "tape") return path2.length === 3 && field2 === "turnSerial";
+  if (root2 !== "vm") return false;
+  if (path2.length === 2) return key6 === "turnSerial" || key6 === "extraTurnCounts" && !Object.keys(before).length;
+  if (path2.length === 3) return key6 === "sharedTurn" && field2 === "serials";
+  if (path2.length !== 4) return false;
+  return key6 === "ruleTurns" && path2[3] === "turnSerial" || key6 === "events" && ["extraTurn", "soloTurn"].includes(path2[3]) && before === false;
+}
 function restoreChoiceDetails(replayed, saved) {
   if (!Array.isArray(saved.logs) || saved.logs.length !== replayed.logs.length) return saved;
   const logs = saved.logs.map((log, index) => {
@@ -12672,7 +13025,7 @@ function restoreChoiceDetails(replayed, saved) {
   });
   return { ...saved, logs };
 }
-function upgradeLegacyTape(replayed, saved, origin) {
+function upgradeLegacyTape(replayed, saved, origin, legacyTurns) {
   if (saved.vm?.stack?.length || replayed.vm?.stack?.length || !Array.isArray(replayed.tape)) return saved;
   const originCount = origin.tape?.length ?? 0;
   const newRecords = replayed.tape.slice(originCount);
@@ -12680,6 +13033,7 @@ function upgradeLegacyTape(replayed, saved, origin) {
   if (legacyRecords.length === newRecords.length && !legacyRecords.some((record3) => record3.parameters)) return saved;
   const legacyTape = [...replayed.tape.slice(0, originCount), ...legacyRecords.map((record3, i) => {
     const { parameters, seq, ...legacy } = record3;
+    if (legacyTurns && !own16(saved.tape?.[originCount + i] ?? {}, "turnSerial")) delete legacy.turnSerial;
     return { seq: originCount + i + 1, ...legacy };
   })];
   if (diff(legacyTape.length ? legacyTape : origin.tape, saved.tape).length) return saved;
@@ -12690,7 +13044,7 @@ function simulate(base, transaction) {
   const isCommand = transaction?.kind === "commands";
   if (!shape(transaction, isCommand ? ["kind", "entries", "reason"] : ["kind", "entries"]) || !Array.isArray(transaction.entries) || transaction.entries.length < 1 || transaction.entries.length > maxBatch) fail3("\u4E8B\u52A1\u683C\u5F0F\u9519\u8BEF");
   if (isCommand && (typeof transaction.reason !== "string" || !transaction.reason.trim() || transaction.reason.length > 300)) fail3("\u65E0\u6548\u7684\u4E8B\u52A1\u7406\u7531");
-  const next = copy2(base);
+  const next = copy(base);
   if (transaction.kind === "actions") {
     for (const action of transaction.entries) {
       if (!action || Object.getPrototypeOf(action) !== Object.prototype || Object.entries(action).some(([key6, value]) => typeof value !== "string" && typeof value !== "boolean" && !(action.type === "answer" && key6 === "value" ? Number.isFinite(value) || Array.isArray(value) && value.length <= 200 && [...value].every((id3) => typeof id3 === "string") : Number.isInteger(value)))) fail3("\u52A8\u4F5C\u5FC5\u987B\u7531 JSON \u5B57\u6BB5\u7EC4\u6210");
@@ -12749,16 +13103,19 @@ function createGameAPI() {
     validateState(snapshot.origin);
     if (snapshot.origin.vm?.pendingAsk && !snapshot.origin.vm.startingTurn && !snapshot.origin.vm.settlingTurn && !snapshot.origin.vm.endingTurn)
       fail3("\u5FEB\u7167\u8D77\u70B9\u4EC5\u5141\u8BB8\u6302\u8D77\u7684\u56DE\u5408\u7ED3\u7B97");
-    const start = copy2(snapshot.origin), history = [];
+    const start = copy(snapshot.origin), history = [];
     let next = start;
     for (const transaction of snapshot.journal) {
-      const entry2 = copy2(transaction);
+      const entry2 = copy(transaction);
       const result = simulate(next, entry2);
       history.push({ before: next, transaction: entry2 });
       next = result;
     }
-    const saved = upgradeLegacyTape(next, restoreChoiceDetails(next, snapshot.state), start);
-    if (diff(next, saved).some((change2) => !isMissingSummonProvenance(change2))) fail3("\u5FEB\u7167\u72B6\u6001\u4E0E\u547D\u4EE4\u65E5\u5FD7\u91CD\u653E\u4E0D\u4E00\u81F4");
+    const legacyTurns = start.vm?.turnSerial === void 0 && snapshot.state.vm?.turnSerial === void 0;
+    const saved = upgradeLegacyTape(next, restoreChoiceDetails(next, snapshot.state), start, legacyTurns);
+    if (diff(next, saved).some((change2) => !isMissingSummonProvenance(change2) && !(legacyTurns && missingTurnMetadata(change2)))) {
+      fail3("\u5FEB\u7167\u72B6\u6001\u4E0E\u547D\u4EE4\u65E5\u5FD7\u91CD\u653E\u4E0D\u4E00\u81F4");
+    }
     origin = start;
     state = next;
     frames = history;
@@ -12800,7 +13157,7 @@ function createGameAPI() {
       return true;
     },
     exportBattleSnapshot() {
-      return copy2({
+      return copy({
         kind: "battle",
         version: battleVersion,
         origin,
@@ -12811,7 +13168,7 @@ function createGameAPI() {
     },
     exportPersistentCarryOver() {
       const s = current();
-      return copy2({
+      return copy({
         kind: "persistent",
         version,
         units: Object.fromEntries(Object.values(s.units).map((u) => [u.id, {
@@ -12834,7 +13191,7 @@ function createGameAPI() {
       const outcome = { blue: "\u84DD\u65B9\u80DC\u5229", red: "\u7EA2\u65B9\u80DC\u5229", draw: "\u5E73\u5C40" }[s.outcome] ?? "\u6218\u6597\u5C1A\u672A\u7ED3\u675F";
       const summons = summarizeSummons(s.units);
       const consumables = summarizeConsumables(origin?.units, s.units, s.skills, s.logs.slice(origin?.logs?.length ?? 0));
-      return copy2({
+      return copy({
         version,
         scenarioId: s.scenarioId,
         title: s.title,
@@ -12864,7 +13221,7 @@ function createGameAPI() {
         mode: s.mode,
         ruleset: s.ruleset,
         round: s.round,
-        currentUnitId: s.order[s.turn] ?? null,
+        currentUnitId: currentUnit(s)?.id ?? null,
         order: [...s.order],
         outcome: s.outcome,
         units: api.listUnits()
@@ -12872,7 +13229,7 @@ function createGameAPI() {
     },
     listStatusTemplates() {
       const s = current();
-      return copy2({ ...TACTICAL_STATUSES, ...PHYSICAL_STATUSES, ...STATUSES, ...s.statusTemplates });
+      return copy({ ...TACTICAL_STATUSES, ...PHYSICAL_STATUSES, ...STATUSES, ...s.statusTemplates });
     },
     checkStealth(unitId, d20, dc) {
       const s = current();
@@ -12914,7 +13271,7 @@ function createGameAPI() {
       if (!own16(s.units, unitId)) return null;
       const u = s.units[unitId];
       const item = (id3) => id3 ? { id: id3, ...s.items[id3], template: s.equipment[s.items[id3]?.templateId] } : null;
-      return copy2({
+      return copy({
         unitId,
         stance: u.stance,
         mainHand: item(u.mainHand ?? u.weapon),
@@ -12942,17 +13299,17 @@ function createGameAPI() {
       const equippedSkills = equippedActiveSkills(s, unit).map(([id3, template]) => ({ id: id3, ...template }));
       const templates2 = [...skills.map((id3) => [id3, s.skills[id3]]), ...equippedSkills.map((template) => [template.id, template])];
       const skillUsage = Object.fromEntries(templates2.filter(([, template]) => template).map(([id3, template]) => [id3, skillAvailability(s, unit, template, id3)]));
-      return copy2({ ...unit, equippedSkills, skillUsage, equipment: [unit.weapon, unit.mainHand, unit.offHand, unit.shield, ...unit.gear].filter(Boolean).filter((id3, i, all) => all.indexOf(id3) === i).map((id3) => ({
+      return copy({ ...unit, equippedSkills, skillUsage, equipment: [unit.weapon, unit.mainHand, unit.offHand, unit.shield, ...unit.gear].filter(Boolean).filter((id3, i, all) => all.indexOf(id3) === i).map((id3) => ({
         ...s.items[id3],
         template: s.equipment[s.items[id3].templateId]
       })) });
     },
     listActionLogs(limit = 10) {
       if (!Number.isInteger(limit) || limit < 0 || limit > 200) fail3("\u65E5\u5FD7\u6761\u6570\u987B\u4E3A 0\u2013200 \u7684\u6574\u6570");
-      return limit ? copy2(current().logs.slice(-limit)) : [];
+      return limit ? copy(current().logs.slice(-limit)) : [];
     },
     getBattleState() {
-      return copy2(current());
+      return copy(current());
     },
     subscribe(listener) {
       if (typeof listener !== "function") fail3("\u76D1\u542C\u5668\u5FC5\u987B\u662F\u51FD\u6570");
@@ -12960,12 +13317,12 @@ function createGameAPI() {
       return () => listeners.delete(listener);
     },
     previewAction(action) {
-      return copy2(preview(current(), copy2(action)));
+      return copy(preview(current(), copy(action)));
     },
     playAction(action) {
       if (api.isWaitingToStart()) return waitingForStart();
       if (!action || Object.getPrototypeOf(action) !== Object.prototype) fail3("\u52A8\u4F5C\u987B\u4E3A\u666E\u901A\u5BF9\u8C61");
-      const transaction = { kind: "actions", entries: [copy2(action)] };
+      const transaction = { kind: "actions", entries: [copy(action)] };
       return commit(simulate(current(), transaction), transaction);
     },
     stepEnemy() {
@@ -12973,7 +13330,7 @@ function createGameAPI() {
       const s = current();
       const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !isAiControlled(s, owner)) return { ok: false };
-      const actors = [owner, ...linkedUnitsOf(s, owner.id).filter((unit) => unit.team === owner.team && isAiControlled(s, unit))];
+      const actors = [owner, ...linkedTurnMembers(s, owner.id).filter((unit) => unit.team === owner.team && isAiControlled(s, unit))];
       const candidates = actors.map((unit) => ({ unit, action: chooseUnitStep(s, unit.id) })).filter((entry2) => entry2.action);
       const grouped = candidates.filter((entry2) => linkedGroupKey(entry2.unit));
       const rankCompare = (a, b) => {
@@ -12989,9 +13346,9 @@ function createGameAPI() {
     stepLinked() {
       if (api.isWaitingToStart()) return waitingForStart();
       const s = current();
-      const owner = s.units[s.order[s.turn]];
+      const owner = currentUnit(s);
       if (s.outcome || s.vm?.pendingAsk || !owner || isAiControlled(s, owner)) return { ok: false };
-      for (const unit of linkedUnitsOf(s, owner.id)) {
+      for (const unit of linkedTurnMembers(s, owner.id)) {
         if (unit.team !== owner.team || isAiControlled(s, unit)) continue;
         const action = chooseUnitStep(s, unit.id);
         if (action) return api.playAction(action);
@@ -13005,14 +13362,14 @@ function createGameAPI() {
         if (!Array.isArray(commands2) || commands2.length < 1 || commands2.length > maxBatch) fail3("\u547D\u4EE4\u5FC5\u987B\u662F 1\u201332 \u6761\u7684\u6570\u7EC4");
         const s = current();
         const isUndo = commands2.length === 1 && shape(commands2[0], ["type", "operation"]) && commands2[0].type === "replay_or_undo" && commands2[0].operation === "undo";
-        const transaction = { kind: "commands", entries: copy2(commands2), reason: options.reason };
+        const transaction = { kind: "commands", entries: copy(commands2), reason: options.reason };
         const next = isUndo ? frames.at(-1)?.before ?? fail3("\u6CA1\u6709\u53EF\u64A4\u9500\u7684\u4E8B\u52A1") : simulate(s, transaction);
         const changes = diff(s, next);
         if (!changes.length) fail3("\u547D\u4EE4\u6CA1\u6709\u6539\u53D8\u6218\u5C40");
         const proposalId = `p${++serial}`;
         if (pending.size >= 16) pending.delete(pending.keys().next().value);
         pending.set(proposalId, { transaction, next, isUndo, revision });
-        return copy2({ ok: true, dryRun: true, proposalId, baseRevision: revision, reason: options.reason, diff: changes });
+        return copy({ ok: true, dryRun: true, proposalId, baseRevision: revision, reason: options.reason, diff: changes });
       } catch (error2) {
         return { ok: false, dryRun: true, error: error2.message };
       }
@@ -13543,10 +13900,23 @@ function narrate(log, state) {
     }
     case "initiative_order":
       return out({ icon: "\u{1F500}", lines: (d.order ?? []).length ? [`\u65B0\u987A\u5E8F\uFF1A${d.order.map((id3) => nameOf(state, id3)).join(" \u2192 ")}`] : [] });
+    case "extra_turn_queued": {
+      const recipient = nameOf(state, d.unitId ?? log.actor);
+      const giver = d.sourceId && d.sourceId !== d.unitId ? nameOf(state, d.sourceId) : null;
+      const timingTag = d.timing === "round_end" ? "\u8F6E\u672B" : "";
+      const soloTag = d.solo ? "\u72EC\u5360" : "";
+      const kind = `${timingTag}${soloTag}\u989D\u5916\u56DE\u5408`;
+      const title = giver ? `${giver}\u6388\u4E88${recipient}\u4E00\u4E2A${kind}` : `${recipient}\u83B7\u5F97\u4E00\u4E2A${kind}`;
+      const timingLine = d.timing === "round_end" ? "\u65F6\u673A\uFF1A\u672C\u8F6E\u7ED3\u675F\u524D\u6267\u884C" : "\u65F6\u673A\uFF1A\u5F53\u524D\u56DE\u5408\u7ED3\u675F\u540E\u63D2\u961F\u6267\u884C";
+      const lines = [timingLine, ...d.solo ? ["\u72EC\u5360\u56DE\u5408\uFF1A\u4EC5\u81EA\u8EAB\u53EF\u884C\u52A8\u548C\u653B\u51FB"] : []];
+      return out({ tone: "turn", icon: "\u26A1", title, lines, targetId: d.unitId ?? d.targetId ?? null });
+    }
     case "turn":
-      return out({ tone: "turn", icon: "\u23F3", title: `\u8F6E\u5230 ${actor} \u884C\u52A8`, quiet: true });
+      return d.extraTurn ? out({ tone: "turn", icon: "\u26A1", title: `${actor}\u5F00\u59CB\u989D\u5916\u56DE\u5408${d.solo ? "\uFF08\u72EC\u5360\uFF09" : ""}`, lines: d.solo ? ["\u72EC\u5360\u989D\u5916\u56DE\u5408\uFF1A\u4EC5\u81EA\u8EAB\u53EF\u884C\u52A8\u548C\u653B\u51FB"] : [] }) : out({ tone: "turn", icon: "\u23F3", title: `\u8F6E\u5230 ${actor} \u884C\u52A8`, quiet: true });
     case "end":
       return out({ icon: "\u23F9", title: `${actor} \u7ED3\u675F\u56DE\u5408`, quiet: true });
+    case "warning":
+      return out({ tone: "status", icon: "\u26A0\uFE0F", title: log.text || "\u89C4\u5219\u63D0\u793A", targetId: d.unitId ?? d.targetId ?? null });
     case "skip":
       return out({ tone: "status", icon: "\u{1F4AB}", title: `${actor} \u53D7\u63A7\u5236\uFF0C\u8DF3\u8FC7\u672C\u56DE\u5408` });
     case "action":
@@ -13807,6 +14177,7 @@ var MEDIUM_MARKS = Object.freeze({
   poison_cloud: "\u6BD2\u96FE",
   electrified_steam: "\u96F7\u96FE"
 });
+var AP_CRYSTAL_DOM_LIMIT = 8;
 var STATUS_ICON = { buff: "\u2191", debuff: "\u2193", control: "\u2298", dot: "\u2739", hot: "\u271A", shield: "\u2B21" };
 var SHAPES = { circle: "\u5706\u5F62\u8303\u56F4", ring: "\u73AF\u5F62\u8303\u56F4", cone: "\u9525\u5F62\u8303\u56F4", fan: "\u6247\u5F62\u8303\u56F4", line: "\u76F4\u7EBF\u8303\u56F4" };
 var ARROWS = { "-1,-1": "\u2199", "0,-1": "\u2193", "1,-1": "\u2198", "-1,0": "\u2190", "1,0": "\u2192", "-1,1": "\u2196", "0,1": "\u2191", "1,1": "\u2197" };
@@ -13952,6 +14323,10 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
     const { node, head } = token(unit.name, Array.from(unit.name)[0] ?? "?", z, isActive ? "is-active" : "", unit.team);
     node.dataset.unitId = unit.id;
     node.setAttribute("aria-pressed", String(chosen));
+    if (isActive && state.vm?.activeExtraTurn?.unitId === unit.id) {
+      node.dataset.extraTurn = "active";
+      if (state.vm.activeExtraTurn.solo === true) node.dataset.extraSolo = "true";
+    }
     const taunts = tauntStatusesOf(state, unit);
     if (taunts.length) node.dataset.taunted = "true";
     if (taunterSet?.has(unit.id)) node.dataset.taunterTarget = "true";
@@ -14085,7 +14460,9 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
       ].filter(Boolean).join(" \xB7 ");
       if (isHover) inspection = label;
       const bodies = bodiesAt.get(xy4) ?? [];
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map((zone) => [zone.medium, zone.name]), className, disabled, label, answerable]);
+      const activeExtra = state.vm?.activeExtraTurn;
+      const hasExtraHost = Boolean(activeExtra && stack.some((u) => u.id === activeExtra.unitId));
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map((zone) => [zone.medium, zone.name]), className, disabled, label, answerable]);
       if (slot2.signature === signature) continue;
       slot2.signature = signature;
       cell.disabled = disabled;
@@ -14143,28 +14520,124 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
       bars.append(bar("sp", mb.currentCarryPermille, 1e3, `\u84C4\u6B65 ${mb.currentCarryPermille / 10}%`));
     }
   }
+  function queuedExtraTurnsByUnit(state) {
+    const map = /* @__PURE__ */ new Map();
+    for (const ticket of state.vm?.extraTurnQueue ?? []) {
+      const unit = ticket?.unitId ? get3(state.units, ticket.unitId) : null;
+      if (!unit || unit.hp <= 0 || unit.fled) continue;
+      if (!map.has(ticket.unitId)) map.set(ticket.unitId, []);
+      map.get(ticket.unitId).push(ticket);
+    }
+    return map;
+  }
+  function formatQueuedBadge(tickets) {
+    const count = tickets.length;
+    const afterCount = tickets.filter((t) => t.timing !== "round_end").length;
+    const roundEndCount = tickets.filter((t) => t.timing === "round_end").length;
+    const soloCount = tickets.filter((t) => t.solo === true).length;
+    const timingKey = afterCount && roundEndCount ? "mixed" : roundEndCount ? "round_end" : "after_current";
+    const shortLabel = timingKey === "mixed" ? `\u5F85\xD7${count}\xB7\u63D2\u961F/\u8F6E\u672B` : timingKey === "round_end" ? `\u5F85\xD7${count}\xB7\u8F6E\u672B` : `\u5F85\xD7${count}\xB7\u63D2\u961F`;
+    const parts = [
+      afterCount ? `\u63D2\u961F ${afterCount} \u6B21` : "",
+      roundEndCount ? `\u8F6E\u672B ${roundEndCount} \u6B21` : "",
+      soloCount ? `\u542B\u72EC\u5360 ${soloCount} \u6B21` : ""
+    ].filter(Boolean);
+    return {
+      count,
+      timingKey,
+      shortLabel,
+      detailTitle: `\u5F85\u6267\u884C\u989D\u5916\u56DE\u5408 \xD7${count}${parts.length ? `\uFF08${parts.join("\uFF0C")}\uFF09` : ""}`
+    };
+  }
+  function effectiveBudget(state, unit, owner) {
+    if (!unit) return { ap: 0, apMax: 2, attackLeft: 0, actionLeft: 0, attackQuota: 1, actionQuota: 1, ended: false, unstarted: false };
+    const anchorId = unit.turnAnchorId ?? unit.id;
+    const shared = !state.vm?.activeExtraTurn ? state.vm?.sharedTurn : null;
+    const ended = Boolean(shared?.ended?.includes(anchorId));
+    const unstarted = Boolean(!state.vm?.activeExtraTurn && owner && anchorId !== owner.id && !shared?.started?.includes(anchorId));
+    const overflow = Math.max(0, (unit.turnQuota?.attack ?? 1) - 1) + Math.max(0, (unit.turnQuota?.action ?? 1) - 1);
+    const rawApMax = Math.max(0, Number.isFinite(unit.apMax) ? unit.apMax : 2);
+    if (state.outcome || ended) {
+      const apMax = unstarted ? Math.max(0, rawApMax - overflow) : rawApMax;
+      return { ap: 0, apMax, attackLeft: 0, actionLeft: 0, attackQuota: 1, actionQuota: 1, ended, unstarted };
+    }
+    if (unstarted) {
+      const apMax = Math.max(0, rawApMax - overflow);
+      return { ap: apMax, apMax, attackLeft: 1, actionLeft: 1, attackQuota: 1, actionQuota: 1, ended: false, unstarted: true };
+    }
+    const ap = Math.max(0, Number.isFinite(unit.ap) ? unit.ap : 0);
+    const attackQuota = Math.max(1, Math.min(4, unit.turnQuota?.attack ?? 1));
+    const actionQuota = Math.max(1, Math.min(4, unit.turnQuota?.action ?? 1));
+    const attackLeft = Math.max(0, attackQuota - (unit.used?.attack ?? 0));
+    const actionLeft = Math.max(0, actionQuota - (unit.used?.action ?? 0));
+    return { ap, apMax: rawApMax, attackLeft, actionLeft, attackQuota, actionQuota, ended: false, unstarted: false };
+  }
   function renderTurnOrder(state, current, selected2) {
     const node = $("turn-order");
     const old = new Map([...node.children].map((b) => [b.dataset.unitId, b]));
-    const chips = state.order.map((id3) => {
+    const activeExtra = state.vm?.activeExtraTurn ?? null;
+    const queuedMap = queuedExtraTurnsByUnit(state);
+    const orderIds = state.order ?? [];
+    const inOrder = new Set(orderIds);
+    const entries3 = [];
+    if (current && !inOrder.has(current.id)) entries3.push({ id: current.id, offOrder: "active" });
+    for (const id3 of orderIds) entries3.push({ id: id3, offOrder: null });
+    for (const id3 of queuedMap.keys()) {
+      if (!inOrder.has(id3) && id3 !== current?.id) entries3.push({ id: id3, offOrder: "queued" });
+    }
+    const chips = entries3.map(({ id: id3, offOrder }) => {
       const u = get3(state.units, id3);
       if (!u) return null;
       const chip = old.get(id3) ?? Object.assign(el2("button"), { type: "button" });
       chip.className = `turn-chip${u.hp <= 0 ? " is-defeated" : ""}`;
       chip.dataset.unitId = id3;
       chip.dataset.faction = u.team;
+      delete chip.dataset.extraTurn;
+      delete chip.dataset.extraSolo;
+      delete chip.dataset.extraQueued;
+      delete chip.dataset.offOrder;
+      if (offOrder) chip.dataset.offOrder = offOrder;
       chip.replaceChildren(el2("span", "chip-face", Array.from(u.name)[0]), el2("span", "", u.name.split(" \xB7 ")[0]));
       const count = linkedUnitsOf(state, id3).length;
       if (count) chip.append(el2("span", "ft-linked-count", `+${count}`));
+      const titleParts = [`${side(u.team)} ${u.name}`, `\u751F\u547D ${u.hp}/${u.maxHp}`];
+      const isExtraActive = Boolean(activeExtra && activeExtra.unitId === id3);
+      if (isExtraActive) {
+        chip.dataset.extraTurn = "active";
+        const activeBadge = el2("span", "ft-extra-badge is-active", "\u26A1 \u989D\u5916\u56DE\u5408");
+        activeBadge.dataset.extraBadge = "active";
+        chip.append(activeBadge);
+        if (activeExtra.solo === true) {
+          chip.dataset.extraSolo = "true";
+          const soloBadge = el2("span", "ft-extra-solo", "\u72EC\u5360");
+          soloBadge.dataset.extraSolo = "true";
+          chip.append(soloBadge);
+          titleParts.push("\u989D\u5916\u56DE\u5408\u8FDB\u884C\u4E2D\uFF08\u72EC\u5360\uFF09");
+        } else {
+          titleParts.push("\u989D\u5916\u56DE\u5408\u8FDB\u884C\u4E2D");
+        }
+      }
+      const queued = queuedMap.get(id3) ?? [];
+      if (queued.length) {
+        const info = formatQueuedBadge(queued);
+        chip.dataset.extraQueued = String(info.count);
+        const queuedBadge = el2("span", "ft-extra-badge is-queued", info.shortLabel);
+        queuedBadge.dataset.extraBadge = "queued";
+        queuedBadge.dataset.extraCount = String(info.count);
+        queuedBadge.dataset.extraTiming = info.timingKey;
+        queuedBadge.title = info.detailTitle;
+        chip.append(queuedBadge);
+        titleParts.push(info.detailTitle);
+      }
       const taunts = tauntStatusesOf(state, u);
       if (taunts.length) {
         chip.dataset.taunted = "true";
         const srcNames = [...new Set(taunts.map((s) => sourceUnitName(state, s.sourceId)).filter(Boolean))].join("\u3001");
-        chip.title = `${side(u.team)} ${u.name} \xB7 \u751F\u547D ${u.hp}/${u.maxHp} \xB7 \u88AB\u3010${srcNames || "\u654C\u65B9"}\u3011\u5632\u8BBD`;
+        titleParts.push(`\u88AB\u3010${srcNames || "\u654C\u65B9"}\u3011\u5632\u8BBD`);
       } else {
         delete chip.dataset.taunted;
-        chip.title = `${side(u.team)} ${u.name} \xB7 \u751F\u547D ${u.hp}/${u.maxHp}`;
       }
+      chip.title = titleParts.join(" \xB7 ");
       chip.setAttribute("aria-current", String(id3 === current?.id));
       chip.setAttribute("aria-pressed", String(id3 === selected2));
       return chip;
@@ -14174,53 +14647,110 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
   }
   function renderSquad(state, owner, actor, ui) {
     const node = $("linked-squad");
-    const members = owner && !state.outcome && !isAiControlled(state, owner) ? sharedSquadUnits(state).filter((unit) => unit.team === owner.team && !isAiControlled(state, unit)) : [];
-    node.hidden = members.length < 2;
-    $("linked-collaborate").hidden = !members.some((unit) => unit.turnAnchorId === owner?.id && unit.summoned);
-    node.inert = !!ui.busy || !!ui.askLocked;
     const collaborate = $("linked-collaborate");
-    collaborate.disabled = node.inert;
-    collaborate.setAttribute("aria-pressed", String(!!ui.autoCollaborate));
+    const soloExtra = state.vm?.activeExtraTurn?.solo === true;
+    const inExtra = Boolean(state.vm?.activeExtraTurn);
+    const rawMembers = owner && !state.outcome && !isAiControlled(state, owner) && !soloExtra ? inExtra ? [owner, ...linkedTurnMembers(state, owner.id)] : sharedSquadUnits(state) : [];
+    const members = rawMembers.filter((unit) => unit.team === owner?.team && !isAiControlled(state, unit));
+    const linkablePets = owner && !state.outcome && !isAiControlled(state, owner) && !soloExtra ? linkedTurnMembers(state, owner.id).filter((unit) => unit.team === owner.team && !isAiControlled(state, unit)) : [];
+    node.hidden = soloExtra || members.length < 2;
+    collaborate.hidden = soloExtra || !linkablePets.length;
+    node.inert = !!ui.busy || !!ui.askLocked;
+    collaborate.disabled = node.inert || soloExtra || !linkablePets.length;
+    collaborate.setAttribute("aria-pressed", String(!soloExtra && !!ui.autoCollaborate));
+    if (node.hidden) {
+      if (node.children.length) node.replaceChildren();
+      return;
+    }
     const previous = new Map([...node.children].map((button) => [button.dataset.actorId, button]));
     const buttons = members.map((unit) => {
       const button = previous.get(unit.id) ?? Object.assign(el2("button", "game-button"), { type: "button" });
       button.dataset.actorId = unit.id;
       button.setAttribute("aria-pressed", String(unit.id === actor?.id));
       const move2 = preview(state, { type: "move", actorId: unit.id });
-      const anchorId = unit.turnAnchorId ?? unit.id;
-      const ended = state.vm?.sharedTurn?.ended?.includes(anchorId) ?? false;
-      const unstarted = anchorId !== owner.id && !state.vm?.sharedTurn?.started?.includes(anchorId);
-      const ap = ended ? 0 : unstarted ? unit.apMax ?? 2 : unit.ap;
+      const budget2 = effectiveBudget(state, unit, owner);
+      const { ap, apMax, attackLeft, actionLeft, ended } = budget2;
       const remaining = !ended && move2.ok ? move2.moveRemaining ?? 0 : 0;
       const skipped = unit.statuses?.downed || unitSkipped(state, unit);
       button.disabled = ended || skipped || unit.hp <= 0 || unit.fled;
       button.className = `game-button${ended ? " is-ended" : ""}${skipped ? " is-skipped" : ""}`;
+      button.title = `${unit.name} \xB7 ${ap}/${apMax} AP \xB7 \u653B\u51FB \xD7${attackLeft} \xB7 \u52A8\u4F5C \xD7${actionLeft} \xB7 \u79FB ${remaining} \u683C`;
       button.replaceChildren(el2("span", "chip-face", Array.from(unit.name)[0]), el2("span", "", `${unit.name} \xB7 ${ap} AP \xB7 \u79FB ${remaining} \u683C`));
       return button;
     });
     if (buttons.length !== node.children.length || buttons.some((button, i) => button !== node.children[i])) node.replaceChildren(...buttons);
   }
-  function renderActor(state, u) {
+  function renderActor(state, u, owner) {
     const node = $("actor-card");
     if (!u) {
       node.replaceChildren(el2("span", "muted", "\u7B49\u5F85\u884C\u52A8"));
       delete node.dataset.faction;
+      delete node.dataset.extraTurn;
+      delete node.dataset.extraSolo;
       return;
     }
+    const activeExtra = state.vm?.activeExtraTurn ?? null;
+    const isExtraPhase = Boolean(activeExtra && owner && activeExtra.unitId === owner.id);
     node.dataset.faction = u.team;
+    if (isExtraPhase) {
+      node.dataset.extraTurn = "active";
+      if (activeExtra.solo === true) node.dataset.extraSolo = "true";
+      else delete node.dataset.extraSolo;
+    } else {
+      delete node.dataset.extraTurn;
+      delete node.dataset.extraSolo;
+    }
     const name = el2("div", "ft-actor-name");
     name.append(el2("span", "", u.name), el2("small", "", `${side(u.team)} \xB7 \u7B2C ${state.round} \u56DE\u5408`));
+    if (isExtraPhase) {
+      const badge = el2("span", "ft-extra-badge is-active", "\u26A1 \u989D\u5916\u56DE\u5408");
+      badge.dataset.extraBadge = "active";
+      name.append(badge);
+      if (activeExtra.solo === true) {
+        const solo = el2("span", "ft-extra-solo", "\u72EC\u5360");
+        solo.dataset.extraSolo = "true";
+        name.append(solo);
+      }
+    }
     const bars = el2("div", "ft-bars");
     bars.append(bar("hp", u.hp, u.maxHp), bar("mp", u.mp, u.maxMp), bar("sp", u.sp, u.maxSp));
     appendMovementCarry(bars, u, state);
     const meta = el2("div", "ft-actor-meta");
-    const ap = state.outcome ? 0 : u.ap;
-    const crystals = el2("span", "", "");
-    crystals.append(el2("span", "", "\u884C\u52A8\u529B "), ...[0, 1].map((i) => el2("span", `ap-crystal${i >= ap ? " is-used" : ""}`, i < ap ? "\u25C6" : "\u25C7")));
-    crystals.setAttribute("aria-label", `\u5269\u4F59 ${ap} / 2 AP`);
+    const { ap, apMax, attackLeft, actionLeft, attackQuota, actionQuota } = effectiveBudget(state, u, owner);
+    const total2 = Math.max(apMax, ap);
+    const crystals = el2("span", "ft-ap-meter", "");
+    crystals.dataset.ap = String(ap);
+    crystals.dataset.apMax = String(apMax);
+    crystals.setAttribute("aria-label", `\u5269\u4F59 ${ap} / ${apMax} AP`);
+    crystals.title = `\u884C\u52A8\u529B ${ap} / ${apMax} AP\uFF082 AP \u91CD\u578B\u6280\u80FD\u9700\u540C\u65F6\u6D88\u8017 1 \u653B\u51FB\u69FD\u4E0E 1 \u52A8\u4F5C\u69FD\uFF09`;
+    if (total2 === 0) {
+      crystals.append(el2("span", "", "\u884C\u52A8\u529B "), el2("span", "ap-crystal-count", "0 / 0"));
+    } else if (total2 <= AP_CRYSTAL_DOM_LIMIT) {
+      crystals.append(el2("span", "", "\u884C\u52A8\u529B "), ...Array.from({ length: total2 }, (_, i) => el2("span", `ap-crystal${i >= ap ? " is-used" : ""}`, i < ap ? "\u25C6" : "\u25C7")));
+    } else {
+      crystals.dataset.apCompact = "true";
+      crystals.append(el2("span", "", "\u884C\u52A8\u529B "), el2("span", "ap-crystal-count", `\u25C6 ${ap} / ${apMax}`));
+    }
     meta.append(crystals);
+    const slotChip = el2("span", "ft-chip ft-slot-chip", `\u653B\u51FB \xD7${attackLeft} \xB7 \u52A8\u4F5C \xD7${actionLeft}`);
+    slotChip.dataset.attackRemaining = String(attackLeft);
+    slotChip.dataset.actionRemaining = String(actionLeft);
+    slotChip.dataset.attackQuota = String(attackQuota);
+    slotChip.dataset.actionQuota = String(actionQuota);
+    if (attackQuota > 1 || actionQuota > 1) slotChip.dataset.quotaBoosted = "true";
+    slotChip.title = `\u653B\u51FB\u69FD\u5269\u4F59 ${attackLeft}/${attackQuota} \xB7 \u52A8\u4F5C\u69FD\u5269\u4F59 ${actionLeft}/${actionQuota}`;
+    meta.append(slotChip);
+    const queued = queuedExtraTurnsByUnit(state).get(u.id) ?? [];
+    if (queued.length) {
+      const info = formatQueuedBadge(queued);
+      const queuedChip = el2("span", "ft-chip ft-extra-badge is-queued", info.shortLabel);
+      queuedChip.dataset.extraBadge = "queued";
+      queuedChip.dataset.extraCount = String(info.count);
+      queuedChip.dataset.extraTiming = info.timingKey;
+      queuedChip.title = info.detailTitle;
+      meta.append(queuedChip);
+    }
     if (u.moraleState && u.moraleState !== "steady") meta.append(el2("span", "ft-chip", `\u6218\u610F${moraleLabels[u.moraleState]}`));
-    meta.append(el2("span", "ft-chip", `\u52A8\u4F5C${u.used?.action ? "\u5DF2\u7528" : "\u53EF\u7528"} \xB7 \u653B\u51FB${u.used?.attack ? "\u5DF2\u7528" : "\u53EF\u7528"}`));
     if (u.sprinting === true) {
       const sprintChip = el2("span", "ft-chip", "\u{1F3C3} \u75BE\u8DD1\u66B4\u9732\uFF08\u8DDD\u79BB\u4FEE\u6B63\xD71.5\uFF09");
       sprintChip.dataset.statusId = "sprinting";
@@ -14535,7 +15065,8 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
     node.replaceChildren(...lines);
   }
   function render(state, ui = {}) {
-    const current = get3(state.units, state.order[state.turn]);
+    if (!state) return;
+    const current = currentUnit(state);
     const selected2 = ui.selectedId ?? current?.id;
     const action = ui.action ?? null, hover = ui.hover ?? null;
     const actor = get3(state.units, ui.actorId) ?? current;
@@ -14544,6 +15075,7 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
     const run = (cmd) => canAct ? previewCached(previewScope, { ...cmd, actorId: actor.id }) : null;
     const fresh = last?.state !== state;
     const actorChanged = last?.actorId !== actor?.id;
+    const currentChanged = last?.currentId !== current?.id;
     if (fresh || actorChanged || last?.sprint !== ui.sprint || last?.canAct !== canAct) {
       const cells3 = (p) => new Set((p?.ok ? p.cells : []).map((c) => key5(c.x, c.y)));
       const atkPreview = run({ type: "attack" });
@@ -14599,9 +15131,9 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
       $("round-badge").textContent = `\u7B2C ${state.round} \u56DE\u5408 \xB7 ${width}\xD7${height2} \xB7 1\u683C=${formatM(cellM)} (${formatM(width * cellM)}\xD7${formatM(height2 * cellM)})`;
       renderFeatures(state);
     }
-    if (fresh || last?.selected !== selected2) renderTurnOrder(state, current, selected2);
-    if (fresh || actorChanged) renderActor(state, actor);
-    if (fresh || actorChanged || last?.canAct !== canAct || last?.autoCollaborate !== ui.autoCollaborate) renderSquad(state, current, actor, ui);
+    if (fresh || currentChanged || last?.selected !== selected2) renderTurnOrder(state, current, selected2);
+    if (fresh || actorChanged || currentChanged) renderActor(state, actor, current);
+    if (fresh || actorChanged || currentChanged || last?.canAct !== canAct || last?.autoCollaborate !== ui.autoCollaborate || last?.busy !== ui.busy || last?.askLocked !== ui.askLocked) renderSquad(state, current, actor, ui);
     $("sprint-indicator").textContent = ui.sprint ? "\u75BE\u8DD1\u8303\u56F4\u5DF2\u663E\u793A \xB7 \u5145\u80FD\u75BE\u8DD1\u8017 1 AP\uFF08\u52A8\u4F5C\u69FD\uFF09" : "";
     renderBoard(state, { selected: selected2, action, hover, preview: result, current, askLocked: ui.askLocked, askCells: ui.askCells, entityChoices: ui.entityChoices, taunterSet, actionTaunterSet });
     if (ui.target || action && hover) renderPreview(state, action, hover, range3, result, actor);
@@ -14609,11 +15141,13 @@ function createRenderer(root2, portraitFor = () => [], preview2 = preview) {
       const feature = get3(state.covers, ui.inspectedId) ?? get3(state.interactives, ui.inspectedId);
       renderUnitCard(state, feature ? null : get3(state.units, selected2), feature);
     }
-    $("battle-status").textContent = state.outcome ? state.outcome === "draw" ? "\u6218\u6597\u7ED3\u675F\uFF1A\u5E73\u5C40" : `\u6218\u6597\u7ED3\u675F\uFF1A${state.outcome === "blue" ? "\u6211\u65B9\u80DC\u5229" : "\u654C\u65B9\u80DC\u5229"}` : ui.askLocked || ui.waitingToStart ? "" : canAct ? "\u70B9\u51FB\u683C\u5B50\u9009\u62E9\u76EE\u6807\uFF0C\u518D\u9009\u8981\u505A\u7684\u4E8B" : current ? `${current.name} \u6B63\u5728\u884C\u52A8\u2026\u2026` : "";
-    last = { state, canAct, selected: selected2, actorId: actor?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint };
+    const extraSuffix = state.vm?.activeExtraTurn ? "\u989D\u5916\u56DE\u5408" : "\u884C\u52A8";
+    $("battle-status").textContent = state.outcome ? state.outcome === "draw" ? "\u6218\u6597\u7ED3\u675F\uFF1A\u5E73\u5C40" : `\u6218\u6597\u7ED3\u675F\uFF1A${state.outcome === "blue" ? "\u6211\u65B9\u80DC\u5229" : "\u654C\u65B9\u80DC\u5229"}` : ui.askLocked || ui.waitingToStart ? "" : canAct ? "\u70B9\u51FB\u683C\u5B50\u9009\u62E9\u76EE\u6807\uFF0C\u518D\u9009\u8981\u505A\u7684\u4E8B" : current ? `${current.name} \u6B63\u5728${extraSuffix}\u2026\u2026` : "";
+    last = { state, canAct, selected: selected2, actorId: actor?.id, currentId: current?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint, busy: ui.busy, askLocked: ui.askLocked };
   }
   function renderControls(state, waitingToStart = false) {
-    const current = get3(state.units, state.order[state.turn]);
+    if (!state) return;
+    const current = currentUnit(state);
     const askLocked = !waitingToStart && !!state.vm?.pendingAsk;
     $("turn-controls").hidden = askLocked;
     $("turn-order").inert = askLocked;
@@ -14985,7 +15519,14 @@ function createPlayback(root2, { show, onIdle } = {}) {
     const unit = state.units?.[log.actor];
     switch (log.type) {
       case "turn":
-        if (unit) await banner(`${unit.name}`, `${unit.team === "blue" ? "\u6211\u65B9\u884C\u52A8" : "\u654C\u65B9\u884C\u52A8"} \xB7 \u7B2C ${log.round} \u56DE\u5408`, unit.team, unit.team === "blue" ? BANNER_MS * 0.8 : BANNER_MS);
+        if (unit) {
+          const phaseLabel = d.extraTurn ? `\u989D\u5916\u56DE\u5408${d.solo ? " \xB7 \u72EC\u5360" : ""}` : "\u884C\u52A8";
+          await banner(`${unit.name}`, `${unit.team === "blue" ? "\u6211\u65B9" : "\u654C\u65B9"}${phaseLabel} \xB7 \u7B2C ${log.round} \u56DE\u5408`, unit.team, unit.team === "blue" ? BANNER_MS * 0.8 : BANNER_MS);
+        }
+        return;
+      case "extra_turn_queued":
+        caption(entry2);
+        await wait(320);
         return;
       case "action":
         ribbon(log.text, unit?.team);
@@ -15155,6 +15696,16 @@ function createPlayback(root2, { show, onIdle } = {}) {
   }
   function applyVisualLog(state, log, after) {
     const detail = log.detail ?? {};
+    if (log.type === "turn") {
+      if (detail.extraTurn === true && log.actor) {
+        state.vm ??= {};
+        state.vm.activeExtraTurn = { id: detail.ticketId ?? "extra_visual", unitId: log.actor, solo: detail.solo === true };
+      } else {
+        if (state.vm) delete state.vm.activeExtraTurn;
+        if (Number.isInteger(detail.turn)) state.turn = detail.turn;
+      }
+      return;
+    }
     if (log.type === "spawn") {
       if (detail.itemId != null || detail.reason) return;
       if (detail.evicted && detail.unitId) {
@@ -15404,12 +15955,16 @@ function initializeUI(root2, { game = createGameAPI(), storageKey = "fated-tacti
     const message = openingPreparation || "\u786E\u8BA4\u53CC\u65B9\u7AD9\u4F4D\u540E\u5F00\u59CB\u884C\u52A8\u3002";
     if (status.textContent !== message) status.textContent = message;
   }
-  const active3 = (s = state) => s?.units[s.order[s.turn]];
+  const active3 = (s = state) => s ? currentUnit(s) : void 0;
+  const phaseChanged = (a, b) => !a || !b || Boolean(b.outcome) || activeTurnOwnerId(a) !== activeTurnOwnerId(b) || a.vm?.turnSerial !== b.vm?.turnSerial || a.vm?.activeExtraTurn?.id !== b.vm?.activeExtraTurn?.id || currentTurnSerial(a) !== currentTurnSerial(b);
   const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
-  const mayActManually = (s, unit = active3(s)) => Boolean(!waitingToStart() && actorEligible(s, unit) && !s.outcome && !isAiControlled(s, active3(s)) && !isAiControlled(s, unit));
+  const mayActManually = (s, unit = active3(s)) => {
+    const owner = active3(s);
+    return Boolean(!waitingToStart() && s && !s.outcome && owner && unit && canRouteActor(s, unit.id) && actorEligible(s, unit) && !isAiControlled(s, owner) && !isAiControlled(s, unit));
+  };
   const routed = (command) => actorId && command.actorId === void 0 && !["answer", "end"].includes(command.type) ? { ...command, actorId } : command;
-  const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(routed(command)));
-  const previewSelected = (command) => previewCached(live3, command);
+  const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(command));
+  const previewSelected = (command) => previewCached(live3, routed(command));
   const view = createRenderer(
     root2,
     (id3) => Object.hasOwn(portraits, id3) ? portraits[id3] : [],
@@ -15793,20 +16348,27 @@ ${height2}\uFF0C${sight}`;
   }
   async function runBattleAiTurn() {
     const initial2 = live3;
-    if (waitingToStart() || !battleAiRequest || !$("llm-enemy-ai")?.checked || battleAiBusy || !initial2 || pendingAsk() || initial2.outcome || !isAiControlled(initial2, active3(initial2))) return false;
+    const initialOwner = active3(initial2);
+    if (waitingToStart() || !battleAiRequest || !$("llm-enemy-ai")?.checked || battleAiBusy || !initial2 || pendingAsk() || initial2.outcome || !initialOwner || !canRouteActor(initial2, initialOwner.id) || !isAiControlled(initial2, initialOwner)) return false;
     battleAiBusy = true;
     try {
       const entries3 = await requestBattleAi(initial2, battleAiRequest);
+      if (signal?.aborted || !live3 || live3.outcome || pendingAsk()) return false;
+      if (live3 !== initial2 || phaseChanged(initial2, live3)) return false;
       let executed = false, expected = initial2;
       for (const entry2 of entries3) {
-        if (signal?.aborted || live3 !== expected || pendingAsk()) break;
-        const actor = live3.units[entry2.unitId];
-        if (!isAiControlled(live3, actor) || !isAiControlled(live3, active3(live3)) || live3.outcome) break;
+        if (signal?.aborted || !live3 || live3 !== expected || pendingAsk() || live3.outcome) break;
+        if (phaseChanged(initial2, live3)) break;
+        const owner = active3(live3);
+        const entryActorId = entry2.action?.actorId ?? entry2.unitId;
+        const actor = live3.units?.[entryActorId];
+        if (!owner || !actor || !canRouteActor(live3, owner.id) || !canRouteActor(live3, actor.id) || !isAiControlled(live3, actor) || !isAiControlled(live3, owner)) break;
         const plan = game.previewAction(entry2.action);
         if (!plan.ok) throw new Error(plan.error || "\u5916\u90E8\u6218\u6597 AI \u8FD4\u56DE\u4E86\u975E\u6CD5\u52A8\u4F5C");
         game.playAction(entry2.action);
         expected = live3;
         executed = true;
+        if (phaseChanged(initial2, live3) || pendingAsk() || live3.outcome) break;
       }
       return executed;
     } catch (error3) {
@@ -15818,25 +16380,35 @@ ${height2}\uFF0C${sight}`;
   }
   function schedule() {
     window2.clearTimeout(timer);
-    if (waitingToStart() || busy || playback.busy || pendingAsk() || live3?.outcome || battleAiBusy) return;
-    if (isAiControlled(live3, active3(live3))) {
+    if (waitingToStart() || busy || playback.busy || pendingAsk() || !live3 || live3.outcome || battleAiBusy) return;
+    const owner = active3(live3);
+    if (!owner || !canRouteActor(live3, owner.id)) return;
+    if (isAiControlled(live3, owner)) {
       if ($("auto-ai").checked) timer = window2.setTimeout(stepEnemy, Number($("ai-speed").value) || 350);
-    } else if (active3(live3) && autoCollaborate) timer = window2.setTimeout(stepCollaborate, 120);
+    } else if (autoCollaborate && !live3.vm?.activeExtraTurn?.solo) timer = window2.setTimeout(stepCollaborate, 120);
   }
   function stepCollaborate() {
-    if (waitingToStart() || !autoCollaborate || busy || pendingAsk()) return;
+    if (waitingToStart() || !autoCollaborate || busy || pendingAsk() || !live3 || live3.outcome) return;
+    const owner = active3(live3);
+    if (!owner || !canRouteActor(live3, owner.id) || isAiControlled(live3, owner) || live3.vm?.activeExtraTurn?.solo) {
+      autoCollaborate = false;
+      draw();
+      return;
+    }
     if (!safely(() => game.stepLinked())?.ok) {
       autoCollaborate = false;
       draw();
     }
   }
   async function stepEnemy() {
-    if (waitingToStart() || pendingAsk() || battleAiBusy) return;
+    if (waitingToStart() || pendingAsk() || battleAiBusy || !live3 || live3.outcome) return;
     const before = live3;
     const usedExternal = await runBattleAiTurn();
-    if (signal?.aborted) return;
-    if (!usedExternal && live3 === before && !pendingAsk() && !live3?.outcome && isAiControlled(live3, active3(live3))) safely(() => game.stepEnemy());
-    else if (live3 !== before) schedule();
+    if (signal?.aborted || !live3 || live3.outcome || pendingAsk()) return;
+    const owner = active3(live3);
+    if (!owner || !canRouteActor(live3, owner.id) || !isAiControlled(live3, owner)) return;
+    if (!usedExternal && live3 === before && !phaseChanged(before, live3)) safely(() => game.stepEnemy());
+    else if (live3 !== before || phaseChanged(before, live3)) schedule();
   }
   function pauseAI() {
     $("auto-ai").checked = false;
@@ -15848,7 +16420,10 @@ ${height2}\uFF0C${sight}`;
     const before = live3;
     live3 = game.getBattleState();
     if (!live3.outcome) victoryPending = false;
-    else if (before && !before.outcome) victoryPending = true;
+    else if (before && !before.outcome) {
+      victoryPending = true;
+      window2.clearTimeout(timer);
+    }
     try {
       storage.setItem(storageKey, JSON.stringify(game.exportBattleSnapshot()));
       if (snapshotSaveFailed) {
@@ -15862,13 +16437,17 @@ ${height2}\uFF0C${sight}`;
     renderOpening();
     view.renderControls(live3, waitingToStart());
     if (pendingAsk()) {
+      window2.clearTimeout(timer);
       closeDrawer();
       for (const dialog of root2.querySelectorAll("dialog[open]")) dialog.close();
     }
-    if (active3(before)?.id !== active3(live3)?.id || live3.outcome) {
+    if (phaseChanged(before, live3)) {
       actorId = void 0;
       autoCollaborate = false;
-    } else if (!live3.units[actorId]?.hp || !mayActManually(live3, live3.units[actorId])) actorId = void 0;
+    } else if (actorId !== void 0 && (!live3.units[actorId]?.hp || !canRouteActor(live3, actorId) || !mayActManually(live3, live3.units[actorId]))) {
+      actorId = void 0;
+    }
+    if (live3.vm?.activeExtraTurn?.solo) autoCollaborate = false;
     resetSelection();
     if (continues(before, live3) && playback.enqueue(before, live3)) {
       window2.clearTimeout(timer);
@@ -15879,7 +16458,10 @@ ${height2}\uFF0C${sight}`;
   }
   const execute2 = (command) => safely(() => {
     if (waitingToStart()) return;
-    if (command.type !== "answer" && (pendingAsk() || !mayActManually(live3, live3?.units[actorId]))) return;
+    if (command.type !== "answer") {
+      const unit = command.type === "end" ? active3(live3) : command.actorId !== void 0 ? live3?.units?.[command.actorId] : actorId !== void 0 ? live3?.units?.[actorId] : active3(live3);
+      if (pendingAsk() || !unit || !canRouteActor(live3, unit.id) || !mayActManually(live3, unit)) return;
+    }
     const result = game.playAction(routed(command));
     if (result.ok && command.type === "sprint") sprint = false;
     if (result && result.ok === false) error2(result.error);
@@ -15927,7 +16509,7 @@ ${height2}\uFF0C${sight}`;
     const units = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && u.x === at3.x && u.y === at3.y);
     const clickedToken = input?.target?.closest?.(".tactical-cell-units > [data-unit-id]");
     const clickedUnitId = clickedToken?.dataset.unitId;
-    if (clickedUnitId && clickedUnitId !== actor?.id && !activeBagSkill && [...$("linked-squad").children].some((button) => button.dataset.actorId === clickedUnitId) && actorEligible(state, state.units[clickedUnitId])) {
+    if (clickedUnitId && clickedUnitId !== actor?.id && !activeBagSkill && !$("linked-squad").hidden && [...$("linked-squad").children].some((button) => button.dataset.actorId === clickedUnitId && !button.disabled) && canRouteActor(state, clickedUnitId) && mayActManually(state, state.units[clickedUnitId])) {
       selectActor(clickedUnitId);
       return;
     }
@@ -16052,7 +16634,8 @@ ${height2}\uFF0C${sight}`;
       const limited = plan.usesLeft === 0 || plan.cooldownRemaining > 0;
       const rangePlan = !plan.ok && plan.tauntBlocked && !TARGETLESS.includes(type) ? previewSelected({ type, ...skill2 ? { skillId: skill2 } : {}, ...itemId ? { itemId } : {} }) : null;
       const unreachableTaunt = Boolean(plan.tauntBlocked && (rangePlan && (!rangePlan.ok || Array.isArray(rangePlan.cells) && rangePlan.cells.length === 0) || /可用其他武器或技能触及/.test(plan.error ?? "")));
-      const showDisabled = limited || (plan.tauntBlocked || plan.forbidden) && relevantForbidden(type, template) || type === "flee" && plan.error?.includes("\u8FB9\u754C");
+      const heavySlotBlocked = type === "skill" && template && (template.ap ?? 1) >= 2 && (actor?.ap ?? 0) >= (template.ap ?? 1) && plan.error === "\u672C\u56DE\u5408\u5BF9\u5E94\u7684\u884C\u52A8\u69FD\u5DF2\u4F7F\u7528" && relevantForbidden(type, template);
+      const showDisabled = limited || heavySlotBlocked || (plan.tauntBlocked || plan.forbidden) && relevantForbidden(type, template) || type === "flee" && plan.error?.includes("\u8FB9\u754C");
       if ((plan.ok || showDisabled) && !(plan.interactiveId && options.some((o) => o.plan.interactiveId === plan.interactiveId))) {
         const label = plan.bankedProgress != null ? type === "sprint" ? "\u75BE\u8DD1\u63A8\u8FDB" : "\u84C4\u6B65\u63A8\u8FDB" : skillName ?? (skill2 || itemId || plan.interactiveId || type === "end_encounter" ? plan.name : ACTION_LABELS[type]);
         options.push({ command, plan, label, unreachableTaunt });
@@ -16258,7 +16841,8 @@ ${height2}\uFF0C${sight}`;
   const on = (id3, event, fn) => $(id3)?.addEventListener(event, fn, { signal });
   const reactionNext = (policy) => policy === "auto" ? "ask" : policy === "ask" ? "hold" : "auto";
   function selectActor(id3) {
-    if (pendingAsk() || busy || !mayActManually(state, state.units[id3])) return;
+    const targetUnit = state?.units?.[id3];
+    if (pendingAsk() || busy || !targetUnit || !canRouteActor(state, id3) || !mayActManually(state, targetUnit)) return;
     actorId = id3 === active3()?.id ? void 0 : id3;
     closeTarget();
     selectedId = id3;
@@ -16281,7 +16865,7 @@ ${height2}\uFF0C${sight}`;
       if (button) selectActor(button.dataset.actorId);
     });
     on("linked-collaborate", "click", () => {
-      if (pendingAsk() || busy || !mayActManually(live3)) return;
+      if (pendingAsk() || busy || !mayActManually(live3) || live3?.vm?.activeExtraTurn?.solo) return;
       autoCollaborate = !autoCollaborate;
       draw();
       schedule();
@@ -17789,6 +18373,7 @@ body { margin: 0; background: var(--ink-2); }
   line-height: 8px;
 }
 .ft-board .axis-unit.is-active { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 16px rgb(var(--gold-rgb) / .55); animation: ft-breathe 1.8s ease-in-out infinite; }
+.ft-board .axis-unit[data-extra-turn="active"] { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 22px rgb(var(--gold-rgb) / .8); }
 .ft-board .axis-unit[data-taunter-target="true"] {
   border-color: var(--tone-damage, var(--red-line));
   box-shadow: 0 0 0 2px var(--tone-damage, var(--red-line)), 0 0 14px rgb(255 154 144 / .55);
@@ -17901,7 +18486,24 @@ body { margin: 0; background: var(--ink-2); }
 .ft-app .turn-chip[data-faction="red"] { border-color: var(--red-line); color: var(--red-text); }
 .ft-app .turn-chip[data-faction="red"] .chip-face { background: #4d252c; }
 .ft-app .turn-chip[aria-current="true"] { background: linear-gradient(160deg, var(--btn-a), var(--btn-b)); color: var(--btn-text); box-shadow: 0 0 0 1px var(--gold), 0 0 12px rgb(var(--gold-rgb) / .35); transform: translateY(1px) scale(1.04); }
+.ft-app .turn-chip[data-extra-turn="active"] { border-color: var(--gold-bright); box-shadow: 0 0 0 1px var(--gold-bright), 0 0 16px rgb(var(--gold-rgb) / .55); }
+.ft-app .turn-chip[data-off-order="queued"] { border-style: dashed; }
 .ft-app .turn-chip.is-defeated { opacity: .45; text-decoration: line-through; }
+.ft-extra-badge {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 999px;
+  font-size: 10px; line-height: 1.45; font-weight: 700; white-space: nowrap; flex: none;
+}
+.ft-extra-badge.is-active {
+  border: 1px solid var(--gold-bright); background: linear-gradient(135deg, rgb(var(--gold-rgb) / .32), rgb(var(--gold-rgb) / .14));
+  color: var(--gold-bright); text-shadow: 0 1px 2px rgb(0 0 0 / .45);
+}
+.ft-extra-badge.is-queued {
+  border: 1px dashed rgba(178, 206, 255, .65); background: rgba(96, 134, 198, .18); color: #dceaff;
+}
+.ft-extra-solo {
+  display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid rgba(242, 134, 128, .75); border-radius: 999px;
+  background: rgba(186, 56, 62, .26); color: #ffd9d6; font-size: 10px; line-height: 1.45; font-weight: 700; white-space: nowrap; flex: none;
+}
 .ft-hud-menu { display: flex; flex: none; gap: 6px; }
 .ft-icon-button {
   position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line-mid); border-radius: 10px;
@@ -17934,6 +18536,7 @@ body { margin: 0; background: var(--ink-2); }
 }
 .ft-actor[data-faction="blue"] { border-color: rgb(95 147 200 / .7); }
 .ft-actor[data-faction="red"] { border-color: rgb(192 114 122 / .7); }
+.ft-actor[data-extra-turn="active"] { border-color: var(--gold-bright); box-shadow: 0 10px 28px rgb(0 0 0 / .44), 0 0 18px rgb(var(--gold-rgb) / .28), inset 0 1px 0 rgb(var(--sheen-rgb) / .14); }
 .ft-actor-face { grid-row: span 3; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 10px; font: 700 20px var(--font-display); background: var(--raised-b); }
 .ft-actor[data-faction="blue"] .ft-actor-face { background: linear-gradient(160deg, #1e3753, #152740); color: var(--blue-text); }
 .ft-actor[data-faction="red"] .ft-actor-face { background: linear-gradient(160deg, #4d252c, #351a20); color: var(--red-text); }
@@ -17950,8 +18553,11 @@ body { margin: 0; background: var(--ink-2); }
 .ft-bar.move { --bar: linear-gradient(90deg, #168b90, #65e1d1); }
 .ft-actor-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--text-soft); }
 .ft-chip { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid rgba(170, 140, 230, .38); border-radius: 9px; background: rgba(150, 118, 214, .14); color: #e6dbfb; font-size: 11px; }
+.ft-ap-meter { display: inline-flex; align-items: center; gap: 1px; white-space: nowrap; }
 .ap-crystal { display: inline-block; margin-inline: 1.5px; font-family: system-ui, sans-serif; font-size: 1.12em; line-height: 1; vertical-align: -0.04em; color: var(--gold-bright); text-shadow: var(--icon-glow); transition: color .15s ease, opacity .15s ease, transform .15s ease; }
 .ap-crystal.is-used { color: rgb(var(--neutral-rgb) / .28); opacity: .42; text-shadow: none; transform: scale(.86); }
+.ap-crystal-count { display: inline-block; margin-left: 2px; color: var(--gold-bright); font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: var(--icon-glow); }
+.ft-slot-chip[data-quota-boosted="true"] { border-color: rgb(var(--gold-rgb) / .65); background: rgb(var(--gold-rgb) / .16); color: var(--gold-bright); }
 
 .ft-linked-squad:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
 .ft-linked-squad .game-button.is-ended { opacity: .4; filter: grayscale(1); }
@@ -18361,6 +18967,7 @@ body { margin: 0; background: var(--ink-2); }
   .ft-initiative { gap: 3px; padding-block: 1px; }
   .ft-app .turn-chip { min-height: 26px; padding: 1px 7px 1px 2px; font-size: 11px; border-radius: 13px; }
   .ft-app .turn-chip .chip-face { width: 18px; height: 18px; font-size: 10px; }
+  .ft-extra-badge, .ft-extra-solo { padding: 0 4px; font-size: 9.5px; }
 
   .ft-zoom {
     top: calc(var(--hud-top) + 3px); right: max(6px, var(--safe-r));
@@ -20989,9 +21596,9 @@ function hydrateFromSources(input = {}, options = {}) {
       continue;
     }
     const count = record3?.__sourceKind === "char_info" ? bound(record3.\u6570\u91CF ?? record3.count, 1, 100, 1) : 1;
-    for (let copy3 = 0; copy3 < count; copy3++) {
-      const placement = copy3 ? { ...participant, id: `${participant.id ?? participant.uid ?? participant.name}-${copy3 + 1}` } : participant;
-      add(placement, record3 ?? { __sourceKind: "battle_init" }, i * count + copy3);
+    for (let copy2 = 0; copy2 < count; copy2++) {
+      const placement = copy2 ? { ...participant, id: `${participant.id ?? participant.uid ?? participant.name}-${copy2 + 1}` } : participant;
+      add(placement, record3 ?? { __sourceKind: "battle_init" }, i * count + copy2);
     }
   }
   if (!participants.length) {
@@ -20999,7 +21606,7 @@ function hydrateFromSources(input = {}, options = {}) {
     let index = 0;
     for (const [i, record3] of records2.entries()) {
       const count = record3.__sourceKind === "char_info" ? bound(record3.\u6570\u91CF ?? record3.count, 1, 100, 1) : 1;
-      for (let copy3 = 0; copy3 < count; copy3++, index++) {
+      for (let copy2 = 0; copy2 < count; copy2++, index++) {
         add({ name: sourceName(record3, record3.__sourceKey), source: sourceId(record3), faction: i ? "red" : "blue", x: index % (battle.width ?? 10), y: Math.floor(index / (battle.width ?? 10)) % (battle.height ?? 10) }, record3, index);
       }
     }
@@ -23248,7 +23855,7 @@ function describe2(schema) {
   if (schema.type === "object" && schema.propertyNames) return `ID \u2192 ${describe2(schema.additionalProperties)} \u7684\u5BF9\u8C61`;
   if (schema.pattern === "^[A-Za-z_][A-Za-z0-9_]{0,63}$") return "\u6807\u8BC6\u7B26ID";
   if (schema.pattern === "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$") return "\u5B9E\u4F53/\u6A21\u677FID";
-  if (schema.pattern === "^vars\\.[A-Za-z_][A-Za-z0-9_]{0,63}$") return "vars.<\u540D>";
+  if (schema.pattern === "^vars\\.[A-Za-z0-9][A-Za-z0-9_-]{0,63}$") return "vars.<\u540D>";
   if (schema.pattern === "^[a-z0-9][a-z0-9_-]{0,31}$") return "\u5C0F\u5199\u6807\u7B7E";
   if (schema.pattern === "\\S") return "\u975E\u7A7A\u6587\u672C";
   if (schema.pattern) return `\u5B57\u7B26\u4E32\uFF08${schema.pattern}\uFF09`;
@@ -23284,8 +23891,13 @@ rules \u662F\u89C4\u5219\u6570\u7EC4\u3002\u89C4\u5219\uFF1A{${fields2(defs2.rul
 
 \u3010Opcode\u3011\u6BCF\u4E2A\u6307\u4EE4\u5BF9\u8C61\u5FC5\u586B op\uFF08\u95ED\u5408\u679A\u4E3E\uFF0C\u53EA\u63A5\u53D7\u5217\u51FA\u7684\u5B57\u6BB5\uFF0C? \u8868\u793A\u53EF\u7701\uFF09\uFF1A
 ${instructions2.join("\n")}
+\u3010\u591A\u52A8\u8FB9\u754C\u3011\u6309\u539F\u6587\u5206\u522B\u7F16\u8BD1\uFF0C\u7981\u6B62\u4E92\u76F8\u66FF\u4EE3\uFF1A
+\u2022 \u5F00\u542F\u989D\u5916\u72EC\u7ACB\u56DE\u5408\uFF0F\u7ACB\u5373\u83B7\u5F97\u65B0\u56DE\u5408 \u2192 grant_turn\uFF0Ctarget \u5FC5\u586B\u3002\u4EC5\u81EA\u5DF1\u80FD\u884C\u52A8\u6216\u7981\u6B62\u53CB\u65B9\u3001\u53EC\u5524\u7269\u534F\u540C\u65F6\u5FC5\u987B\u8BBE solo:true\uFF0C\u9ED8\u8BA4 false\u3002\u81EA\u8EAB\u51FB\u6740\u654C\u4EBA\u540E\u72EC\u5360\u4E00\u56DE\u5408\u7528 on_kill\uFF0Cfilter:"attacker.id == self.id && target.team != self.team"\uFF0C\u6267\u884C {"op":"grant_turn","target":"self","solo":true}\u3002
+  \u9ED8\u8BA4 after_current \u7B49\u5F53\u524D\u56DE\u5408\u5B8C\u6574\u7ED3\u7B97\u540E\u63D2\u961F\uFF0Cround_end \u5728\u5E38\u89C4\u5148\u653B\u8D70\u5B8C\u3001\u5927\u8F6E\u7ED3\u7B97\u524D\u6267\u884C\u3002\u72EC\u7ACB\u89E6\u53D1 turn_start / turn_end\uFF0C\u91CD\u7F6E\u79FB\u52A8\u3001\u653B\u51FB\u4E0E\u52A8\u4F5C\u914D\u989D\uFF0C\u5237\u65B0 usesPerTurn\uFF0C\u4FDD\u7559 usesPerRound\u3002\u53EA\u8BFB event.extraTurn / event.soloTurn \u533A\u5206\u989D\u5916\uFF0F\u72EC\u5360\u56DE\u5408\uFF0Cself.inExtraTurn \u8868\u793A\u81EA\u8EAB\u6B63\u5728\u6267\u884C\u989D\u5916\u56DE\u5408\u3002allowChain \u9ED8\u8BA4 false\u3002
+\u2022 \u672C\u56DE\u5408\u91CD\u7F6E\u6216\u989D\u5916\u83B7\u5F97 1[\u653B\u51FB]/[\u52A8\u4F5C] \u2192 resource(target:"self", pool:"attack"\u6216"action", mode:"add", amount:1)\uFF0C\u53EF\u9884\u5B58\uFF0C\u52FF\u4EC5\u52A0 apMax\u3002
+\u2022 \u7ACB\u5373\u8FFD\u52A0\u6307\u5B9A\u6280\u80FD\uFF0F\u666E\u653B\u6216\u6309\u539F\u987A\u5E8F\u91CD\u653E\u884C\u52A8 \u2192 perform(actor:"self", actionKind:"skill"\u6216"attack"\u6216"replay")\uFF0C\u65E0\u6D88\u8017\u8FFD\u52A0\u914D overrides:{free:true,ignoreSlots:true}\u3002\u540E\u4E8C\u7C7B\u5747\u4E0D\u5F00\u65B0\u56DE\u5408\u3002
 ask \u7684 kind \u4E0E aiPolicy \u5BF9\u5E94\u5173\u7CFB\uFF1A${Object.entries(askPolicies).map(([kind, policies]) => `${kind} \u2192 ${policies.join(" / ")}`).join("\uFF1B")}\u3002
-check\uFF1Akind \u4E3A chance \u65F6\u7528 dc \u4E0E d100 \u6BD4\u8F83\uFF08\u5982 dc:25 \u4E3A 25%\uFF09\uFF1B\u8C41\u514D\u672A\u901A\u8FC7\u8FDB\u5165 onFail\uFF1B\u72B6\u6001\u8C41\u514D\u5199 kind:"save" \u4E0E statusId:"\u5DF2\u58F0\u660E\u72B6\u6001ID"\uFF08\u68C0\u5B9A\u94A9\u5B50\u4E0E mods \u53EF\u8BFB event.statusId\uFF1B\u6CE8\u610F check(kind:"save") \u9ED8\u8BA4\u7531\u5F53\u524D\u5E27 target \u63B7\u9AB0\uFF0C\u82E5\u5728\u53D7\u51FB\u65B9\u94A9\u5B50\u5185\u8981\u6C42\u8FDB\u653B\u65B9\u8C41\u514D\uFF0C\u5148\u7528\u7701\u7565 bind \u7684 for_each(select:{from:"attacker"}) \u5C06\u5B50\u5E27 target \u5207\u81F3\u8FDB\u653B\u65B9\uFF09\uFF1B\u5C5E\u6027\u5BF9\u6297\u5199 kind:"contest" \u914D stat \u4E0E defenderStat\uFF08\u591A\u5C5E\u6027\u53EF\u4F20\u6570\u7EC4\u5982 stat:["str","agi"], mode:"any"|"all"\uFF09\uFF0C\u56FA\u5B9A\u96BE\u5EA6\u6216\u547D\u4E2D\u68C0\u5B9A\u53EF\u7528 kind:"d20"|"attack"\uFF08rawNatural:true \u4EC5\u770B\u88F8\u9AB0\u4E0D\u8BA1\u52A0\u503C\uFF09\u3002ask\uFF1Akind \u4E3A cell/entity \u65F6\u5FC5\u586B select\uFF0Coption \u5FC5\u586B options\uFF0Cnumber \u5FC5\u586B min/max\uFF1B\u5FC5\u586B aiPolicy \u4F9B AI \u4E0E\u9884\u89C8\u81EA\u52A8\u51B3\u7B56\u3002damage / heal / resource / check / ask / spawn \u5747\u652F\u6301 out:"\u88F8\u53D8\u91CF\u540D"\uFF08remove_status \u7528 outCount:"\u88F8\u53D8\u91CF\u540D"\uFF09\u5C06\u672C\u6B21\u5B9E\u9645\u7ED3\u7B97\u503C\u6216\u5B9E\u4F53\u5F15\u7528\u5199\u5165\u5F53\u524D\u5E27\uFF0C\u540E\u7EED\u6307\u4EE4\u901A\u8FC7 vars.<\u53D8\u91CF\u540D> \u8BFB\u53D6\uFF08spawn \u5728 count > 1 \u65F6 out \u4EC5\u5B58\u9996\u4E2A\u5B9E\u4F53 ID\uFF0C\u540C\u6279\u5168\u4F53\u65B0\u53EC\u5524\u7269\u7528 from:"units" \u914D candidate.summoned && candidate.sourceId == self.id \u904D\u5386\uFF09\uFF1Bdamage \u53EF\u9009 ignoreArmor:true\uFF08\u65E0\u89C6\u62A4\u7532\u4ECD\u8BA1\u5C5E\u6027\u4E0E\u6BD4\u4F8B\u51CF\u4F24\uFF09\u3001lethal:false\uFF08\u975E\u81F4\u547D\u4FDD\u7559 1 HP\uFF09\u3001direct:false\uFF08\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF09\u3002perform\uFF1AactionKind \u4E3A skill \u65F6\u53EA\u914D skillId\uFF0Creplay \u65F6\u53EA\u914D tapeRecord\uFF08\u914D\u5408 from:"tape" \u7B5B\u9009\u672C\u56DE\u5408\u6216\u6307\u5B9A\u5355\u4F4D\u5DF2\u6267\u884C\u8BB0\u5F55\uFF0C\u78C1\u5E26\u91CD\u653E\u9ED8\u8BA4\u514D\u69FD\u514D\u8017\u5E76\u8DF3\u8FC7\u5DF2\u5931\u6548\u76EE\u6807\uFF0C\u5B50\u884C\u52A8\u4E0D\u518D\u5165\u5E26\uFF09\uFF1Boverrides \u652F\u6301 free / ignoreSlots / ignoreRange / ignoreLOS / intent / scale / origin\uFF08overrides.intent \u53EF\u5F3A\u5236\u6307\u5B9A attack / skill / shield_bash \u5B50\u6253\u51FB\u6216\u78C1\u5E26\u91CD\u653E\u7684\u610F\u56FE\uFF0C\u4F18\u5148\u7EA7\u4F4E\u4E8E\u8303\u56F4\uFF0F\u975E\u654C\u5BF9\u5F52\u96F6\u4E0E controlPolicy.intentLock\uFF0C\u9AD8\u4E8E\u78C1\u5E26\u539F\u610F\u56FE\u4E0E\u5355\u4F4D\u9ED8\u8BA4\u610F\u56FE\uFF1B\u65E0\u84C4\u529B\u76F4\u53D1\u8986\u76D6\u5B57\u6BB5\uFF0C\u7ACB\u5373\u91CA\u653E\u9AD8\u500D\u7387\u6280\u80FD\u7528 scale \u6216\u524D\u7F6E\u72B6\u6001\u8868\u8FBE\uFF09\u3002resource\uFF1Amode \u4E3A add/sub/set \u65F6\u9700 amount\uFF08sub \u914D minRemain:N \u4FDD\u5E95\u4FDD\u7559 N \u70B9\u4E0D\u6263\u7A7F\uFF0C\u914D requireFull:true \u5728\u4F59\u989D\u4E0D\u8DB3\u65F6\u4E0D\u6263\u51CF\u5E76\u4E2D\u6B62\u5F53\u524D\u89C4\u5219\u5206\u652F\uFF09\uFF0Cswap \u65F6\u9700\u5355\u4E2A pool \u4E0E otherPool\uFF08\u4E24\u6C60\u5F53\u524D\u503C\u4E92\u6362\u5E76\u6309\u5404\u81EA\u4E0A\u9650\u5939\u7D27\uFF09\uFF1Bpool \u652F\u6301\u5185\u7F6E\u6C60 hp/mp/sp\u3001\u81EA\u5B9A\u4E49\u6C60 ID \u6216\u884C\u52A8\u4F2A\u6C60 attack/action/move/reaction\uFF08\u672C\u56DE\u5408\u5269\u4F59\u653B\u51FB\u69FD\u3001\u52A8\u4F5C\u69FD\u3001\u79FB\u52A8\u683C\u3001\u53CD\u5E94\uFF1Bmove \u4E0E\u771F\u5B9E\u79FB\u52A8\u5171\u4EAB\u9884\u7B97\uFF0Cturn_start \u7684 add \u53EF\u8FFD\u52A0\u5F53\u56DE\u5408\u79FB\u52A8\u683C\uFF09\uFF1Bmode \u4E3A add_max/sub_max/set_max \u65F6\u4FEE\u6539 HP/MP/SP \u4E0A\u9650\u5E76\u540C\u6B65\u5F53\u524D\u503C\u4E0E initialMax \u955C\u50CF\uFF0CminRemain \u9650\u5236\u6700\u4F4E\u4E0A\u9650\u3002link_pool\uFF1A\u5982 {"op":"link_pool","units":{"from":"vars.clone"},"pools":["hp"],"mode":"link"} \u5C06\u76EE\u6807\u4E0E self \u5408\u4E3A\u540C\u547D\u5171\u4EAB\u6C60\uFF08\u5BB9\u91CF\u4E0E\u5F53\u524D\u503C\u6C42\u548C\uFF0Cmode:"unlink" \u6309\u539F\u4E0A\u9650\u6BD4\u4F8B\u62C6\u56DE\uFF1B\u5171\u4EAB HP \u6C60\u6210\u5458\u672A\u5168\u706D\u524D\u4E0D\u53EF\u5355\u72EC revive\uFF09\u3002revive\uFF1A\u590D\u6D3B\u5012\u5730\u5355\u4F4D\uFF08hpFlat \u4F18\u5148\u4E8E hpPercent\uFF0C\u53D7 blockRevive \u6807\u5FD7\u62E6\u622A\uFF09\u3002move\uFF1Amode \u4E3A step/teleport \u65F6\u7528 to\uFF0Capproach\uFF08\u914D to \u4E0E distance \u5411\u76EE\u6807\u903C\u8FD1\uFF09\u4E0E push/pull \u7528 distance\uFF08\u4EC5\u63A8\u62C9\u53EF\u914D\u78B0\u649E\u5B57\u6BB5\uFF1BcollisionDamage \u9ED8\u8BA4 3\uFF0C\u540C\u65F6\u6253\u88AB\u79FB\u52A8\u8005\u53CA\u649E\u5230\u7684\u5355\u4F4D\u6216\u63A9\u4F53\uFF1BonCollide \u7684 target \u662F\u88AB\u79FB\u52A8\u8005\uFF09\uFF0Caltitude \u7528 deltaZ \u6216 land:true\uFF08\u4E24\u8005\u5747\u7701\u9ED8\u8BA4\u5347\u7A7A +3\uFF09\u3002mods:[{locks:["fly","teleport"]}] \u7981\u6B62\u5347\u7A7A\u4E0E\u77AC\u79FB\uFF08\u5DF2\u5728\u7A7A\u4E2D\u9700\u53E6\u7528 land:true \u5F3A\u5236\u964D\u843D\uFF09\u3002\u4E0D\u53EF\u9A71\u6563\u5199\u5728\u72B6\u6001\u6A21\u677F\u9876\u5C42 flags:["undispellable"]\u3002expireOn \u63A5\u53D7\u5355\u4E2A\u6761\u4EF6\u6216\u975E\u7A7A\u6761\u4EF6\u6570\u7EC4\uFF0C\u4EFB\u4E00\u6761\u4EF6\u6EE1\u8DB3\u5373\u53EF\u8FC7\u671F\u3002despawn\uFF1AentityKind:"unit" \u7528\u4E8E\u79FB\u9664\u53EC\u5524\u7269\u4E14\u4E0D\u8BA1\u51FB\u6740\u3002
+check\uFF1Akind \u4E3A chance \u65F6\u7528 dc \u4E0E d100 \u6BD4\u8F83\uFF08\u5982 dc:25 \u4E3A 25%\uFF09\uFF1B\u8C41\u514D\u672A\u901A\u8FC7\u8FDB\u5165 onFail\uFF1B\u72B6\u6001\u8C41\u514D\u5199 kind:"save" \u4E0E statusId:"\u5DF2\u58F0\u660E\u72B6\u6001ID"\uFF08\u68C0\u5B9A\u94A9\u5B50\u4E0E mods \u53EF\u8BFB event.statusId\uFF1B\u6CE8\u610F check(kind:"save") \u9ED8\u8BA4\u7531\u5F53\u524D\u5E27 target \u63B7\u9AB0\uFF0C\u82E5\u5728\u53D7\u51FB\u65B9\u94A9\u5B50\u5185\u8981\u6C42\u8FDB\u653B\u65B9\u8C41\u514D\uFF0C\u5148\u7528\u7701\u7565 bind \u7684 for_each(select:{from:"attacker"}) \u5C06\u5B50\u5E27 target \u5207\u81F3\u8FDB\u653B\u65B9\uFF09\uFF1B\u5C5E\u6027\u5BF9\u6297\u5199 kind:"contest" \u914D stat \u4E0E defenderStat\uFF08\u591A\u5C5E\u6027\u53EF\u4F20\u6570\u7EC4\u5982 stat:["str","agi"], mode:"any"|"all"\uFF09\uFF0C\u56FA\u5B9A\u96BE\u5EA6\u6216\u547D\u4E2D\u68C0\u5B9A\u53EF\u7528 kind:"d20"|"attack"\uFF08rawNatural:true \u4EC5\u770B\u88F8\u9AB0\u4E0D\u8BA1\u52A0\u503C\uFF09\u3002ask\uFF1Akind \u4E3A cell/entity \u65F6\u5FC5\u586B select\uFF0Coption \u5FC5\u586B options\uFF0Cnumber \u5FC5\u586B min/max\uFF1B\u5FC5\u586B aiPolicy \u4F9B AI \u4E0E\u9884\u89C8\u81EA\u52A8\u51B3\u7B56\u3002damage / heal / resource / check / ask / spawn \u5747\u652F\u6301 out:"\u88F8\u53D8\u91CF\u540D"\uFF08remove_status \u7528 outCount:"\u88F8\u53D8\u91CF\u540D"\uFF09\u5C06\u672C\u6B21\u5B9E\u9645\u7ED3\u7B97\u503C\u6216\u5B9E\u4F53\u5F15\u7528\u5199\u5165\u5F53\u524D\u5E27\uFF0C\u540E\u7EED\u6307\u4EE4\u901A\u8FC7 vars.<\u53D8\u91CF\u540D> \u8BFB\u53D6\uFF08spawn \u5728 count > 1 \u65F6 out \u4EC5\u5B58\u9996\u4E2A\u5B9E\u4F53 ID\uFF0C\u540C\u6279\u5168\u4F53\u65B0\u53EC\u5524\u7269\u7528 from:"units" \u914D candidate.summoned && candidate.sourceId == self.id \u904D\u5386\uFF09\uFF1Bdamage \u53EF\u9009 ignoreArmor:true\uFF08\u65E0\u89C6\u62A4\u7532\u4ECD\u8BA1\u5C5E\u6027\u4E0E\u6BD4\u4F8B\u51CF\u4F24\uFF09\u3001lethal:false\uFF08\u975E\u81F4\u547D\u4FDD\u7559 1 HP\uFF09\u3001direct:false\uFF08\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF09\u3002perform\uFF1AactionKind \u4E3A skill \u65F6\u53EA\u914D skillId\uFF0Creplay \u65F6\u53EA\u914D tapeRecord\uFF08\u914D\u5408 from:"tape" \u7B5B\u9009\u672C\u56DE\u5408\u6216\u6307\u5B9A\u5355\u4F4D\u5DF2\u6267\u884C\u8BB0\u5F55\uFF0C\u78C1\u5E26\u91CD\u653E\u9ED8\u8BA4\u514D\u69FD\u514D\u8017\u5E76\u8DF3\u8FC7\u5DF2\u5931\u6548\u76EE\u6807\uFF0C\u5B50\u884C\u52A8\u4E0D\u518D\u5165\u5E26\uFF09\uFF1Boverrides \u652F\u6301 free / ignoreSlots / ignoreRange / ignoreLOS / intent / scale / origin\uFF08overrides.intent \u53EF\u5F3A\u5236\u6307\u5B9A attack / skill / shield_bash \u5B50\u6253\u51FB\u6216\u78C1\u5E26\u91CD\u653E\u7684\u610F\u56FE\uFF0C\u4F18\u5148\u7EA7\u4F4E\u4E8E\u8303\u56F4\uFF0F\u975E\u654C\u5BF9\u5F52\u96F6\u4E0E controlPolicy.intentLock\uFF0C\u9AD8\u4E8E\u78C1\u5E26\u539F\u610F\u56FE\u4E0E\u5355\u4F4D\u9ED8\u8BA4\u610F\u56FE\uFF1B\u65E0\u84C4\u529B\u76F4\u53D1\u8986\u76D6\u5B57\u6BB5\uFF0C\u7ACB\u5373\u91CA\u653E\u9AD8\u500D\u7387\u6280\u80FD\u7528 scale \u6216\u524D\u7F6E\u72B6\u6001\u8868\u8FBE\uFF09\u3002resource\uFF1Aadd/sub/set \u9700 amount\uFF0Csub \u914D minRemain:N \u4FDD\u5E95\u4FDD\u7559 N \u70B9\uFF0Cswap \u4E92\u6362\u4E24\u6C60\u5F53\u524D\u503C\u5E76\u6309\u5404\u81EA\u4E0A\u9650\u5939\u7D27\u3002link_pool\uFF1A\u5982 {"op":"link_pool","units":{"from":"vars.clone"},"pools":["hp"],"mode":"link"} \u5C06\u76EE\u6807\u4E0E self \u5408\u4E3A\u540C\u547D\u5171\u4EAB\u6C60\uFF08\u5BB9\u91CF\u4E0E\u5F53\u524D\u503C\u6C42\u548C\uFF0Cmode:"unlink" \u6309\u539F\u4E0A\u9650\u6BD4\u4F8B\u62C6\u56DE\uFF1B\u5171\u4EAB HP \u6C60\u6210\u5458\u672A\u5168\u706D\u524D\u4E0D\u53EF\u5355\u72EC revive\uFF09\u3002revive\uFF1A\u590D\u6D3B\u5012\u5730\u5355\u4F4D\uFF08hpFlat \u4F18\u5148\u4E8E hpPercent\uFF0C\u53D7 blockRevive \u6807\u5FD7\u62E6\u622A\uFF09\u3002move\uFF1Amode \u4E3A step/teleport \u65F6\u7528 to\uFF0Capproach\uFF08\u914D to \u4E0E distance \u5411\u76EE\u6807\u903C\u8FD1\uFF09\u4E0E push/pull \u7528 distance\uFF08\u4EC5\u63A8\u62C9\u53EF\u914D\u78B0\u649E\u5B57\u6BB5\uFF1BcollisionDamage \u9ED8\u8BA4 3\uFF0C\u540C\u65F6\u6253\u88AB\u79FB\u52A8\u8005\u53CA\u649E\u5230\u7684\u5355\u4F4D\u6216\u63A9\u4F53\uFF1BonCollide \u7684 target \u662F\u88AB\u79FB\u52A8\u8005\uFF09\uFF0Caltitude \u7528 deltaZ \u6216 land:true\uFF08\u4E24\u8005\u5747\u7701\u9ED8\u8BA4\u5347\u7A7A +3\uFF09\u3002mods:[{locks:["fly","teleport"]}] \u7981\u6B62\u5347\u7A7A\u4E0E\u77AC\u79FB\uFF08\u5DF2\u5728\u7A7A\u4E2D\u9700\u53E6\u7528 land:true \u5F3A\u5236\u964D\u843D\uFF09\u3002\u4E0D\u53EF\u9A71\u6563\u5199\u5728\u72B6\u6001\u6A21\u677F\u9876\u5C42 flags:["undispellable"]\u3002expireOn \u63A5\u53D7\u5355\u4E2A\u6761\u4EF6\u6216\u975E\u7A7A\u6761\u4EF6\u6570\u7EC4\uFF0C\u4EFB\u4E00\u6761\u4EF6\u6EE1\u8DB3\u5373\u53EF\u8FC7\u671F\u3002despawn\uFF1AentityKind:"unit" \u7528\u4E8E\u79FB\u9664\u53EC\u5524\u7269\u4E14\u4E0D\u8BA1\u51FB\u6740\u3002
 \u539F\u751F\u653B\u51FB\u5728 before_check \u53EF\u5199 ratingDelta\uFF08\u6574\u6570\u6863\u6570\uFF0C\u53EF\u7528\u516C\u5F0F\uFF0C\u6B63\u5347\u8D1F\u964D\uFF09\uFF1A\u5148\u4ECE\u57FA\u7840\u8BC4\u7EA7\u79FB\u52A8\u5E76\u5728\u8868\u4E24\u7AEF\u5C01\u9876\uFF0C\u518D\u6309 minRating \u4FDD\u5E95\u3002\u7CBE\u51C6\u7C7B\u8FDC\u7A0B\u653B\u51FB\u5728\u672C\u89C4\u5219\u7684\u8FDC\u7A0B\u8FC7\u6EE4\u6761\u4EF6\u4E0B\u5199 {"op":"mutate_event","patch":{"ratingDelta":1,"minRating":"\u6709\u6548","forceOutcome":"hit"}}\uFF1B\u6700\u540E\u4E00\u9879\u7528\u4E8E\u539F\u6587\u660E\u8BF4\u5FC5\u4E2D\u3001\u8FDE\u5929\u71361\u4E5F\u4E0D\u80FD\u5931\u624B\u7684\u60C5\u5F62\uFF0C\u4E0D\u8981\u6C42\u5FC5\u4E2D\u5219\u7701\u7565\u3002after_hit \u5728\u4E3B\u51FB\u6263\u8840\u540E\u89E6\u53D1\uFF1A\u751F\u547D\u9608\u503C\u65A9\u6740\u5728 after_hit\uFF08\u9650\u5B9A attacker.id == self.id \u53CA\u6765\u6E90\u4E14 target.alive && target.hpRatio < \u9608\u503C\uFF09\u8C03\u7528 damage \u5E76\u8BBE instantDeath:true\uFF08\u7ED5\u8FC7\u62A4\u7532\u76F4\u63A5\u81F4\u6B7B\uFF1B\u82E5\u65A9\u6740\u4F34\u968F\u8BE5\u6B66\u5668\u7684\u51FB\u6740\u6536\u5272\u53E0\u5C42\uFF0C\u5C06\u53E0\u5C42\u5199\u5728 after_damage \u4E2D\u5339\u914D !target.alive && event.dealt > 0 \u4E14\u9650\u5B9A event.weaponId == item.id \u6216 event.sourceRuleId == '<\u65A9\u6740\u89C4\u5219ID>'\uFF0C\u5207\u52FF\u5728\u65E0\u6B66\u5668\u5B57\u6BB5\u7684 on_kill \u4E2D\u5199 event.weaponId\uFF09\uFF1B\u9759\u6001\u6216\u6761\u4EF6\u7981\u62DB\uFF08\u5982\u7981\u8017\u84DD\u3001\u7981\u8FDC\u7A0B\u3001\u7981\u67D0\u6807\u7B7E\u52A8\u4F5C\u3001\u7981\u79FB\u52A8\u6216\u524D\u7F6E\u5C42\u6570\u672A\u6EE1\uFF09\u4E00\u5F8B\u4F18\u5148\u5199 mods \u7684 forbidAction:true\uFF08\u914D forbidReason \u4E0E when\uFF09\uFF0CUI \u76F4\u63A5\u7070\u663E\u4E14 AI \u81EA\u52A8\u907F\u5F00\uFF0C\u4EC5\u9700\u5728\u53D1\u8D77\u77AC\u95F4\u5148\u8DD1\u52A8\u6001\u4EA4\u4E92\u518D\u53D6\u6D88\u65F6\u624D\u7528 before_action \u7684 mutate_event:{cancel:true}\uFF1B\u5168\u9762\u7981\u56DE\u8840\u56DE\u80FD\u7528 mods.flags:["blockResourceRestore"]\uFF0C\u4EC5\u5C01\u9501\u7279\u5B9A\u5355\u6C60\u6062\u590D\u624D\u5728 before_commit \u6309 event.pool \u6267\u884C mutate_event:{cancel:true}\u3002
 mutate_event \u7684 patch \u81F3\u5C11\u542B\u4E00\u4E2A\u5B57\u6BB5\uFF0C\u4EC5\u9650\u4E0B\u5217\u53EF\u5199 hook\uFF08before_check.minRating \u53D6\u503C\u679A\u4E3E\uFF1A\u8D85\u66B4\u51FB / \u5F3A\u66B4\u51FB / \u5E73\u66B4\u51FB / \u6709\u6548 / \u52C9\u5F3A / \u64E6\u4F24 / \u5931\u624B\uFF09\uFF1A
 ${eventPatches.join("\n")}
@@ -23293,13 +23905,13 @@ before_target.redirectTarget \u5C06\u6574\u4E2A\u76EE\u6807\u5217\u8868\u8986\u5
 \u6E05\u9664\u654C\u65B9\u533A\u57DF\u65F6 where \u53EF\u5199 "zone.team != null && zone.team != self.team"\uFF08zone.team / candidate.team \u8BFB\u521B\u5EFA\u9635\u8425\uFF0Czone.sourceId / candidate.sourceId \u8BFB\u521B\u5EFA\u8005 ID\uFF09\u3002spawn \u7684 spec \u7531 entityKind \u51B3\u5B9A\uFF1Bunit \u7684 templateId \u53EF\u642D\u914D spawnPanel \u8986\u5199\u84DD\u56FE\uFF0CcopyOf \u4E0E\u4E24\u8005\u4E92\u65A5\uFF0C\u5747\u7701\u7565\u65F6\u6309\u65BD\u672F\u8005\u9884\u7B97\u81EA\u52A8\u751F\u6210\u9762\u677F\uFF1Btier\u3001count\u3001remainingTurns\u3001area.radius \u652F\u6301\u6570\u503C\u8868\u8FBE\u5F0F\uFF1Bterrain \u6539\u5199\u683C\u70B9\u5730\u5F62 kind \u6216\u9AD8\u7A0B height\uFF08\u81F3\u5C11\u542B\u5176\u4E00\uFF0C\u586B mode:"set"|"raise"|"lower" \u65F6\u5FC5\u586B height\uFF09\uFF0Ccover \u5728\u7A7A\u5730\u751F\u6210\u53EF\u7834\u574F\u63A9\u4F53\uFF08\u914D hp/cover/material\uFF09\uFF0Citem \u5411\u76EE\u6807\u5355\u4F4D\u53D1\u653E\u9053\u5177\u5B9E\u4F8B\uFF08\u914D templateId/count\uFF09\uFF1A
 ${spawnSpecs2.join("\n")}
 \u53EC\u5524\u84DD\u56FE\u4F18\u5148\u590D\u7528 state.summonTemplates \u4E2D\u5DF2\u6709 templateId\u3002spawn(entityKind:"unit") \u7684 group\u3001stackPolicy\u3001maxActive\u3001turnMode\u3001turnAnchor\u3001durationUnit\u3001durationAnchor \u5171\u540C\u8868\u8FBE\u540C\u7EC4\u7D2F\u79EF\u3001\u9644\u968F\u884C\u52A8\u4E0E\u951A\u70B9\u5230\u671F\u3002\u968F\u53EC\u5524\u8005\u884C\u52A8\u3001\u65E0\u72EC\u7ACB\u9636\u6BB5\u6216\u591A\u4F53\u96C6\u7FA4\u7528 linked_group\uFF08\u6BCF\u53EA\u72EC\u7ACB\u8D70\u4F4D\uFF0C\u5171\u4EAB\u653B\u69FD\u3001\u52A8\u69FD\uFF09\uFF0C\u7CBE\u9510\u72EC\u7ACB\u53CC\u5BA0\u7528 linked_each\uFF0C\u7EAF\u89E6\u53D1\u5355\u4F4D\u7528 none\uFF0C\u72EC\u7ACB\u56DE\u5408\u7528 independent\u3002\u5F00\u573A\u6548\u679C\u7528 round_start \u4E14 filter:"round == 1"\u3002\u89C4\u5219\u7275\u5F15\u53EF\u5199 move.ignoreLocks:true\uFF0C\u5206\u4F24\u5728 before_commit \u4E2D\u540C\u65F6\u5199 shareTo\u3001shareRatio\uFF0C\u5E76\u7528 !event.shared \u6392\u9664\u6D3E\u751F\u4F24\u5BB3\u3002\u7701\u7565 maxHp/maxMp/maxSp \u65F6\u7531\u5F15\u64CE\u6309 count \u5207\u5206\u6279\u6B21\u603B\u91CF\uFF0C\u5E76\u5BF9\u6BCF\u4E2A\u5B9E\u4F8B\u72EC\u7ACB\u56DB\u820D\u4E94\u5165\u3002\u6709\u6548\u5C42\u7EA7 T=min(\u65BD\u672F\u8005 tier, spec.tier ?? 7)\uFF0C\u5173\u8054\u5C5E\u6027 A \u7531 attribute \u6307\u5B9A\uFF0C\u7F3A\u7701 max(int,spi)\u3002\u5355\u9879 cap=min(A,[8,10,12,14,16,18,20][T-1])\uFF0C\u603B\u548C sum=max(T*5,A*5-30)\u3002\u6279\u6B21 HP=con*100*[1,2,4,10,20,40,100][T-1]*(mc ?? 1)+\u4E94\u7EF4\u548C\uFF0CMP=(int+spi)*50*[1,2.5,6,15,35,80,160][T-1]\uFF0CSP=(str+agi)*50*\u540C\u500D\u7387\u3002\u53EA\u5728\u539F\u6587\u660E\u786E\u56FA\u5B9A\u6216\u6309\u6BD4\u4F8B\u89C4\u5B9A\u8D44\u6E90\u65F6\u586B\u6BCF\u5B9E\u4F8B maxHp/maxMp/maxSp\u3002
-zoneArea\uFF1A${describe2(defs2.spawn_zone.properties.area)}\u3002single \u4EC5\u4E2D\u5FC3\u683C\uFF1Bcircle/ring \u5FC5\u586B radius\uFF1Brect \u5FC5\u586B rect \u5BF9\u8C61\uFF1Bcells \u5FC5\u586B cells \u6570\u7EC4\uFF1Bz1/z2 \u53EF\u9009\u9650\u5B9A\u4E09\u7EF4\u6D77\u62D4\u95ED\u533A\u95F4\uFF08\u5730\u9762z + \u79BB\u5730altitude\uFF0Cself.z \u4EA6\u53EF\u8BFB\u5355\u4F4D\u6D77\u62D4\uFF09\u3002
+zoneArea\uFF08\u89C1\u4E0A\u65B9 zone \u7684 area\uFF09\uFF1Asingle \u4EC5\u4E2D\u5FC3\u683C\uFF1Bcircle/ring \u5FC5\u586B radius\uFF1Brect \u5FC5\u586B rect \u5BF9\u8C61\uFF1Bcells \u5FC5\u586B cells \u6570\u7EC4\uFF1Bz1/z2 \u53EF\u9009\u9650\u5B9A\u4E09\u7EF4\u6D77\u62D4\u95ED\u533A\u95F4\uFF08\u5730\u9762z + \u79BB\u5730altitude\uFF0Cself.z \u4EA6\u53EF\u8BFB\u5355\u4F4D\u6D77\u62D4\uFF09\u3002
 
 \u3010\u8868\u8FBE\u5F0F\u4E0E\u9009\u62E9\u5668\u3011
 Expr \u4E3A JSON \u6570\u5B57\u3001\u5E03\u5C14\u503C\u6216\u5B89\u5168\u8868\u8FBE\u5F0F\u5B57\u7B26\u4E32\u3002\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\u652F\u6301\u5355\u53CC\u5F15\u53F7\uFF0C\u7A7A\u503C\u7528 null\uFF0C\u652F\u6301 + - !\u3001\u7B97\u672F\u3001\u6BD4\u8F83\u3001&&\u3001||\u3001?: \u4E09\u5143\u4E0E\u62EC\u53F7\u3002\u4E25\u683C\u4F7F\u7528\u6CE8\u518C\u53D8\u91CF\u4E0E\u51FD\u6570\u7B7E\u540D\uFF0C\u65E0\u6570\u7EC4\u5B57\u9762\u91CF\u6216\u4EFB\u610F\u5C5E\u6027\u8DEF\u5F84\u3002
 let.name\u3001bind\u3001out\u3001outCount \u5B9A\u4E49\u65F6\u5199\u88F8\u540D\u79F0\uFF0C\u8BFB\u53D6\u65F6\u4E00\u5F8B\u52A0 vars. \u524D\u7F00\uFF08scope:"owner" \u6309\u5F53\u524D\u89C4\u5219\u6240\u5C5E\u8F7D\u4F53\u5199\u5165\uFF1A\u88C5\u5907\u8BFB item.vars.<\u540D>\u3001\u6280\u80FD\u8BFB skill.vars.<\u540D>\u3001\u72B6\u6001\u8BFB status.vars.<\u540D>\u3001\u533A\u57DF\u8BFB zone.vars.<\u540D>\u3001\u4EC5\u5355\u4F4D\u81EA\u8EAB\u89C4\u5219\u8BFB self.vars.<\u540D>\uFF1B\u672A\u5199\u5165\u524D\u4E3A null\uFF0C\u7A7A\u503C\u515C\u5E95\u7528\u4E09\u5143\u8868\u8FBE\u5F0F (x == null ? 0 : x)\uFF0C\u4E25\u7981\u8C03\u7528\u672A\u6CE8\u518C\u7684 coalesce \u51FD\u6570\uFF01\uFF09\u3002\u5B9E\u4F53\u5F15\u7528\u53EF\u76F4\u63A5\u4F5C target:"vars.<\u540D>"\u3001\u8BFB\u5B57\u6BB5 vars.<\u540D>.hp \u6216\u4F20\u5165\u67E5\u8BE2\u51FD\u6570\u3002
 \u2022 \u5BF9\u79F0\u53EA\u8BFB\u9762\u4E0E\u6807\u7B7E\u67E5\u8BE2\uFF1Ahas_tag(entity, '<tag>') \u652F\u6301 self / attacker / target / source / opponent / candidate / status / zone / skill / item / event \u53CA vars.<\u540D> \u5168\u4F5C\u7528\u57DF\uFF08\u52A8\u4F5C\u9636\u6BB5\u2014\u2014\u542B mods \u51C6\u5165/forbidAction\u3001before_action\u3001after_action\u2014\u2014event \u81EA\u52A8\u5408\u5E76\u5F53\u524D\u52A8\u4F5C\u6280\u80FD\u4E0E\u5173\u8054\u6B66\u5668/\u9053\u5177\u6807\u7B7E\uFF0C\u6253\u51FB\u4E0E\u63D0\u4EA4\u9636\u6BB5\u8BF7\u67E5 event.damageType\u3001event.skillId \u6216\u8F7D\u4F53 has_tag(skill/item, ...)\uFF1B\u67E5\u6807\u7B7E\u4E00\u5F8B\u8C03 has_tag(...)\uFF0C\u4E25\u7981\u76F4\u63A5\u8BFB .tags \u5C5E\u6027\uFF09\u3002\`has_creature_type(opponent,'\u9B54\u7269')\` \u67E5\u8BE2\u672C\u6B21\u4EA4\u6218\u5BF9\u624B\u7684\u79CD\u65CF\u3002\u8FDB\u653B\u65F6\u5BF9\u624B\u4E3A\u53D7\u65B9\uFF0C\u9632\u5B88\u65F6\u4E3A\u5B9E\u9645\u653B\u65B9\uFF0C\u65E0\u4EA4\u6218\u5BF9\u624B\u65F6\u4E0D\u547D\u4E2D\u3002\u2018\u5BF9\u9B54\u7269\u5168\u5C5E\u6027\u68C0\u5B9A\u503C+3\u2019\u5199 \`{"stat":"checkBonus","flat":3,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'checkBonus',flat:3,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u9650\u5B9A \`checkKind\`\uFF0C\u4E5F\u9002\u7528\u4E8E\u666E\u901A\u653B\u51FB\uFF1B\u2018\u53D7\u9B54\u7269\u4F24\u5BB3\u51CF\u5C1115%\u2019\u5199 \`{"stat":"damageReduction","flat":0.15,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'damageReduction',flat:0.15,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u6539\u4E94\u7EF4\u6216 incomingDamageMult\u3002\u975E\u654C\u5BF9\u9B54\u7269\u4E0D\u4E3B\u52A8\u53D1\u8D77\u6218\u6597\u5C5E\u4E8E\u5C40\u5916\u3002\u4E8B\u4EF6\u53EF\u8BFB event.actionType\u3001event.apCost/hpCost/mpCost/spCost/poolCost/poolCostId\uFF08\u7F29\u653E\u53CA\u4EE3\u4ED8\u540E\u5B9E\u4ED8\u503C\uFF09\u3001event.isRanged/melee/infiniteAmmo\u3001event.skillId/itemId/weaponId/weaponTemplateId\uFF1B\u4E8B\u4EF6\u6B66\u5668\u53EF\u8BFB weapon.attack/weapon.range\uFF1B\u5168\u4F53\u5355\u4F4D\u4F5C\u7528\u57DF\uFF08self/attacker/target/source/opponent/candidate/vars.<\u540D>\uFF09\u5BF9\u79F0\u53EF\u8BFB .altitude\uFF08\u79BB\u5730\u9AD8\u5EA6\uFF0C\u5730\u9762\u4E3A 0\uFF09/.sourceId/.summonGroup/.sourceSkillId\uFF08\u542B\u88C5\u5907\u865A\u62DF\u6280\u80FD equip:<\u5B9E\u4F8BID>:<\u89C4\u5219ID>\uFF09/.level/.reactionAvailable\u3002
-\u2022 \u9876\u5C42\u73AF\u5883\u6807\u91CF\u4E0E\u6218\u573A\u65F6\u6BB5\uFF08timeOfDay\uFF09\uFF1A\u9876\u5C42\u88F8\u53D8\u91CF timeOfDay \u8BFB\u53D6\u5F53\u524D\u6218\u573A\u65F6\u6BB5\uFF08\u5BBF\u4E3B\u6309\u697C\u5C42 <tp> \u65F6\u95F4\u4F18\u5148\u3001MVU \u4E16\u754C.\u65F6\u95F4\u56DE\u9000\u81EA\u52A8\u6CE8\u5165 state.time\uFF09\uFF0C\u95ED\u5408\u679A\u4E3E\u4E0E\u4E2D\u6587\u8BCD\u6761\u6620\u5C04\u56FA\u5B9A\u4E3A 4 \u6863\uFF1A'dawn'\uFF0805:00\u201307:59\uFF1A\u6E05\u6668\uFF0F\u9ECE\u660E\uFF0F\u62C2\u6653\uFF09\u3001'day'\uFF0808:00\u201316:59\uFF1A\u767D\u5929\uFF0F\u767D\u663C\uFF0F\u6B63\u5348\uFF09\u3001'dusk'\uFF0817:00\u201319:29\uFF1A\u508D\u665A\uFF0F\u9EC4\u660F\uFF0F\u65E5\u66AE\uFF09\u3001'night'\uFF0819:30\u201304:59\uFF1A\u591C\u665A\uFF0F\u591C\u95F4\uFF0F\u6DF1\u591C\uFF0F\u5348\u591C\uFF0F\u51CC\u6668\uFF09\u3002\u5E38\u9A7B\u4FEE\u9970\u5199 mods.when\uFF08\u5982\u591C\u95F4\u4F7F\u7528\u672C\u628A\u6B66\u5668\u589E\u4F24 50%\uFF1A{"stat":"damageMult","mult":1.5,"when":"timeOfDay == 'night' && event.weaponId == item.id"}\uFF09\uFF0C\u89E6\u53D1\u6216\u5206\u652F\u5199 rule.filter \u6216 {"op":"if","cond":"timeOfDay == 'night'","then":[{"op":"heal","target":"self","amount":20}]}\u3002\u65E0 state.time \u65F6\u672A\u77E5\u65F6\u6BB5\u4E0D\u89E6\u53D1\u65F6\u6BB5\u8BCD\u6761\uFF08timeOfDay \u4E3A undefined\uFF0C\u4E09\u503C\u903B\u8F91\u4E0B == 'night' \u4E0E != 'night' \u5747\u4E3A null \u4E0D\u6210\u7ACB\uFF1B\u201C\u767D\u663C\uFF0F\u975E\u591C\u95F4\u751F\u6548\u201D\u7EDF\u4E00\u5199\u6B63\u5411\u679A\u4E3E\u5982 "timeOfDay == 'day'" \u6216 "timeOfDay != null && timeOfDay != 'night'"\uFF0C\u5224\u65E0\u65F6\u95F4\u7528 timeOfDay == null\uFF09\u3002\u4E25\u7981\u5199\u6210 event.timeOfDay\u3001time.timeOfDay\u3001time.hour\u3001state.time.timeOfDay \u6216 self.timeOfDay\uFF08\u5747\u6821\u9A8C\u5931\u8D25\uFF1B\u5F15\u64CE\u4E0D\u5B58\u5728 actor.* / state.* / battle.* / time.* \u4F2A\u547D\u540D\u7A7A\u95F4\uFF0C\u4E5F\u4E0D\u5F00\u653E\u7CBE\u786E\u949F\u70B9\u5B57\u6BB5\uFF09\uFF01\u5176\u4F59\u9876\u5C42\u6807\u91CF\uFF1Around\uFF08\u5F53\u524D\u5927\u8F6E \u22651\uFF09\u3001turn\uFF08\u5F53\u524D\u884C\u52A8\u8005\u5728\u5148\u653B\u961F\u5217\u7684 0-based \u7D22\u5F15\uFF0C\u975E\u4E2A\u4EBA\u56DE\u5408\u6570\uFF09\u3001distance / distanceM\uFF08self \u5230 target \u4E09\u7EF4\u683C\u8DDD\uFF0F\u7C73\u8DDD\uFF0C\u65E0 target \u65F6\u4E3A null\uFF09\u3001cellM / boardW / boardH\uFF08\u683C\u5BBD\u7C73\u6570\u4E0E\u68CB\u76D8\u5217\u884C\u6570\uFF09\u3001pool\uFF08\u4EC5\u8D44\u6E90\u63D0\u4EA4\u5185\u90E8\u5E27\u5F53\u524D\u6C60\u952E\uFF0C\u94A9\u5B50\u5185\u8BFB event.pool\uFF09\uFF1Bskill.* \u65E0 skill.power\uFF08\u6280\u80FD\u5A01\u529B\u8BFB event.power\uFF09\u3002
+\u2022 \u9876\u5C42\u73AF\u5883\u6807\u91CF\u4E0E\u6218\u573A\u65F6\u6BB5\uFF08timeOfDay\uFF09\uFF1A\u9876\u5C42\u88F8\u53D8\u91CF timeOfDay \u8BFB\u53D6\u5F53\u524D\u6218\u573A\u65F6\u6BB5\uFF08\u5BBF\u4E3B\u6309\u697C\u5C42 <tp> \u65F6\u95F4\u4F18\u5148\u3001MVU \u4E16\u754C.\u65F6\u95F4\u56DE\u9000\u81EA\u52A8\u6CE8\u5165 state.time\uFF09\uFF0C\u95ED\u5408\u679A\u4E3E\u4E0E\u4E2D\u6587\u8BCD\u6761\u6620\u5C04\u56FA\u5B9A\u4E3A 4 \u6863\uFF1A'dawn'\uFF0805:00\u201307:59\uFF1A\u6E05\u6668\uFF0F\u9ECE\u660E\uFF0F\u62C2\u6653\uFF09\u3001'day'\uFF0808:00\u201316:59\uFF1A\u767D\u5929\uFF0F\u767D\u663C\uFF0F\u6B63\u5348\uFF09\u3001'dusk'\uFF0817:00\u201319:29\uFF1A\u508D\u665A\uFF0F\u9EC4\u660F\uFF0F\u65E5\u66AE\uFF09\u3001'night'\uFF0819:30\u201304:59\uFF1A\u591C\u665A\uFF0F\u591C\u95F4\uFF0F\u6DF1\u591C\uFF0F\u5348\u591C\uFF0F\u51CC\u6668\uFF09\u3002\u5E38\u9A7B\u4FEE\u9970\u5199 mods.when\uFF08\u5982\u591C\u95F4\u4F7F\u7528\u672C\u628A\u6B66\u5668\u589E\u4F24 50%\uFF1A{"stat":"damageMult","mult":1.5,"when":"timeOfDay == 'night' && event.weaponId == item.id"}\uFF09\uFF0C\u89E6\u53D1\u6216\u5206\u652F\u5199 rule.filter \u6216 {"op":"if","cond":"timeOfDay == 'night'","then":[{"op":"heal","target":"self","amount":20}]}\u3002\u65E0 state.time \u65F6\u672A\u77E5\u65F6\u6BB5\u4E0D\u89E6\u53D1\u65F6\u6BB5\u8BCD\u6761\uFF08timeOfDay \u4E3A undefined\uFF0C\u4E09\u503C\u903B\u8F91\u4E0B == 'night' \u4E0E != 'night' \u5747\u4E3A null \u4E0D\u6210\u7ACB\uFF1B\u201C\u767D\u663C\uFF0F\u975E\u591C\u95F4\u751F\u6548\u201D\u7EDF\u4E00\u5199\u6B63\u5411\u679A\u4E3E\u5982 "timeOfDay == 'day'" \u6216 "timeOfDay != null && timeOfDay != 'night'"\uFF0C\u5224\u65E0\u65F6\u95F4\u7528 timeOfDay == null\uFF09\u3002\u4E25\u7981\u5199\u6210 event.timeOfDay\u3001time.timeOfDay\u3001time.hour\u3001state.time.timeOfDay \u6216 self.timeOfDay\uFF08\u5747\u6821\u9A8C\u5931\u8D25\uFF1B\u5F15\u64CE\u4E0D\u5B58\u5728 actor.* / state.* / battle.* / time.* \u4F2A\u547D\u540D\u7A7A\u95F4\uFF0C\u4E5F\u4E0D\u5F00\u653E\u7CBE\u786E\u949F\u70B9\u5B57\u6BB5\uFF09\uFF01\u5176\u4F59\u9876\u5C42\u6807\u91CF\uFF1Around\uFF08\u5F53\u524D\u5927\u8F6E \u22651\uFF09\u3001turn\uFF08\u4ECE 0 \u8D77\u7684\u5E38\u89C4\u5148\u653B\u6E38\u6807\uFF0C\u989D\u5916\u56DE\u5408\u53EF\u590D\u7528\uFF0C\u975E\u4E2A\u4EBA\u56DE\u5408\u6570\uFF09\u3001distance / distanceM\uFF08self \u5230 target \u4E09\u7EF4\u683C\u8DDD\uFF0F\u7C73\u8DDD\uFF0C\u65E0 target \u65F6\u4E3A null\uFF09\u3001cellM / boardW / boardH\uFF08\u683C\u5BBD\u7C73\u6570\u4E0E\u68CB\u76D8\u5217\u884C\u6570\uFF09\u3001pool\uFF08\u4EC5\u8D44\u6E90\u63D0\u4EA4\u5185\u90E8\u5E27\u5F53\u524D\u6C60\u952E\uFF0C\u94A9\u5B50\u5185\u8BFB event.pool\uFF09\uFF1Bskill.* \u65E0 skill.power\uFF08\u6280\u80FD\u5A01\u529B\u8BFB event.power\uFF09\u3002
 \u2022 \u8D44\u6E90\u6C60\u4E0E\u8DE8\u8F7D\u4F53\u81EA\u5B9A\u4E49\u6C60\uFF1Aself.resource.<\u6C60> \u4E0E resource(self, '<\u6C60>') \u8BFB\u53D6\u5355\u4F4D\u7EA7\u6C60\uFF08\u5185\u7F6E hp / mp / sp\u3001\u4F2A\u6C60 attack / action / move / reaction \u53CA unitPools \u58F0\u660E\u7684\u547D\u540D\u6C60\uFF09\uFF1B\u88C5\u5907\u89C4\u5219\u4F5C\u7528\u57DF\u7528 item.resource.<\u6C60> \u8BFB\u53D6\u5F53\u524D\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF0C\u7F3A\u7701\u4E3A 0\uFF0C\u4E0D\u5F97\u518D\u8BFB\u53D6 event.souls \u7B49\u4E1A\u52A1\u7279\u5224\u5B57\u6BB5\u3002equipment / skill / unit / summonTemplates \u6A21\u677F\u53EF\u58F0\u660E unitPools:{"<\u6C60ID>":{name?:\u6587\u672C,cap:\u6570\u503C\u6216 Expr,initial?:\u6570\u503C\u6216 Expr}}\uFF1B\u521D\u59CB\u5316\u65F6\u540C\u4E00\u5355\u4F4D\u7684\u540C\u540D\u58F0\u660E\u5408\u5E76\u4E3A\u4E00\u4E2A\u5355\u4F4D\u6C60\uFF0Ccurrent \u9ED8\u8BA4 initial ?? 0\uFF08\u672A\u586B initial \u65F6\u4E3A 0\uFF09\uFF0C\u8DE8\u8F7D\u4F53\u6280\u80FD\u76F4\u63A5\u590D\u7528\u540C\u4E00 poolId\u3002resource \u7684 local:true \u4EC5\u8BFB\u5199\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF1B\u666E\u901A resource \u5148\u67E5\u5355\u4F4D\u6C60\uFF0C\u6280\u80FD resourceCost:{resource:"<\u6C60ID>",amount:N} \u540C\u6837\u6309\u88C5\u5907\u5B9E\u4F8B\u6C60\u3001\u5355\u4F4D\u6C60\u987A\u5E8F\u6263\u8D39\u3002\u88C5\u5907 pools \u4ECD\u7528\u4E8E\u672C\u88C5\u5907 ammo \u7B49\u5B9E\u4F8B\u6C60\uFF0C\u4E0D\u8981\u7528\u5B83\u66FF\u4EE3 unitPools\u3002\u8DE8\u6279\u6807\u51C6\u5316\u5FC5\u987B\u590D\u7528 roster \u672B\u5C3E <role_readonly_index> \u7684 sharedPoolLedger \u4E2D\u65E2\u6709 poolId\uFF0C\u4E0D\u5F97\u4E3A\u540C\u4E00\u5171\u4EAB\u6C60\u53E6\u8D77\u8FD1\u4E49 ID\u3002
 \u53D8\u91CF\uFF1A${formulaReference}\u3002
 \u51FD\u6570\u7B7E\u540D\uFF1A${formulaFunctionReference}\u3002count_units \u7684\u6761\u4EF6\u53EF\u76F4\u63A5\u5199\u5E03\u5C14\u8868\u8FBE\u5F0F\u6216\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\uFF08JSON \u5B57\u7B26\u4E32\u5185\u53CC\u5F15\u53F7\u9700\u8F6C\u4E49\uFF1B\u6CE8\u610F count_units \u4E0E from:"units" \u4E00\u6837\u904D\u5386\u542B\u9635\u4EA1\u5C38\u4F53\u4E0E self \u7684\u5168\u573A\u5355\u4F4D\uFF0C\u7EDF\u8BA1\u5B58\u6D3B\u8005\u5FC5\u542B candidate.alive\uFF09\uFF1Bdistance(a, b) \u53EF\u4F20\u4EFB\u610F\u4E24\u5B9E\u4F53\u6216\u70B9\uFF08\u96F6\u53C2\u9ED8\u8BA4 self, target\uFF09\uFF1Bis_immune(unit, 'idOrTag') \u652F\u6301\u72B6\u6001 ID \u6216\u6807\u7B7E\uFF1Bany_unit_has_status('id') \u67E5\u5168\u573A\u5728\u573A\u5355\u4F4D\u662F\u5426\u6301\u6709\uFF1Bcount('units') / sum('units', expr) \u9996\u53C2\u4F20\u5DF2\u6CE8\u518C\u96C6\u5408\u540D\u5B57\u7B26\u4E32\u3002
@@ -23421,7 +24033,7 @@ var PATCH_RULES = String.raw`<output_contract>
    • 空间边界与计次量词保真：select.from == "units" 含全场存活者、尸体、友军与自身，选敌必写 where:"candidate.alive && candidate.team != self.team"，无差别排己写 where:"candidate.alive && candidate.id != self.id"，选友军写 where:"candidate.alive && candidate.team == self.team"，复活友军写 !candidate.alive && candidate.team == self.team；限定范围时必配 from:"action_targets" 或 area 几何半径，严禁无界全场遍历或 || true 恒真过滤。区分存在布尔（任一满足 → ||）与基数累加（“每存在一种状态/每层/每命中目标”按 (condA ? 1 : 0) + (condB ? 1 : 0) 或乘层数逐项相加，勿坍缩为 > 0）。相对档位距离在模板写 rawRange / rawRadius、在公式写 scale_cells(n)；[位移: X] 写 distance:X 与 distanceUnit:"position"。
 4. 符号对称、参数闭环与正交原语穷尽不变式（Sign Symmetry, Closure & Primitive Exhaustion）：
    • 增益为正、减益为负与参数闭环：正面收益与受击减免（增伤、穿甲、自身闪避、检定加值及受击减伤 damageReduction / dr / damageReductionFlat）填正数（受击减伤 30% 写 flat:0.3）；挂在减益/控制状态上削弱目标闪避、检定、移动或五维的 flat 必填负数（令目标闪避 -10 写 stat:"dodge", flat:-10）。状态模板读取 vars.*（含护盾 vars.shieldAmount）时，每次 apply_status 须显式传入 vars；限制瞬移/飞行须在 locks 中并入 "teleport" / "fly"。
-   • 先尝试用正交原语拆解组合，再考虑放弃：动用 engine_limit 前必须穷尽协议已披露原语——① 动作准入门禁与缄默立场直接写 mods 的 {forbidAction:true, forbidReason:"...", when:"..."}（如 event.mpCost > 0 禁耗魔、event.isRanged 禁远程、has_tag(event, 'fire') 禁火系、event.actionType == 'move' 禁移动，不必再用 before_action cancel 凑合）；分池费率缩放写 mods 的 pool + costFlat/costMult，血祭施法等跨池代付写 costRedirect:{from:"mp", to:"hp", ratio:1}（自动保底 1 HP）；② 第三方反应（法术反制/旁观替伤）写 rule 的 listenScope:"board" + usesPerRound:1 + resource(pool:"reaction", mode:"sub", amount:1, requireFull:true)；生命绑定与专注在技能/状态/召唤模板顶层或 apply_status/spawn(unit/zone) 设 bindToSource:true / concentration:true（技能顶层一键继承给本次主动产出的状态/区域/召唤物）；③ 状态施加／抵抗加值用 mods 的 dcBonus / resistBonus（配 statusId 或 checkKind:"save"），按五维属性拆分的检定／豁免修饰配 when:"event.stat == 'spi'"（str/agi/con/int/spi），逃跑检定配 checkKind:"flee"；④ 攻方意图检定加减值写 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}（全意图省去过滤，减益填负 flat 如 -8，守方难度修正用 intentDifficulty，意图成立附效检 event.intent != 'normal' 或 == '<意图>'，指定子打击意图用 perform.overrides.intent）；暴击倍率加成写 {stat:"critDamageBonus", flat:0.3}，对免疫某状态目标增伤检 is_immune(target, '<状态ID>')，视线通畅检 has_los(observer, point)，背身朝向检 facing_arc(observer, point) == 'back' 及 before_target 的 event.backX/backY；⑤ 本回合行动复刻重演用 for_each(select:{from:"tape", where:...}) + perform(actionKind:"replay", tapeRecord:"vars.x") + usesPerBattle:1；施法起点投射用 before_action 的 mutate_event:{patch:{origin:...}}；范围单点替伤用 before_target 的 replaceTarget:{from, to}（全改指用 redirectTarget）；⑥ 同命分身用 spawn(unit) + link_pool(pools:["hp","mp","sp"]) + shareRulesTo，濒死帧（on_lethal_p1/p2）可读 event.finalAmount/dealt/overkill 获取致死伤害量，换池用 resource(mode:"swap")，定量截伤用 ask(kind:"number") + before_commit.finalAmount；⑦ 心智控场、禁打施术者、反隐、禁恢复、战意与意图锁定分别用 controlPolicy（mindControl:"berserk"/"charm", forbidTargetSource:true, moraleLock:"steady", intentLock:"kill", allowFriendlyTarget:true；条件升级原生打击意图可在 before_action 挂 expireOn:{hook:"after_action"} 的瞬时状态）与 mods.flags（"trueSight", "blockResourceRestore"）；⑧ 跨载体计数与“每目标限一次”（挂 persistent 隐藏标记状态并检 !has_status(target, '<标记ID>')）用状态模板实现，到期后置效果挂该状态 after_status_removed（filter:"event.statusId == status.id && event.reason == 'expired'"）；昼夜／时段条件直接用顶层裸变量 timeOfDay（'dawn' / 'day' / 'dusk' / 'night'，如夜间单把武器增伤写 when:"timeOfDay == 'night' && event.weaponId == item.id"，白昼／非夜间写正向枚举如 "timeOfDay == 'day'" 或 "timeOfDay != null && timeOfDay != 'night'"，禁写 event.timeOfDay 或 time.hour）。
+   • 先尝试用正交原语拆解组合，再考虑放弃：动用 engine_limit 前必须穷尽协议已披露原语——① 动作准入门禁与缄默立场直接写 mods 的 {forbidAction:true, forbidReason:"...", when:"..."}（如 event.mpCost > 0 禁耗魔、event.isRanged 禁远程、has_tag(event, 'fire') 禁火系、event.actionType == 'move' 禁移动，不必再用 before_action cancel 凑合）；分池费率缩放写 mods 的 pool + costFlat/costMult，血祭施法等跨池代付写 costRedirect:{from:"mp", to:"hp", ratio:1}（自动保底 1 HP）；② 第三方反应（法术反制/旁观替伤）写 rule 的 listenScope:"board" + usesPerRound:1 + resource(pool:"reaction", mode:"sub", amount:1, requireFull:true)；生命绑定与专注在技能/状态/召唤模板顶层或 apply_status/spawn(unit/zone) 设 bindToSource:true / concentration:true（技能顶层一键继承给本次主动产出的状态/区域/召唤物）；③ 状态施加／抵抗加值用 mods 的 dcBonus / resistBonus（配 statusId 或 checkKind:"save"），按五维属性拆分的检定／豁免修饰配 when:"event.stat == 'spi'"（str/agi/con/int/spi），逃跑检定配 checkKind:"flee"；④ 攻方意图检定加减值写 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}（全意图省去过滤，减益填负 flat 如 -8，守方难度修正用 intentDifficulty，意图成立附效检 event.intent != 'normal' 或 == '<意图>'，指定子打击意图用 perform.overrides.intent）；暴击倍率加成写 {stat:"critDamageBonus", flat:0.3}，对免疫某状态目标增伤检 is_immune(target, '<状态ID>')，视线通畅检 has_los(observer, point)，背身朝向检 facing_arc(observer, point) == 'back' 及 before_target 的 event.backX/backY；⑤ 开启额外回合用 grant_turn（仅自己可动设 solo:true），本回合加攻击／动作槽用 resource，指定追击或重放用 perform，均可完整实现，勿报 engine_limit。按原序重放用 for_each(select:{from:"tape", where:...}) + perform(actor:"self", actionKind:"replay", tapeRecord:"vars.x")，仅原文每战一次才配 usesPerBattle:1；施法起点投射用 before_action 的 mutate_event:{patch:{origin:...}}；范围单点替伤用 before_target 的 replaceTarget:{from, to}（全改指用 redirectTarget）；⑥ 同命分身用 spawn(unit) + link_pool(pools:["hp","mp","sp"]) + shareRulesTo，濒死帧（on_lethal_p1/p2）可读 event.finalAmount/dealt/overkill 获取致死伤害量，换池用 resource(mode:"swap")，定量截伤用 ask(kind:"number") + before_commit.finalAmount；⑦ 心智控场、禁打施术者、反隐、禁恢复、战意与意图锁定分别用 controlPolicy（mindControl:"berserk"/"charm", forbidTargetSource:true, moraleLock:"steady", intentLock:"kill", allowFriendlyTarget:true；条件升级原生打击意图可在 before_action 挂 expireOn:{hook:"after_action"} 的瞬时状态）与 mods.flags（"trueSight", "blockResourceRestore"）；⑧ 跨载体计数与“每目标限一次”（挂 persistent 隐藏标记状态并检 !has_status(target, '<标记ID>')）用状态模板实现，到期后置效果挂该状态 after_status_removed（filter:"event.statusId == status.id && event.reason == 'expired'"）；昼夜／时段条件直接用顶层裸变量 timeOfDay（'dawn' / 'day' / 'dusk' / 'night'，如夜间单把武器增伤写 when:"timeOfDay == 'night' && event.weaponId == item.id"，白昼／非夜间写正向枚举如 "timeOfDay == 'day'" 或 "timeOfDay != null && timeOfDay != 'night'"，禁写 event.timeOfDay 或 time.hour）。
    • 真实边界诚实披露：唯有确属引擎未开放维度（如暴击阈值档位平移、拦截外部任意未知 ID 控制类别的泛化条件、无蓄力直发覆盖、跨战长延时或永久篡改剥夺敌方技能／装备表等），在将可实现部分落地后，仍无法表达的部分列入 unresolved 并附清晰中文 reason，严禁把局部细分加值硬塞进无条件全局 checkBonus！
 5. 批内自足、只读索引复用、RFC 6902 数组类型与闭合 Schema 不变式：
    • <role_readonly_index> 只读账本复用与边界：① sharedStatusLedger 或当前 statusTemplates 已登记的同名/同机制状态直接复用其 statusId，禁重复 add；suppressed 是压制战唯一系统保留状态，其余未登记状态须在 patch 数组最前部 add 完整 /statusTemplates/<id> 定义（禁空对象 {}），同模板 rules 内 id 唯一；② sharedPoolLedger 已登记的 unitPools 直接复用既有 poolId 读写 self.resource.<poolId>，勿另起 ID 或写成 equipment pools；③ siblingCarriersIndex（同角色其他载体）与 sharedZoneLedger（其他战场区域，供 in_zone(self, '<zoneId>') 查询）均为只读参考，严禁对非本批 warnings 载体或区域输出 patch 或收据。
@@ -25215,18 +25827,18 @@ function duplicateMappings(roster, state) {
   for (const [first, ...copies] of groups) {
     const representative = roster.find((unit) => unit.id === first);
     for (const id3 of copies) {
-      const copy3 = roster.find((unit) => unit.id === id3);
+      const copy2 = roster.find((unit) => unit.id === id3);
       const ids = /* @__PURE__ */ new Map();
       const pairs = [["units", first, id3]];
-      representative.skills.forEach((skill2, i) => pairs.push(["skills", skill2, copy3.skills[i]]));
-      const copyInventory = Object.keys(copy3.inventory ?? {});
+      representative.skills.forEach((skill2, i) => pairs.push(["skills", skill2, copy2.skills[i]]));
+      const copyInventory = Object.keys(copy2.inventory ?? {});
       Object.keys(representative.inventory ?? {}).forEach((skill2, i) => pairs.push(["skills", skill2, copyInventory[i]]));
       const pairEquipment = (from, to) => {
         if (!from || !to) return;
         pairs.push(["items", from, to], ["equipment", state.items[from]?.templateId, state.items[to]?.templateId]);
       };
-      representative.equipment.forEach((item, i) => pairEquipment(item.id, copy3.equipment[i]?.id));
-      representative.bagWeapons?.forEach((item, i) => pairEquipment(item, copy3.bagWeapons?.[i]));
+      representative.equipment.forEach((item, i) => pairEquipment(item.id, copy2.equipment[i]?.id));
+      representative.bagWeapons?.forEach((item, i) => pairEquipment(item, copy2.bagWeapons?.[i]));
       for (const [, from, to] of pairs) if (from && to && from !== to) ids.set(from, to);
       for (const [table4, from, to] of pairs) {
         if (!ids.has(from)) continue;
@@ -27996,7 +28608,7 @@ function acceptNormalizationResponse({
       const nextState = apply3(next, copies, true);
       const after = fingerprintAt(nextState, path2);
       if (after !== before2) changedAtApply.set(operation2, { path: path2, after });
-      else if (copies.every((copy3) => fingerprintAt(next, entryRoot(copy3.path)) === fingerprintAt(nextState, entryRoot(copy3.path)))) {
+      else if (copies.every((copy2) => fingerprintAt(next, entryRoot(copy2.path)) === fingerprintAt(nextState, entryRoot(copy2.path)))) {
         noOps.push(operation2.path);
         if (strictNormalization) noOpOperations.add(operation2);
       }
@@ -28004,7 +28616,7 @@ function acceptNormalizationResponse({
       if (strictNormalization && mechanicBefore !== mechanicFingerprint(next, path2, fingerprintAt)) mechanicChanges.add(operation2);
     }
     const changed = new Set(paths.filter((path2) => fingerprintAt(next, path2) !== fingerprintAt(current, path2)));
-    const effective = operationsToApply.filter((operation2) => !noOpOperations.has(operation2) && expand(operation2).some((copy3) => changed.has(entryRoot(copy3.path))));
+    const effective = operationsToApply.filter((operation2) => !noOpOperations.has(operation2) && expand(operation2).some((copy2) => changed.has(entryRoot(copy2.path))));
     const patch = effective.flatMap(({ resolves, ...operation2 }) => expand(operation2));
     const changedOperations = effective.filter((operation2) => {
       const change2 = changedAtApply.get(operation2);
@@ -32082,7 +32694,7 @@ ${tag2.textContent || ""}
       return;
     }
     const rawWarnings = diagnostics.inputWarnings ?? [];
-    const targets2 = [source, ...(duplicatePaths.get(source) ?? []).map((copy3) => copy3.path)];
+    const targets2 = [source, ...(duplicatePaths.get(source) ?? []).map((copy2) => copy2.path)];
     const matchesTarget = (path2) => targets2.some((target2) => pathUnder(path2, target2));
     const matchedKeys = new Set(rawWarnings.filter((warning) => matchesTarget(warning.originPath)).map(warningKey));
     const retained = [];
@@ -32570,7 +33182,7 @@ ${tag2.textContent || ""}
         records: characters,
         before,
         fingerprint: fingerprintAt,
-        linkedRoots: effective.map((operation2) => [operation2.path, ...duplicateOperations(operation2, duplicatePaths).map((copy3) => copy3.path)])
+        linkedRoots: effective.map((operation2) => [operation2.path, ...duplicateOperations(operation2, duplicatePaths).map((copy2) => copy2.path)])
       }).map((batch) => batch.entries.length || batch.receipts.length ? batch : { ...batch, ownerIds: [...unitIds] }));
       if (patch.length) {
         replayOpeningBattle(next);
