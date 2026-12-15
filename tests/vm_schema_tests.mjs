@@ -43,6 +43,7 @@ const minimal = {
   despawn: { entityKind: 'zone', select: { from: 'zones' } },
   revive: { target: 'target', hpPercent: 1 },
   perform: { actor: 'self', actionKind: 'skill', skillId: 'winter_sword', overrides: { free: true } },
+  grant_turn: { target: 'self' },
 };
 
 test('event fields are closed while runtime missing event values remain nullable', () => {
@@ -115,10 +116,10 @@ test('expiry, flat-only modifiers and ask policies enforce their schema contract
   }
 });
 
-test('all 17 opcodes have closed shapes and generated Chinese descriptions', () => {
+test('all 18 opcodes have closed shapes and generated Chinese descriptions', () => {
   assert.deepEqual(vmOpcodes, Object.keys(minimal));
   assert.deepEqual(Object.keys(opNotes), vmOpcodes);
-  assert.equal(vmOpcodes.length, 17);
+  assert.equal(vmOpcodes.length, 18);
   for (const schema of vmOpcodeSchema.$defs.opcode.oneOf) {
     const op = schema.properties.op.const;
     assert.equal(schema.additionalProperties, false);
