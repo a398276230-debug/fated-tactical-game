@@ -39,6 +39,33 @@
 
 `active`、`before_action`、`before_target`、`before_check`、`after_natural_roll`、`after_check`、`before_commit`、`before_status`、`on_lethal_p1`、`on_lethal_p2`、`after_action`、`after_move`、`after_hit`、`after_damage`、`after_heal`、`after_status_applied`、`after_status_removed`、`on_status_immunized`、`on_summon_evict`、`on_death`、`on_ally_death`、`on_kill`、`turn_start`、`turn_end`、`round_start`、`round_end`。
 
+### 指定次攻击命中检定
+
+带模板主击的技能按 `before_action` → 扣费 → `before_target` → `active` → 逐目标刷新 `targetProfile` → `before_check` → 出骰时 `after_natural_roll` → `after_check` → 模板伤疗 → `after_hit` 执行。`active` 自己产生的子结算先完成。因此 `active` 新增的命中修饰可影响本次主击，前一个目标 `after_check` 消耗的修饰不会带到下一个目标。一次行动结束时才进入 `after_action`。
+
+原生打击的三个只读布尔量也可用于命中修饰的 `when`。
+
+- `event.automatic` 表示无需掷命中骰。无伤害且无豁免的非武器技能、无豁免范围主击跳过三个检定钩子。单体伤害技能 `autoHit` 保留 `before_check` 和 `after_check`。豁免仍独立掷骰，按 `event.checkKind == 'save'` 区分。
+- `event.followup` 标识双持副手追击。追击单独检定，借机攻击与守望看 `event.opportunityAttack`。
+- `event.hostile` 取动作计划的敌对标记。只计敌对行动或排除副手时，将相同条件加在 `when` 和计数规则的 `filter` 两处。
+
+下例为被动技能载体片段。每第 3 次原生攻击命中检定独立加 10，命中与失手均计数。同目标 `hits > 1` 共享一次检定，`after_hit` 按命中段触发，不适合计次。
+
+```json
+{
+  "vars": { "n": 0 },
+  "mods": [{ "stat": "checkBonus", "checkKind": "attack", "flat": 10, "independent": true,
+    "when": "!event.automatic && skill.vars.n % 3 == 2" }],
+  "rules": [{ "id": "count", "hook": "after_check",
+    "filter": "attacker.id == self.id && event.checkKind == 'attack' && !event.automatic",
+    "program": [{ "op": "let", "scope": "owner", "name": "n", "value": "skill.vars.n + 1" }] }]
+}
+```
+
+- 初始 `vars` 必须显式声明。缺值与非空数值比较会得到 `null`。`mods` 可让当前已生效的修饰进入预览 `hitChance` 和 AI 评分，预览不预演前置规则的新写入。协议中普通正加值取最高项，原文要求独立叠加才写 `independent:true`。
+- 仅第 N 次将取模条件换成 `skill.vars.n == N-1`，代入具体数字。每自己回合首次用 `skill.vars.n == 0`，在 `turn_start` 以同一 `let` 写入 `0`，修饰与计数同时加 `self.inTurn`。只算常规回合时，重置、修饰与计数都加 `!self.inExtraTurn`。
+- 蓄力到下一次检定用 `durationType:"until_removed"` 状态承载加值，`when` 用 `!event.automatic`，`expireOn` 取上例的 `hook` 和 `filter`。若蓄力技能本身带攻击且要留给下一招，在 `after_action` 挂状态。
+
 `mutate_event.patch` 至少一个键，且只能取下表当前行的键；嵌套分支也不能越权。其余 19 个 hook 对事件只读，不等于禁止执行其他指令。
 
 | hook | 可写键 |
@@ -95,6 +122,8 @@
 ```json
 {"id":"kill_turn","hook":"on_kill","program":[{"op":"grant_turn","target":"self","timing":"after_current","solo":true}]}
 ```
+
+`<U>.inTurn` 对当前行动宿主、可行动的随主成员和已打开共享窗口中仍可行动的成员为真。独占额外回合仅宿主为真。扣完最后一点 AP 仍在自身回合内。`usesPerTurn` 单独使用会在其他单位开回合时刷新，限制自身回合需另判 `self.inTurn`。
 
 额外回合完整触发 `turn_start` 和 `turn_end`。`event.extraTurn`、`event.soloTurn`、`self.inExtraTurn` 只读，前两者描述当前阶段，最后一项只对票据宿主为真。`turnSerial` 标识当前打开的回合。`usesPerTurn` 随独立回合刷新，`usesPerRound` 在同一大轮内累计。
 

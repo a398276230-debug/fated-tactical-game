@@ -63,7 +63,9 @@
 
 ## 5. 提前解除
 
-`expireOn` 是单条或数组规则，每条包含 `hook` 和可选 `filter`。当前 hook 由 `vmHooks` 校验，常见规则包括：
+`expireOn` 是单条或数组规则，每条包含 `hook` 和可选 `filter`。过期过滤使用状态载体的 `carrierScope`，与规则共用 `self`、`source`、`status`、`attacker`、`target`、`opponent`、`event`、`round`、`turn`、`timeOfDay` 以及 `count_units`、`resource`、`in_zone` 等查询。下一次原生攻击检定后消耗的状态可用 `{"hook":"after_check","filter":"attacker.id == self.id && event.checkKind == 'attack' && !event.automatic"}`，失手同样过期。
+
+当前 hook 由 `vmHooks` 校验，常见规则包括：
 
 - `after_hit`：受到命中或命中目标后解除。
 - `after_damage`：受到伤害后按事件过滤。

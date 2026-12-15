@@ -51,6 +51,8 @@
 - `converter-effects.js`：叙事效果到 VM rule/mod 的转换。
 - `converter-patch.js`：战报到 MVU JSON Patch 的转换；友方非召唤单位的独立背包消耗按来源路径回写，数量归零时移除物品节点。
 
+MVU 技能显式声明的 `vars` 随 `rules` 和 `mods` 写入技能模板。非法变量表产生该技能路径的警告。运行时 `skill.vars` 在模板初值上叠加 `state.vm.skillVars` 中按持有者和技能 ID 隔离的写入。
+
 MVU 是数值、装备、技能和友方背包的权威；battle_init 只负责站位、朝向、阵营和场景特征。按单位名/角色合并，重复来源只产生一个单位。蓝方非召唤角色可使用自己的消耗品，敌方、召唤物和 AI 受控单位不开放道具入口。跨历史楼层写回按数量净差量合并，战报 API 另投影 `consumables` 结算，不让主角背包代替队友背包。
 
 ### Tavern overlay
