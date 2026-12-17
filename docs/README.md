@@ -1,6 +1,6 @@
 # Fated Tactical Game 文档索引
 
-核对基线：v0.6.9（2026-12-15）
+核对基线：v0.6.10（2026-12-17）
 
 本文档描述当前仓库源码，不描述未来计划。代码入口以 `src/` 为准，构建产物由 `build.mjs` 生成到 `dist/`。
 
@@ -16,7 +16,7 @@
 
 以下数字由当前源码直接统计：
 
-- `src/core/vm-schema.js`：26 个 `vmHooks`、18 个 `vmOpcodes`。
+- `src/core/vm-schema.js`：27 个 `vmHooks`、18 个 `vmOpcodes`。
 - `src/core/vm-carriers.js`：7 个控制槽位：`attack`、`action`、`move`、`cast`、`reaction`、`fly`、`teleport`。
 - `src/presets/status-defaults.js`：`STATUSES` 有 9 个内核模板，其中只有 `suppressed` 是保留 ID；另有 4 个战术模板与 4 个物理模板。模板可供查找，不代表单位开场就带有这些状态。
 - `src/core/combat.js` 是公共门面，当前实现位于 `combat-actions.js`；`src/tavern/converter.js` 聚合 `converter-parse.js`、`converter-effects.js`、`converter-unit.js`、`converter-patch.js`；`src/tavern/overlay.js` 聚合 AI、patch、sources、diagnostics-view、mount 与 preset-stripper。

@@ -1,6 +1,6 @@
 # Tactical VM DSL
 
-核对基线：v0.6.9（2026-12-15）
+核对基线：v0.6.10（2026-12-17）
 
 现行效果协议是 RISC 风格的战术 VM。规则由 hook、条件、程序和正交指令组成；业务词汇通过组合 `mods`、`rules`、资源、锁和事件实现，不新增业务宏。
 
@@ -141,7 +141,7 @@
 - flags：`preserveLife`、`blockRevive`、`blockResourceRestore`、`untargetableSingle`、`harmless`、`guaranteed_hit`、`guaranteed_crit`、`guaranteed_miss`（受击方强制失手）、`hidden`、`intercept`、`taunted`、`infiniteAmmo`、`trueSight`（无视目标隐身）。
 - 动作准入：`forbidAction: true` 可配 `when` 与 `forbidReason`（1…120 字符），在扣费前拦截动作并给出理由。例如 `when: "event.mpCost > 0"` 拦截最终仍需法力的动作，`when: "event.isRanged"` 禁远程，`when: "has_tag(event, 'fire')"` 禁火系。
 - 资源消耗：`pool` 按 ID 限定修饰作用的资源池，`costFlat` 先加减，`costMult` 再乘算，结果向下取整且最低为 0。基础消耗为 0 时，只有明确指定该池的 `costFlat` 能增加费用。`costRedirect: {from, to, ratio}` 在逐池缩放后按原账单单跳代扣；同一来源池取首个生效项，`ratio` 缺省为 1，改扣额向上取整，转扣 HP 至少保留 1 HP。
-- 控场：`controlPolicy.mindControl` 取 `berserk`（狂乱无差别）或 `charm`（魅惑倒戈），由 AI 代打且不修改持久阵营；`controlPolicy.forbidTargetSource: true` 禁止敌对行动命中施术者，魅惑自带该限制。
+- 控场与载体静默：`controlPolicy.mindControl` 取 `berserk`（狂乱无差别）或 `charm`（魅惑倒戈），由 AI 代打且不修改持久阵营；`controlPolicy.forbidTargetSource: true` 禁止敌对行动命中施术者，魅惑自带该限制；`controlPolicy.suppressEquipment: true` 与 `controlPolicy.suppressPassives: true` 按底座抑制源（单位、状态、区域）位格两阶段无环静默位格更低的装备与常驻被动技能（`法则 >= 7` 与 `唯一 = 8` 天然豁免低阶结界）。
 
 `aggregateModifiers()` 汇总每个单位在事件上下文中的 stats、locks、flags、controlPolicy。表达式型 `flat`/`mult`/`additivePercent` 在 carrier scope 中求值；按载体去重前缀与声明索引去重，持有者穿戴的两件同模板实例可以分别生效。一般数值合成为 `(基值 + Σflat) × (1 + ΣadditivePercent) × Πmult`；协议检定、减伤等还按来源归并。比例 stat 禁 `additivePercent`，其数值字面量 `flat` 取 −1…1；倍率 stat 禁 `flat`。`independent` 只适用于 `checkBonus/dodge/initiativeFlat/critThresholdFlat`。`controlPolicy` 另支持 `intentLock`、`allowFriendlyTarget`、`moraleLock:"steady"`。
 
@@ -226,7 +226,7 @@ selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/s
 ### 分伤、牵引与连击
 
 - `move.ignoreLocks: true` 用于 `step/teleport` 牵引，不豁免落点校验。`distance` 默认按格；原词条位移档位用 `distanceUnit:"position"`，由施放载体换算。推拉碰撞时，`collisionDamage` 缺省为 3；伤害作用于被移动者，也作用于撞到的单位或掩体（撞墙没有第二个伤害对象）。`onCollide` 子程序的 `target` 是被移动者。
-- `before_commit` 可以通过 `shareTo` 和 `shareRatio` 为伤害指定代承单位和 `[0,1]` 的比例。代承份额保留原攻击者，经过代承者自己的防御与护盾。`event.shared` 标识派生伤害，派生伤害只分担一次。`event.isSingle`、`event.isArea` 可区分单体与范围打击。`event.isRanged`、`event.moveKind`、`event.steps` 分别用于读取远程判定、位移类型和步数。
+- `before_commit` 可通过 `shareTo` 和 `shareRatio` 分担伤害，可通过 `redirectTarget` 单跳劫持伤害/治疗/资源落盘目标（`event.redirected` 标记已改指），也可通过 `convertToHealRatio`（`0..2`）将伤害剥离暴击评级倍率后按比例转为治疗并改派 `after_heal`。`before_status` 同样支持 `redirectTarget` 抢夺状态施加目标。`after_resource` 在非伪池 `resource` 指令与主动动作扣费（`payAction`）产生实值变化后触发，公开 `event.pool`、`event.previous` 与 `event.change`。动作与提交事件还公开 `event.hasHeal`、`event.hasDamage`、`event.rating`、`event.nHit` 与 `event.casualties`。
 - `attackDistanceOffset` 与受击侧 `incomingDistanceOffset` 相加后修正攻击距离，距离下限为 0。`power` 修饰器只改变威力项，属性基数和武器攻击分别结算。技能模板的 `power` 和技能或武器模板的 `hits` 支持数值与公式。`hits` 默认 1，加上修饰后限制在 1 至 20。同一目标只检定一次，每段分别提交伤害并触发命中事件，有一方阵亡就结束后续段数。
 
 状态引用使用 `statusId`、`status.vars.<key>`、`status.stacks` 和 `status.remainingTurns`。所有入口生成同一种 VM 状态实例；状态效果不再使用原生修饰对象。
@@ -243,7 +243,7 @@ selector 顶层只有 `from/options/of/area/where/pick`。用 `from` 取 `self/s
 
 装备的条件伤害修正示例：`{"stat":"damageMult","when":"timeOfDay == 'night' && event.weaponId == item.id","mult":1.5}`。预览、实战修饰及 `before_commit` / `after_damage` 提交事件均使用本次打击的武器实例 ID（副手追击使用副手的实例 ID），不是装备模板或当前主手。旧快照没有 `time` 时，夜间条件不成立；对“白昼/非夜间生效”应写正向枚举如 `timeOfDay == 'day'` 或 `timeOfDay != null && timeOfDay != 'night'`。
 
-`has_los(observer, point)` 检查两个实体或坐标间视线是否通畅（计入地形墙体、`blocksLOS` 云雾区域及观察者 `trueSight`）。公式上下文提供 `self`、`attacker`、`target`、`source`、`candidate`、`status`、`zone`、`skill`、`item`、`event`、`vars`、`round`、`turn`、`timeOfDay`、`cellM`、棋盘尺寸和资源/层数/变量引用。单位作用域公开 `altitude`、`sourceId`、`summonGroup`、`sourceSkillId`、`level` 和 `reactionAvailable`，可用 `count_units("candidate.alive && candidate.summonGroup != null && candidate.summonGroup == self.summonGroup")` 统计存活同组成员。
+`has_los(observer, point)` 检查两个实体或坐标间视线是否通畅（计入地形墙体、`blocksLOS` 云雾区域及观察者 `trueSight`）。公式上下文提供 `self`、`attacker`、`target`、`source`、`candidate`、`status`、`zone`、`skill`、`item`、`event`、`vars`、`round`、`turn`、`timeOfDay`、`cellM`、棋盘尺寸和资源/层数/变量引用。单位作用域公开 `altitude`、`sourceId`、`summonGroup`、`sourceSkillId`、`level`、`reactionAvailable`、`count`、`maxCount`、`unitMaxHp` 以及轻量造物标志 `construct`、`invulnerable`、`noCellCost`，可用 `count_units("candidate.alive && candidate.summonGroup != null && candidate.summonGroup == self.summonGroup")` 统计存活同组成员。
 
 ## 7. 校验与执行
 

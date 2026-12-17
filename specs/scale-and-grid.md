@@ -1,6 +1,6 @@
 # SPEC：动态棋盘尺寸、战场比例尺与全尺度同格贴身系统（Scale & Multi-Unit Grid）
 
-核对基线：v0.6.6（2026-12-08）
+核对基线：v0.6.10（2026-12-17）
 
 > **阅读约定**：保留原架构定案、表格、伪代码与验收清单。下文的「必须改」「新增」及示例角色描述属于历史设计，不是待办、执行记录或现行 API；各节 **现行核对** 给出实现及差异。
 > **前置基线**：建立在已落地的 Tactical RISC-VM（`src/core/tactical-vm.js`、`vm-*.js`、`formula.js`）之上。
@@ -277,7 +277,7 @@ export function resolveAuthorityRank(carrier, ownerUnit) {
 
 ### 3.1 单格容量预算与 ZOC 阻滞（`src/core/spatial.js`）
 
-**现行核对**：容量按点数，不按人数；同格不按高度拆容量。二维 `gridDistance` 为零不等于三维距离为零（`src/core/spatial.js:11-42`）。ZOC 判断见同文件 `:132-148`。借机威胁并非固定 `≤1`，还要求可见、可反应且在实际射程与原始武器距离上限内（`src/core/combat-actions.js:987-993,2225-2229`）。单体支持显式 ID，也保留坐标回退；范围按格掩膜和单位筛选（同文件 `:636-640,1363-1384,1679-1691`）；AI 候选与零射程见 `src/core/ai.js:191-196,232,273-276`。多目标瞬移先核对全组容量和各自落点再一起迁移（`src/core/vm-spatial-ops.js:116-140`）。
+**现行核对**：容量按点数，不按人数；`noCellCost: true` 的轻量造物占 0 点容量且不产生敌军 ZOC 停步阻滞，同类集群按等效阵型跨度 `bodyLengthM × sqrt(max(1, cluster.count))` 折算占格成本；同格不按高度拆容量。二维 `gridDistance` 为零不等于三维距离为零（`src/core/spatial.js:11-45`）。范围技能目标按距几何锚点由近及远排序，命中 `MC >= 2` 巨兽乘算 `MC × SHAPE_COVERAGE`（含 `rect: 1`），波及多目标/巨兽/集群按包围盒跨度 `aoeDeltaP` 附加 MP/SP 消耗（封底扣至 0）。ZOC 判断见同文件 `:132-148`。借机威胁并非固定 `≤1`，还要求可见、可反应且在实际射程与原始武器距离上限内（`src/core/combat-actions.js:987-993,2225-2229`）。单体支持显式 ID，也保留坐标回退；范围按格掩膜和单位筛选（同文件 `:636-640,1363-1384,1679-1691`）；AI 候选与零射程见 `src/core/ai.js:191-196,232,273-276`。多目标瞬移先核对全组容量和各自落点再一起迁移（`src/core/vm-spatial-ops.js:116-140`）。
 
 1. **单格容量上限 `MAX_CELL_CAPACITY = 4`**：
    - 单位占格体积成本 `unitCellCost(state, unit)`：
