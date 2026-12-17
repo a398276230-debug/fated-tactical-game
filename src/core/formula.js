@@ -208,14 +208,15 @@ for (const [name, description] of Object.entries({
   automatic: '原生打击是否自动命中（无需命中骰，豁免另计）',
   followup: '是否为双持副手追击',
   hostile: '动作计划是否为敌对行动',
-  skillId: '本次行动施放的技能 ID（普攻或非技能事件为 null；限定本技能触发写 event.skillId == skill.id）',
-  actionType: '本次行动类型（attack/skill/move/sprint/disengage/interact/brace/block/charge/scan/flee/reload/switch_weapon/use_item）',
-  apCost: '本次行动消耗的行动点', slot: '本次行动占用的行动槽，无则为 null',
-  hpCost: '本次行动的生命消耗', mpCost: '本次行动的法力消耗', spCost: '本次行动的体力消耗',
-  poolCost: '本次行动的自定义池或物品池消耗', poolCostId: '本次消耗的自定义池或物品池 ID，无则为 null',
-  itemId: '本次行动关联的物品实例 ID',
-  category: '事件状态的类别', tier: '事件状态的层级', roll: '检定使用的骰面', total: '检定计入加值后的总值',
-  intent: '敌对打击意图（normal/function/core/kill/concept）：检定前为声明值，受击分支检定失败后为 normal，非打击事件无此字段',
+  skillId: '本次行动施放的技能 ID（非技能为 null；限定本技能写 event.skillId == skill.id）',
+  actionType: '行动类型（attack/skill/move/sprint/disengage/interact/brace/block/charge/scan/flee/reload/switch_weapon/use_item）',
+  apCost: '行动点消耗', slot: '占用行动槽，无为 null',
+  hpCost: '生命消耗', mpCost: '法力消耗', spCost: '体力消耗',
+  poolCost: '自定义池或物品池消耗', poolCostId: '消耗的池 ID，无为 null',
+  itemId: '关联物品实例 ID',
+  hasHeal: '动作是否含治疗', hasDamage: '动作是否含伤害', redirected: '目标是否已重定向',
+  category: '事件状态类别', tier: '事件状态层级', roll: '检定骰面', total: '检定总值',
+  intent: '敌对打击意图（normal/function/core/kill/concept，检定失败后为 normal）',
   infiniteAmmo: '本次攻击声明时是否免耗弹药', weaponId: '本次使用的武器实例 ID',
   actorId: '本次事件的发起单位 ID', targetId: '本次事件的主目标单位 ID',
   damageType: '已登记伤害类型 ID（14 种内置或 customElements）', direct: '是否为直接伤害（true/false）',
@@ -241,7 +242,7 @@ register('event.kind', '事件类型，检定中等同于 event.checkKind', cont
 register('event.authorityRank', '提交效果的来源载体位格，唯一为 8', context => path(context, 'event', 'authorityRank'));
 register('event.naturalRoll', '未经替换的自然骰面，适用于 after_natural_roll', context => path(context, 'event', 'naturalRoll'));
 register('event.sourceTier', '提交效果的来源角色层级', context => path(context, 'event', 'sourceTier'));
-register('event.sourceSkillId', '仅限 on_summon_evict 中旧召唤物的来源技能 ID（普通伤害／命中事件不用此字段，用 event.skillId）', context => path(context, 'event', 'sourceSkillId'));
+register('event.sourceSkillId', '仅 on_summon_evict 旧召唤物来源技能 ID（普通伤害/命中用 event.skillId）', context => path(context, 'event', 'sourceSkillId'));
 family('event.<field>', /^event\.([A-Za-z_][A-Za-z0-9_]{0,63})$/, '活跃事件的自有标量字段', (context, key) => path(context, 'event', key));
 
 function readDistance(context, from, to) {

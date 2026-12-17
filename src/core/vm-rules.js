@@ -84,6 +84,7 @@ export const ruleOps = {
       else value = evaluateExpr(expression, context);
       if (value == null || (key === 'replaceTarget' && (!value.from || !value.to))) continue;
       event[key] = value;
+      if (frame.hook === 'before_commit' && key === 'finalAmount') event.finalAmountLocked = true;
       if (key === 'cancel' && ['before_action', 'before_target'].includes(frame.hook)) {
         if (value) event.cancelReason = `${context.self.name}拦截了本次结算`;
         else delete event.cancelReason;
@@ -255,7 +256,7 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
   if (!target || !template) { state.vm.stack.pop(); return; }
   if (frame.pc === 0) {
     frame.awaitEvent = newEvent(state, { actorId: Object.hasOwn(frame, 'statusSourceId') ? frame.statusSourceId : context.self?.id ?? null,
-      targetId: target.id, statusId: op.statusId,
+      targetId: target.id, statusId: op.statusId, redirected: Boolean(frame.redirected),
       tags: template.tags ?? [], category: template.category ?? 'special', tier: template.tier ?? 1 });
     frame.pc++;
     scheduleHooks(state, frame, 'before_status', frame.awaitEvent, host);
@@ -276,6 +277,31 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
       if (contest.conditional) { state.vm.stack.pop(); return; }
       host.log(state, context.self, 'authority', `${target.name}的状态免疫${contest.result > 0 ? '被穿透' : '生效'}${authorityProse(contest)}`, { targetId: target.id, contest });
       if (contest.result > 0) event.cancel = false;
+    }
+    if (!frame.redirected && !event.cancel && event.redirectTarget && event.redirectTarget !== target.id) {
+      const newTarget = own(state.units, event.redirectTarget);
+      if (live(newTarget)) {
+        state.vm.stack.pop();
+        pushFrame(state, {
+          native: 'apply_status',
+          ownerId: frame.ownerId,
+          sourceId: frame.sourceId,
+          ruleId: frame.ruleId,
+          carrier: frame.carrier ?? null,
+          attribution: frame.attribution ?? null,
+          ...(Object.hasOwn(frame, 'statusSourceId') && { statusSourceId: frame.statusSourceId }),
+          ...(frame.applicationResult !== undefined && { applicationResult: frame.applicationResult }),
+          ...(frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId }),
+          scope: { ...frame.scope, target: { type: 'unit', id: newTarget.id } },
+          eventRef: frame.eventRef,
+          localsRef: frame.localsRef,
+          callerId: frame.callerId,
+          branchFrameId: frame.branchFrameId,
+          redirected: true,
+          data: op,
+        });
+        return;
+      }
     }
     if (event.cancel) {
       host.log(state, target, 'status_immune', `${target.name}免疫了${template.name}`, { targetId: target.id, statusId: op.statusId, ...(event.authorityContest ? { contest: event.authorityContest } : {}) });

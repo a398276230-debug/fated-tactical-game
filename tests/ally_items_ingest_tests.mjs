@@ -1,3 +1,4 @@
+// @tier L1 | module: ally_items_ingest
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getPool } from '../src/core/vm-pools.js';

@@ -46,6 +46,7 @@ export const EVENT_SCALAR_KEYS = Object.freeze([
   'unitId', 'weaponId', 'infiniteAmmo', 'weaponTemplateId', 'instanceId', 'eventRef',
   'apCost', 'hpCost', 'mpCost', 'spCost', 'slot', 'poolCost', 'poolCostId', 'itemId', 'centerX', 'centerY',
   'category', 'tier', 'roll', 'total', 'previous', 'extraTurn', 'soloTurn',
+  'hasHeal', 'hasDamage', 'redirected',
 ]);
 import { BUILTIN_DAMAGE_TYPES } from './elements.js';
 
@@ -69,8 +70,8 @@ const eventPatchFields = {
   before_target: { cancel: booleanExpr, redirectTarget: redirectRef, replaceTarget: object({ from: redirectRef, to: redirectRef }, ['from', 'to']), damageScale: numericExpr },
   before_check: { dcDelta: numericExpr, bonusDelta: numericExpr, advantageDelta: numericExpr, ignoreDodge: booleanExpr, ratingDelta: numericExpr, minRating: text, forceOutcome: enumOf('pass', 'fail', 'hit', 'miss', 'crit') },
   after_natural_roll: { replaceNaturalRoll: numericExpr },
-  before_commit: { cancel: booleanExpr, finalAmount: numericExpr, preserveLife: booleanExpr, damageType, shareTo: redirectRef, shareRatio: numericExpr },
-  before_status: { cancel: booleanExpr },
+  before_commit: { cancel: booleanExpr, finalAmount: numericExpr, preserveLife: booleanExpr, damageType, shareTo: redirectRef, shareRatio: numericExpr, redirectTarget: redirectRef },
+  before_status: { cancel: booleanExpr, redirectTarget: redirectRef },
   on_lethal_p2: { preventDeath: booleanExpr },
 };
 export const vmHooks = Object.freeze([

@@ -221,8 +221,8 @@ export function formatBattleReportText(report, unitNames = {}) {
           rows.push(`确定先攻次序：${detail.initiative.map(u => name(event, u.unitId)).join(' → ')}`);
           break;
         case 'initiative_order':
-          rows.push(text);
-          if (detail.order?.length) rows.push(`新顺序：${detail.order.map(id => name(event, id)).join(' → ')}`);
+          add(text);
+          if (detail.order?.length) add(`新顺序：${detail.order.map(id => name(event, id)).join(' → ')}`);
           break;
         case 'extra_turn_queued': {
           const timing = detail.timing === 'round_end' ? '本轮结束前' : '当前回合结束后';

@@ -689,7 +689,7 @@ test('面积标签解析角度、环形和敌友，范围伤害允许友伤', ()
   assert.equal(state.skills[line].width, 0.5);
   assert.ok(aim(line,1,1).targets.some(target => target.id === 'e'));
   assert.deepEqual(aim(ring,2,1).targets.map(target => target.id), ['e','p']);
-  for (const [skillId, targetIds] of [[enemyArea, ['e']], [defaultArea, ['e','f','p']]]) {
+  for (const [skillId, targetIds] of [[enemyArea, ['e']], [defaultArea, ['f','e','p']]]) {
     const { targets } = aim(skillId,2,1);
     assert.deepEqual(targets.map(target => target.id), targetIds);
     assert.ok(targets.every(target => target.hitChance === 1 && target.expectedD20 === null));
@@ -1441,7 +1441,7 @@ test('刺壳寄居蟹：叙事附效不阻断标签主击，贴身起扇逐人�
   const logs=applyAction(state,{type:'skill',skillId:actor.skills[1],x:actor.x,y:actor.y});
   assert.deepEqual(logs.filter(l=>l.type==='damage').map(l=>[l.detail.targetId,l.detail.damageType]),[['p','energy'],['p','true'],['q','energy'],['q','true']]);
   assert.deepEqual(acid.rules[0].program[0].body,[damageOp('energy',45),damageOp('true',30)]);
-  assert.equal(actor.mp,140);
+  assert.equal(actor.mp,134);
 });
 
 test('G127 混合伤害区分绝对值和百分比；动作、MP 和双槽消耗', () => {

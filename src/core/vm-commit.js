@@ -193,11 +193,14 @@ export function continueCommit({ state, frame, host, options }) {
   if (frame.pc === 0) {
     const dying = state.vm.stack.some(parent => parent.native === 'lethal' && parent.data.poolId === target.pools?.hp);
     if (!alive(target) && !((op === 'resource' || op === 'heal') && dying && !target.fled)) { state.vm.stack.pop(); return; }
-    const amount = op === 'damage' ? host.prepareDamage?.(state, source, target, data) ?? data.amount
+    const amount = Number.isFinite(data.lockedFinalAmount) ? data.lockedFinalAmount
+      : op === 'damage' ? host.prepareDamage?.(state, source, target, data) ?? data.amount
       : op === 'heal' ? host.prepareHeal?.(state, source, target, data) ?? data.amount : data.amount;
     const authority = authorityFor(state, frame.carrier, data.sourceId);
+    const ratingName = typeof data.details?.rating === 'string' ? data.details.rating
+      : typeof data.rating === 'string' ? data.rating : null;
     frame.eventRef = newEvent(state, { commitKind: op, actorId: data.sourceId, targetId: target.id, pool: key,
-      authorityRank: authority.authorityRank, sourceTier: authority.unitTier,
+      authorityRank: authority.authorityRank, sourceTier: authority.unitTier, redirected: Boolean(data.redirected),
       ...(data.instantDeath === true && { instantDeath: true }), poolId: pool.id, damageType: data.damageType ?? null, rawAmount: data.amount, finalAmount: amount,
       ...(op === 'damage' && { shared: data.shared === true, sharedFromId: data.sharedFromId ?? null }),
       ...(frame.reactiveChain && { reactive: true }),
@@ -206,6 +209,7 @@ export function continueCommit({ state, frame, host, options }) {
       actionType: data.actionType ?? null, skillId: data.skillId ?? null, weaponTemplateId: data.weaponTemplateId ?? null,
       weaponId: data.weaponId ?? null, melee: data.melee ?? false, backstab: data.backstab ?? false,
       critical: data.critical ?? false, ratingMultiplier: data.ratingMultiplier ?? 1,
+      ...(ratingName && { rating: ratingName }),
       ...(typeof data.intent === 'string' && { intent: data.intent }) });
     frame.pc++;
     scheduleHooks(state, frame, 'before_commit', frame.eventRef, host);
@@ -214,6 +218,33 @@ export function continueCommit({ state, frame, host, options }) {
   if (frame.pc === 1) {
     frame.pc++;
     if (event.cancel || !Number.isFinite(event.finalAmount)) { state.vm.stack.pop(); return; }
+    if (!data.redirected && !localOwner && event.redirectTarget && event.redirectTarget !== target.id) {
+      const newTarget = entry(state.units, event.redirectTarget);
+      if (alive(newTarget)) {
+        const nextData = {
+          ...data,
+          targetId: newTarget.id,
+          damageType: event.damageType ?? data.damageType,
+          redirected: true,
+          ...(event.finalAmountLocked ? { lockedFinalAmount: event.finalAmount } : {}),
+        };
+        if (!event.finalAmountLocked) delete nextData.lockedFinalAmount;
+        state.vm.stack.pop();
+        pushFrame(state, {
+          native: 'commit',
+          ownerId: frame.ownerId,
+          sourceId: frame.sourceId,
+          rootActionActorId: frame.rootActionActorId ?? null,
+          reactiveChain: frame.reactiveChain === true,
+          ruleId: frame.ruleId,
+          carrier: frame.carrier ?? null,
+          attribution: frame.attribution ?? null,
+          callerId: frame.callerId,
+          data: nextData,
+        });
+        return;
+      }
+    }
     const conceptProtection = op === 'damage' && event.instantDeath === true ? protectionCarrier(state, target) : null;
     if (conceptProtection) {
       const attacker = authorityFor(state, frame.carrier, data.sourceId);
@@ -326,7 +357,10 @@ export function continueCommit({ state, frame, host, options }) {
       host.log(state, source, 'resource', `${target.name}${data.label ? `因${data.label}` : ''}${maxChange ? (to >= from ? '提高' : '降低') : (to >= from ? '恢复' : '消耗')}${Math.abs(event.change)}点 ${field}`, { targetId: target.id, resource: key, resourceLabel: field, before: from, after: to });
     }
     const result = entry(state.vm.events, data.resultEventRef);
-    if (result) for (const key of ['dealt', 'absorbed', 'healing']) if (event[key] !== undefined) result[key] = event[key];
+    if (result) {
+      if (data.redirected) result.targetId = target.id;
+      for (const field of ['dealt', 'absorbed', 'healing']) if (event[field] !== undefined) result[field] = event[field];
+    }
     if (data.out) {
       const caller = state.vm.stack.find(parent => parent.frameId === frame.callerId);
       if (caller) caller.vars[data.out] = event.dealt ?? event.healing ?? event.change;

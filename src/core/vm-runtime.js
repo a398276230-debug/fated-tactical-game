@@ -242,9 +242,14 @@ export const vmHost = {
       percent: source ? mod(state, event, source.id, 'armorPiercePercent', 0) : 0 };
     const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
     const reduction = mitigation(state, target, damageType, data.direct !== false, pierce, context);
+    const areaScale = Number.isFinite(data.areaTotalScale) && !data.redirected
+      ? data.areaTotalScale
+      : (data.isArea && data.direct !== false && (target.mc ?? 1) >= 2
+        ? Math.round(target.mc * (data.shapeCoverage ?? 1) * 1000) / 1000
+        : 1);
     if (damageType === 'true' && state.ruleset !== 'protocol') {
       amount = mod(state, event, target.id, 'incomingDamageMult', amount);
-      return Math.max(0, source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount);
+      return Math.max(0, (source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount) * areaScale);
     }
     if (data.direct === false) {
       const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
@@ -255,7 +260,7 @@ export const vmHost = {
     }
     amount = damageAfterFlatReduction(state, target, amount, context);
     amount *= 1 - reduction.dr;
-    return Math.max(0, source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount);
+    return Math.max(0, (source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount) * areaScale);
   },
   preserveLife: encounterNonlethal,
   rejectAction(state, actor, action, error) {
@@ -312,12 +317,14 @@ export const vmHost = {
         { targetId: actor.id, resource, amount: before - after, before, after });
     }
     for (const key of ['hp', 'mp', 'sp']) {
-      const cost = Math.max(0, Math.floor((event[`${key}Cost`] ?? 0) * (event.costScale ?? 1)));
+      const extra = key === 'mp' ? (plan.aoeExtraMpCost ?? 0) : key === 'sp' ? (plan.aoeExtraSpCost ?? 0) : 0;
+      const cost = Math.max(0, Math.floor(((event[`${key}Cost`] ?? 0) + extra) * (event.costScale ?? 1)));
       if (!cost) continue;
       const pool = getPool(state, actor.id, key);
       const { before, after } = updatePoolCurrent(state, pool.id, 'sub', cost, { minRemain: key === 'hp' ? 1 : 0 });
       recordVM(state, actor, 'resource', `${actor.name}因${plan.name}消耗${before - after}点 ${key.toUpperCase()}`,
-        { targetId: actor.id, resource: key, amount: before - after, before, after });
+        { targetId: actor.id, resource: key, amount: before - after, before, after,
+          ...(extra > 0 && { aoeDeltaP: plan.aoeDeltaP, aoeExtraCost: Math.floor(extra * (event.costScale ?? 1)) }) });
     }
   },
   runAction({ state, frame, actor, plan, event, overrides }) {
@@ -336,7 +343,9 @@ export const vmHost = {
     recordVM(state, actor, 'action', `${actor.name}：${name}`, {
       action: frame.data.action, targetId: event.targetId, intent, attackSource: name,
       attackTargets: [...event.targets.map(id => ({ unit: id })), ...covers.map(profile => ({ cover: profile.name }))],
-      ap: plan.ap, mp: plan.mp, sp: plan.sp, remainingAP: actor.ap,
+      ap: plan.ap, mp: plan.mp, sp: plan.sp,
+      ...(plan.aoeDeltaP > 0 && { aoeDeltaP: plan.aoeDeltaP, aoeExtraMpCost: plan.aoeExtraMpCost ?? 0, aoeExtraSpCost: plan.aoeExtraSpCost ?? 0 }),
+      remainingAP: actor.ap,
     });
     const targets = event.targets.filter(id => id !== plan.corpseId).map(id => (plan.targets ?? []).find(profile => profile.id === id)
       ?? retargetStrike(state, actor, frame.data.action, state.units[id], plan));

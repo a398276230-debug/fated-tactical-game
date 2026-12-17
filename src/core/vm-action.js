@@ -151,8 +151,10 @@ export function continueAction({ state, frame, host, options }) {
       state.vm.stack.pop();
       return;
     }
+    const hadRedirect = Boolean(event.redirectTarget || event.replaceTarget);
     if (event.redirectTarget) event.targets = [event.redirectTarget];
     if (event.replaceTarget) event.targets = event.targets.map(id => id === event.replaceTarget.from ? event.replaceTarget.to : id);
+    if (hadRedirect) event.redirected = true;
     event.targets = [...new Set(event.targets)].filter(id => own(state.units, id));
     event.targetId = event.targets[0] ?? null;
     host.runAction({ state, frame, actor, plan, event, overrides });

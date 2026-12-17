@@ -44,6 +44,7 @@ export const QUALITY_TIER = Object.freeze({ 普通: 1, 优良: 2, 稀有: 3, 史
 export const QUALITY_AUTHORITY = Object.freeze({ ...QUALITY_TIER, 唯一: 8 });
 export const ASCENSION_AUTHORITY = Object.freeze({ faint_element: 4.5, full_element: 5, faint_authority: 5.5, full_authority: 6, faint_law: 6.5, full_law: 7, divine_seat: 7.5, divine_kingdom: 7.8 });
 export const SHAPE_COVERAGE = Object.freeze({ single: 1, circle: 1, fan: .8, ring: .8, cone: .6, line: .5 });
+export const shapeCoverageFor = shape => SHAPE_COVERAGE[shape] ?? 1;
 const clampTier = tier => Math.max(1, Math.min(7, Math.trunc(Number(tier) || 1)));
 export function tierFromCellM(cellM) {
   const value = Number(cellM);

@@ -3,7 +3,7 @@ import { atBattleEdge, aoeCells, canStep, cellAt as tileAt, cellStepCost, coverA
   isFlanked as flank, isGround as ground, movementOptions, unitAt, unitsAt, canOccupy, supercoverLine, displacementDrop, displacementBlocker } from './spatial.js';
 import { critChance as criticalOdds, rollD20, rollProtocolD20, rollDice, rollDie,
   saveChance as saveOdds } from './rng.js';
-import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, ratingFor, sizeHitModifier, meleeMultiplier, intentCheck, INTENTS, RATING_TABLE, MORALE, moraleModifiers, moraleLabels, moraleResult, initiative as protocolInitiative, typedArmor, damageAttributeReduction, TIER_CELL_M, scaledCells, scaledTemplate, sizeFor, BL_SIZE_TABLE } from './combat_protocol.js';
+import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, ratingFor, sizeHitModifier, meleeMultiplier, intentCheck, INTENTS, RATING_TABLE, MORALE, moraleModifiers, moraleLabels, moraleResult, initiative as protocolInitiative, typedArmor, damageAttributeReduction, TIER_CELL_M, scaledCells, scaledTemplate, sizeFor, BL_SIZE_TABLE, shapeCoverageFor } from './combat_protocol.js';
 
 import { elementMitigationCategory, elementTraits } from './elements.js';
 import { applyMediumEntry, hasIceEntry, isMedium, mediumRank } from './element-media.js';
@@ -568,9 +568,11 @@ function advanceCursor(state) {
       if (group) (vm.linkedGroupUsed ??= {})[group] = { ...unit.used };
     }
     delete shared.savedBudgets;
+    refreshInitiativeOrder(state, { midRound: true });
     resumeSharedTurn(state);
     return false;
   }
+  refreshInitiativeOrder(state, { midRound: true });
   if (state.turn + 1 < state.order.length) state.turn++;
   else advanceVMRound(state);
   return true;
@@ -599,31 +601,145 @@ export function continueRound({ state, frame, host }) {
     return;
   }
   state.vm.stack.pop();
-  const opening = state.logs.find(log => log.type === 'initiative')?.detail?.initiative;
-  // A temporary initiative modifier changes the next round's order. Reuse the
-  // opening scores and leave summoned units at the end in their join order.
-  const openingRows = opening?.filter(row => state.order.includes(row.unitId)) ?? [];
-  const hasModifier = living(state).some(unit => aggregateModifiers(state, unit.id).stats.initiativeFlat);
-  const lastChange = state.logs.findLast(log => log.type === 'initiative_order');
-  if (openingRows.length && (hasModifier || lastChange?.detail.modified)) {
-    const ranked = openingRows.map((row, index) => {
-      const unit = state.units[row.unitId];
-      const delta = modStat(state, unit, 'initiative', row.flatInit, {}, true) - row.flatInit;
-      return { id: row.unitId, total: row.total + delta, index };
-    }).sort((a, b) => b.total - a.total || a.index - b.index).map(row => row.id);
-    const included = new Set(ranked);
-    const order = [...ranked, ...state.order.filter(id => !included.has(id))];
-    if (order.some((id, index) => id !== state.order[index])) {
-      state.order = order;
-      record(state, null, 'initiative_order', '先攻修正改变行动顺序', { order, modified: hasModifier });
-    } else if (!hasModifier) {
-      record(state, null, 'initiative_order', '先攻修正结束', { order, modified: false });
-    }
-  }
+  refreshInitiativeOrder(state, { midRound: false });
   for (const unit of Object.values(state.units)) if (unit.surprised) delete unit.surprised;
   resetFacing(state);
   moraleCheck(state);
   if (!refreshOutcome(state)) host.hooks(state, frame, 'round_start', host.event(state, { round: state.round }));
+}
+
+function remapSameRoundRuleStamps(state, prevOrder, nextOrder) {
+  const stamps = state.vm?.ruleTurns;
+  if (!stamps) return;
+  for (const stamp of Object.values(stamps)) {
+    if (!stamp || stamp.round !== state.round || !Number.isInteger(stamp.turn)) continue;
+    const unitId = prevOrder[stamp.turn];
+    if (!unitId) continue;
+    const nextIdx = nextOrder.indexOf(unitId);
+    if (nextIdx !== -1) stamp.turn = nextIdx;
+  }
+}
+
+export function refreshInitiativeOrder(state, { midRound = false } = {}) {
+  if (!Array.isArray(state.order) || state.order.length <= 1) return false;
+  if (midRound && (state.vm?.activeExtraTurn || state.vm?.pendingAsk || state.outcome)) return false;
+  const opening = state.logs?.find(log => log.type === 'initiative')?.detail?.initiative;
+  if (!Array.isArray(opening) || !opening.length) return false;
+  const openingMap = new Map(opening.map((row, index) => [row.unitId, { ...row, index }]));
+  const rows = state.order.map((id, idx) => {
+    const unit = tableEntry(state.units, id);
+    const row = openingMap.get(id);
+    if (row) {
+      const baseFlat = Number(row.flatInit ?? 0);
+      const currentFlat = unit && alive(unit) && !unit.fled
+        ? modStat(state, unit, 'initiative', Number(unit.flatInitiative ?? 0))
+        : baseFlat;
+      const delta = currentFlat - baseFlat;
+      return { id, total: row.total + delta, delta, baseIndex: row.index, inOpening: true };
+    }
+    const baseFlat = Number(unit?.flatInitiative ?? 0);
+    const currentFlat = unit && alive(unit) && !unit.fled
+      ? modStat(state, unit, 'initiative', baseFlat)
+      : baseFlat;
+    const delta = currentFlat - baseFlat;
+    const agiBase = unit ? effectiveStat(state, unit, 'agi') + 10 : 0;
+    return { id, total: agiBase + currentFlat, delta, baseIndex: opening.length + idx, inOpening: false };
+  });
+  const hasDynamicModifier = rows.some(row => {
+    const unit = tableEntry(state.units, row.id);
+    if (!unit || !alive(unit) || unit.fled) return false;
+    if (row.delta !== 0) return true;
+    return !row.inOpening && Boolean(aggregateModifiers(state, unit.id).stats.initiativeFlat);
+  });
+  const hasAnyModifier = hasDynamicModifier || (!midRound && living(state).some(unit => {
+    const row = openingMap.get(unit.id);
+    const baseFlat = row ? Number(row.flatInit ?? 0) : Number(unit.flatInitiative ?? 0);
+    return Boolean(aggregateModifiers(state, unit.id).stats.initiativeFlat) && baseFlat === Number(unit.flatInitiative ?? 0);
+  }));
+  const lastChange = state.logs.findLast(log => log.type === 'initiative_order');
+  if (!hasAnyModifier && !lastChange?.detail?.modified) return false;
+
+  const rowById = new Map(rows.map(r => [r.id, r]));
+  const rankSubset = ids => {
+    const crossPool = ids.some(id => {
+      const r = rowById.get(id);
+      return r && (!r.inOpening ? r.delta !== 0 : r.delta < 0);
+    });
+    if (!crossPool) {
+      const openingSub = ids.filter(id => openingMap.has(id))
+        .map(id => rowById.get(id))
+        .sort((a, b) => b.total - a.total || a.baseIndex - b.baseIndex)
+        .map(r => r.id);
+      const extraSub = ids.filter(id => !openingMap.has(id));
+      return [...openingSub, ...extraSub];
+    }
+    return ids.map(id => rowById.get(id))
+      .sort((a, b) => b.total - a.total || a.baseIndex - b.baseIndex)
+      .map(r => r.id);
+  };
+
+  if (!midRound) {
+    const nextOrder = rankSubset(state.order);
+    if (nextOrder.some((id, index) => id !== state.order[index])) {
+      state.order = nextOrder;
+      record(state, null, 'initiative_order', '先攻修正改变行动顺序', { order: nextOrder, modified: hasAnyModifier });
+      return true;
+    }
+    if (!hasAnyModifier && lastChange?.detail?.modified) {
+      record(state, null, 'initiative_order', '先攻修正结束', { order: nextOrder, modified: false });
+    }
+    return false;
+  }
+
+  const prevOrder = state.order;
+  const shared = state.vm?.sharedTurn;
+  if (shared) {
+    const currentOwnerId = state.vm.activePhaseId ?? prevOrder[state.turn];
+    const beforeShared = prevOrder.slice(0, shared.start);
+    const windowSlice = prevOrder.slice(shared.start, shared.end + 1);
+    const startedIds = windowSlice.filter(id => shared.started.includes(id));
+    const unactedIds = [
+      ...windowSlice.filter(id => !shared.started.includes(id)),
+      ...prevOrder.slice(shared.end + 1),
+    ];
+    if (!unactedIds.length) return false;
+    const sortedUnacted = rankSubset(unactedIds);
+    const nextOrder = [...beforeShared, ...startedIds, ...sortedUnacted];
+    const changed = nextOrder.some((id, index) => id !== prevOrder[index]);
+    let nextSharedEnd = Math.max(shared.start, shared.start + startedIds.length - 1);
+    for (let idx = shared.start + startedIds.length; idx < nextOrder.length; idx++) {
+      const u = tableEntry(state.units, nextOrder[idx]);
+      if (!u || !alive(u) || u.fled) continue;
+      if (!u.summoned && u.team === 'blue' && !isAiControlled(state, u)) nextSharedEnd = idx;
+      else break;
+    }
+    if (!changed && nextSharedEnd === shared.end) return false;
+    state.order = nextOrder;
+    shared.end = nextSharedEnd;
+    const ownerIdx = currentOwnerId ? nextOrder.indexOf(currentOwnerId) : -1;
+    state.turn = ownerIdx >= shared.start && ownerIdx <= shared.end
+      ? ownerIdx
+      : Math.max(shared.start, shared.start + startedIds.length - 1);
+    if (changed) {
+      remapSameRoundRuleStamps(state, prevOrder, nextOrder);
+      record(state, null, 'initiative_order', '先攻变化调整本轮未行动顺序',
+        { order: nextOrder, modified: hasDynamicModifier, midRound: true });
+    }
+    return changed;
+  }
+
+  const pivot = Math.max(0, Math.min(state.turn, prevOrder.length - 1));
+  const frozenPrefix = prevOrder.slice(0, pivot + 1);
+  const unactedIds = prevOrder.slice(pivot + 1);
+  if (unactedIds.length <= 1) return false;
+  const sortedUnacted = rankSubset(unactedIds);
+  const nextOrder = [...frozenPrefix, ...sortedUnacted];
+  if (!nextOrder.some((id, index) => id !== prevOrder[index])) return false;
+  state.order = nextOrder;
+  remapSameRoundRuleStamps(state, prevOrder, nextOrder);
+  record(state, null, 'initiative_order', '先攻变化调整本轮未行动顺序',
+    { order: nextOrder, modified: hasDynamicModifier, midRound: true });
+  return true;
 }
 
 export function beginBattle(state, openingRolls) {
@@ -863,18 +979,39 @@ export function skillAvailability(state, actor, skill, id) {
 const vitalPools = ['hp', 'mp', 'sp'];
 const costFields = ({ hp, mp, sp, poolCost, poolCostId }) => ({ hpCost: hp, mpCost: mp, spCost: sp, poolCost, poolCostId });
 
+function programHasOp(program, targetOp) {
+  if (!Array.isArray(program)) return false;
+  return program.some(step => step && step.enabled !== false && (
+    step.op === targetOp
+    || programHasOp(step.then, targetOp)
+    || programHasOp(step.else, targetOp)
+    || programHasOp(step.body, targetOp)
+    || programHasOp(step.onPass, targetOp)
+    || programHasOp(step.onFail, targetOp)
+    || programHasOp(step.onCollide, targetOp)
+  ));
+}
+
 function buildActionContext(state, unit, action, { skill, weapon, ap, slot, detonate, costs }) {
   const type = action.type;
   const usesWeapon = type === 'attack' || type === 'reload';
   const itemId = skill?.itemId ?? skill?.itemInstance?.id ?? (type === 'shield_bash' ? unit.shield
     : type === 'use_item' ? unit.offHand : type === 'switch_weapon' ? action.itemId : null) ?? null;
-  const itemTemplate = usesWeapon ? weapon.template : equipmentFor(state, itemId).template;
+  const itemEntry = usesWeapon ? weapon : equipmentFor(state, itemId);
+  const itemTemplate = itemEntry.template;
+  const activeCandidateRules = skill?.rules ?? (itemTemplate ? itemRules(itemTemplate, itemEntry.instance) : []);
+  const hasHeal = Boolean(skill?.heal != null || type === 'help'
+    || activeCandidateRules.some(r => r.hook === 'active' && r.enabled !== false && programHasOp(r.program, 'heal')));
+  const hasDamage = Boolean(hasStrikeDamage(skill ?? (usesWeapon ? weapon.template : null) ?? {})
+    || type === 'shield_bash' || detonate
+    || activeCandidateRules.some(r => r.hook === 'active' && r.enabled !== false && programHasOp(r.program, 'damage')));
   const range = skill?.rawRange ?? skill?.range ?? 0;
   return {
     actionType: type, actorId: unit.id, targetId: action.targetId ?? unit.id, skillId: type === 'skill' ? action.skillId : null,
     itemId, weaponId: usesWeapon ? weapon.instance?.id ?? null : null,
     weaponTemplateId: usesWeapon ? weapon.instance?.templateId ?? null : null,
     slot, apCost: ap, ...costFields(costs), centerX: action.x ?? null, centerY: action.y ?? null,
+    hasHeal, hasDamage, redirected: false,
     damageType: skill ? skill.damage?.type ?? skill.damageType ?? null
       : type === 'attack' ? (detonate ? 'energy' : weapon.template.damage?.type ?? weapon.template.damageType ?? 'physical')
         : type === 'shield_bash' ? 'physical' : null,
@@ -1299,13 +1436,17 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const flatDamage = applyStatMod(0, outgoing.damageFlat);
   const flatReduction = cover || damageType === 'true' ? 0 : modStat(state, recipient, 'damageReductionFlat', 0,
     { ...strikeEvent, attacker: actor, target: recipient, intercepting: recipient !== target });
+  const shapeCoverage = !cover && areaStrike ? shapeCoverageFor(template.shape ?? 'single') : null;
+  const isColossusArea = !cover && areaStrike && (target?.mc ?? 1) >= 2;
+  const colossusAreaScale = isColossusArea ? Math.round(target.mc * shapeCoverage * 1000) / 1000 : 1;
+  const areaTotalScale = colossusAreaScale;
   const shownBeforeShield = (raw, factor = 1) => {
     const base = raw * multiplier * factor;
     const scaled = Math.floor(applyStatMod(base + (base > 0 ? flatDamage : 0), outgoing.damageMult));
     if (cover) return Math.max(0, scaled - (target.armor ?? 0)) * hits;
     const modified = Math.max(0, Math.floor(scaled * reduction.multiplier * reduction.armorMultiplier * (1 - reduction.attributeReduction)));
     const mitigated = Math.max(0, Math.floor(modified - flatReduction)) * (1 - reduction.dr);
-    return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult)) * hits);
+    return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult) * areaTotalScale) * hits);
   };
   const shown = (raw, factor = 1) => Math.max(0, shownBeforeShield(raw, factor) - absorb);
   const flat = protocolInitial !== null;
@@ -1337,6 +1478,7 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     dodgeBonus: dodge, rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, 'damage', multiplier, { ...strike, damageType }),
     offHand: Boolean(weapon?.offHand?.template), armor: reduction.armor, damagePipeline: reduction.armorMultiplier,
+    ...(isColossusArea && { colossusAreaScale, shapeCoverage, areaTotalScale }),
     shield: absorb, expectedShieldDamage, preserveLife, downed: Boolean(target?.statuses?.downed), lethalPrevented: false,
     damage, damageMin: damage[0], damageMax: damage[1], fixedDamage: false, criticalDamage,
     savedDamage, expectedDamage, dice };
@@ -1465,18 +1607,25 @@ function usableTiles(state, actor, template, weapon, targeting) {
 function shapeTargets(state, actor, cells, template, aim, origin, ammo, ignoreRange, ignoreLOS, targeting, targetId) {
   const keys = new Set(cells.map(at => key(at.x, at.y)));
   if (template.target === 'cell') return [];
-  return living(state).filter(unit => {
+  const shape = template.shape ?? 'single';
+  const matched = living(state).filter(unit => {
     if (!shapeSelectionAllows(state, template, actor, unit, targeting)) return false;
-    if ((template.shape ?? 'single') === 'single') return targetId ? unit.id === targetId : sameCell(unit, aim);
-    if (template.shape === 'circle' || template.shape === 'ring') {
+    if (shape === 'single') return targetId ? unit.id === targetId : sameCell(unit, aim);
+    if (shape === 'circle' || template.shape === 'ring') {
       const distanceFromCenter = distance(state, aim, unit) + incomingDistanceOffset(state, actor, unit, { checkKind: 'attack' });
       return distanceFromCenter <= (template.radius ?? 1.5) + 1e-9 && (ignoreLOS || clearSight(state, aim, unit, actor))
-        && (template.shape !== 'ring' || (!sameCell(unit, aim) && distanceFromCenter >= (template.innerRadius ?? 0) - 1e-9));
+        && (shape !== 'ring' || (!sameCell(unit, aim) && distanceFromCenter >= (template.innerRadius ?? 0) - 1e-9));
     }
     const radius = template.radius ?? (template.range === 0 ? 1.5 : null);
     const geometry = reaches(state, origin, unit, template, ammo);
     return keys.has(key(unit.x, unit.y)) && (ignoreLOS || clearSight(state, origin, unit))
       && (radius == null ? ignoreRange || geometry.distance <= geometry.range + 1e-9 : geometry.distance <= radius + 1e-9);
+  });
+  if (shape === 'single') return matched;
+  const sortOrigin = shape === 'circle' || shape === 'ring' ? aim : origin;
+  return matched.sort((a, b) => {
+    const diff = distance(state, sortOrigin, a) - distance(state, sortOrigin, b);
+    return Math.abs(diff) > 1e-9 ? diff : byId(a, b);
   });
 }
 
@@ -1873,7 +2022,21 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     bonusDice: action.bonusDice ?? 0, intent: resolvedIntent, nonLethal: action.nonLethal ?? unit.nonLethal ?? false,
     dXYZ: geometry.distance, cells, targets, center, ...(support?.length ? { support } : {}), ...(ruleImpact ? { ruleImpact } : {}), hostile,
     tauntBlocked: false, taunterIds: tauntState.liveVisibleTaunters.map(source => source.id), mandatoryTaunterIds: taunterIds,
-    aoeDeltaP: 0, aoeExtraMpCost: 0, aoeExtraSpCost: 0,
+    ...(() => {
+      const hasColossus = targetUnits.some(u => (u.mc ?? 1) >= 2);
+      const hasCluster = targetUnits.some(u => (u.cluster?.count ?? 1) > 1);
+      if (!areaAttack || !targetUnits.length || (targetUnits.length < 2 && !hasColossus && !hasCluster)) {
+        return { aoeDeltaP: 0, aoeExtraMpCost: 0, aoeExtraSpCost: 0 };
+      }
+      const xs = targetUnits.map(u => u.x), ys = targetUnits.map(u => u.y);
+      const aoeDeltaP = (Math.max(...xs) - Math.min(...xs)) + (Math.max(...ys) - Math.min(...ys))
+        + (hasCluster ? 1 : 0) + (hasColossus ? 1 : 0);
+      return {
+        aoeDeltaP,
+        aoeExtraMpCost: Math.floor((resourceCosts.mp ?? 0) * aoeDeltaP / 10),
+        aoeExtraSpCost: Math.floor((resourceCosts.sp ?? 0) * aoeDeltaP / 10),
+      };
+    })(),
     statuses: unit.statuses ?? {}, sprinting: unit.sprinting === true };
   return simulateRules ? withSurfaceImpact(state, unit, action, plan, origin) : plan;
 }
@@ -2211,19 +2374,25 @@ export function continueStrike({ state, frame, host, options }) {
       ? (actor.greatswordMode === 'defensive' ? profile.stanceRules.defensiveDamage : profile.stanceRules.offensiveDamage) : 1;
     const amount = dice.value * profile.multiplier * meleeMultiplier(actor) * ratingScale * (intent?.success ? intent.multiplier ?? 1 : 1)
       * stanceScale * (saved ? .5 : 1) * (actionEvent?.damageScale ?? 1) * (frame.scale ?? 1);
+    const shapeCoverage = !detail.isSingle ? shapeCoverageFor(template.shape ?? 'single') : null;
+    const recipient = profile.kind === 'cover' ? null : (state.units[frame.guardId] ?? target);
+    const colossusAreaScale = recipient && !detail.isSingle && (recipient.mc ?? 1) >= 2
+      ? Math.round(recipient.mc * shapeCoverage * 1000) / 1000 : 1;
     const details = { dice, critical, saved, rating: rating?.name ?? '有效', ratingMultiplier: ratingScale,
-      intent: intent ?? { success: true, multiplier: 1 }, attackMultiplier: profile.multiplier, stanceScale };
+      intent: intent ?? { success: true, multiplier: 1 }, attackMultiplier: profile.multiplier, stanceScale,
+      ...(colossusAreaScale !== 1 && { colossusAreaScale, shapeCoverage }) };
     if (profile.kind === 'cover') {
       coverDamage(state, actor, target, Math.floor(amount), details);
       frame.phase = 'next_hit';
       return;
     }
-    const recipient = state.units[frame.guardId] ?? target;
     delete frame.guardId;
     if (recipient !== target) recipient.reactionAvailable = false;
     event.targetId = recipient.id;
     host.commit(state, frame, { ...detail, intent: event.intent, op: 'damage', pool: 'hp', targetId: recipient.id, sourceId: actor.id,
       amount, label: template.name, direct: true, intercepted: recipient !== target, armorPierce: profile.armorPierce,
+      ...(shapeCoverage != null && { shapeCoverage }),
+      ...(colossusAreaScale !== 1 && { areaTotalScale: colossusAreaScale }),
       critical: isCritical, ratingMultiplier: ratingScale, details, resultEventRef: frame.awaitEvent,
       lethal: !(profile.nonLethal || recipient.nonLethal || vmFlag(state, recipient, 'preserveLife') || encounterNonlethal(state, actor)) });
     return;
@@ -2232,11 +2401,13 @@ export function continueStrike({ state, frame, host, options }) {
     frame.phase = 'heal';
     const dipped = action.type === 'attack' && weapon?.instance && actor.statuses?.dipped;
     const recipient = tableEntry(state.units, event.targetId);
-    if (dipped && alive(recipient) && state.elementalPhysics !== 'off') {
+    if (dipped && state.elementalPhysics !== 'off') {
       const { dipType, dipBonus } = dipped.vars ?? {};
       removeVMStatus(state, actor, dipped, 'consumed', actor);
-      if (dipType && dipBonus > 0) host.commit(state, frame, { op: 'damage', pool: 'hp', targetId: recipient.id,
-        sourceId: actor.id, amount: dipBonus, damageType: dipType, direct: false, reactionChain: true, label: '蘸取附伤' });
+      if (dipType && dipBonus > 0 && (event.dealt ?? 0) > 0 && alive(recipient)) {
+        host.commit(state, frame, { op: 'damage', pool: 'hp', targetId: recipient.id,
+          sourceId: actor.id, amount: dipBonus, damageType: dipType, direct: false, reactionChain: true, label: '蘸取附伤' });
+      }
       return;
     }
   }
@@ -2701,6 +2872,7 @@ export function continueNativeAction({ state, frame, actor, plan, event, overrid
 function finishSharedTurnEnd(state, actor) {
   if (state.vm.pendingAsk || refreshOutcome(state)) return;
   state.vm.sharedTurn.ended.push(actor.id);
+  if (!state.vm.activeExtraTurn) refreshInitiativeOrder(state, { midRound: true });
   resumeSharedTurn(state);
 }
 
@@ -2734,6 +2906,7 @@ function finishAction(state, actor, type) {
   if (type === 'reaction_policy' && !state.vm?.sharedTurn) return;
   if (refreshOutcome(state)) { if (actor) actor.ap = 0; return; }
   if (type === 'reaction_policy') return;
+  if (!state.vm?.activeExtraTurn) refreshInitiativeOrder(state, { midRound: true });
   const shared = state.vm?.sharedTurn;
   if (shared && actor && shared.started.includes(actor.id)) {
     const canAct = actor => alive(actor) && !actor.fled && !unitSkipped(state, actor)
