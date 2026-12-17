@@ -10,6 +10,7 @@ const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 const table = collection => Object.values(collection ?? {});
 export const MAX_CELL_CAPACITY = 4;
 export function unitCellCost(state, unit = {}) {
+  if (unit?.noCellCost) return 0;
   const baseLength = Number(unit.bodyLengthM) || 1.7;
   const clusterCount = unit.cluster ? Math.max(1, Number(unit.cluster.count) || 1) : 1;
   const effectiveLength = unit.cluster ? baseLength * Math.sqrt(clusterCount) : baseLength;
@@ -139,8 +140,8 @@ function search(state, unit, limit, options, target) {
     // Ground movement may enter an enemy-occupied cell, but that cell is a
     // mandatory stopping point (ZOC). Teleport/flight callers do not use this
     // BFS path, and altitude-separated enemies do not exert ground ZOC.
-    if (from.cost > 0 && !options?.ignoreZoc && unitsAt(state, from.x, from.y, unit.id)
-      .some(other => other.team !== unit.team && Math.abs(elevation(state, other) - elevation(state, from)) < 2)) continue;
+    if (from.cost > 0 && !options?.ignoreZoc && !unit?.noCellCost && unitsAt(state, from.x, from.y, unit.id)
+      .some(other => !other.noCellCost && other.team !== unit.team && Math.abs(elevation(state, other) - elevation(state, from)) < 2)) continue;
     for (const [dx, dy] of stepOptions.diagonal === false ? CARDINAL : NEIGHBORS) {
       const to = { x: from.x + dx, y: from.y + dy, altitude:unit.altitude };
       const id = key(to);

@@ -94,7 +94,7 @@ function contextFor(state, frame, host) {
     zone: resolveEntity(state, frame.scope?.zone) ?? (frame.carrier?.type === 'zone' ? carrier : undefined),
     skill: frame.carrier?.type === 'skill' ? { ...own(state.skills, frame.carrier.id), id: frame.carrier.id, vars: skillCarrierVars(state, frame.carrier) } : undefined,
     item: frame.carrier?.type === 'item' ? { ...itemTemplate, ...carrier, id: frame.carrier.id, tags: carrier?.tags ?? itemTemplate?.tags, vars: { ...itemTemplate?.vars, ...carrier?.vars } } : undefined,
-    tape: resolveEntity(state, frame.scope?.tape), center: event.center, pool: frame.scope?.pool,
+    tape: resolveEntity(state, frame.scope?.tape), center: event.center, pool: frame.scope?.pool ?? event.pool,
     round: state.round, turn: state.turn, timeOfDay: state.time?.timeOfDay, units: Object.values(state.units), zones: state.zones,
     effectiveTier: carrierEffectiveTier(state, frame.carrier, source ?? self),
     hostileAreaDistance: (origin, unit) => distance3D(state, origin, unit) + incomingDistanceOffset(state, self ?? source, unit, event),

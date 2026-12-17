@@ -35,9 +35,9 @@
 
 `shareRulesTo` 用纯选择器扩展规则和修饰的受众；共享后 `self` 指受众，`let` 的 `scope:"owner"` 仍写原载体。技能变量按持有者与技能 ID 隔离。带 `backpackItem:true` 的技能属于持有者的独立背包；战斗动作只允许蓝方、非召唤且非 AI 受控单位使用，不能被敌方或召唤物的 AI 视图枚举。
 
-## 2. Hooks（26）
+## 2. Hooks（27）
 
-`active`、`before_action`、`before_target`、`before_check`、`after_natural_roll`、`after_check`、`before_commit`、`before_status`、`on_lethal_p1`、`on_lethal_p2`、`after_action`、`after_move`、`after_hit`、`after_damage`、`after_heal`、`after_status_applied`、`after_status_removed`、`on_status_immunized`、`on_summon_evict`、`on_death`、`on_ally_death`、`on_kill`、`turn_start`、`turn_end`、`round_start`、`round_end`。
+`active`、`before_action`、`before_target`、`before_check`、`after_natural_roll`、`after_check`、`before_commit`、`before_status`、`on_lethal_p1`、`on_lethal_p2`、`after_action`、`after_move`、`after_hit`、`after_damage`、`after_heal`、`after_resource`、`after_status_applied`、`after_status_removed`、`on_status_immunized`、`on_summon_evict`、`on_death`、`on_ally_death`、`on_kill`、`turn_start`、`turn_end`、`round_start`、`round_end`。
 
 ### 指定次攻击命中检定
 
@@ -66,7 +66,7 @@
 - 仅第 N 次将取模条件换成 `skill.vars.n == N-1`，代入具体数字。每自己回合首次用 `skill.vars.n == 0`，在 `turn_start` 以同一 `let` 写入 `0`，修饰与计数同时加 `self.inTurn`。只算常规回合时，重置、修饰与计数都加 `!self.inExtraTurn`。
 - 蓄力到下一次检定用 `durationType:"until_removed"` 状态承载加值，`when` 用 `!event.automatic`，`expireOn` 取上例的 `hook` 和 `filter`。若蓄力技能本身带攻击且要留给下一招，在 `after_action` 挂状态。
 
-`mutate_event.patch` 至少一个键，且只能取下表当前行的键；嵌套分支也不能越权。其余 19 个 hook 对事件只读，不等于禁止执行其他指令。
+`mutate_event.patch` 至少一个键，且只能取下表当前行的键；嵌套分支也不能越权。其余 20 个 hook 对事件只读，不等于禁止执行其他指令。
 
 | hook | 可写键 |
 | --- | --- |
@@ -74,8 +74,8 @@
 | `before_target` | `cancel`、`redirectTarget`（改整个目标列表）、`replaceTarget`（`{from,to}` 仅换一人）、`damageScale` |
 | `before_check` | `dcDelta`、`bonusDelta`、`advantageDelta`、`ignoreDodge`、`ratingDelta`、`minRating`、`forceOutcome`（`pass/fail/hit/miss/crit`）；不能写 `cancel` |
 | `after_natural_roll` | `replaceNaturalRoll` |
-| `before_commit` | `cancel`、`finalAmount`、`preserveLife`、`damageType`、`shareTo`、`shareRatio`；先用 `event.commitKind` 区分伤害、治疗、资源提交 |
-| `before_status` | `cancel` |
+| `before_commit` | `cancel`、`finalAmount`、`preserveLife`、`damageType`、`shareTo`、`shareRatio`、`redirectTarget`、`convertToHealRatio`；先用 `event.commitKind` 区分伤害、治疗、资源提交 |
+| `before_status` | `cancel`、`redirectTarget` |
 | `on_lethal_p2` | `preventDeath`；p1 可用 `heal` 等抢救，仍濒死才进入 p2 |
 
 参与者不是固定的两个人：`after_move`、轮首尾默认通知全场存活单位；`on_lethal_p1/p2` 针对同命池成员并跨成员去重，`on_ally_death` 通知存活友军，`on_kill` 通知击杀者。`listenScope:"board"` 扩大候选监听者，但不让载体的 mods 广播给全场。
@@ -129,9 +129,9 @@
 
 ## 4. stat mods、锁和 flags
 
-`statMod.stat` 当前包括五维属性和：`movement`、`incomingDistanceOffset`、`armor`、`armorPierce`、`armorPiercePercent`、`damageMult`、`finalDamageMult`、`incomingDamageMult`、`damageFlat`、`damageReduction`、`damageReductionFlat`、`dr`、`healingMult`、`incomingHealMult`、`costMult`、`costFlat`、`checkBonus`、`dcBonus`、`resistBonus`、`dodge`、`advantage`、`initiativeFlat`、`critDamageBonus`、`apMax`、`incomingAccuracy`、`intentBonus`、`intentDifficulty`、`shatter`、`power`、`hits`、`attackDistanceOffset`。
+`statMod.stat` 当前包括五维属性和：`movement`、`incomingDistanceOffset`、`armor`、`armorPierce`、`armorPiercePercent`、`damageMult`、`finalDamageMult`、`incomingDamageMult`、`damageFlat`、`damageReduction`、`damageReductionFlat`、`dr`、`healingMult`、`incomingHealMult`、`costMult`、`costFlat`、`checkBonus`、`dcBonus`、`resistBonus`、`dodge`、`advantage`、`initiativeFlat`、`critDamageBonus`、`critThresholdFlat`、`apMax`、`incomingAccuracy`、`intentBonus`、`intentDifficulty`、`shatter`、`power`、`hits`、`attackDistanceOffset`。
 
-- flat-only stats：`incomingDistanceOffset`、`armorPierce`、`damageFlat`、`damageReductionFlat`、`costFlat`、`dcBonus`、`resistBonus`、`advantage`、`dodge`、`checkBonus`、`initiativeFlat`、`critDamageBonus`、`incomingAccuracy`、`intentBonus`、`intentDifficulty`、`hits`、`attackDistanceOffset`。
+- flat-only stats：`incomingDistanceOffset`、`armorPierce`、`damageFlat`、`damageReductionFlat`、`costFlat`、`dcBonus`、`resistBonus`、`advantage`、`dodge`、`checkBonus`、`initiativeFlat`、`critDamageBonus`、`critThresholdFlat`、`incomingAccuracy`、`intentBonus`、`intentDifficulty`、`hits`、`attackDistanceOffset`。
 - 受击闪避：`dodge` 是独立的 `statMod.stat`。攻方命中减去守方闪避得到净命中修正；引擎没有独立闪避检定，`statMod.checkKind` 禁止填写 `"dodge"`。例如 `{ "stat": "dodge", "flat": 15 }` 会扣减攻方 15 点命中。
 - 意图对抗：攻方 `intentBonus` 加到攻方总值，守方 `intentDifficulty` 加到对抗难度，均不改变普通命中。例如猎人帽的「命中核心判定 +5」写 `{ "stat": "intentBonus", "flat": 5, "when": "event.intent == 'core'" }`。敌对打击检定前读取声明意图，检定失败后该目标分支读取 `normal`；外层 `after_action` 保留声明值，非打击事件不含此键。
 - ratio stats：`damageReduction`、`dr`、`armorPiercePercent`、`shatter`。
@@ -143,7 +143,7 @@
 - 资源消耗：`pool` 按 ID 限定修饰作用的资源池，`costFlat` 先加减，`costMult` 再乘算，结果向下取整且最低为 0。基础消耗为 0 时，只有明确指定该池的 `costFlat` 能增加费用。`costRedirect: {from, to, ratio}` 在逐池缩放后按原账单单跳代扣；同一来源池取首个生效项，`ratio` 缺省为 1，改扣额向上取整，转扣 HP 至少保留 1 HP。
 - 控场：`controlPolicy.mindControl` 取 `berserk`（狂乱无差别）或 `charm`（魅惑倒戈），由 AI 代打且不修改持久阵营；`controlPolicy.forbidTargetSource: true` 禁止敌对行动命中施术者，魅惑自带该限制。
 
-`aggregateModifiers()` 汇总每个单位在事件上下文中的 stats、locks、flags、controlPolicy。表达式型 `flat`/`mult`/`additivePercent` 在 carrier scope 中求值；按载体去重前缀与声明索引去重，持有者穿戴的两件同模板实例可以分别生效。一般数值合成为 `(基值 + Σflat) × (1 + ΣadditivePercent) × Πmult`；协议检定、减伤等还按来源归并。比例 stat 禁 `additivePercent`，其数值字面量 `flat` 取 −1…1；倍率 stat 禁 `flat`。`independent` 只适用于 `checkBonus/dodge/initiativeFlat`。`controlPolicy` 另支持 `intentLock`、`allowFriendlyTarget`、`moraleLock:"steady"`。
+`aggregateModifiers()` 汇总每个单位在事件上下文中的 stats、locks、flags、controlPolicy。表达式型 `flat`/`mult`/`additivePercent` 在 carrier scope 中求值；按载体去重前缀与声明索引去重，持有者穿戴的两件同模板实例可以分别生效。一般数值合成为 `(基值 + Σflat) × (1 + ΣadditivePercent) × Πmult`；协议检定、减伤等还按来源归并。比例 stat 禁 `additivePercent`，其数值字面量 `flat` 取 −1…1；倍率 stat 禁 `flat`。`independent` 只适用于 `checkBonus/dodge/initiativeFlat/critThresholdFlat`。`controlPolicy` 另支持 `intentLock`、`allowFriendlyTarget`、`moraleLock:"steady"`。
 
 ## 4.1 资源池作用域
 

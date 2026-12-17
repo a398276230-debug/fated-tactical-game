@@ -389,7 +389,12 @@ function unitPlan(state, context, spec, original) {
     : panel.rawMove ?? (spec.copyOf && panel.moveM != null
       ? panel.moveM / TIER_CELL_M[tier]
       : panel.move ?? defaultMoveFromAgi(stats.agi, tier));
-  return { count, gear, panel: { stats, ...maxima, ...(cluster && { cluster }), bodyLengthM, size: panel.size ?? sizeClassFor(bodyLengthM),
+  const constructFlags = {};
+  for (const flagKey of ['construct', 'invulnerable', 'noCellCost']) {
+    const flagVal = spec[flagKey] ?? spec.spawnPanel?.[flagKey] ?? original?.[flagKey];
+    if (typeof flagVal === 'boolean') constructFlags[flagKey] = flagVal;
+  }
+  return { count, gear, panel: { stats, ...maxima, ...(cluster && { cluster }), ...constructFlags, bodyLengthM, size: panel.size ?? sizeClassFor(bodyLengthM),
     mc, armor: panel.armor ?? 0, rawMove, move: Math.round(rawMove),
     skills: [...(loads.skills ?? [])], team: actor.team, facing: [...(actor.facing ?? [1, 0])],
     level: (spec.templateId && original?.level) || actor.level || actor.tier || 1, tier } };
@@ -431,13 +436,15 @@ function logSpawnFailure(state, host, actor, name, reason, detail = {}) {
 }
 
 function summonLandings(state, { center, explicitAt, plan }, leaving = new Set()) {
+  const zeroCostOccupant = plan.panel?.noCellCost ? [plan.panel] : [];
   const candidates = cells(state).filter(cell => !same(cell, center) || !explicitAt)
-    .filter(cell => !blocked(state, cell, leaving))
+    .filter(cell => !blocked(state, cell, leaving, zeroCostOccupant))
     .sort((a, b) => distance3D(state, center, a) - distance3D(state, center, b));
   if (explicitAt && isGround(state, center) && ((state.scale?.cellM ?? 2) >= 10 || !coverAt(state, center.x, center.y))) {
     const occupied = unitsAt(state, center.x, center.y).filter(unit => !leaving.has(unit.id))
       .reduce((total, unit) => total + unitCellCost(state, unit), 0);
-    const available = Math.floor((MAX_CELL_CAPACITY - occupied) / unitCellCost(state, plan.panel));
+    const unitCost = unitCellCost(state, plan.panel);
+    const available = unitCost <= 0 ? plan.count : Math.floor((MAX_CELL_CAPACITY - occupied) / unitCost);
     candidates.unshift(...Array.from({ length: Math.max(0, available) }, () => xy(center)));
   }
   return candidates.slice(0, plan.count).map(cell => ({ ...cell, altitude: Number.isFinite(center.z)
@@ -455,7 +462,7 @@ function spawnUnits({ state, frame, host, context, op, select, push }, center) {
   if (!actor || !point(center) || requested.copyOf && !original) return fail('invalid_panel');
   const form = requested.copyOf ? 'copy' : requested.spawnPanel ? 'panel' : requested.templateId ? 'template' : 'panel';
   const defaults = {};
-  if (requested.templateId) for (const key of ['group', 'maxActive', 'stackPolicy', 'remainingTurns', 'clusterCount', 'summonCount']) {
+  if (requested.templateId) for (const key of ['group', 'maxActive', 'stackPolicy', 'remainingTurns', 'clusterCount', 'summonCount', 'construct', 'invulnerable', 'noCellCost']) {
     if (original[key] !== undefined) defaults[key] = original[key];
   }
   const spec = resolveSpawnSpec({ ...defaults, ...requested, ...(requested.copyOf ? {} : { spawnPanel: { ...original, ...requested.spawnPanel } }) }, context, 'unit');

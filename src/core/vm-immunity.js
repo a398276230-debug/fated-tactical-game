@@ -1,5 +1,7 @@
 import { evaluateExpr } from './formula.js';
-import { getStatusTemplate } from '../presets/status-defaults.js';
+import { getStatusTemplate, PHYSICAL_STATUSES } from '../presets/status-defaults.js';
+import { resolveEffectiveTier } from './combat_protocol.js';
+import { authorityFor } from './vm-authority.js';
 import { ruleAvailability } from './vm-rule-limits.js';
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
 
@@ -49,8 +51,25 @@ function cancelProgram(program, context) {
  * nested immunity queries. Unsupported/non-deterministic programs simply do
  * not prove immunity.
  */
+export function isTierSuppressedControlTemplate(template) {
+  if (!template?.mods?.length) return false;
+  const locks = new Set(template.mods.flatMap(m => m.locks ?? []));
+  if (locks.has('attack') && locks.has('action') && locks.has('move')) return true;
+  if (locks.has('action') || locks.has('cast')) return true;
+  if (template.mods.some(m => Boolean(m.controlPolicy?.mindControl))) return true;
+  if (template.mods.some(m => m.forbidAction === true && m.when === undefined)) return true;
+  return false;
+}
+
 export function isStatusImmune(state, target, statusId, source = null, dependencies = {}) {
   if (!target?.id || typeof statusId !== 'string') return null;
+  if (target.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, statusId)) return true;
+  const template = getStatusTemplate(state, statusId);
+  if (state?.ruleset === 'protocol' && source?.id && source.id !== target.id && source.team && target.team && source.team !== target.team) {
+    const auth = authorityFor(state, null, source.id);
+    const effTier = resolveEffectiveTier('unit', null, source.tier);
+    if (auth.authorityRank < 8 && (target.tier ?? 1) - effTier >= 2 && isTierSuppressedControlTemplate(template)) return true;
+  }
   const event = {
     actorId: source?.id ?? null,
     sourceId: source?.id ?? null,

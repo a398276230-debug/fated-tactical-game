@@ -70,13 +70,13 @@ const eventPatchFields = {
   before_target: { cancel: booleanExpr, redirectTarget: redirectRef, replaceTarget: object({ from: redirectRef, to: redirectRef }, ['from', 'to']), damageScale: numericExpr },
   before_check: { dcDelta: numericExpr, bonusDelta: numericExpr, advantageDelta: numericExpr, ignoreDodge: booleanExpr, ratingDelta: numericExpr, minRating: text, forceOutcome: enumOf('pass', 'fail', 'hit', 'miss', 'crit') },
   after_natural_roll: { replaceNaturalRoll: numericExpr },
-  before_commit: { cancel: booleanExpr, finalAmount: numericExpr, preserveLife: booleanExpr, damageType, shareTo: redirectRef, shareRatio: numericExpr, redirectTarget: redirectRef },
+  before_commit: { cancel: booleanExpr, finalAmount: numericExpr, preserveLife: booleanExpr, damageType, shareTo: redirectRef, shareRatio: numericExpr, redirectTarget: redirectRef, convertToHealRatio: either({ ...number, minimum: 0, maximum: 2 }, formula) },
   before_status: { cancel: booleanExpr, redirectTarget: redirectRef },
   on_lethal_p2: { preventDeath: booleanExpr },
 };
 export const vmHooks = Object.freeze([
   'active', 'before_action', 'before_target', 'before_check', 'after_natural_roll', 'after_check', 'before_commit', 'before_status',
-  'on_lethal_p1', 'on_lethal_p2', 'after_action', 'after_move', 'after_hit', 'after_damage', 'after_heal',
+  'on_lethal_p1', 'on_lethal_p2', 'after_action', 'after_move', 'after_hit', 'after_damage', 'after_heal', 'after_resource',
   'after_status_applied', 'after_status_removed', 'on_status_immunized', 'on_summon_evict',
   'on_death', 'on_ally_death', 'on_kill', 'turn_start', 'turn_end', 'round_start', 'round_end',
 ]);
@@ -113,10 +113,10 @@ function opcode(op, properties, required, ...conditions) {
 
 const intentEnum = enumOf('normal', 'function', 'core', 'kill', 'concept');
 const controlPolicy = { ...object({ intentLock: intentEnum, allowFriendlyTarget: bool, moraleLock: literal('steady'),
-  mindControl: enumOf('berserk', 'charm'), forbidTargetSource: bool }), minProperties: 1 };
+  mindControl: enumOf('berserk', 'charm'), forbidTargetSource: bool, suppressEquipment: bool, suppressPassives: bool }), minProperties: 1 };
 export const statNames = Object.freeze([...attribute.enum, 'movement', 'incomingDistanceOffset', 'armor', 'armorPierce', 'armorPiercePercent', 'damageMult', 'finalDamageMult',
   'incomingDamageMult', 'damageFlat', 'damageReduction', 'damageReductionFlat', 'dr', 'healingMult', 'incomingHealMult', 'costMult', 'costFlat',
-  'checkBonus', 'dcBonus', 'resistBonus', 'dodge', 'advantage', 'initiativeFlat', 'critDamageBonus', 'apMax', 'incomingAccuracy', 'intentBonus', 'intentDifficulty', 'shatter', 'power', 'hits', 'attackDistanceOffset']);
+  'checkBonus', 'dcBonus', 'resistBonus', 'dodge', 'advantage', 'initiativeFlat', 'critDamageBonus', 'critThresholdFlat', 'apMax', 'incomingAccuracy', 'intentBonus', 'intentDifficulty', 'shatter', 'power', 'hits', 'attackDistanceOffset']);
 const stat = enumOf(...statNames);
 export const skillShapes = Object.freeze(['single', 'circle', 'ring', 'fan', 'cone', 'line']);
 export const selectorAreaShapes = Object.freeze([...skillShapes, 'rect']);
@@ -129,7 +129,7 @@ export const stackModes = Object.freeze(['refresh', 'stack', 'replace', 'extend'
 export const durationTypes = Object.freeze(['battle_turns', 'until_removed', 'persistent']);
 const ratioStats = enumOf('damageReduction', 'dr', 'armorPiercePercent', 'shatter');
 export const flatOnlyStats = Object.freeze(['incomingDistanceOffset', 'armorPierce', 'damageFlat', 'damageReductionFlat', 'costFlat',
-  'dcBonus', 'resistBonus', 'advantage', 'dodge', 'checkBonus', 'initiativeFlat', 'critDamageBonus', 'incomingAccuracy', 'intentBonus', 'intentDifficulty', 'hits', 'attackDistanceOffset']);
+  'dcBonus', 'resistBonus', 'advantage', 'dodge', 'checkBonus', 'initiativeFlat', 'critDamageBonus', 'critThresholdFlat', 'incomingAccuracy', 'intentBonus', 'intentDifficulty', 'hits', 'attackDistanceOffset']);
 const multiplierStats = enumOf('incomingDamageMult', 'damageMult', 'finalDamageMult', 'healingMult', 'incomingHealMult', 'costMult');
 const ratioFlat = either({ ...number, minimum: -1, maximum: 1 }, formula);
 const statMod = withRules(object({
@@ -140,7 +140,7 @@ const statMod = withRules(object({
 }), either(needs('stat'), needs('locks'), needs('flags'), needs('controlPolicy'), needs('forbidAction'), needs('costRedirect')),
 when('forbidReason', {}, needs('forbidAction')),
 when('flat', {}, needs('stat')), when('mult', {}, needs('stat')), when('additivePercent', {}, needs('stat')),
-when('independent', {}, withRules(needs('stat'), { properties: { stat: enumOf('checkBonus', 'dodge', 'initiativeFlat') } })),
+when('independent', {}, withRules(needs('stat'), { properties: { stat: enumOf('checkBonus', 'dodge', 'initiativeFlat', 'critThresholdFlat') } })),
 when('stat', ratioStats, { properties: { flat: ratioFlat }, not: needs('additivePercent') }),
 when('stat', multiplierStats, { not: needs('flat') }),
 when('stat', enumOf(...flatOnlyStats), { not: { anyOf: [needs('mult'), needs('additivePercent')] } }));
@@ -182,6 +182,7 @@ const spawnPanelFields = {
   bodyLengthM: { type: 'number', minimum: 0.01, maximum: 1e9 }, mc: integer(1, 64), move: numericExpr,
   skills: { ...list(id), maxItems: 32, uniqueItems: true }, gear: { ...list(id), maxItems: 12 },
   mainHand: id, offHand: id, shield: id,
+  construct: bool, invulnerable: bool, noCellCost: bool,
 };
 export const summonTemplatePanelFields = Object.freeze(Object.keys(spawnPanelFields));
 const spawnSpecs = {
@@ -190,6 +191,7 @@ const spawnSpecs = {
     group: id, stackPolicy: enumOf('replace', 'fifo', 'cap'), maxActive: either(integer(1, 50), formula), summoner: target,
     durationUnit: summonDuration, durationAnchor: target, spawnPanel: object(spawnPanelFields),
     turnMode: enumOf('independent', 'linked_group', 'linked_each', 'none'), turnAnchor: target,
+    construct: bool, invulnerable: bool, noCellCost: bool,
   }), when('copyOf', {}, { not: either(needs('templateId'), needs('spawnPanel')) })),
   zone: withRules(object({ ...baseCarrier, ...lifecycleFlags, tier: spawnTier, templateId: id, area: zoneArea, follow: bool,
     remainingTurns: spawnTurns, persistent: bool, layer: enumOf(...ZONE_LAYERS), medium: enumOf(...ZONE_MEDIA), blocksLOS: bool,

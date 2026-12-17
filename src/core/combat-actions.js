@@ -11,15 +11,15 @@ import { previewSpatialImpulse, resolveSpatialImpulse } from './element-impulse.
 import { validVmExpiry as validExpiry, MAX_EXTRA_TURNS_PER_ROUND } from './vm-schema.js';
 import { evaluateExpr } from './formula.js';
 import { zoneContains } from './vm-select.js';
-import { aggregateModifiers, applyStatMod, collectRules, itemRules, incomingDistanceOffset, carrierScope, carrierEffectiveTier, unitSkipped, reactionBlocked } from './vm-carriers.js';
-import { actionStatuses, getStatusTemplate, STATUSES } from '../presets/status-defaults.js';
+import { aggregateModifiers, applyStatMod, collectRules, itemRules, incomingDistanceOffset, carrierScope, carrierEffectiveTier, carrierSuppressionFor, unitSkipped, reactionBlocked } from './vm-carriers.js';
+import { actionStatuses, getStatusTemplate, STATUSES, PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 import { ruleAvailability } from './vm-rule-limits.js';
 import { resolveVMAction, dispatchVMHook, initializeVMWorld, removeVMStatus, commitVMEffect, advanceVMSpatial, advanceVMAnchorTurn, advanceVMRound, vmHost } from './vm-runtime.js';
 import { askReaction } from './tactical-vm.js';
 import { refreshFollowingZones } from './vm-spatial-ops.js';
 import { getPool, syncClusterCount, updatePoolCurrent } from './vm-pools.js';
 import { movementProgressText } from './log-attribution.js';
-import { authorityContest, authorityFor, authorityProse, protectionCarrier } from './vm-authority.js';
+import { authorityContest, authorityFor, authorityProse, compareAuthority, protectionCarrier } from './vm-authority.js';
 import { resolveStatusApplication } from './status-application.js';
 import { cleanupSourceBoundEntities, pruneExtraTurnQueue, clearTurnSchedule } from './vm-lifecycle.js';
 import { actionActor, activeTurnOwnerId, currentTurnSerial, linkedTurnMembers, canRouteActor, isLinkedMode, linkedGroupKey, linkedUnitsOf as routedLinkedUnitsOf, manualSharedWindowIndices } from './turn-routing.js';
@@ -120,6 +120,7 @@ export function grantStatus(state, unit, statusId, options = {}) {
   const template = getStatusTemplate(state, statusId);
   if (!unit || !template) throw new Error(`未知状态：${statusId}`);
   if (!alive(unit) || unit.fled) return null;
+  if (unit.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, statusId)) return null;
   unit.statuses ??= {};
   const statusOpts = unit.cluster && options.isArea === undefined ? { ...options, isArea: false } : options;
   const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId]: template } }, unit, statusId, statusOpts, { strict: true });
@@ -215,7 +216,7 @@ function moraleCheck(state) {
       }
       continue;
     }
-    if (unit.protagonist || unit.moraleCheckedRound === state.round) continue;
+    if (unit.protagonist || unit.construct || unit.moraleCheckedRound === state.round) continue;
     const type = unit.moraleType ?? 'standard', rule = MORALE[type];
     const low = unit.hp / unit.maxHp < rule.threshold;
     const impaired = ['shaken','routed'].includes(unit.moraleState);
@@ -875,10 +876,12 @@ export function isPassiveSkill(skill) {
 export function equippedActiveSkills(state, unit) {
   if (!unit) return [];
   const ids = new Set([unit.mainHand, unit.weapon, unit.offHand, unit.shield, ...(unit.gear ?? [])].filter(Boolean));
+  const suppression = carrierSuppressionFor(state, unit.id);
   const result = new Map();
   for (const id of ids) {
     const { instance, template } = equipmentFor(state, id);
     if (!template || (template.boundTo && template.boundTo !== unit.id)) continue;
+    if (suppression.equipment && compareAuthority(authorityFor(state, { type: 'item', id }, unit.id), suppression.equipment) < 0) continue;
     for (const skillId of template.skills ?? []) {
       const skill = tableEntry(state.skills, skillId);
       if (skill && !isPassiveSkill(skill) && !result.has(skillId)) {
@@ -1393,13 +1396,24 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const saveDC = saveStat ? (resolveDC(state, actor, template.saveDC ?? 12 + Math.floor(effectiveStat(state, actor, 'int') / 2))
     + modStat(state, actor, 'dcBonus', 0, { target, checkKind: 'save', stat: saveStat })) : null;
   const saveContext = { attacker: actor, target, checkKind: 'save', stat: saveStat };
+  const saveCarrier = saveStat ? (weapon?.instance ? { type: 'item', id: weapon.instance.id, ownerId: actor.id }
+    : context.skillId ? { type: 'skill', id: context.skillId, ownerId: actor.id } : { type: 'unit', id: actor.id }) : null;
+  const saveAuthorityRank = saveCarrier ? authorityFor(state, saveCarrier, actor.id).authorityRank : 0;
+  const saveEffectiveTier = saveCarrier ? carrierEffectiveTier(state, saveCarrier, actor) : (actor.tier ?? 1);
+  const hostileSave = Boolean(strike.hostile || (target && actor.team && target.team && actor.team !== target.team));
+  const saveDeltaT = saveStat && state.ruleset === 'protocol' && hostileSave && target && !cover && saveAuthorityRank < 8
+    ? Math.max(0, (target.tier ?? 1) - saveEffectiveTier) : 0;
+  const crossTierSaveBonus = saveDeltaT > 0 ? saveDeltaT * 4 : 0;
   const saveBonus = saveStat ? effectiveStat(state, target, saveStat)
     + modStat(state, target, 'resistBonus', 0, saveContext)
-    + modStat(state, target, 'checkBonus', 0, saveContext) : 0;
+    + modStat(state, target, 'checkBonus', 0, saveContext)
+    + crossTierSaveBonus : 0;
   const saveChance = saveStat ? saveOdds(saveDC, saveBonus) : 0;
+  const critThresholdShift = Math.trunc(modStat(state, actor, 'critThresholdFlat', 0, strike));
+  const critNaturalThreshold = clamp(20 - critThresholdShift, 2, 20);
   const hitChance = automatic || guaranteeHit ? 1 : saveOdds(4, accuracy, advantages, disadvantages)
     - (accuracy + 1 >= 4 ? 1 - saveOdds(2, 0, advantages, disadvantages) : 0);
-  const critChance = saveStat ? 0 : guaranteeCrit ? 1 : automatic ? 0 : criticalOdds(advantages, disadvantages);
+  const critChance = saveStat ? 0 : guaranteeCrit ? 1 : automatic ? 0 : criticalOdds(advantages, disadvantages, critNaturalThreshold);
   const loadout = weapon ?? (context.skillId && template.damage && actor.stance === 'dual_wield' ? weaponInfo(state, actor) : null);
   const off = loadout?.offHand;
   const combo = template.tags?.some(tag => /多段|连击/.test(tag));
@@ -1489,7 +1503,7 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     ...(context.skillId && { skillId: context.skillId }), ...(weapon?.instance?.id && { weaponId: weapon.instance.id }),
     stat: template.damage?.stat ?? template.stat ?? (geometry.melee ? 'str' : 'agi'), intent, intentDifficulty: intentSpec.difficulty, intentMultiplier: intentSpec.multiplier,
     cover: penalty, coverId: protectedBy?.id ?? null, advantage, advantages, disadvantages, hitChance, critChance, expectedD20,
-    automatic, ...(skipHitCheck && { skipHitCheck }), execution, incapacitated, tierDiff, tierDice, ignoreDodge: ignorePositiveDodge, guaranteeHit, guaranteeCrit, guaranteeMiss, arrow, saveStat, saveDC, saveBonus, saveChance, multiplier, damageType, armorPierce, protocolInitial, power, hits,
+    automatic, ...(skipHitCheck && { skipHitCheck }), execution, incapacitated, tierDiff, tierDice, ignoreDodge: ignorePositiveDodge, guaranteeHit, guaranteeCrit, guaranteeMiss, arrow, saveStat, saveDC, saveBonus, ...(crossTierSaveBonus > 0 && { crossTierSaveBonus }), saveChance, critThresholdShift, critNaturalThreshold, multiplier, damageType, armorPierce, protocolInitial, power, hits,
     dodgeBonus: dodge, rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, 'damage', multiplier, { ...strike, damageType }),
     offHand: Boolean(weapon?.offHand?.template), armor: reduction.armor, damagePipeline: reduction.armorMultiplier,
@@ -2103,17 +2117,21 @@ function changeCounter(state, actor, weapon, effect, resource, after) {
 
 export function paySkillEquipmentCost(state, actor, template, cost) {
   const resource = template?.resourceCost?.resource;
-  if (!resource || !cost) return;
+  if (!resource || !cost) return null;
   const item = resourcePool(state, actor, resource, template.itemInstance);
   if (item) {
     changeCounter(state, actor, item.item, item.effect, resource, item.amount - cost);
-  } else if (!template.itemInstance) {
+    return null;
+  }
+  if (!template.itemInstance) {
     const pool = getPool(state, actor.id, resource);
-    if (!pool) return;
+    if (!pool) return null;
     const { before, after } = updatePoolCurrent(state, pool.id, 'sub', cost);
     record(state, actor, 'resource', `${actor.name} · ${resource} ${before} → ${after}`,
       { targetId: actor.id, resource, amount: before - after, before, after });
+    return after !== before ? { pool: resource, previous: before, change: after - before } : null;
   }
+  return null;
 }
 
 function spendAmmo(state, actor, weapon, ammo) {
@@ -2145,7 +2163,7 @@ function resolveCheck(state, actor, profile, event = {}) {
     const saveTotal = saveRoll + profile.saveBonus;
     const saved = saveTotal >= profile.saveDC;
     record(state, actor, 'save', `${profile.name}${saved ? '通过' : '未通过'}豁免 (${saveTotal}/${profile.saveDC})`,
-      { targetId: profile.id, ...cover, saveStat: profile.saveStat, saveRoll, saveBonus: profile.saveBonus, saveTotal, saveDC: profile.saveDC, saved });
+      { targetId: profile.id, ...cover, saveStat: profile.saveStat, saveRoll, saveBonus: profile.saveBonus, ...(profile.crossTierSaveBonus > 0 && { crossTierSaveBonus: profile.crossTierSaveBonus }), saveTotal, saveDC: profile.saveDC, saved });
     return { hit: true, critical: false, saved, roll: saveRoll, total: saveTotal };
   }
   if (profile.guaranteeMiss && !profile.incapacitated && !profile.guaranteeHit && event.forceOutcome !== 'hit' && event.forceOutcome !== 'crit') {
@@ -2172,12 +2190,15 @@ function resolveCheck(state, actor, profile, event = {}) {
     state.rng = rolled.rng;
   }
   const total = selected + profile.accuracy;
+  const critShift = profile.critThresholdShift ?? 0;
+  const critNaturalThreshold = profile.critNaturalThreshold ?? clamp(20 - critShift, 2, 20);
+  const naturalCrit = selected !== 1 && selected >= critNaturalThreshold;
   const checkEvent = profile.incapacitated ? { ...event, minRating: higherRating(event.minRating, '勉强') } : event;
-  let rating = ratingFor(total);
+  let rating = ratingFor(total, critShift);
   if (selected !== 1 || profile.guaranteeHit || profile.incapacitated) rating = adjustedRating(rating, checkEvent);
   if (profile.guaranteeHit && (!rating.multiplier || selected === 1 && rating.multiplier < 1)) rating = ratingFor(11);
-  if (profile.guaranteeCrit && rating.multiplier < 1.3) rating = ratingFor(20);
-  const critical = profile.guaranteeCrit || selected === 20;
+  if ((profile.guaranteeCrit || naturalCrit) && rating.multiplier < 1.3) rating = ratingFor(20);
+  const critical = Boolean(profile.guaranteeCrit || naturalCrit);
   const hit = Boolean(event.forceOutcome === 'hit' || event.forceOutcome === 'crit' || profile.incapacitated && event.forceOutcome !== 'miss' || profile.guaranteeHit || selected !== 1 && rating.multiplier > 0);
   if (event.forceOutcome === 'miss') rating = ratingFor(1);
   if (profile.execution && hit && rating.multiplier < 1.3) rating = ratingFor(20);
@@ -2764,12 +2785,14 @@ export function continueNativeAction({ state, frame, actor, plan, event, overrid
   const { type, x, y } = action;
   if (!frame.nativeProgress) {
     frame.nativeProgress = {};
+    const stackTop = state.vm.stack.at(-1);
     host.payAction(state, actor, plan, event, overrides);
     const label = plan.name ?? movementNames[type] ?? (type === 'reload' ? '装填' : '互动');
     record(state, actor, 'action', `${actor.name}：${label}`,
       { action: { type, ...(x === undefined ? {} : { x, y }), ...(action.targetId ? { targetId: action.targetId } : {}) }, intent: 'normal',
         targetId: action.targetId ?? plan.targets?.find(target => target.kind !== 'cover')?.id ?? null,
         ap: plan.ap, mp: plan.mp, sp: plan.sp, ...(plan.hp > 0 && { hp: plan.hp }), remainingAP: actor.ap });
+    if (state.vm.stack.at(-1) !== stackTop) return false;
   }
   if (type === 'jump') return continueJump(state, actor, plan, frame.nativeProgress, host, frame, options);
   if (isMovement(type)) {

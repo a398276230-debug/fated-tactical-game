@@ -3,6 +3,7 @@ import { aoeCells, distance3D, isGround } from './spatial.js';
 import { pushFrame } from './tactical-vm.js';
 import { scheduleCommit } from './vm-commit.js';
 import { removeStatus } from './vm-rules.js';
+import { PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 
 const CARDINAL = [[0, -1], [-1, 0], [1, 0], [0, 1]];
 const MAX_FLOOD = 24;
@@ -85,6 +86,7 @@ function planImpulse(state, impulse, seen = []) {
     } };
   };
   const changeStatus = (unit, statusId, turns) => {
+    if (turns > 0 && unit?.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, statusId)) return;
     // A shadow presence map is enough. Checks and custom status hooks run on apply.
     if (!statuses.has(unit.id)) statuses.set(unit.id, new Map());
     statuses.get(unit.id).set(statusId, turns > 0);

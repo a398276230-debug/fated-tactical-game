@@ -107,32 +107,43 @@ export function continueAction({ state, frame, host, options }) {
   const event = state.vm.events[frame.eventRef];
   let { plan } = frame;
   if (frame.pc === 1) {
-    frame.pc++;
-    if (event.cancel) {
-      if (frame.chainDepth === 0) options?.onCancel?.(event);
-      if (event.consumeCostOnCancel) host.payAction(state, actor, plan, event, overrides);
+    if (frame.cancelAfterPay) {
       state.vm.stack.pop();
       return;
     }
-    if (!isStrikeAction(action, plan)) { frame.pc = 5; return; }
-    const originalOrigin = frame.originalOrigin ?? overrides.origin ?? actor;
-    const intentLock = aggregateIntentLock(state, actor.id);
-    if (plan.provisional || event.origin.x !== originalOrigin.x || event.origin.y !== originalOrigin.y
-        || event.origin.z !== originalOrigin.z || event.origin.altitude !== originalOrigin.altitude
-        || (event.ignoreLOS === true) !== (overrides.ignoreLOS === true)
-        || intentLock !== frame.initialIntentLock) {
-      const replanned = host.planAction(state, actor, action, { ...overrides, origin: event.origin, ignoreLOS: event.ignoreLOS });
-      if (!replanned?.ok) {
-        if (record && !host.rejectAction?.(state, actor, action, replanned?.error)) throw new Error(replanned?.error ?? '无法执行动作');
+    if (!frame.paidAction) {
+      if (event.cancel) {
+        if (frame.chainDepth === 0) options?.onCancel?.(event);
+        if (event.consumeCostOnCancel) {
+          host.payAction(state, actor, plan, event, overrides);
+          if (state.vm.stack.at(-1) !== frame) { frame.cancelAfterPay = true; return; }
+        }
         state.vm.stack.pop();
         return;
       }
-      frame.plan = plan = replanned;
-      Object.assign(event, plan.actionContext);
-      frame.initialIntentLock = intentLock;
+      if (!isStrikeAction(action, plan)) { frame.pc = 5; return; }
+      const originalOrigin = frame.originalOrigin ?? overrides.origin ?? actor;
+      const intentLock = aggregateIntentLock(state, actor.id);
+      if (plan.provisional || event.origin.x !== originalOrigin.x || event.origin.y !== originalOrigin.y
+          || event.origin.z !== originalOrigin.z || event.origin.altitude !== originalOrigin.altitude
+          || (event.ignoreLOS === true) !== (overrides.ignoreLOS === true)
+          || intentLock !== frame.initialIntentLock) {
+        const replanned = host.planAction(state, actor, action, { ...overrides, origin: event.origin, ignoreLOS: event.ignoreLOS });
+        if (!replanned?.ok) {
+          if (record && !host.rejectAction?.(state, actor, action, replanned?.error)) throw new Error(replanned?.error ?? '无法执行动作');
+          state.vm.stack.pop();
+          return;
+        }
+        frame.plan = plan = replanned;
+        Object.assign(event, plan.actionContext);
+        frame.initialIntentLock = intentLock;
+      }
+      if (isStrikeAction(action, plan) && plan.hostile === true) event.intent = plan.intent ?? 'normal';
+      frame.paidAction = true;
+      host.payAction(state, actor, plan, event, overrides);
+      if (state.vm.stack.at(-1) !== frame) return;
     }
-    if (isStrikeAction(action, plan) && plan.hostile === true) event.intent = plan.intent ?? 'normal';
-    host.payAction(state, actor, plan, event, overrides);
+    frame.pc++;
     frame.beforeTargetPosition = { x: actor.x, y: actor.y };
     const primary = own(state.units, plan.targetIds[0]);
     const [facingX, facingY] = primary?.facing ?? [1, 0];

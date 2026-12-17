@@ -279,7 +279,7 @@ function turnBudget(v) {
   for (const key of ['moveBanked', 'followupUsed', 'reactionAvailable']) checkOptional(v, key, x => typeof x === 'boolean');
 }
 export function unitValue(v, key, state) {
-  fields(v, unitKeys, ['cluster', 'initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ['cluster', 'construct', 'invulnerable', 'noCellCost', 'initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own(v, 'pools')) poolBindings(v.pools);
@@ -302,7 +302,7 @@ export function unitValue(v, key, state) {
   checkOptional(v, 'durationUnit', x => v.summoned === true && v.remainingTurns !== undefined
     && (x === 'rounds' && v.durationAnchorId === undefined || x === 'anchor_turns' && id(v.durationAnchorId)));
   checkOptional(v, 'durationAnchorId', x => v.durationUnit === 'anchor_turns' && id(x));
-  for (const k of ['fled','corpseConsumed']) checkOptional(v, k, x => typeof x === 'boolean');
+  for (const k of ['fled','corpseConsumed','construct','invulnerable','noCellCost']) checkOptional(v, k, x => typeof x === 'boolean');
   checkOptional(v, 'corpseOf', id);
   checkOptional(v, 'diedAt', x => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
   checkOptional(v, 'creatureType', creatureTypeValue);
@@ -500,6 +500,7 @@ function summonTemplateValue(v, state) {
   fields(v, ['name'], [...new Set([...carrierFields, ...summonTemplatePanelFields]), 'creatureType', 'ownerId', 'level', 'group', 'maxActive', 'stackPolicy', 'turnMode', 'durationUnit', 'remainingTurns', 'clusterCount', 'summonCount', ...lifecycleInstanceFields]);
   checkOptional(v, 'clusterCount', x => int(x, 2, 1000));
   checkOptional(v, 'summonCount', x => int(x, 1, 1000));
+  for (const k of ['construct', 'invulnerable', 'noCellCost']) checkOptional(v, k, x => typeof x === 'boolean');
   validateLifecycle(v, true);
   requireThat(text(v.name), '召唤模板名称');
   checkOptional(v, 'ownerId', owner => id(owner) && has(state.units, owner));

@@ -159,10 +159,16 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       head.append(cBadge);
     }
     head.append(el('span', 'axis-facing-pip', ARROWS[unit.facing?.join(',')] ?? '·'));
+    if (unit.invulnerable) node.dataset.invulnerable = 'true';
     const bars = el('span', 'token-meters');
     for (const stat of ['hp', 'mp', 'sp']) {
       const meter = el('span', `token-meter ${stat}`), fill = el('i');
-      fill.style.setProperty('--resource-ratio', ratio(unit[stat], unit[`max${stat[0].toUpperCase()}${stat[1]}`]));
+      if (unit.invulnerable && stat === 'hp') {
+        meter.hidden = true;
+        fill.style.setProperty('--resource-ratio', '0');
+      } else {
+        fill.style.setProperty('--resource-ratio', ratio(unit[stat], unit[`max${stat[0].toUpperCase()}${stat[1]}`]));
+      }
       meter.append(fill); bars.append(meter);
     }
     node.append(bars);

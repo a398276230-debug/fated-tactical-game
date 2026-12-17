@@ -285,6 +285,12 @@ export const vmHost = {
     const scaled = source ? mod(state, event, source.id, 'healingMult', data.amount) : data.amount;
     return Math.max(0, mod(state, event, target.id, 'incomingHealMult', scaled));
   },
+  prepareConvertedHeal(state, source, target, baseAmount, data) {
+    if (source && vmHost.flag(state, source, 'harmless')) return 0;
+    const event = { actorId: source?.id ?? null, targetId: target.id, actionType: data.actionType ?? null,
+      ...(typeof data.intent === 'string' && { intent: data.intent }) };
+    return Math.max(0, mod(state, event, target.id, 'incomingHealMult', baseAmount));
+  },
   planAction(state, actor, action, overrides) {
     // Preview against the invoking actor, including recursive actions by a different unit.
     const unit = { ...actor };
@@ -321,7 +327,9 @@ export const vmHost = {
     }
     if (overrides.free) return;
     const scaledPoolCost = amount => Math.max(0, Math.floor(amount * (event.costScale ?? 1)));
-    paySkillEquipmentCost(state, actor, plan.costTemplate, scaledPoolCost(event.poolCost ?? 0));
+    const resourceChanges = [];
+    const equipChange = paySkillEquipmentCost(state, actor, plan.costTemplate, scaledPoolCost(event.poolCost ?? 0));
+    if (equipChange) resourceChanges.push(equipChange);
     for (const [resource, amount] of plan.extraPoolCosts ?? []) {
       const cost = scaledPoolCost(amount);
       const pool = getPool(state, actor.id, resource);
@@ -329,6 +337,7 @@ export const vmHost = {
       const { before, after } = updatePoolCurrent(state, pool.id, 'sub', cost);
       recordVM(state, actor, 'resource', `${actor.name} · ${resource} ${before} → ${after}`,
         { targetId: actor.id, resource, amount: before - after, before, after });
+      if (after !== before) resourceChanges.push({ pool: resource, previous: before, change: after - before });
     }
     for (const key of ['hp', 'mp', 'sp']) {
       const extra = key === 'mp' ? (plan.aoeExtraMpCost ?? 0) : key === 'sp' ? (plan.aoeExtraSpCost ?? 0) : 0;
@@ -340,6 +349,22 @@ export const vmHost = {
       recordVM(state, actor, 'resource', `${actor.name}因${plan.name}消耗${before - after}点 ${key.toUpperCase()}`,
         { targetId: actor.id, resource: key, amount: before - after, before, after,
           ...(extra > 0 && { aoeDeltaP: plan.aoeDeltaP, aoeExtraCost: Math.floor(extra * (event.costScale ?? 1)) }) });
+      if (after !== before) resourceChanges.push({ pool: key, previous: before, change: after - before });
+    }
+    if (resourceChanges.length) {
+      const parent = state.vm.stack.at(-1) ?? { ownerId: actor.id, sourceId: actor.id };
+      for (const item of [...resourceChanges].reverse()) {
+        const resEventRef = newEvent(state, {
+          actorId: actor.id,
+          targetId: actor.id,
+          pool: item.pool,
+          previous: item.previous,
+          change: item.change,
+          actionType: event.actionType ?? null,
+          skillId: event.skillId ?? null,
+        });
+        scheduleHooks(state, parent, 'after_resource', resEventRef, vmHost);
+      }
     }
   },
   runAction({ state, frame, actor, plan, event, overrides }) {

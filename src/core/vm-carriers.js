@@ -1,6 +1,7 @@
 import { evaluateExpr } from './formula.js';
 import { maxOneWithMinNeg, topThreeSum } from './combat_protocol.js';
-import { movementBudget } from './combat-actions.js';
+import { movementBudget, isPassiveSkill } from './combat-actions.js';
+import { authorityFor, compareAuthority } from './vm-authority.js';
 import { isStatusImmune } from './vm-immunity.js';
 import { distance3D, hasLOS } from './spatial.js';
 import { resolveEffectiveTier } from './combat_protocol.js';
@@ -133,7 +134,7 @@ export function carrierScope(state, row, ownerId, event, queries = {}) {
     zone: row.carrier.type === 'zone' ? row.entity : undefined,
     skill: row.carrier.type === 'skill' ? row.entity : undefined,
     item: row.carrier.type === 'item' ? row.entity : undefined,
-    center: event.center, round: state.round, turn: state.turn, timeOfDay: state.time?.timeOfDay,
+    center: event.center, pool: event.pool, round: state.round, turn: state.turn, timeOfDay: state.time?.timeOfDay,
     units: state.units, zones: state.zones,
     effectiveTier: carrierEffectiveTier(state, row.carrier, own(state.units, row.nativeOwnerId) ?? self),
     cellM: state.scale?.cellM ?? 2, boardW: state.grid?.[0]?.length, boardH: state.grid?.length,
@@ -201,6 +202,46 @@ function carrierDedupePrefix({ entity, carrier, nativeOwnerId }, ownerId, pooled
  * The first rule in priority/carrier/ID order represents each dedupe key.
  * Filters and battle-use counters are evaluated by the VM on frame entry.
  */
+export function carrierSuppressionFor(state, unitId, event = {}, queries = {}, preloadedRows = null) {
+  const subject = own(state.units, unitId);
+  if (!subject) return { equipment: null, passives: null };
+  const rows = preloadedRows ?? carriers(state);
+  let equipment = null, passives = null;
+  const seen = new Set();
+  for (const row of rows) {
+    const cType = row.carrier.type;
+    if (cType !== 'unit' && cType !== 'status' && cType !== 'zone') continue;
+    if (!row.entity.mods?.length || !recipients(state, row, [unitId], event, queries).length) continue;
+    let context;
+    for (const [index, mod] of row.entity.mods.entries()) {
+      const cp = mod.controlPolicy;
+      if (!cp?.suppressEquipment && !cp?.suppressPassives) continue;
+      const key = JSON.stringify([carrierDedupePrefix(row, unitId), index]);
+      if (seen.has(key) || !matchesModifier(mod, event)) continue;
+      context ??= carrierScope(state, row, unitId, event, queries);
+      if (mod.when !== undefined && evaluateExpr(mod.when, context) !== true) continue;
+      seen.add(key);
+      const auth = authorityFor(state, row.carrier, sourceIdOf(row, unitId, event));
+      if (cp.suppressEquipment === true && (!equipment || compareAuthority(auth, equipment) > 0)) equipment = auth;
+      if (cp.suppressPassives === true && (!passives || compareAuthority(auth, passives) > 0)) passives = auth;
+    }
+  }
+  return { equipment, passives };
+}
+
+export function isCarrierSuppressed(state, row, ownerId, suppression) {
+  if (!suppression) return false;
+  if (row.carrier.type === 'item') {
+    if (!suppression.equipment) return false;
+    return compareAuthority(authorityFor(state, row.carrier, row.nativeOwnerId ?? ownerId), suppression.equipment) < 0;
+  }
+  if (row.carrier.type === 'skill') {
+    if (!suppression.passives || !isPassiveSkill(row.entity)) return false;
+    return compareAuthority(authorityFor(state, row.carrier, row.nativeOwnerId ?? ownerId), suppression.passives) < 0;
+  }
+  return false;
+}
+
 export function collectRules(state, hook, event = {}, queries = {}) {
   if (hook === 'active') return [];
   const unitIds = eventOwners(state, hook, event);
@@ -227,6 +268,12 @@ export function collectRules(state, hook, event = {}, queries = {}) {
         ? (boardRecipients ??= recipients(state, row, boardOwners(), event, queries, hook))
         : (participantRecipients ??= unitIds.length ? recipients(state, row, unitIds, event, queries, hook) : []);
       for (const ownerId of owners) {
+        if (row.carrier.type === 'item' || row.carrier.type === 'skill') {
+          const supCache = (queries.__supCache ??= new Map());
+          let sup = supCache.get(ownerId);
+          if (!sup) { sup = carrierSuppressionFor(state, ownerId, event, queries, carrierRows); supCache.set(ownerId, sup); }
+          if (isCarrierSuppressed(state, row, ownerId, sup)) continue;
+        }
         const dedupeKey = rule.dedupeKey ?? `${carrierDedupePrefix(row, ownerId, pooled)}:${rule.id}`;
         const useKey = JSON.stringify([ownerId, dedupeKey]);
         candidates.push({ dedupeKey, entry: { rule, carrierOrder, ownerId, sourceId: sourceIdOf(row, ownerId, event), carrier: row.carrier, useKey } });
@@ -278,7 +325,10 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
   const subjectUnit = own(state.units, unitId);
   const resistSingleHardControl = (subjectUnit?.cluster?.count ?? 1) >= 3;
   if (subjectUnit) {
-    for (const row of carriers(state)) {
+    const allRows = carriers(state);
+    const suppression = carrierSuppressionFor(state, unitId, event, queries, allRows);
+    for (const row of allRows) {
+      if ((row.carrier.type === 'item' || row.carrier.type === 'skill') && isCarrierSuppressed(state, row, unitId, suppression)) continue;
       let convertSingleHardControl = false;
       if (resistSingleHardControl && row.carrier.type === 'status' && row.entity.vars?.clusterSingleControl === true && row.entity.mods?.length) {
         const lockUnion = new Set(row.entity.mods.flatMap(m => m.locks ?? []));
@@ -344,7 +394,7 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
     }
   }
   if (state.ruleset === 'protocol') {
-    for (const statName of ['checkBonus', 'dodge', 'initiativeFlat', 'dcBonus', 'resistBonus']) {
+    for (const statName of ['checkBonus', 'dodge', 'initiativeFlat', 'critThresholdFlat', 'dcBonus', 'resistBonus']) {
       const sources = statSources[statName];
       if (!sources?.length) continue;
       const flat = source => source.flat ?? 0;

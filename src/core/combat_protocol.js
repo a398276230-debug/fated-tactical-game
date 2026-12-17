@@ -148,7 +148,11 @@ export function distanceTier(distance) {
   const normalized = value > 0 && value < 1 ? 1 : Math.floor(value);
   return DISTANCE_TABLE.find(entry => normalized >= entry.min && (entry.max == null || normalized <= entry.max)) ?? DISTANCE_TABLE.at(-1);
 }
-export function ratingFor(total) { return RATING_TABLE.find(x => x.min === null || total >= x.min); }
+export function ratingFor(total, critShift = 0) {
+  const shift = Number.isFinite(critShift) ? Math.trunc(critShift) : 0;
+  if (!shift) return RATING_TABLE.find(x => x.min === null || total >= x.min);
+  return RATING_TABLE.find(x => x.min === null || total >= (x.min >= 20 ? Math.max(11, x.min - shift) : x.min));
+}
 export function initiative({ agility = 0, percent = 0, d20 = 0, attack = [], action = [], flat = 0 } = {}) { return agility * (1 + percent) + d20 + Math.max(0, ...attack, 0) + Math.max(0, ...action, 0) + flat; }
 export function bodySizeLabel(unit) {
   const meters = unit.bodyLengthM ?? 1.7;

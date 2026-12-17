@@ -314,11 +314,53 @@ export function continueCommit({ state, frame, host, options }) {
     }
     const before = pool.current, beforeMax = pool.max;
     event.previous = before;
-    const canRestore = op === 'heal' || (op === 'resource' && !localOwner && !pseudo &&
+    const convertRatio = op === 'damage' && Number.isFinite(event.convertToHealRatio) && event.convertToHealRatio > 0
+      ? Math.min(2, event.convertToHealRatio) : 0;
+    const canRestore = op === 'heal' || convertRatio > 0 || (op === 'resource' && !localOwner && !pseudo &&
       (data.mode === 'add' || data.mode === 'set' || data.mode === 'swap'));
     const blockRestore = canRestore && host.flag?.(state, target, 'blockResourceRestore') === true;
     let absorbed = 0;
-    if (op === 'damage') {
+    if (op === 'damage' && convertRatio > 0) {
+      event.convertedToHeal = true;
+      event.dealt = 0;
+      event.absorbed = 0;
+      event.casualties = 0;
+      const baseForHeal = event.finalAmountLocked
+        ? Math.max(0, event.finalAmount)
+        : Math.max(0, (Number(data.amount) || 0) / Math.max(1, Number(data.ratingMultiplier) || 1));
+      const rawConverted = baseForHeal * convertRatio;
+      const scaledHeal = blockRestore ? 0 : (host.prepareConvertedHeal?.(state, source, target, rawConverted, data) ?? rawConverted);
+      event.finalAmount = blockRestore ? 0 : Math.max(0, Math.floor(scaledHeal));
+      const clusterCountBefore = target.cluster ? target.cluster.count : null;
+      if (!blockRestore && event.finalAmount > 0) {
+        let healAdd = event.finalAmount;
+        if (target.cluster) {
+          const aliveCap = Math.min(pool.max, target.cluster.count * target.cluster.unitMaxHp);
+          healAdd = Math.min(healAdd, Math.max(0, Math.floor(aliveCap - before + 1e-6)));
+        }
+        updatePoolCurrent(state, pool.id, 'add', healAdd);
+      }
+      event.healing = target.hp - before;
+      if (event.healing > 0 && target.statuses?.downed) {
+        removeStatus(state, target, target.statuses.downed, 'healed', source, host, frame);
+        host.log(state, source, 'revived', `${target.name}恢复意识`, { targetId: target.id });
+      }
+      host.log(state, source, 'heal', `${target.name}${data.label ? `将${data.label}转化为治疗，` : ''}恢复${event.healing}点生命`, {
+        ...data.details,
+        convertedFromDamage: true,
+        ...(target.cluster ? { clusterCountBefore, clusterCountAfter: target.cluster.count, clusterMaxCount: target.cluster.maxCount } : {}),
+        targetId: target.id, amount: event.healing, hpBefore: before, hpAfter: target.hp,
+      });
+    } else if (op === 'damage' && target.invulnerable) {
+      event.dealt = 0;
+      event.absorbed = 0;
+      event.casualties = 0;
+      host.log(state, source, 'damage', `${target.name}受到0点${data.label ?? ''}伤害`, {
+        ...data.details,
+        invulnerable: true,
+        targetId: target.id, damageType: event.damageType, amount: 0, absorbed: 0, hpBefore: before, hpAfter: target.hp,
+      });
+    } else if (op === 'damage') {
       if (event.instantDeath === true && (target.cluster?.count ?? 1) > 1) {
         const cap = Math.ceil((frame.resolvedNhit ?? 1) * target.cluster.unitMaxHp);
         event.finalAmount = Math.min(event.finalAmount, cap);
@@ -447,10 +489,11 @@ export function continueCommit({ state, frame, host, options }) {
       const caller = state.vm.stack.find(parent => parent.frameId === frame.callerId);
       if (caller) caller.vars[data.out] = event.dealt ?? event.healing ?? event.change;
     }
-    const depletion = Object.values(state.pools).filter(candidate => candidate.kind === 'hp' && candidate.current === 0 &&
+    const skipLethal = Boolean(event.convertedToHeal || (op === 'damage' && target.invulnerable));
+    const depletion = skipLethal ? [] : Object.values(state.pools).filter(candidate => candidate.kind === 'hp' && candidate.current === 0 &&
       (candidate.id === pool.id && before > 0 || other && candidate.id === other.id && otherBefore > 0) &&
       !state.vm.stack.some(parent => parent.native === 'lethal' && parent.data.poolId === candidate.id));
-    if (op === 'damage' && event.dealt > 0 && alive(target) && hasActiveConcentration(state, target.id)) {
+    if (op === 'damage' && !skipLethal && event.dealt > 0 && alive(target) && hasActiveConcentration(state, target.id)) {
       const dc = Math.min(30, 10 + Math.floor(event.dealt / Math.max(1, target.maxHp) * 20));
       pushFrame(state, { native: 'check', ownerId: source?.id ?? target.id, sourceId: source?.id ?? target.id,
         scope: { target: { type: 'unit', id: target.id } }, concentrationSave: true,
@@ -466,9 +509,13 @@ export function continueCommit({ state, frame, host, options }) {
   }
   if (frame.pc === 2) {
     frame.pc++;
-    const hook = op === 'damage' ? 'after_damage' : op === 'heal' ? 'after_heal' : null;
+    const fireResourceHook = op === 'resource' && !localOwner && !pseudo
+      && (!data.mode?.endsWith('_max') || (event.change ?? 0) !== 0);
+    const hook = op === 'damage' ? (event.convertedToHeal ? 'after_heal' : 'after_damage')
+      : op === 'heal' ? 'after_heal'
+      : fireResourceHook ? 'after_resource' : null;
     if (hook) scheduleHooks(state, frame, hook, frame.eventRef, host);
-    if (op === 'damage') emitDamageImpulse(state, host, frame, source, target, event);
+    if (op === 'damage' && !event.convertedToHeal) emitDamageImpulse(state, host, frame, source, target, event);
     return;
   }
   if (frame.sharedDamage) {
@@ -529,6 +576,7 @@ export function continueLethal({ state, frame, host }) {
       }
       unit.diedAt = { round: state.round, turn: state.turn };
       unit.corpseOf ??= unit.id;
+      if (unit.construct) unit.corpseConsumed = true;
       host.log(state, entry(state.units, frame.sourceId), 'defeat', `${unit.name}倒下`, { targetId: unit.id });
     }
     data.victims = event.units.filter(id => entry(state.units, id)?.pools?.hp === pool.id);

@@ -5,6 +5,8 @@ import { validVmOpcode } from './vm-schema.js';
 import { resolvePoint } from './vm-select.js';
 import { deleteOwnedPools, getPool, syncClusterCount, updatePoolCurrent } from './vm-pools.js';
 import { authorityContest, authorityFor, compareAuthority, authorityProse } from './vm-authority.js';
+import { PHYSICAL_STATUSES } from '../presets/status-defaults.js';
+import { isTierSuppressedControlTemplate } from './vm-immunity.js';
 import { resolveStatusApplication } from './status-application.js';
 import { unitSkipped } from './vm-carriers.js';
 import { breakConcentration, canPlaceBoundEffect, effectLifecycle, hasActiveConcentration, switchConcentration } from './vm-lifecycle.js';
@@ -196,13 +198,20 @@ export function continueCheck({ state, frame, host, context }) {
       const defenderEvent = { ...event, stat: defenderStat ?? null };
       const checkBonus = host.checkBonus?.(state, subject, checkEvent) ?? 0;
       const attribute = key ? stat(subject, key) : 0;
-      const total = roll + (frame.halfAttribute ? Math.floor(attribute / 2) : attribute) + checkBonus + (event.bonusDelta ?? 0);
+      const caster = frame.halfAttribute ? own(state.units, frame.sourceId) : context.self;
+      const hostileSave = kind === 'save' && state.ruleset === 'protocol'
+        && Boolean(caster && subject && caster.id !== subject.id && caster.team && subject.team && caster.team !== subject.team);
+      const casterAuth = hostileSave ? authorityFor(state, frame.carrier, caster?.id ?? frame.ownerId) : null;
+      const effTier = hostileSave ? (context.effectiveTier ?? caster?.tier ?? 1) : 0;
+      const deltaT = hostileSave && casterAuth.authorityRank < 8 ? Math.max(0, (subject.tier ?? 1) - effTier) : 0;
+      const crossTierSaveBonus = deltaT > 0 ? deltaT * 4 : 0;
+      const total = roll + (frame.halfAttribute ? Math.floor(attribute / 2) : attribute) + checkBonus + crossTierSaveBonus + (event.bonusDelta ?? 0);
       const difficulty = kind === 'contest' ? defenderRoll + stat(context.target, defenderStat)
         + (host.checkBonus?.(state, context.target, defenderEvent) ?? 0) + (host.resistBonus?.(state, context.target, defenderEvent) ?? 0)
         - (host.dcBonus?.(state, context.self, checkEvent) ?? 0)
         : event.dc + (event.dcDelta ?? 0) + (event.actorId ? host.dcBonus?.(state, context.self, checkEvent) ?? 0 : 0);
       const passed = kind === 'chance' ? roll <= difficulty : total >= difficulty;
-      return { roll, total, difficulty, passed };
+      return { roll, total, difficulty, passed, ...(crossTierSaveBonus > 0 && { crossTierSaveBonus }) };
     });
     const { roll, total } = outcomes[0];
     const forcedFailure = ['fail', 'miss'].includes(event.forceOutcome);
@@ -224,6 +233,7 @@ export function continueCheck({ state, frame, host, context }) {
     if (kind === 'save') {
       const checks = outcomes.map((outcome, index) => ({
         saveStat: stats[index], saveRoll: outcome.roll, saveBonus: outcome.total - outcome.roll,
+        ...(outcome.crossTierSaveBonus > 0 && { crossTierSaveBonus: outcome.crossTierSaveBonus }),
         saveTotal: outcome.total, saveDC: outcome.difficulty, saved: outcome.passed,
       }));
       const detail = checks.length > 1 ? { checks, mode: op.mode ?? 'all' } : checks[0];
@@ -256,8 +266,18 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
   const template = host.statusTemplate?.(state, op.statusId);
   if (!target || !template) { state.vm.stack.pop(); return; }
   if (frame.pc === 0) {
-    frame.awaitEvent = newEvent(state, { actorId: Object.hasOwn(frame, 'statusSourceId') ? frame.statusSourceId : context.self?.id ?? null,
+    const actorId = Object.hasOwn(frame, 'statusSourceId') ? frame.statusSourceId : context.self?.id ?? null;
+    const invulnPhysical = Boolean(target.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, op.statusId));
+    const actorUnit = actorId ? own(state.units, actorId) : null;
+    const hostileApply = Boolean(actorUnit && target && actorUnit.id !== target.id && actorUnit.team && target.team && actorUnit.team !== target.team);
+    const attackerAuth = state.ruleset === 'protocol' && hostileApply ? authorityFor(state, frame.carrier, actorId ?? frame.ownerId) : null;
+    const effTier = context.effectiveTier ?? actorUnit?.tier ?? 1;
+    const deltaT = attackerAuth && attackerAuth.authorityRank < 8 ? (target.tier ?? 1) - effTier : 0;
+    const tierSuppressed = Boolean(deltaT >= 2 && isTierSuppressedControlTemplate(template));
+    frame.awaitEvent = newEvent(state, { actorId,
       targetId: target.id, statusId: op.statusId, redirected: Boolean(frame.redirected),
+      ...(invulnPhysical || tierSuppressed ? { cancel: true, immunityOwnerId: target.id } : {}),
+      ...(tierSuppressed ? { tierSuppressed: true } : {}),
       tags: template.tags ?? [], category: template.category ?? 'special', tier: template.tier ?? 1 });
     frame.pc++;
     scheduleHooks(state, frame, 'before_status', frame.awaitEvent, host);
@@ -266,7 +286,9 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
   if (frame.pc === 1) {
     frame.pc++;
     const event = state.vm.events[frame.awaitEvent];
-    if (event.cancel && op.ignoreImmunity === true) {
+    const invulnPhysical = Boolean(target.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, op.statusId));
+    if (invulnPhysical) event.cancel = true;
+    if (event.cancel && !invulnPhysical && op.ignoreImmunity === true) {
       const attacker = authorityFor(state, frame.carrier, context.self?.id);
       const defenderRef = event.immunityCarrier ?? { type: 'unit', id: target.id };
       const defender = authorityFor(state, defenderRef, event.immunityOwnerId ?? target.id);

@@ -29,6 +29,7 @@ const vmUnitFields = {
   id: '实体 ID', armor: '护甲', x: '横坐标', y: '纵坐标', z: '实际高度',
   altitude: '离地高度', mc: '巨型系数', count: '集群存活数(单体1)', maxCount: '集群初始数(单体1)', unitMaxHp: '单兵生命上限',
   alive: '是否存活且在场', team: '阵营（blue/red）', summoned: '是否为召唤物',
+  construct: '是否造物', invulnerable: '是否免伤', noCellCost: '不占格',
   sourceId: '召唤者或候选实体创建者 ID', summonGroup: '召唤分组键', level: '等级（缺省取层级或 1）',
   sourceSkillId: '生成该召唤物的技能 ID（无记录时为 null）',
   name: '单位名称', templateId: '模板 ID', moved: '本回合累计位移格数',
@@ -87,7 +88,7 @@ function unitField(context, unit, field) {
     if (field === 'unitMaxHp') return path(unit, 'cluster', 'unitMaxHp') ?? own(unit, 'maxHp');
     if (field === 'apMax') return value ?? 2;
     if (field === 'reactionAvailable') return value !== false;
-    if (field === 'fled') return Boolean(value);
+    if (field === 'fled' || field === 'construct' || field === 'invulnerable' || field === 'noCellCost') return Boolean(value);
   }
   if (field === 'level' && unit != null) return value ?? own(unit, 'tier') ?? 1;
   if ((field === 'moved' || field === 'altitude') && unit != null) return value ?? 0;
@@ -235,7 +236,7 @@ for (const [name, description] of Object.entries({
   rawAmount: '本次提交减免前的原始数值', finalAmount: '本次提交的最终数值',
   sourceRuleId: '产生本笔提交的 VM 规则 ID（不是技能 ID）',
   power: '技能威力', dealt: '本次实际扣除的 HP', absorbed: '本次被护盾吸收的伤害',
-  previous: '本次提交变更前的数值', healing: '本次治疗量', statusId: '触发本次检定或事件的状态 ID',
+  previous: '本次提交变更前的数值', change: '资源净变化量', healing: '本次治疗量', statusId: '触发本次检定或事件的状态 ID',
   checkKind: '检定类型（attack/save/contest/skill/chance/d20/authority/flee/flee_chase）',
   passed: '检定是否通过（true/false）', hit: '攻击检定是否命中（true/false）', critical: '是否暴击（true/false）', saved: '豁免是否通过（true/false）',
   baseDC: 'VM 检定初始 DC', finalDC: 'VM 检定完成时计入修饰后的 DC'

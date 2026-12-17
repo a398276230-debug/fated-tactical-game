@@ -80,8 +80,9 @@ export function hitChance(target, modifier = 0, advantage = 0, disadvantage = 0)
   return probability(Math.max(1, Math.min(19, 21 - needed)), advantage, disadvantage);
 }
 
-export function critChance(advantage = 0, disadvantage = 0) {
-  return probability(1, advantage, disadvantage);
+export function critChance(advantage = 0, disadvantage = 0, threshold = 20) {
+  const clamped = Math.max(2, Math.min(20, Math.trunc(Number(threshold) || 20)));
+  return probability(21 - clamped, advantage, disadvantage);
 }
 
 /** Saving throws use roll + modifier >= target, with no natural 1/20 override. */
