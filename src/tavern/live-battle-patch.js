@@ -47,7 +47,7 @@ export function reconcileLiveBattlePatch(before, draft, operations) {
   const paths = operations.map(op => decode(op.path));
   const written = (...keys) => paths.some(path => path.length <= keys.length && path.every((key, index) => key === keys[index]));
   const direct = (...keys) => paths.some(path => path.length === keys.length && path.every((key, index) => key === keys[index]));
-  if (paths.some(([table]) => !table || ['vm', 'rng', 'logs', 'tape', 'order', 'turn'].includes(table))) reject('/', '不允许编辑运行时账本');
+  if (paths.some(([table]) => !table || ['vm', 'rng', 'logs', 'tape', 'order', 'turn', 'telegraphs', 'telegraphsSerial', 'initiativeScores', 'pendingPreempt', 'preemptCheckedRound'].includes(table))) reject('/', '不允许编辑运行时账本');
   if (!equal(before.vm, next.vm) || !equal(before.logs, next.logs) || !equal(before.tape, next.tape) || before.rng !== next.rng) reject('/vm', '运行时记录不可修改');
   const intents = new Map(), removedBindings = new Set();
   const intent = id => {

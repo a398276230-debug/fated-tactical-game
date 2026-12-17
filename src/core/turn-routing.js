@@ -1,5 +1,5 @@
 export function activeTurnOwnerId(state) {
-  return state.vm?.activeExtraTurn?.unitId ?? state.order?.[state.turn];
+  return state.pendingPreempt?.unitId ?? state.vm?.activeExtraTurn?.unitId ?? state.order?.[state.turn];
 }
 
 // Switching back to an already opened shared phase must not mint a new turn.
@@ -32,7 +32,7 @@ function independentManualUnit(unit) {
 }
 
 export function manualSharedWindowIndices(state) {
-  if (state.vm?.activeExtraTurn) return [];
+  if (state.pendingPreempt || state.vm?.activeExtraTurn) return [];
   const order = state.order ?? [];
   const shared = state.vm?.sharedTurn;
   const anchor = shared ? state.units?.[order.slice(shared.start, shared.end + 1)
@@ -80,6 +80,7 @@ export function canRouteActor(state, actorId) {
   const anchor = state.units?.[activeTurnOwnerId(state)];
   const actor = state.units?.[actorId];
   if (!anchor || !actor || actor.hp <= 0 || actor.fled) return false;
+  if (state.pendingPreempt) return actor.id === state.pendingPreempt.unitId;
   if (state.vm?.activeExtraTurn?.solo) return actor.id === anchor.id;
   if (actor.id === anchor.id || (isLinkedMode(actor) && actor.turnAnchorId === anchor.id && actor.team === anchor.team)) return true;
   return sharedSquadUnits(state).some(unit => unit.id === actor.id);

@@ -41,7 +41,12 @@ function diff(before, after, path = [], changes = []) {
 }
 
 function isMissingSummonProvenance({ path, before, after }) {
-  if (after !== undefined || typeof before !== 'string' || path.at(-1) !== 'sourceSkillId') return false;
+  if (after !== undefined) {
+    return false;
+  }
+  if (path[0] === 'initiativeScores' && (path.length === 1 || path.length === 2)) return true;
+  if (path.length === 3 && path[0] === 'units' && ['movedCellsThisTurn', 'usedInspectThisTurn', 'usedLocateThisTurn'].includes(path[2])) return true;
+  if (typeof before !== 'string' || path.at(-1) !== 'sourceSkillId') return false;
   return (path.length === 3 && path[0] === 'units')
     || (path.length === 4 && path[0] === 'vm' && ['stack', 'events'].includes(path[1]));
 }

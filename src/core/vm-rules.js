@@ -9,7 +9,7 @@ import { PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 import { isTierSuppressedControlTemplate } from './vm-immunity.js';
 import { resolveStatusApplication } from './status-application.js';
 import { unitSkipped } from './vm-carriers.js';
-import { breakConcentration, canPlaceBoundEffect, effectLifecycle, hasActiveConcentration, switchConcentration } from './vm-lifecycle.js';
+import { breakConcentration, canPlaceBoundEffect, cleanupOwnerHardControlEntities, effectLifecycle, hasActiveConcentration, switchConcentration } from './vm-lifecycle.js';
 
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
 const CHECK_TIERS = ['miss', 'hit', 'crit'];
@@ -25,6 +25,8 @@ function operation({ state, frame, op, context, select }, native, selector) {
     pushFrame(state, { native, ownerId: frame.ownerId, sourceId: frame.sourceId, ruleId: frame.ruleId,
       carrier: frame.carrier ?? null, attribution: frame.attribution ?? null,
       scope: { ...frame.scope, target: { type: 'unit', id: target.id } },
+      ...(frame.noReaction && { noReaction: true }),
+      ...(frame.grantedStatusKey && { grantedStatusKey: frame.grantedStatusKey }),
       eventRef: frame.eventRef, localsRef: frame.localsRef ?? frame.frameId,
       callerId: frame.localsRef ?? frame.frameId, branchFrameId: frame.frameId, data: op });
   }
@@ -44,7 +46,22 @@ function dice(state, sides) {
 
 export const ruleOps = {
   check(env) { operation(env, 'check'); },
-  apply_status(env) { operation(env, 'apply_status', env.op.target); },
+  apply_status(env) {
+    if ((env.context.event?.reactive === true || env.frame.reactive === true)
+        && (env.context.event?.noReaction === true || env.frame.noReaction === true)) {
+      const targets = (env.op.target === undefined ? [env.context.target ?? env.context.self] : env.select(env.op.target))
+        .filter(target => target && own(env.state.units, target.id) === target && (target.id === env.frame.ownerId || target.team === env.context.self?.team));
+      for (const target of targets.reverse()) {
+        pushFrame(env.state, { native: 'apply_status', ownerId: env.frame.ownerId, sourceId: env.frame.sourceId, ruleId: env.frame.ruleId,
+          carrier: env.frame.carrier ?? null, attribution: env.frame.attribution ?? null,
+          scope: { ...env.frame.scope, target: { type: 'unit', id: target.id } },
+          eventRef: env.frame.eventRef, localsRef: env.frame.localsRef ?? env.frame.frameId,
+          callerId: env.frame.localsRef ?? env.frame.frameId, branchFrameId: env.frame.frameId, data: env.op });
+      }
+      return;
+    }
+    operation(env, 'apply_status', env.op.target);
+  },
   remove_status(env) { operation(env, 'remove_status', env.op.target); },
   revive({ state, op, select, context, host }) {
     for (const target of select(op.target)) {
@@ -256,6 +273,8 @@ export function continueCheck({ state, frame, host, context }) {
     pushFrame(state, { kind: parent.kind === 'loop' ? 'action' : parent.kind, hook: parent.hook ?? null, carrier: parent.carrier ?? null,
       ownerId: parent.ownerId, sourceId: parent.sourceId, ruleId: parent.ruleId, eventRef: parent.eventRef,
       scope: parent.scope ?? null, localsRef: frame.callerId,
+      ...(parent.noReaction && { noReaction: true }),
+      ...(parent.grantedStatusKey && { grantedStatusKey: parent.grantedStatusKey }),
       ...(parent.sourceSkillId && { sourceSkillId: parent.sourceSkillId }), program });
   }
 }
@@ -374,7 +393,12 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     target.statuses[slotKey] = status;
     output(state, frame, frame.applicationResult, true);
     host.log(state, context.self, 'status', `${target.name}获得${status.name}（${status.stacks}层）`, host.statusLogDetail(target, status));
-    if (hasActiveConcentration(state, target.id) && unitSkipped(state, target)) {
+    const nowControlled = unitSkipped(state, target);
+    if (nowControlled) {
+      cleanupOwnerHardControlEntities(state, target.id, '主控受强控消散', host, frame);
+      host.onTelegraphHardControl?.(state, target, frame);
+    }
+    if (hasActiveConcentration(state, target.id) && nowControlled) {
       frame.notifyAfterConcentrationBreak = true;
       breakConcentration(state, target.id, '陷入失能，专注中断', host, frame);
     } else scheduleHooks(state, frame, 'after_status_applied', frame.awaitEvent, host);
@@ -420,8 +444,10 @@ export function continueRemoveStatus({ state, frame, host, context, options }) {
   const protectedStatus = status.durationType === 'persistent' || status.flags?.includes('undispellable') || status.originClass === 'mechanism';
   if (protectedStatus && op.force !== true) return;
   const releaseOwnStatus = context.self?.id === target.id && (status.sourceId ?? target.id) === target.id;
+  const releaseGrantedStatus = Boolean(frame.grantedStatusKey && frame.carrier?.type === 'status'
+    && frame.carrier.ownerId === target.id && (frame.grantedStatusKey === statusId || frame.carrier.id === statusId));
   let authorityContestDetail;
-  if (protectedStatus && !releaseOwnStatus) {
+  if (protectedStatus && !releaseOwnStatus && !releaseGrantedStatus) {
     const attacker = authorityFor(state, frame.carrier, context.self?.id);
     const defender = Number.isFinite(status.authorityRank) && Number.isFinite(status.sourceTier)
       ? { authorityRank: status.authorityRank, unitTier: status.sourceTier }

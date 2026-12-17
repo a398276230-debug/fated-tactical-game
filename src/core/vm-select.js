@@ -48,7 +48,7 @@ function rows(state, selector, context) {
     case 'tape': return state.tape ?? [];
     case 'statuses': return sortedValues(selectorOwner(selector, context)?.statuses);
     case 'cells': return state.grid.flatMap((row, y) => row.map(({z, kind}, x) => ({x, y, z, kind})));
-    case 'self': case 'source': case 'target': case 'attacker': return [context[selector.from]].filter(Boolean);
+    case 'self': case 'source': case 'target': case 'attacker': case 'collidedUnit': return [context[selector.from]].filter(Boolean);
     default: {
       if (!selector.from.startsWith('vars.')) return [];
       const register = readRegister(context, selector.from.slice(5));

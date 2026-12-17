@@ -117,6 +117,7 @@ const commands = {
     s.units[v.id] = v;
     if (s.vm || s.pools) syncUnitPools(s, v);
     s.order.push(v.id);
+    if (s.initiativeScores) s.initiativeScores[v.id] = Number(v.stats?.agi ?? 0) + 10 + Number(v.flatInitiative ?? 0);
   },
   remove_unit(s, c) {
     fields(c, ['type','unitId']);
@@ -136,6 +137,8 @@ const commands = {
       if (index < s.turn) s.turn--;
       else if (s.turn >= s.order.length) { s.turn = 0; s.round++; }
     }
+    if (s.initiativeScores) delete s.initiativeScores[c.unitId];
+    if (Array.isArray(s.telegraphs)) s.telegraphs = s.telegraphs.filter(tg => tg.actorId !== c.unitId);
     delete s.units[c.unitId];
   },
   equip_item(s, c) {

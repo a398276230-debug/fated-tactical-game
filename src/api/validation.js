@@ -8,7 +8,7 @@ import { validateCustomElements } from '../core/elements.js';
 
 import { INTENTS, MORALE, MORALE_STATES, QUALITY_TIER, STANCES, UNIT_STATS, moraleLabels } from '../core/combat_protocol.js';
 import { timeOfDay } from '../core/battle_time.js';
-import { validVmOpcode, vmRuleError, vmStatModError, validVmTag, validVmSourceSkillId, validVmExpiry, validVmPureSelector, carrierFields, validCarrierScalar } from '../core/vm-schema.js';
+import { validVmOpcode, validVmProgram, normalizeGrantedProgram, vmRuleError, vmStatModError, validVmTag, validVmSourceSkillId, validVmExpiry, validVmPureSelector, carrierFields, validCarrierScalar } from '../core/vm-schema.js';
 import { MAX_SLOT_QUOTA_PER_TURN, MAX_EXTRA_TURNS_PER_UNIT_ROUND, MAX_EXTRA_TURNS_PER_ROUND } from '../core/vm-schema.js';
 import { vmStateIssue } from '../core/vm-runtime.js';
 
@@ -103,8 +103,34 @@ function validateLifecycle(value, instance = false) {
   if (instance) checkOptional(value, 'concentrationRef', ref => text(ref, 128));
 }
 
+function validateGrantedAction(ga, state) {
+  fields(ga, ['id', 'name', 'costType', 'onSuccess'], ['mpCost', 'spCost', 'hpCost', 'who', 'allowWhileControlled', 'range', 'check', 'onFail'], '状态派生动作');
+  requireThat(id(ga.id) && text(ga.name, 64) && ['action', 'attack', 'free'].includes(ga.costType), 'grantedAction 基本字段');
+  for (const k of ['mpCost', 'spCost', 'hpCost']) checkOptional(ga, k, x => int(x, 0, 25000));
+  checkOptional(ga, 'who', x => ['holder', 'adjacent_ally', 'both'].includes(x));
+  checkOptional(ga, 'allowWhileControlled', x => typeof x === 'boolean');
+  checkOptional(ga, 'range', x => int(x, 0, 16));
+  if (own(ga, 'check') && ga.check !== null) {
+    fields(ga.check, [], ['kind', 'stat', 'defenderStat', 'dc'], 'grantedAction.check');
+    const kind = ga.check.kind ?? 'd20';
+    requireThat(['d20', 'save', 'contest', 'chance'].includes(kind), 'grantedAction.check.kind');
+    checkOptional(ga.check, 'stat', x => attrs.includes(x));
+    checkOptional(ga.check, 'defenderStat', x => attrs.includes(x));
+    if (kind !== 'contest') requireThat(own(ga.check, 'dc') && numericExpr(ga.check.dc), 'grantedAction.check.dc');
+    else checkOptional(ga.check, 'dc', numericExpr);
+  }
+  const progOpts = {
+    hook: 'active',
+    statusTemplates: state?.statusTemplates,
+    customElements: state?.customElements,
+    declaredStatusTemplatesOnly: state?.declaredStatusTemplatesOnly,
+  };
+  requireThat(Array.isArray(ga.onSuccess) && validVmProgram(normalizeGrantedProgram(ga.onSuccess), progOpts), 'grantedAction.onSuccess');
+  if (own(ga, 'onFail')) requireThat(Array.isArray(ga.onFail) && validVmProgram(normalizeGrantedProgram(ga.onFail), progOpts), 'grantedAction.onFail');
+}
+
 export function statusTemplate(value, key = value?.id, state) {
-  fields(value, ['id', 'name'], ['icon', 'category', 'description', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'expireOn', 'originClass', 'sourceScoped', ...carrierFields, ...lifecycleFlags]);
+  fields(value, ['id', 'name'], ['icon', 'category', 'description', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'expireOn', 'originClass', 'sourceScoped', 'grantedAction', ...carrierFields, ...lifecycleFlags]);
   validateLifecycle(value);
   requireThat(!own(value, 'unitPools'), '状态模板不能声明单位池');
   requireThat(id(key) && key === value.id && text(value.name), 'VM 状态 ID/名称');
@@ -119,6 +145,7 @@ export function statusTemplate(value, key = value?.id, state) {
   checkOptional(value, 'maxStacks', validStackCap);
   if (value.stackMode === 'stack' && value.category !== 'shield') requireThat(own(value, 'maxStacks') && validStackCap(value.maxStacks), '叠层状态必须声明 maxStacks');
   checkOptional(value, 'expireOn', validVmExpiry);
+  if (own(value, 'grantedAction') && value.grantedAction !== null) validateGrantedAction(value.grantedAction, state);
   carrierFieldsValue(value, state);
 }
 export function statusTemplateTable(v, options = {}) {
@@ -186,8 +213,62 @@ export function equipmentTemplate(v, state) {
   carrierFieldsValue(v, state);
   if (own(v, 'pools')) poolDefinitions(v.pools);
 }
+function hasForbiddenPreemptOp(program, state) {
+  if (!Array.isArray(program)) return false;
+  for (const step of program) {
+    if (!step || step.enabled === false) continue;
+    if (step.op === 'damage') return true;
+    if (step.op === 'resource' && ['sub', 'sub_max'].includes(step.mode) && step.target !== 'self') return true;
+    if (step.op === 'perform' && step.actionKind === 'attack') return true;
+    if (step.op === 'apply_status' && step.target !== 'self') {
+      const tpl = getStatusTemplate(state, step.statusId);
+      if (['debuff', 'control', 'dot'].includes(tpl?.category)) return true;
+    }
+    for (const branch of ['then', 'else', 'body', 'onPass', 'onFail', 'onCollide']) {
+      if (hasForbiddenPreemptOp(step[branch], state)) return true;
+    }
+  }
+  return false;
+}
+
+function validateSkillTiming(v, state) {
+  const t = v.timing;
+  fields(t, ['mode'], ['preemptOffset', 'resolveOffset', 'lockSpatial', 'grantShieldFormula', 'interruptOn', 'fallbackAction', 'linkedStatusId'], '技能时序');
+  requireThat(['normal', 'preempt_stance', 'telegraph_delayed'].includes(t.mode), 'timing.mode');
+  checkOptional(t, 'preemptOffset', x => int(x, -200, 200));
+  checkOptional(t, 'resolveOffset', x => int(x, -200, 200));
+  checkOptional(t, 'lockSpatial', x => typeof x === 'boolean');
+  checkOptional(t, 'grantShieldFormula', x => x === null || numericExpr(x));
+  checkOptional(t, 'linkedStatusId', x => x === null || id(x));
+  if (own(t, 'interruptOn') && t.interruptOn !== null) {
+    fields(t.interruptOn, [], ['shieldBreak', 'hardControl', 'damageThresholdFormula'], '预警打断条件');
+    checkOptional(t.interruptOn, 'shieldBreak', x => typeof x === 'boolean');
+    checkOptional(t.interruptOn, 'hardControl', x => typeof x === 'boolean');
+    checkOptional(t.interruptOn, 'damageThresholdFormula', x => x === null || numericExpr(x));
+  }
+  if (own(t, 'fallbackAction') && t.fallbackAction !== null) {
+    const fb = t.fallbackAction;
+    fields(fb, [], ['actionKind', 'type', 'skillId', 'range', 'statusId', 'overrides'], '后制保底动作');
+    const kind = fb.actionKind ?? fb.type ?? 'attack';
+    requireThat(['attack', 'skill'].includes(kind), 'fallbackAction.actionKind');
+    if (kind === 'skill') requireThat(id(fb.skillId), 'fallbackAction.skillId');
+    else checkOptional(fb, 'skillId', x => x === null || x === undefined);
+    checkOptional(fb, 'range', x => int(x, 1, 64));
+    checkOptional(fb, 'statusId', id);
+    checkOptional(fb, 'overrides', plain);
+  }
+  if (t.mode === 'preempt_stance') {
+    requireThat(!own(v, 'damage') && v.target !== 'enemy', 'preempt_stance 先制姿态严禁直伤或直接指向敌方（C1 禁令）');
+    for (const rule of v.rules ?? []) {
+      if (rule?.hook === 'active' && rule.enabled !== false) {
+        requireThat(!hasForbiddenPreemptOp(rule.program, state), 'preempt_stance 先制姿态 active 规则严禁敌对直伤或减益（C1 禁令）');
+      }
+    }
+  }
+}
+
 export function skillTemplate(v, state) {
-  fields(v, ['name', 'ap', 'slot', 'range', 'shape', 'target'], ['quality','power','hits','mp', 'sp', 'radius', 'innerRadius', 'width', 'angle', 'accuracy', 'save', 'saveDC', 'damage', 'heal', 'resourceCost', 'school', 'damageType','backpackItem', 'initiativeBonus', 'passive', 'usesPerBattle', 'formation', ...rawDistanceFields, ...carrierFields, 'pools', ...lifecycleFlags]);
+  fields(v, ['name', 'ap', 'slot', 'range', 'shape', 'target'], ['quality','power','hits','mp', 'sp', 'radius', 'innerRadius', 'width', 'angle', 'accuracy', 'save', 'saveDC', 'damage', 'heal', 'resourceCost', 'school', 'damageType','backpackItem', 'initiativeBonus', 'passive', 'usesPerBattle', 'formation', 'timing', ...rawDistanceFields, ...carrierFields, 'pools', ...lifecycleFlags]);
   if (own(v, 'formation')) {
     fields(v.formation, ['minCount', 'bonusPower'], [], '战阵');
     requireThat(int(v.formation.minCount, 2, 1000) && num(v.formation.bonusPower, 0, 1e9), '战阵');
@@ -212,12 +293,13 @@ export function skillTemplate(v, state) {
   checkOptional(v, 'saveDC', dc => validSaveDC(dc) || typeof dc === 'string' && validExpr(dc));
   requireThat(own(v, 'save') === own(v, 'saveDC'), 'save/saveDC');
   for (const k of ['damage', 'heal']) if (own(v, k)) dice(v[k], state);
+  if (own(v, 'timing') && v.timing !== null) validateSkillTiming(v, state);
 }
 const turnSerial = value => int(value, 0, Number.MAX_SAFE_INTEGER);
 export function statusValue(v, key, state, ownerId) {
   checkOptional(v, 'appliedTurnSerial', turnSerial);
   if (own(v ?? {}, 'templateId')) {
-    fields(v, ['id', 'name', 'templateId', 'ownerId', 'sourceId', 'stacks', 'remainingTurns', 'durationType', 'stackMode'], ['maxStacks', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'pools', 'appliedRound', 'appliedTurn', 'appliedTurnSerial', 'concentrationRef', 'originClass', 'vars', 'icon', 'category', 'description', 'expireOn', 'flags', 'tags', 'tier', 'mods', 'rules', 'bindToSource', 'concentration', 'sourceScoped']);
+    fields(v, ['id', 'name', 'templateId', 'ownerId', 'sourceId', 'stacks', 'remainingTurns', 'durationType', 'stackMode'], ['maxStacks', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'pools', 'appliedRound', 'appliedTurn', 'appliedTurnSerial', 'concentrationRef', 'originClass', 'vars', 'icon', 'category', 'description', 'expireOn', 'grantedAction', 'flags', 'tags', 'tier', 'mods', 'rules', 'bindToSource', 'concentration', 'sourceScoped']);
     const { templateId, ownerId: owner, sourceId, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, appliedTurnSerial, concentrationRef, originClass, ...rest } = v;
     validateLifecycle(v, true);
     const template = getStatusTemplate(state, templateId);
@@ -245,10 +327,11 @@ export function statusValue(v, key, state, ownerId) {
   }
   const t = getStatusTemplate(state, key);
   requireThat(id(key) && t, '状态 ID');
-  fields(v, ['id', 'templateId', 'ownerId', 'name', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'stacks'], ['icon', 'category', 'description', 'sourceId', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'appliedRound', 'appliedTurn', 'appliedTurnSerial', 'expireOn', ...carrierFields, ...lifecycleInstanceFields]);
+  fields(v, ['id', 'templateId', 'ownerId', 'name', 'remainingTurns', 'durationType', 'stackMode', 'maxStacks', 'stacks'], ['icon', 'category', 'description', 'sourceId', 'sourceCarrier', 'authorityRank', 'sourceTier', 'effectiveTier', 'appliedRound', 'appliedTurn', 'appliedTurnSerial', 'expireOn', 'grantedAction', ...carrierFields, ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   checkOptional(v, 'expireOn', x => x === null || validVmExpiry(x));
+  if (own(v, 'grantedAction') && v.grantedAction !== null) validateGrantedAction(v.grantedAction, state);
   checkOptional(v, 'authorityRank', x => num(x, 1, 8));
   checkOptional(v, 'sourceTier', x => int(x, 1, 7));
   requireThat(v.id === key && v.templateId === key && v.name === t.name && int(v.maxStacks, 1, stackCapLimit(t))
@@ -274,12 +357,13 @@ function turnBudget(v) {
   }
   checkOptional(v, 'apMax', x => int(x, 0, 1000000000));
   requireThat(int(v.ap, 0, v.apMax ?? 2), 'ap');
-  for (const key of ['moved', 'moveSpentPermille', 'moveBonusPermille']) checkOptional(v, key, x => int(x, 0, 1000000000));
+  for (const key of ['moved', 'movedCellsThisTurn', 'moveSpentPermille', 'moveBonusPermille']) checkOptional(v, key, x => int(x, 0, 1000000000));
+  for (const key of ['usedInspectThisTurn', 'usedLocateThisTurn']) checkOptional(v, key, x => x === 0 || x === 1 || typeof x === 'boolean');
   checkOptional(v, 'moveCarryInPermille', x => int(x, 0, 999));
-  for (const key of ['moveBanked', 'followupUsed', 'reactionAvailable']) checkOptional(v, key, x => typeof x === 'boolean');
+  for (const key of ['moveBanked', 'moveLockedThisTurn', 'hadPrecommitThisTurn', 'followupUsed', 'reactionAvailable']) checkOptional(v, key, x => typeof x === 'boolean');
 }
 export function unitValue(v, key, state) {
-  fields(v, unitKeys, ['cluster', 'construct', 'invulnerable', 'noCellCost', 'initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ['cluster', 'construct', 'invulnerable', 'noCellCost', 'unattributedDamage', 'removeOnOwnerHardControl', 'precommittedSlots', 'hadPrecommitThisTurn', 'moveLockedThisTurn', 'movedCellsThisTurn', 'usedInspectThisTurn', 'usedLocateThisTurn', 'initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own(v, 'pools')) poolBindings(v.pools);
@@ -302,7 +386,11 @@ export function unitValue(v, key, state) {
   checkOptional(v, 'durationUnit', x => v.summoned === true && v.remainingTurns !== undefined
     && (x === 'rounds' && v.durationAnchorId === undefined || x === 'anchor_turns' && id(v.durationAnchorId)));
   checkOptional(v, 'durationAnchorId', x => v.durationUnit === 'anchor_turns' && id(x));
-  for (const k of ['fled','corpseConsumed','construct','invulnerable','noCellCost']) checkOptional(v, k, x => typeof x === 'boolean');
+  for (const k of ['fled','corpseConsumed','construct','invulnerable','noCellCost','unattributedDamage','removeOnOwnerHardControl']) checkOptional(v, k, x => typeof x === 'boolean');
+  if (own(v, 'precommittedSlots')) {
+    fields(v.precommittedSlots, ['attack', 'action', 'lockMove'], [], 'precommittedSlots');
+    for (const k of ['attack', 'action', 'lockMove']) requireThat(typeof v.precommittedSlots[k] === 'boolean', `precommittedSlots.${k}`);
+  }
   checkOptional(v, 'corpseOf', id);
   checkOptional(v, 'diedAt', x => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
   checkOptional(v, 'creatureType', creatureTypeValue);
@@ -400,8 +488,9 @@ function tapeValue(tape, state) {
     checkOptional(record, 'interactiveId', value => id(value) && ['attack', 'interact'].includes(record.actionType));
     if (own(record, 'parameters')) {
       const { parameters } = record;
-      fields(parameters, [], ['itemId', 'maneuver', 'intent', 'nonLethal', 'bonusDice']);
+      fields(parameters, [], ['itemId', 'grantedId', 'maneuver', 'intent', 'nonLethal', 'bonusDice']);
       checkOptional(parameters, 'itemId', value => record.actionType === 'switch_weapon' && id(value));
+      checkOptional(parameters, 'grantedId', value => record.actionType === 'granted_action' && id(value));
       checkOptional(parameters, 'maneuver', value => typeof value === 'string');
       checkOptional(parameters, 'intent', value => ['normal', 'function', 'core', 'kill', 'concept'].includes(value));
       checkOptional(parameters, 'nonLethal', value => typeof value === 'boolean');
@@ -500,7 +589,7 @@ function summonTemplateValue(v, state) {
   fields(v, ['name'], [...new Set([...carrierFields, ...summonTemplatePanelFields]), 'creatureType', 'ownerId', 'level', 'group', 'maxActive', 'stackPolicy', 'turnMode', 'durationUnit', 'remainingTurns', 'clusterCount', 'summonCount', ...lifecycleInstanceFields]);
   checkOptional(v, 'clusterCount', x => int(x, 2, 1000));
   checkOptional(v, 'summonCount', x => int(x, 1, 1000));
-  for (const k of ['construct', 'invulnerable', 'noCellCost']) checkOptional(v, k, x => typeof x === 'boolean');
+  for (const k of ['construct', 'invulnerable', 'noCellCost', 'unattributedDamage', 'removeOnOwnerHardControl']) checkOptional(v, k, x => typeof x === 'boolean');
   validateLifecycle(v, true);
   requireThat(text(v.name), '召唤模板名称');
   checkOptional(v, 'ownerId', owner => id(owner) && has(state.units, owner));
@@ -534,7 +623,7 @@ function suspendedWindow(state, window) {
   const saved = new Set();
   list(savedBudgets, 200, budget => {
     fields(budget, ['id', 'ap', 'used'],
-      ['apMax', 'turnQuota', 'moved', 'reactionAvailable', 'moveSpentPermille', 'moveBonusPermille', 'moveCarryInPermille', 'moveBanked', 'followupUsed'], `${label}/savedBudgets`);
+      ['apMax', 'turnQuota', 'moved', 'movedCellsThisTurn', 'usedInspectThisTurn', 'usedLocateThisTurn', 'moveLockedThisTurn', 'hadPrecommitThisTurn', 'reactionAvailable', 'moveSpentPermille', 'moveBonusPermille', 'moveCarryInPermille', 'moveBanked', 'followupUsed'], `${label}/savedBudgets`);
     turnBudget(budget);
     if (!has(state.units, budget.id) || saved.has(budget.id)) return false;
     saved.add(budget.id);
@@ -583,7 +672,7 @@ function turnSchedule(state) {
 }
 
 export function validateState(s) {
-  fields(s, ['scenarioId','title','mode','ruleset','round','turn','order','units','items','equipment','skills','grid','covers','interactives','rng','logs','outcome'], ['statusTemplates','zones','time','summonTemplates','spatialTerrain','spatialSerial','battleType','battleConclusion','heroicDowned','suppressingTeam','vm','pools','tape','scale','customElements','elementalPhysics']);
+  fields(s, ['scenarioId','title','mode','ruleset','round','turn','order','units','items','equipment','skills','grid','covers','interactives','rng','logs','outcome'], ['statusTemplates','zones','time','summonTemplates','spatialTerrain','spatialSerial','battleType','battleConclusion','heroicDowned','suppressingTeam','vm','pools','tape','scale','customElements','elementalPhysics','telegraphs','telegraphsSerial','initiativeScores','pendingPreempt','preemptCheckedRound']);
   checkOptional(s, 'elementalPhysics', value => ['off', 'standard'].includes(value));
   checkOptional(s, 'heroicDowned', value => typeof value === 'boolean');
   if (own(s, 'customElements')) validateCustomElements(s.customElements);
@@ -688,6 +777,30 @@ export function validateState(s) {
     && Object.values(s.units).every(u => u.summoned && ['linked_group', 'linked_each', 'none'].includes(u.turnMode)
       ? !s.order.includes(u.id) : u.hp <= 0 || s.order.includes(u.id)), '先攻索引');
   if (own(s, 'vm')) turnSchedule(s);
+  checkOptional(s, 'telegraphsSerial', x => int(x, 0, Number.MAX_SAFE_INTEGER));
+  checkOptional(s, 'preemptCheckedRound', x => int(x, 1, 1000000));
+  if (own(s, 'initiativeScores')) {
+    table(s.initiativeScores, (score) => requireThat(Number.isFinite(score), 'initiativeScores'));
+  }
+  if (own(s, 'pendingPreempt') && s.pendingPreempt !== null) {
+    fields(s.pendingPreempt, ['unitId', 'skillIds', 'queue'], [], 'pendingPreempt');
+    requireThat(has(s.units, s.pendingPreempt.unitId), 'pendingPreempt.unitId');
+    list(s.pendingPreempt.skillIds, 64, id, 'pendingPreempt.skillIds');
+    list(s.pendingPreempt.queue, 200, id, 'pendingPreempt.queue');
+  }
+  if (own(s, 'telegraphs')) {
+    list(s.telegraphs, 200, tg => {
+      fields(tg, ['id', 'actorId', 'skillId', 'createdRound', 'resolveInitiative', 'lockedOrigin', 'lockedAim', 'previewCells', 'cumDamageTaken', 'interruptOn', 'isFallbackOnly'],
+        ['seq', 'skillName', 'linkedStatusId', 'fallbackAction'], 'telegraphs');
+      requireThat(text(tg.id, 64) && has(s.units, tg.actorId) && validVmSourceSkillId(tg.skillId)
+        && int(tg.createdRound, 1, s.round) && Number.isFinite(tg.resolveInitiative)
+        && plain(tg.lockedOrigin) && inGrid(s, tg.lockedOrigin.x, tg.lockedOrigin.y)
+        && pointValue(s, tg.lockedAim) && num(tg.cumDamageTaken, 0, 1e12)
+        && plain(tg.interruptOn) && typeof tg.isFallbackOnly === 'boolean', 'telegraphs entry');
+      list(tg.previewCells, 400, pt => pointValue(s, pt), 'telegraphs.previewCells');
+      return true;
+    }, 'telegraphs');
+  }
   requireThat(Array.isArray(s.logs) && s.logs.length <= 100000, '日志');
   for (const log of s.logs) {
     fields(log, ['round','actor','type','text','detail'], ['positions']);

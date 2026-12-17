@@ -24,12 +24,25 @@ const SHAPES = { circle: '圆形范围', ring: '环形范围', cone: '锥形范�
 const ARROWS = { '-1,-1': '↙', '0,-1': '↓', '1,-1': '↘', '-1,0': '←', '1,0': '→', '-1,1': '↖', '0,1': '↑', '1,1': '↗' };
 export const ACTION_LABELS = { use_item: '使用道具', move: '移动', sprint: '疾跑', disengage: '撤离', jump: '纵跃', dip: '武器蘸取', overwatch: '守望', help: '急救拉起', reaction_policy: '反应策略', attack: '普攻', interact: '互动', brace: '架势防御',
   free_ally: '解除压制', suppress: '压制', block: '格挡', shield_bash: '盾击', charge: '蓄力', lock_on: '锁定', scan: '探察', grapple: '擒抱', disarm: '缴械', trip: '绊摔', push: '推撞',
+  granted_action: '状态交互', skip_preempt: '跳过先制 (+40)',
   flee: '逃跑', reload: '装填', end: '结束回合' };
 export const ACTION_HINTS = { move: '自由走位（0 AP，消耗移动力）', sprint: '充能疾跑，耗 1 AP（动作槽）', disengage: '安全撤离，耗 1 AP（免借机）', attack: '用武器攻击', interact: '使用场景设施',
   jump: '跨越中间格并在落点结算媒介', dip: '从相邻媒介附着两回合', overwatch: '等待敌人进入射程后反应射击', help: '拉起相邻倒地队友', reaction_policy: '切换自动、询问或保留',
   free_ally: '用攻击槽直接解救相邻队友', suppress: '一格内命中后进行力量对抗，不造成伤害', brace: '本回合减伤', block: '举盾格挡', charge: '为下一击蓄力', scan: '侦察周围', lock_on: '下次攻击更准', grapple: '对抗检定，擒住对方',
   disarm: '对抗检定，打落武器', trip: '对抗检定，绊倒对方', push: '对抗检定，推开对方', flee: '尝试脱离战斗', use_item: '使用副手道具',
+  granted_action: '执行状态派生的交互或解控动作', skip_preempt: '放弃先制预支，进入常规行动轴',
   reload: '补充弹药', end: '保留剩余 AP' };
+
+function formatTelegraphTip(state, tg) {
+  const casterName = state?.units?.[tg.actorId]?.name ?? tg.actorId;
+  const skillName = tg.skillName ?? state?.skills?.[tg.skillId]?.name ?? tg.skillId;
+  const conds = [
+    tg.interruptOn?.shieldBreak ? '破盾' : '',
+    tg.interruptOn?.hardControl !== false ? '强控' : '',
+    tg.interruptOn?.damageThreshold > 0 ? `受击≥${tg.interruptOn.damageThreshold}` : '',
+  ].filter(Boolean).join(' / ') || '击杀';
+  return `[预警] ${casterName} -> ${skillName} | 结算刻度: 先攻 ${tg.resolveInitiative} | 打断条件: ${conds}`;
+}
 
 const sign = n => (n > 0 ? `+${n}` : `${n}`);
 const pct = n => `${Math.round(n * 100)}%`;
@@ -158,6 +171,20 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       });
       head.append(cBadge);
     }
+    const unitTelegraphs = (state.telegraphs ?? []).filter(tg => tg.actorId === unit.id);
+    if (unitTelegraphs.length) {
+      const tgTip = unitTelegraphs.map(tg => formatTelegraphTip(state, tg)).join('\n');
+      const tBadge = el('span', 'ft-telegraph-badge', unitTelegraphs.some(tg => !tg.isFallbackOnly) ? '! 预警' : '◈ 警戒');
+      tBadge.dataset.telegraphActor = 'true';
+      tBadge.title = tgTip;
+      Object.assign(tBadge.style, {
+        position: 'absolute', right: '2px', bottom: '2px', padding: '0 4px', borderRadius: '4px',
+        fontSize: '10px', fontWeight: '700', lineHeight: '14px', background: 'rgba(127,29,29,0.92)',
+        color: '#fef2f2', border: '1px solid rgba(251,191,36,0.75)', zIndex: '4',
+      });
+      node.dataset.telegraphCasting = 'true';
+      head.append(tBadge);
+    }
     head.append(el('span', 'axis-facing-pip', ARROWS[unit.facing?.join(',')] ?? '·'));
     if (unit.invulnerable) node.dataset.invulnerable = 'true';
     const bars = el('span', 'token-meters');
@@ -224,6 +251,8 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     const reactionsAt = group(reactions.flatMap(({ label, cells }) => cells.map(cell => ({ ...cell, label }))));
     const mediaAt = group(values(state.zones).filter(isMedium).flatMap(zone =>
       mediaCells(state, zone).map(at => ({ ...at, medium: zone.medium, name: zone.name }))));
+    const telegraphsAt = group((state.telegraphs ?? []).filter(tg => !tg.isFallbackOnly && Array.isArray(tg.previewCells))
+      .flatMap(tg => tg.previewCells.map(pt => ({ x: pt.x, y: pt.y, tg, tip: formatTelegraphTip(state, tg) }))));
     const path = new Set((moving && preview?.ok && preview.path || []).map(p => key(p.x, p.y)));
     const risks = new Set((moving && preview?.opportunities || []).map(o => key(o.from.x, o.from.y)));
     const hoverKey = hover ? key(hover.x, hover.y) : null;
@@ -235,6 +264,7 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       const x = Number(cell.dataset.x), y = Number(cell.dataset.y), tile = state.grid[y][x];
       const stack = unitsAt.get(xy) ?? [], unit = stack[0], cover = coversAt.get(xy)?.[0], item = itemsAt.get(xy)?.[0];
       const media = mediaAt.get(xy) ?? [];
+      const cellTelegraphs = telegraphsAt.get(xy) ?? [];
       const reactionNames = [...new Set((reactionsAt.get(xy) ?? []).map(reaction => reaction.label))];
       const chosen = stack.some(u => selected === u.id || action?.targetId === u.id), isHover = hoverKey === xy, edges = cliffs(state, x, y, tile);
       const reach = baseline.move.has(xy);
@@ -247,25 +277,38 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
         chosen ? 'is-selected' : '', isHover ? 'is-hovered' : '', isHover && preview?.ok === false ? 'is-invalid' : '',
         reach ? 'is-reachable' : '', (action?.type === 'interact' ? baseline.interact : baseline.attack).has(xy) || (item && baseline.interact.has(xy)) ? 'is-in-range' : '',
         reach && (tile.kind === 'slope' || tile.z !== originZ) ? 'is-elevated-reach' : '',
-        isCovered ? 'axis-covered' : '', hasRequiredTaunter ? 'is-taunt-required' : '', reactionNames.length ? 'is-surface-impact' : '',
+        isCovered ? 'axis-covered' : '', cellTelegraphs.length ? 'is-telegraph-danger' : '', hasRequiredTaunter ? 'is-taunt-required' : '', reactionNames.length ? 'is-surface-impact' : '',
         path.has(xy) ? 'is-path' : '', risks.has(xy) ? 'is-opportunity' : '',
         answerable ? 'is-ask-option' : '', entitySelected ? 'is-ask-selected' : ''].filter(Boolean).join(' ');
       const disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
       const label = [`(${xy}) ${terrainLabel(tile)}`, edges.length ? '陡崖边' : '',
         stack.length ? stack.map(u => `${side(u.team)}${u.name}${u.cluster ? ` (${u.cluster.count}/${u.cluster.maxCount})` : ''}，生命 ${u.hp}/${u.maxHp}`).join('；') : '',
-        cover ? coverText(cover) : '', item ? interactiveText(item) : '', ...media.map(zone => zone.name), ...reactionNames,
+        cover ? coverText(cover) : '', item ? interactiveText(item) : '', ...media.map(zone => zone.name), ...cellTelegraphs.map(t => t.tip), ...reactionNames,
         reach ? '可以走到这里' : '', answerable ? '可选择此格' : ''].filter(Boolean).join(' · ');
       if (isHover) inspection = label;
       const bodies = bodiesAt.get(xy) ?? [];
       const activeExtra = state.vm?.activeExtraTurn;
       const hasExtraHost = Boolean(activeExtra && stack.some(u => u.id === activeExtra.unitId));
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0, u.cluster ? [u.cluster.count, u.cluster.maxCount] : null]), media.map(zone => [zone.medium, zone.name]), className, disabled, label, answerable]);
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0, u.cluster ? [u.cluster.count, u.cluster.maxCount] : null, (state.telegraphs ?? []).filter(tg => tg.actorId === u.id).map(tg => tg.id)]), media.map(zone => [zone.medium, zone.name]), cellTelegraphs.map(t => [t.tg.id, t.tip]), className, disabled, label, answerable]);
       if (slot.signature === signature) continue;
       slot.signature = signature;
       cell.disabled = disabled;
       cell.className = className;
       if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = '2';
       else delete cell.dataset.rangePattern;
+      if (cellTelegraphs.length) {
+        cell.dataset.telegraph = 'danger';
+        cell.title = cellTelegraphs.map(t => t.tip).join('\n');
+        cell.style.backgroundImage = 'repeating-linear-gradient(135deg, rgba(220,38,38,0.26) 0 6px, rgba(245,158,11,0.16) 6px 12px)';
+        cell.style.boxShadow = 'inset 0 0 0 2px rgba(239,68,68,0.82)';
+      } else {
+        if (cell.dataset.telegraph) {
+          delete cell.dataset.telegraph;
+          cell.removeAttribute('title');
+          cell.style.backgroundImage = '';
+          cell.style.boxShadow = '';
+        }
+      }
       cell.dataset.terrainType = tile.kind;
       cell.dataset.terrainZ = tile.z;
       cell.dataset.terrainElev = tile.z < 0 ? 'neg' : tile.z >= 2 ? 'pos2' : 'pos1';
@@ -959,7 +1002,9 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     const extraSuffix = state.vm?.activeExtraTurn ? '额外回合' : '行动';
     $('battle-status').textContent = state.outcome
       ? (state.outcome === 'draw' ? '战斗结束：平局' : `战斗结束：${state.outcome === 'blue' ? '我方胜利' : '敌方胜利'}`)
-      : ui.askLocked || ui.waitingToStart ? '' : canAct ? '点击格子选择目标，再选要做的事' : current ? `${current.name} 正在${extraSuffix}……` : '';
+      : ui.askLocked || ui.waitingToStart ? ''
+        : state.pendingPreempt ? '先制宣告窗口 (+40)：可预支本回合槽位提前架起警戒/姿态，或直接跳过先制'
+          : canAct ? '点击格子选择目标，再选要做的事' : current ? `${current.name} 正在${extraSuffix}……` : '';
     last = { state, canAct, selected, actorId: actor?.id, currentId: current?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint, busy: ui.busy, askLocked: ui.askLocked };
   }
 
@@ -972,6 +1017,7 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     $('turn-order').inert = askLocked;
     for (const button of root.querySelectorAll('[data-open-drawer]')) button.disabled = askLocked;
     const aiControlled = isAiControlled(state, current);
+    $('end-turn').textContent = state.pendingPreempt ? '跳过先制 (+40)' : '结束回合';
     $('end-turn').disabled = waitingToStart || askLocked || !current || !!state.outcome || aiControlled;
     $('ai-step').disabled = waitingToStart || askLocked || !!state.outcome || !aiControlled;
     $('undo-button').disabled = waitingToStart;

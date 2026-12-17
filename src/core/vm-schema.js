@@ -47,6 +47,8 @@ export const EVENT_SCALAR_KEYS = Object.freeze([
   'apCost', 'hpCost', 'mpCost', 'spCost', 'slot', 'poolCost', 'poolCostId', 'itemId', 'centerX', 'centerY',
   'category', 'tier', 'roll', 'total', 'previous', 'extraTurn', 'soloTurn',
   'hasHeal', 'hasDamage', 'redirected', 'nHit', 'casualties',
+  'shieldAbsorbed', 'shieldBroken', 'requestedSteps', 'movedSteps', 'blockedSteps', 'collisionKind', 'collidedUnitId',
+  'noReaction', 'unattributed',
 ]);
 import { BUILTIN_DAMAGE_TYPES } from './elements.js';
 
@@ -56,7 +58,7 @@ const attribute = enumOf('str', 'agi', 'con', 'int', 'spi');
 const slot = enumOf('attack', 'action', 'move', 'cast', 'reaction', 'fly', 'teleport');
 const point2 = object({ x: number, y: number }, ['x', 'y']);
 const point = object({ x: number, y: number, z: number }, ['x', 'y']);
-const scopes = ['self', 'source', 'target', 'attacker'];
+const scopes = ['self', 'source', 'target', 'attacker', 'collidedUnit'];
 const pointRef = either(object({ x: numericExpr, y: numericExpr, z: numericExpr }, ['x', 'y']), enumOf(...scopes, 'center'), variable);
 const redirectRef = either(entityId, formula);
 const selector = ref('selector');
@@ -171,7 +173,7 @@ const ascensionTier = enumOf('faint_element', 'full_element', 'faint_authority',
 const baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), ascensionTier, vars: mapOf(id, scalarOrExpr), flags: list(enumOf('undispellable', 'concept_immune'), 1), mods: list(ref('statMod')), rules: list(ref('rule')), shareRulesTo: ref('pureSelector'), sourceScoped: bool };
 const carrier = { ...baseCarrier, unitPools };
 export const carrierFields = Object.freeze(Object.keys(carrier).filter(key => key !== 'name'));
-export const statusPatchFields = Object.freeze(['remainingTurns', 'durationType', 'stackMode', 'stacks', 'expireOn', ...carrierFields]);
+export const statusPatchFields = Object.freeze(['remainingTurns', 'durationType', 'stackMode', 'stacks', 'expireOn', 'grantedAction', ...carrierFields]);
 export const validCarrierScalar = value => Number.isFinite(value) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= scalarOrExpr.anyOf[2].maxLength);
 const lifecycleFlags = { bindToSource: bool, concentration: bool };
 const summonDuration = enumOf('rounds', 'anchor_turns');
@@ -182,7 +184,7 @@ const spawnPanelFields = {
   bodyLengthM: { type: 'number', minimum: 0.01, maximum: 1e9 }, mc: integer(1, 64), move: numericExpr,
   skills: { ...list(id), maxItems: 32, uniqueItems: true }, gear: { ...list(id), maxItems: 12 },
   mainHand: id, offHand: id, shield: id,
-  construct: bool, invulnerable: bool, noCellCost: bool,
+  construct: bool, invulnerable: bool, noCellCost: bool, unattributedDamage: bool, removeOnOwnerHardControl: bool,
 };
 export const summonTemplatePanelFields = Object.freeze(Object.keys(spawnPanelFields));
 const spawnSpecs = {
@@ -191,7 +193,7 @@ const spawnSpecs = {
     group: id, stackPolicy: enumOf('replace', 'fifo', 'cap'), maxActive: either(integer(1, 50), formula), summoner: target,
     durationUnit: summonDuration, durationAnchor: target, spawnPanel: object(spawnPanelFields),
     turnMode: enumOf('independent', 'linked_group', 'linked_each', 'none'), turnAnchor: target,
-    construct: bool, invulnerable: bool, noCellCost: bool,
+    construct: bool, invulnerable: bool, noCellCost: bool, unattributedDamage: bool, removeOnOwnerHardControl: bool,
   }), when('copyOf', {}, { not: either(needs('templateId'), needs('spawnPanel')) })),
   zone: withRules(object({ ...baseCarrier, ...lifecycleFlags, tier: spawnTier, templateId: id, area: zoneArea, follow: bool,
     remainingTurns: spawnTurns, persistent: bool, layer: enumOf(...ZONE_LAYERS), medium: enumOf(...ZONE_MEDIA), blocksLOS: bool,
@@ -223,7 +225,7 @@ const opcodeSchemas = [
   when('kind', enumOf('cell', 'entity'), withRules(needs('select'), { not: either(needs('options'), needs('min'), needs('max')) })),
   when('kind', literal('option'), withRules(needs('options'), { not: either(needs('select'), needs('min'), needs('max')) })),
   when('kind', literal('number'), withRules(needs('min', 'max'), { not: either(needs('options'), needs('select')) }))),
-  opcode('damage', { target, amount: numericExpr, damageType, ignoreArmor: bool, lethal: bool, instantDeath: bool, direct: bool, out: id }, ['target', 'amount', 'damageType']),
+  opcode('damage', { target, amount: numericExpr, damageType, ignoreArmor: bool, lethal: bool, instantDeath: bool, direct: bool, noReaction: bool, out: id }, ['target', 'amount', 'damageType']),
   opcode('heal', { target, amount: numericExpr, out: id }, ['target', 'amount']),
   opcode('resource', { target, pool: either(entityId, list(entityId, 1)), mode: enumOf('add', 'sub', 'set', 'swap', 'add_max', 'sub_max', 'set_max'), amount: numericExpr, otherPool: entityId,
     local: bool, minRemain: numericExpr, requireFull: bool, out: id }, ['target', 'pool', 'mode'],
@@ -433,3 +435,25 @@ export function vmStatModError(mod, options = {}) {
 export const validVmTargetRef = (value, options = {}) => valid(value, 'targetRef', options);
 export const validVmTag = value => valid(value, 'tag', {});
 export const validVmSourceSkillId = value => matches(value, sourceSkillId, {});
+
+export function normalizeGrantedProgram(program) {
+  if (!Array.isArray(program)) return program;
+  return program.map(step => {
+    if (!step || typeof step !== 'object' || Array.isArray(step)) return step;
+    let next = step;
+    if (step.op === 'remove_status' && typeof step.statusId === 'string' && step.where === undefined) {
+      const { statusId, ...rest } = step;
+      next = {
+        ...rest,
+        target: rest.target ?? 'target',
+        where: `status.id == '${statusId}' || status.templateId == '${statusId}'`,
+        ...(rest.force === undefined && { force: true }),
+      };
+    }
+    const copy = { ...next };
+    for (const branch of instructionBranches) {
+      if (Array.isArray(copy[branch])) copy[branch] = normalizeGrantedProgram(copy[branch]);
+    }
+    return copy;
+  });
+}

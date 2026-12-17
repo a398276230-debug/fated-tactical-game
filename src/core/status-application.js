@@ -77,6 +77,7 @@ export function resolveStatusApplication(state, target, statusId, input = {}, { 
     sourceId: effectiveSourceId, sourceCarrier,
     authorityRank: authority.authorityRank, sourceTier: authority.unitTier,
     ...(Number.isFinite(input.effectiveTier) ? { effectiveTier: input.effectiveTier } : {}),
+    ...(template.grantedAction ? { grantedAction: structuredClone(template.grantedAction) } : {}),
     tags: structuredClone(template.tags ?? []), flags: structuredClone(template.flags ?? []),
     mods: structuredClone(template.mods ?? []), rules: structuredClone(template.rules ?? []),
   };

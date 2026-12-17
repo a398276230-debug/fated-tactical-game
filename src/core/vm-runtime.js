@@ -1,7 +1,8 @@
-import { coverDamage, grantStatus, movementBudget, actionSkill, continueStrike, continueRound, initializeSummonTurn, getStatusTemplate, statusLogDetail, preview, retargetStrike, mitigation, damageAfterFlatReduction, encounterNonlethal, insufficientHP, paySkillEquipmentCost, needsTarget, isAiControlled } from './combat.js';
+import { coverDamage, grantStatus, movementBudget, actionSkill, continueStrike, continueRound, continueFlushTelegraphs, handleTelegraphDamage, interruptTelegraphsFor, initializeSummonTurn, getStatusTemplate, statusLogDetail, preview, retargetStrike, mitigation, damageAfterFlatReduction, encounterNonlethal, insufficientHP, paySkillEquipmentCost, needsTarget, isAiControlled } from './combat.js';
 import { answerVM, newEvent, newVM, pushFrame, scheduleHooks, stepVM } from './tactical-vm.js';
 import { aggregateModifiers, applyStatMod, collectRules, carrierScope, eventOwners } from './vm-carriers.js';
-import { isStatusImmune } from './vm-immunity.js';
+import { hasReflectionTag, isStatusImmune } from './vm-immunity.js';
+import { authorityFor } from './vm-authority.js';
 import { commitOps, continueCommit, continueLethal, scheduleCommit } from './vm-commit.js';
 import { continueApplyStatus, continueCheck, continueRemoveStatus, continueEnvironmentalSave, removeStatus, ruleOps } from './vm-rules.js';
 import { continueAction, perform, queueVMAction } from './vm-action.js';
@@ -37,6 +38,7 @@ const handlers = {
   environment_save: continueEnvironmentalSave,
   strike: continueStrike,
   round: continueRound,
+  flush_telegraphs: continueFlushTelegraphs,
 };
 
 export function initializeVMWorld(state) {
@@ -124,6 +126,13 @@ export function commitVMEffect(state, data) {
 
 export const vmHost = {
   grantStatus, coverDamage,
+  onTelegraphDamage: handleTelegraphDamage,
+  onTelegraphHardControl(state, target, frame) {
+    if (target?.id) interruptTelegraphsFor(state, target.id, 'hard_control', '强控', frame);
+  },
+  onTelegraphUnitDefeated(state, unitId, frame) {
+    if (unitId) interruptTelegraphsFor(state, unitId, 'defeated', '阵亡', frame);
+  },
   environmentalSave(state, parent, target, options) {
     const sourceId = own(state.units, parent?.sourceId)?.id ?? null;
     pushFrame(state, { native: 'environment_save', ownerId: sourceId ?? target.id, sourceId,
@@ -168,11 +177,33 @@ export const vmHost = {
     const usedItem = event.actionType === 'use_item' ? event.itemId : null;
     const carrier = usedItem || skill?.itemId ? { type: 'item', id: usedItem ?? skill.itemId }
       : skill ? { type: 'skill', id: event.skillId, ownerId: actor?.id } : null;
-    return [...entries, ...(event.rules ?? actionRules ?? []).filter(rule => rule.hook === hook).map(rule => ({
+    const combined = [...entries, ...(event.rules ?? actionRules ?? []).filter(rule => rule.hook === hook).map(rule => ({
       rule, ownerId: event.actorId, sourceId: event.actorId, carrierOrder: -1, carrier,
       ...(skill && !event.rules && { sourceSkillId: event.skillId }),
       useKey: JSON.stringify([event.actorId, usedItem ?? event.skillId, rule.id]),
     }))];
+    if (state.ruleset !== 'protocol') return combined;
+    const attacker = own(state.units, event?.rootActionActorId ?? event?.actorId);
+    return combined.filter(entryItem => {
+      if (!attacker || !entryItem.ownerId || entryItem.ownerId === attacker.id) return true;
+      const defender = own(state.units, entryItem.ownerId);
+      if (!defender || !attacker.team || !defender.team || attacker.team === defender.team) return true;
+      const c = entryItem.carrier;
+      const cEntity = c?.type === 'status' ? own(defender.statuses, c.id)
+        : c?.type === 'skill' ? own(state.skills, c.id)
+        : c?.type === 'item' ? { ...own(state.equipment, own(state.items, c.id)?.templateId), ...own(state.items, c.id) }
+        : c?.type === 'zone' ? own(state.zones, c.id)
+        : c?.type === 'unit' ? defender : null;
+      if (!hasReflectionTag(cEntity)) return true;
+      const auth = authorityFor(state, c ?? { type: 'unit', id: defender.id }, defender.id);
+      const effTier = carrierEffectiveTier(state, c, defender);
+      if (auth.authorityRank < 8 && (attacker.tier ?? 1) - effTier >= 2) {
+        recordVM(state, attacker, 'status_immune', `${attacker.name}跨级压制（ΔT≥2），免疫${cEntity?.name ?? '攻击反射'}`,
+          { targetId: attacker.id, sourceId: defender.id, tierSuppressed: true, reflectionSuppressed: true });
+        return false;
+      }
+      return true;
+    });
   },
   enterRule(state, frame, key) {
     const { rule } = frame;
@@ -295,12 +326,14 @@ export const vmHost = {
     // Preview against the invoking actor, including recursive actions by a different unit.
     const unit = { ...actor };
     if (overrides.free) Object.assign(unit, { hp: unit.maxHp, mp: unit.maxMp, sp: unit.maxSp });
-    if (overrides.ignoreSlots) Object.assign(unit, { ap: 2, used: { attack: 0, action: 0 } });
+    if (overrides.ignoreSlots) Object.assign(unit, { ap: 2, turnQuota: { attack: Math.max(1, unit.turnQuota?.attack ?? 1), action: Math.max(1, unit.turnQuota?.action ?? 1) }, used: { attack: 0, action: 0 } });
     const skill = actionSkill(state, actor, action.skillId);
-    const view = { ...state, units: { ...state.units, [actor.id]: unit } };
+    const view = { ...state, ...(overrides.ignoreSlots && { pendingPreempt: undefined }), units: { ...state.units, [actor.id]: unit } };
     const planned = preview(view, action, { actingUnit: unit, simulateRules: false, actionOrigin: overrides.origin,
       ignoreRange: overrides.ignoreRange === true, ignoreLOS: overrides.ignoreLOS === true,
-      deferGeometry: overrides.deferGeometry === true, limitClock: state });
+      deferGeometry: overrides.deferGeometry === true,
+      allowEmptyAim: overrides.allowEmptyAim === true, ignoreTaunt: overrides.ignoreTaunt === true,
+      limitClock: state });
     if (!planned.ok) return planned;
     if (needsTarget(action.type) && action.x === undefined && !planned.center) return { ok: false, error: '缺少目标坐标' };
     if (overrides.interactiveId && planned.interactiveId !== overrides.interactiveId) return { ok: false, error: '原互动点已不可用' };
@@ -451,7 +484,7 @@ export function vmStateIssue(state) {
 
 export const validVmState = state => vmStateIssue(state) === null;
 
-export function resolveVMAction(state, action, { actor = actionActor(state, action), dryRun = false } = {}) {
+export function resolveVMAction(state, action, { actor = actionActor(state, action), dryRun = false, overrides = {} } = {}) {
   if (dryRun) {
     state = structuredClone(state);
     actor = own(state.units, actor?.id);
@@ -462,7 +495,7 @@ export function resolveVMAction(state, action, { actor = actionActor(state, acti
     if (state.vm.stack.length || state.vm.pendingAsk) throw new Error('请先回答当前战斗选择');
     if (!actor) throw new Error('没有行动者');
     state.vm.stepsRemaining = 2000;
-    queueVMAction(state, { actorId: actor.id, action, record: true });
+    queueVMAction(state, { actorId: actor.id, action, overrides, record: true });
   }
   const runOptions = { dryRun, onCancel(event) {
     this.canceled = true;

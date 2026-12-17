@@ -55,8 +55,10 @@ function applyPseudo(state, unit, key, mode, amount) {
 }
 
 export function scheduleCommit(state, parent, data) {
+  const noReaction = Boolean(parent.noReaction || data.noReaction);
   return pushFrame(state, { native: 'commit', ownerId: parent.ownerId, sourceId: parent.sourceId,
     rootActionActorId: parent.rootActionActorId ?? state.vm?.events?.[parent.eventRef]?.rootActionActorId ?? null,
+    ...(noReaction && { noReaction: true }),
     reactiveChain: parent.reactiveChain === true || parent.reactivePerform === true || data.shared === true,
     ruleId: parent.ruleId, carrier: parent.carrier ?? null, attribution: parent.attribution ?? null,
     callerId: parent.localsRef ?? parent.frameId, data });
@@ -66,11 +68,15 @@ function commitOp(env) {
   const { state, frame, op, context, select } = env;
   let targets = select(op.target).filter(unit => entry(state.units, unit.id) === unit);
   const reactive = context.event?.reactive === true;
-  if (reactive && op.op === 'damage') {
+  const incomingNoReaction = Boolean(frame.noReaction || context.event?.noReaction);
+  if (reactive && incomingNoReaction && (op.op === 'damage' || (op.op === 'resource' && ['sub', 'sub_max'].includes(op.mode)))) {
+    targets = targets.filter(target => target.id === frame.ownerId);
+  } else if (reactive && op.op === 'damage') {
     const rootId = frame.rootActionActorId ?? context.event?.rootActionActorId;
     targets = targets.filter(target => target.id === frame.ownerId || target.id === rootId);
   }
   const sourceId = context.self?.id ?? frame.sourceId;
+  const emitNoReaction = Boolean(op.noReaction || context.self?.unattributedDamage);
   const poolId = ref => ref?.startsWith('vars.') ? entry(context.vars, ref.slice(5)) : ref;
   const validPoolId = key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key);
   const pools = op.op === 'resource' ? [op.pool].flat().map(poolId).reverse() : ['hp'];
@@ -103,7 +109,7 @@ function commitOp(env) {
           else if (skill && (skill.shape ?? 'single') !== 'single') areaSpec = skill;
         }
       }
-      scheduleCommit(state, frame, { ...op, sourceId, targetId: target.id, pool, amount, minRemain,
+      scheduleCommit(state, frame, { ...op, ...(emitNoReaction && { noReaction: true }), sourceId, targetId: target.id, pool, amount, minRemain,
         ...(op.mode === 'swap' && { otherPool }),
         ...(areaSpec && { areaSpec, isArea: true, isSingle: false, ...(allowIndirectArea && { allowIndirectArea: true }) }),
         ...(label && { label }), actionType: action?.actionType ?? null, skillId: action?.skillId ?? null,
@@ -244,8 +250,10 @@ export function continueCommit({ state, frame, host, options }) {
     const authority = authorityFor(state, frame.carrier, data.sourceId);
     const ratingName = typeof data.details?.rating === 'string' ? data.details.rating
       : typeof data.rating === 'string' ? data.rating : null;
+    const isNoReaction = Boolean(data.noReaction || frame.noReaction || source?.unattributedDamage);
     frame.eventRef = newEvent(state, { commitKind: op, actorId: data.sourceId, targetId: target.id, pool: key,
       authorityRank: authority.authorityRank, sourceTier: authority.unitTier, redirected: Boolean(data.redirected),
+      ...(isNoReaction && { noReaction: true, unattributed: true }),
       ...(op === 'damage' && { nHit: resolvedNhit, casualties: 0 }),
       ...(data.instantDeath === true && { instantDeath: true }), poolId: pool.id, damageType: data.damageType ?? null, rawAmount: data.amount, finalAmount: amount,
       ...(op === 'damage' && { shared: data.shared === true, sharedFromId: data.sharedFromId ?? null }),
@@ -324,6 +332,8 @@ export function continueCommit({ state, frame, host, options }) {
       event.convertedToHeal = true;
       event.dealt = 0;
       event.absorbed = 0;
+      event.shieldAbsorbed = 0;
+      event.shieldBroken = 0;
       event.casualties = 0;
       const baseForHeal = event.finalAmountLocked
         ? Math.max(0, event.finalAmount)
@@ -354,6 +364,8 @@ export function continueCommit({ state, frame, host, options }) {
     } else if (op === 'damage' && target.invulnerable) {
       event.dealt = 0;
       event.absorbed = 0;
+      event.shieldAbsorbed = 0;
+      event.shieldBroken = 0;
       event.casualties = 0;
       host.log(state, source, 'damage', `${target.name}受到0点${data.label ?? ''}伤害`, {
         ...data.details,
@@ -365,6 +377,8 @@ export function continueCommit({ state, frame, host, options }) {
         const cap = Math.ceil((frame.resolvedNhit ?? 1) * target.cluster.unitMaxHp);
         event.finalAmount = Math.min(event.finalAmount, cap);
       }
+      const totalShieldOf = unit => Object.values(unit.statuses ?? {}).reduce((sum, st) => sum + (st?.category === 'shield' && st.vars?.shieldAmount > 0 ? st.vars.shieldAmount : 0), 0);
+      const shieldBefore = totalShieldOf(target);
       let pending = Math.max(0, Math.floor(event.finalAmount));
       const bypassShield = event.instantDeath === true && !((target.cluster?.count ?? 1) > 1);
       if (!bypassShield) {
@@ -380,12 +394,17 @@ export function continueCommit({ state, frame, host, options }) {
           if (!status.vars.shieldAmount) removeStatus(state, target, status, 'shield_depleted', source, host, frame);
         }
       }
+      const shieldAfter = totalShieldOf(target);
+      const shieldAbsorbed = Math.max(0, shieldBefore - shieldAfter);
+      const shieldBroken = shieldBefore > 0 && shieldAfter === 0 ? 1 : 0;
       const clusterCountBefore = target.cluster ? target.cluster.count : null;
       updatePoolCurrent(state, pool.id, 'sub', pending, { minRemain: event.preserveLife ? 1 : 0 });
       const casualties = target.cluster ? syncClusterCount(state, target, 'damage', before) : 0;
       const clusterCountAfter = target.cluster ? target.cluster.count : null;
       event.dealt = before - getPool(state, target.id, key).current;
       event.absorbed = absorbed;
+      event.shieldAbsorbed = shieldAbsorbed;
+      event.shieldBroken = shieldBroken;
       event.casualties = casualties;
       const nHitVal = frame.resolvedNhit ?? data.nHit ?? 1;
       const areaColossus = frame.areaMetrics?.colossusAreaScale ?? data.details?.colossusAreaScale;
@@ -483,7 +502,12 @@ export function continueCommit({ state, frame, host, options }) {
     const result = entry(state.vm.events, data.resultEventRef);
     if (result) {
       if (data.redirected) result.targetId = target.id;
-      for (const field of ['dealt', 'absorbed', 'healing']) if (event[field] !== undefined) result[field] = event[field];
+      for (const field of ['dealt', 'absorbed', 'healing', 'shieldAbsorbed', 'shieldBroken', 'noReaction', 'unattributed']) {
+        if (event[field] !== undefined) result[field] = event[field];
+      }
+    }
+    if (op === 'damage' && !event.convertedToHeal && !target.invulnerable) {
+      host.onTelegraphDamage?.(state, target, { dealt: event.dealt ?? 0, shieldAbsorbed: event.shieldAbsorbed ?? 0, shieldBroken: event.shieldBroken === 1 }, frame);
     }
     if (data.out) {
       const caller = state.vm.stack.find(parent => parent.frameId === frame.callerId);
@@ -580,7 +604,10 @@ export function continueLethal({ state, frame, host }) {
       host.log(state, entry(state.units, frame.sourceId), 'defeat', `${unit.name}倒下`, { targetId: unit.id });
     }
     data.victims = event.units.filter(id => entry(state.units, id)?.pools?.hp === pool.id);
-    for (const id of data.victims) cleanupSourceBoundEntities(state, id, '来源离场', host, frame);
+    for (const id of data.victims) {
+      cleanupSourceBoundEntities(state, id, '来源离场', host, frame);
+      host.onTelegraphUnitDefeated?.(state, id, frame);
+    }
     scheduleHooks(state, frame, 'on_death', frame.eventRef, host);
     return;
   }

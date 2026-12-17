@@ -8,20 +8,21 @@ import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, rating
 import { elementMitigationCategory, elementTraits } from './elements.js';
 import { applyMediumEntry, hasIceEntry, isMedium, mediumRank } from './element-media.js';
 import { previewSpatialImpulse, resolveSpatialImpulse } from './element-impulse.js';
-import { validVmExpiry as validExpiry, MAX_EXTRA_TURNS_PER_ROUND } from './vm-schema.js';
+import { validVmExpiry as validExpiry, normalizeGrantedProgram, MAX_EXTRA_TURNS_PER_ROUND } from './vm-schema.js';
 import { evaluateExpr } from './formula.js';
 import { zoneContains } from './vm-select.js';
 import { aggregateModifiers, applyStatMod, collectRules, itemRules, incomingDistanceOffset, carrierScope, carrierEffectiveTier, carrierSuppressionFor, unitSkipped, reactionBlocked } from './vm-carriers.js';
 import { actionStatuses, getStatusTemplate, STATUSES, PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 import { ruleAvailability } from './vm-rule-limits.js';
 import { resolveVMAction, dispatchVMHook, initializeVMWorld, removeVMStatus, commitVMEffect, advanceVMSpatial, advanceVMAnchorTurn, advanceVMRound, vmHost } from './vm-runtime.js';
-import { askReaction } from './tactical-vm.js';
+import { askReaction, askEntityChoice, pushFrame, stepVM } from './tactical-vm.js';
+import { queueVMAction } from './vm-action.js';
 import { refreshFollowingZones } from './vm-spatial-ops.js';
 import { getPool, syncClusterCount, updatePoolCurrent } from './vm-pools.js';
 import { movementProgressText } from './log-attribution.js';
 import { authorityContest, authorityFor, authorityProse, compareAuthority, protectionCarrier } from './vm-authority.js';
 import { resolveStatusApplication } from './status-application.js';
-import { cleanupSourceBoundEntities, pruneExtraTurnQueue, clearTurnSchedule } from './vm-lifecycle.js';
+import { cleanupSourceBoundEntities, cleanupOwnerHardControlEntities, pruneExtraTurnQueue, clearTurnSchedule } from './vm-lifecycle.js';
 import { actionActor, activeTurnOwnerId, currentTurnSerial, linkedTurnMembers, canRouteActor, isLinkedMode, linkedGroupKey, linkedUnitsOf as routedLinkedUnitsOf, manualSharedWindowIndices } from './turn-routing.js';
 export { getStatusTemplate, STATUSES };
 export const corpses = state => Object.values(state.units).filter(unit => unit.hp <= 0 && !unit.fled && !unit.corpseConsumed);
@@ -125,10 +126,16 @@ export function grantStatus(state, unit, statusId, options = {}) {
   const statusOpts = unit.cluster && options.isArea === undefined ? { ...options, isArea: false } : options;
   const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId]: template } }, unit, statusId, statusOpts, { strict: true });
   if (!result) return null;
+  const wasControlled = unitSkipped(state, unit);
   if (result.previousKey && result.previousKey !== result.slotKey) delete unit.statuses[result.previousKey];
   unit.statuses[result.slotKey] = result.nextStatus;
   record(state, result.nextStatus.sourceId ?? unit.id, 'status', `${unit.name}获得${template.name} ×${result.nextStatus.stacks}`,
     statusLogDetail(unit, result.nextStatus));
+  if (!wasControlled && unitSkipped(state, unit)) {
+    const parent = state.vm?.stack?.at(-1) ?? { sourceId: result.nextStatus.sourceId ?? unit.id };
+    cleanupOwnerHardControlEntities(state, unit.id, '主控受强控消散', vmHost, parent);
+    interruptTelegraphsFor(state, unit.id, 'hard_control', '强控');
+  }
   return result.nextStatus;
 }
 
@@ -330,6 +337,11 @@ export const linkedUnitsOf = routedLinkedUnitsOf;
 
 function resetUnitTurn(state, unit) {
   delete unit.followupUsed;
+  delete unit.movedCellsThisTurn;
+  delete unit.usedInspectThisTurn;
+  delete unit.usedLocateThisTurn;
+  delete unit.moveLockedThisTurn;
+  delete unit.hadPrecommitThisTurn;
   unit.turnQuota = { attack: 1, action: 1 };
   unit.used = { attack: 0, action: 0 };
   unit.moved = 0;
@@ -339,6 +351,506 @@ function resetUnitTurn(state, unit) {
   delete unit.moveBanked;
   unit.reactionAvailable = true;
   unit.ap = unit.apMax = turnAP(state, unit);
+  if (!state.vm?.activeExtraTurn && unit.precommittedSlots) {
+    const pre = unit.precommittedSlots;
+    delete unit.precommittedSlots;
+    unit.hadPrecommitThisTurn = true;
+    if (pre.attack) {
+      unit.used.attack = Math.min(unit.turnQuota.attack, unit.used.attack + 1);
+      unit.ap = Math.max(0, unit.ap - 1);
+    }
+    if (pre.action) {
+      unit.used.action = Math.min(unit.turnQuota.action, unit.used.action + 1);
+      unit.ap = Math.max(0, unit.ap - 1);
+    }
+    if (pre.lockMove) unit.moveLockedThisTurn = true;
+  }
+}
+
+export function grantedActionsForUnit(state, actor) {
+  if (!alive(actor) || actor.fled) return [];
+  const entries = [];
+  for (const [statusKey, status] of Object.entries(actor.statuses ?? {})) {
+    const spec = status?.grantedAction;
+    if (!spec) continue;
+    const who = spec.who ?? 'holder';
+    if (who === 'holder' || who === 'both') {
+      entries.push({ grantedId: spec.id, holderId: actor.id, statusKey, status, spec });
+    }
+  }
+  for (const ally of living(state)) {
+    if (ally.id === actor.id || ally.team !== actor.team) continue;
+    for (const [statusKey, status] of Object.entries(ally.statuses ?? {})) {
+      const spec = status?.grantedAction;
+      if (!spec) continue;
+      const who = spec.who ?? 'holder';
+      if (who !== 'adjacent_ally' && who !== 'both') continue;
+      const maxRange = spec.range && spec.range > 0 ? spec.range : 1;
+      if (near(actor, ally) <= maxRange && Math.abs(elevation(state, actor) - elevation(state, ally)) <= 1 && clearSight(state, actor, ally)) {
+        entries.push({ grantedId: spec.id, holderId: ally.id, statusKey, status, spec });
+      }
+    }
+  }
+  return entries;
+}
+
+export function hasExecutableWhileControlledAction(state, unit) {
+  if (!alive(unit) || unit.fled || unit.statuses?.downed) return false;
+  return grantedActionsForUnit(state, unit).some(entry =>
+    entry.spec.allowWhileControlled === true
+    && preview(state, { type: 'granted_action', grantedId: entry.grantedId, targetId: entry.holderId, x: state.units[entry.holderId].x, y: state.units[entry.holderId].y }, { actingUnit: unit, simulateRules: false }).ok);
+}
+
+function canMemberStillAct(state, member) {
+  if (!alive(member) || member.fled) return false;
+  if (unitSkipped(state, member)) return hasExecutableWhileControlledAction(state, member);
+  if (member.ap > 0) {
+    if (!member.hadPrecommitThisTurn) return true;
+    const hasAttack = (member.used?.attack ?? 0) < (member.turnQuota?.attack ?? 1);
+    const hasAction = (member.used?.action ?? 0) < (member.turnQuota?.action ?? 1);
+    if (hasAttack || hasAction) return true;
+  }
+  if (preview(state, { type: 'move' }, { actingUnit: member }).ok) return true;
+  if (preview(state, { type: 'use_item' }, { actingUnit: member }).ok) return true;
+  if (grantedActionsForUnit(state, member).some(entry => preview(state, { type: 'granted_action', grantedId: entry.grantedId, targetId: entry.holderId, x: state.units[entry.holderId].x, y: state.units[entry.holderId].y }, { actingUnit: member, simulateRules: false }).ok)) return true;
+  const skills = [...(member.skills ?? []), ...equippedActiveSkills(state, member).map(([id]) => id)];
+  return skills.some(skillId => actionSkill(state, member, skillId)?.ap === 0 && preview(state, { type: 'skill', skillId }, { actingUnit: member }).ok);
+}
+
+function syncInitiativeScores(state) {
+  state.initiativeScores ??= {};
+  const opening = state.logs?.find(log => log.type === 'initiative')?.detail?.initiative;
+  const openingMap = Array.isArray(opening) ? new Map(opening.map(r => [r.unitId, r])) : new Map();
+  for (const id of state.order ?? []) {
+    const unit = tableEntry(state.units, id);
+    if (!unit) continue;
+    const row = openingMap.get(id);
+    if (row) {
+      const baseFlat = Number(row.flatInit ?? 0);
+      const currentFlat = alive(unit) && !unit.fled ? modStat(state, unit, 'initiative', Number(unit.flatInitiative ?? 0)) : baseFlat;
+      state.initiativeScores[id] = row.total + (currentFlat - baseFlat);
+    } else if (state.initiativeScores[id] === undefined) {
+      const currentFlat = alive(unit) && !unit.fled ? modStat(state, unit, 'initiative', Number(unit.flatInitiative ?? 0)) : Number(unit.flatInitiative ?? 0);
+      state.initiativeScores[id] = effectiveStat(state, unit, 'agi') + 10 + currentFlat;
+    }
+  }
+}
+
+function hasAnyTimingSkill(state) {
+  return living(state).some(u => {
+    const ids = [...(u.skills ?? []), ...equippedActiveSkills(state, u).map(([id]) => id)];
+    return ids.some(id => {
+      const mode = tableEntry(state.skills, id)?.timing?.mode ?? actionSkill(state, u, id)?.timing?.mode;
+      return mode === 'preempt_stance' || mode === 'telegraph_delayed';
+    });
+  });
+}
+
+function prospectivePreemptUnit(state, unit) {
+  const pre = unit.precommittedSlots ?? { attack: false, action: false, lockMove: false };
+  const apMax = turnAP(state, unit);
+  const used = { attack: pre.attack ? 1 : 0, action: pre.action ? 1 : 0 };
+  const ap = Math.max(0, apMax - used.attack - used.action);
+  return { ...unit, apMax, ap, turnQuota: { attack: 1, action: 1 }, used, ...(pre.lockMove && { moveLockedThisTurn: true }) };
+}
+
+function usablePreemptSkills(state, unit) {
+  if (!alive(unit) || unit.fled || unitSkipped(state, unit)) return [];
+  const probeUnit = prospectivePreemptUnit(state, unit);
+  const probeState = { ...state, pendingPreempt: undefined, units: { ...state.units, [unit.id]: probeUnit } };
+  const ids = [...new Set([...(unit.skills ?? []), ...equippedActiveSkills(state, unit).map(([id]) => id)])];
+  const baseInit = state.initiativeScores?.[unit.id] ?? (effectiveStat(state, unit, 'agi') + 10);
+  const out = [];
+  for (const skillId of ids) {
+    const skill = actionSkill(state, unit, skillId);
+    const mode = skill?.timing?.mode;
+    if (!skill || isPassiveSkill(skill) || (mode !== 'preempt_stance' && mode !== 'telegraph_delayed')) continue;
+    if (state.telegraphs?.some(tg => tg.actorId === unit.id && tg.skillId === skillId)) continue;
+    const query = previewAction(probeState, { type: 'skill', skillId }, { actingUnit: probeUnit, simulateRules: false, limitClock: state });
+    if (!query.ok) continue;
+    if (skill.target !== 'self' && !skill.itemId && (!query.cells || !query.cells.length)) continue;
+    out.push({ skillId, skill, query, preemptScore: baseInit + (skill.timing.preemptOffset ?? 40) });
+  }
+  return out;
+}
+
+function chooseAiPreemptDeclaration(state, unit, usable) {
+  const sorted = [...usable].sort((a, b) => b.preemptScore - a.preemptScore || (b.skill.ap ?? 0) - (a.skill.ap ?? 0));
+  const probeUnit = prospectivePreemptUnit(state, unit);
+  const probeState = { ...state, pendingPreempt: undefined, units: { ...state.units, [unit.id]: probeUnit } };
+  const enemies = living(state).filter(e => isHostilePair(state, unit, e) && visibleUnit(state, unit, e));
+  for (const { skillId, skill, query } of sorted) {
+    if (skill.timing.mode === 'preempt_stance') {
+      if (!enemies.length) continue;
+      if (skill.target === 'self' || skill.range === 0) return { skillId, x: unit.x, y: unit.y, targetId: unit.id };
+      const cell = query.cells?.[0];
+      if (cell) return { skillId, x: cell.x, y: cell.y };
+      continue;
+    }
+    if (!enemies.length) continue;
+    const isSingleEnemy = (skill.shape ?? 'single') === 'single' && skill.target === 'enemy';
+    const candidatePoints = isSingleEnemy
+      ? enemies.map(e => ({ x: e.x, y: e.y, targetId: e.id }))
+      : [
+        ...enemies.map(e => ({ x: e.x, y: e.y })),
+        ...(query.cells ?? []).slice().sort((a, b) =>
+          Math.min(...enemies.map(e => near(a, e))) - Math.min(...enemies.map(e => near(b, e)))).slice(0, 20),
+      ];
+    const seen = new Set();
+    let best = null, bestScore = 0;
+    for (const pt of candidatePoints) {
+      const k = `${pt.x},${pt.y},${pt.targetId ?? ''}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const plan = previewAction(probeState, { type: 'skill', skillId, x: pt.x, y: pt.y, ...(pt.targetId && { targetId: pt.targetId }) },
+        { actingUnit: probeUnit, simulateRules: false, limitClock: state });
+      if (!plan.ok) continue;
+      let enemyHits = 0, allyHits = 0, dmgSum = 0;
+      for (const prof of plan.targets ?? []) {
+        if (prof.kind === 'cover') continue;
+        const tUnit = tableEntry(state.units, prof.recipientId ?? prof.id);
+        if (!tUnit) continue;
+        if (isHostilePair(state, unit, tUnit)) {
+          enemyHits++;
+          dmgSum += prof.expectedDamage ?? prof.damageMax ?? 10;
+        } else allyHits++;
+      }
+      if (enemyHits <= 0) continue;
+      const sc = enemyHits * 100 - allyHits * 150 + dmgSum;
+      if (sc > bestScore) { bestScore = sc; best = { skillId, x: pt.x, y: pt.y }; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+function stampSkillActiveRules(state, actor, skillId, skill) {
+  for (const rule of skill?.rules ?? []) {
+    if (rule.hook === 'active' && rule.enabled !== false) {
+      vmHost.enterRule(state, { rule, ownerId: actor.id, sourceId: actor.id }, JSON.stringify([actor.id, skillId, rule.id]));
+    }
+  }
+}
+
+function declarePreemptSkill(state, unit, { skillId, x, y, targetId }) {
+  initializeVMWorld(state);
+  const skill = actionSkill(state, unit, skillId);
+  if (!skill?.timing || !['preempt_stance', 'telegraph_delayed'].includes(skill.timing.mode)) {
+    throw new Error('该技能不支持先制宣告');
+  }
+  const probeUnit = prospectivePreemptUnit(state, unit);
+  const probeState = { ...state, pendingPreempt: undefined, units: { ...state.units, [unit.id]: probeUnit } };
+  const aimX = x ?? (skill.target === 'self' || skill.range === 0 ? unit.x : undefined);
+  const aimY = y ?? (skill.target === 'self' || skill.range === 0 ? unit.y : undefined);
+  const plan = previewAction(probeState, { type: 'skill', skillId, ...(aimX !== undefined && { x: aimX, y: aimY }), ...(targetId && { targetId }) },
+    { actingUnit: probeUnit, simulateRules: false, limitClock: state });
+  if (!plan.ok) throw new Error(plan.error);
+
+  const payEvent = { ...plan.actionContext, actorId: unit.id, actionType: 'skill', skillId, costScale: 1 };
+  vmHost.payAction(state, unit, plan, payEvent, { ignoreSlots: true });
+  if (state.vm.stack.length) stepVM(state, vmHost);
+
+  const pre = unit.precommittedSlots ??= { attack: false, action: false, lockMove: false };
+  if (plan.ap === 2) { pre.attack = true; pre.action = true; }
+  else if (plan.ap > 0 && plan.slot === 'attack') pre.attack = true;
+  else if (plan.ap > 0 && plan.slot === 'action') pre.action = true;
+  const lockSpatial = skill.timing.lockSpatial ?? (skill.timing.mode === 'telegraph_delayed');
+  if (lockSpatial) pre.lockMove = true;
+
+  const timing = skill.timing;
+  const evalScope = { state, self: unit, source: unit, round: state.round, turn: state.turn };
+  if (timing.grantShieldFormula != null) {
+    const shieldAmt = Math.floor(Number(evaluateExpr(timing.grantShieldFormula, evalScope) ?? 0));
+    if (shieldAmt > 0) grantShield(state, unit, shieldAmt, { sourceId: unit.id, stack: true });
+  }
+
+  const lockedOrigin = { x: unit.x, y: unit.y, ...(unit.altitude ? { altitude: unit.altitude } : {}) };
+  const lockedAim = { x: plan.center?.x ?? aimX ?? unit.x, y: plan.center?.y ?? aimY ?? unit.y };
+  if (!sameCell(unit, lockedAim)) unit.facing = signFacing(unit, lockedAim);
+  const actorInit = state.initiativeScores?.[unit.id] ?? (effectiveStat(state, unit, 'agi') + 10);
+  const resolveInitiative = actorInit + (timing.resolveOffset ?? -40);
+  const damageThreshold = timing.interruptOn?.damageThresholdFormula != null
+    ? Math.max(0, Number(evaluateExpr(timing.interruptOn.damageThresholdFormula, evalScope) ?? 0))
+    : 0;
+  const interruptOn = {
+    shieldBreak: Boolean(timing.interruptOn?.shieldBreak),
+    hardControl: timing.interruptOn?.hardControl !== false,
+    damageThreshold,
+  };
+
+  state.telegraphsSerial = (state.telegraphsSerial ?? 0) + 1;
+  const id = `tg_${state.telegraphsSerial}`;
+
+  if (timing.mode === 'telegraph_delayed') {
+    const previewCells = (plan.cells?.length ? plan.cells : [lockedAim]).map(c => ({ x: c.x, y: c.y }));
+    if (timing.linkedStatusId && getStatusTemplate(state, timing.linkedStatusId) && !unit.statuses?.[timing.linkedStatusId]) {
+      grantStatus(state, unit, timing.linkedStatusId, { sourceId: unit.id });
+    }
+    (state.telegraphs ??= []).push({
+      id,
+      seq: state.telegraphsSerial,
+      actorId: unit.id,
+      skillId,
+      skillName: skill.name,
+      createdRound: state.round,
+      resolveInitiative,
+      lockedOrigin,
+      lockedAim,
+      previewCells,
+      cumDamageTaken: 0,
+      ...(timing.linkedStatusId ? { linkedStatusId: timing.linkedStatusId } : {}),
+      interruptOn,
+      isFallbackOnly: false,
+    });
+    record(state, unit, 'telegraph_declared',
+      `${unit.name}宣告先制预警：${skill.name}（锁定 (${lockedAim.x}, ${lockedAim.y})，结算刻度 ${resolveInitiative}）`,
+      { telegraphId: id, mode: timing.mode, skillId, skillName: skill.name, lockedOrigin, lockedAim, previewCells, resolveInitiative, interruptOn });
+  } else {
+    const beforeKeys = new Set(Object.keys(unit.statuses ?? {}));
+    resolveVMAction(state, { type: 'skill', skillId, x: lockedAim.x, y: lockedAim.y, ...(targetId && { targetId }) },
+      { actor: unit, overrides: { free: true, ignoreSlots: true } });
+    const detectedStatusId = timing.linkedStatusId ?? timing.fallbackAction?.statusId
+      ?? Object.keys(unit.statuses ?? {}).find(k => !beforeKeys.has(k) && k !== actionStatuses.shield);
+    record(state, unit, 'telegraph_declared',
+      `${unit.name}开启先制姿态：${skill.name}${timing.fallbackAction ? `（后制保底刻度 ${resolveInitiative}）` : ''}`,
+      { telegraphId: id, mode: timing.mode, skillId, skillName: skill.name, lockedOrigin, lockedAim, previewCells: [], resolveInitiative, interruptOn,
+        ...(detectedStatusId && { linkedStatusId: detectedStatusId }) });
+    if (timing.fallbackAction) {
+      (state.telegraphs ??= []).push({
+        id,
+        seq: state.telegraphsSerial,
+        actorId: unit.id,
+        skillId,
+        skillName: skill.name,
+        createdRound: state.round,
+        resolveInitiative,
+        lockedOrigin,
+        lockedAim,
+        previewCells: [],
+        cumDamageTaken: 0,
+        ...(detectedStatusId ? { linkedStatusId: detectedStatusId } : {}),
+        fallbackAction: structuredClone(timing.fallbackAction),
+        interruptOn,
+        isFallbackOnly: true,
+      });
+    }
+  }
+}
+
+function processPreemptQueue(state, queue) {
+  delete state.pendingPreempt;
+  const remaining = [...queue];
+  while (remaining.length) {
+    if (state.outcome || state.vm?.pendingAsk) return;
+    const unitId = remaining.shift();
+    const unit = tableEntry(state.units, unitId);
+    if (!alive(unit) || unit.fled || unitSkipped(state, unit)) continue;
+    const usable = usablePreemptSkills(state, unit);
+    if (!usable.length) continue;
+    if (isAiControlled(state, unit)) {
+      const choice = chooseAiPreemptDeclaration(state, unit, usable);
+      if (choice) declarePreemptSkill(state, unit, choice);
+      if (refreshOutcome(state) || state.vm?.pendingAsk) return;
+      continue;
+    }
+    state.pendingPreempt = {
+      unitId: unit.id,
+      skillIds: usable.map(e => e.skillId),
+      queue: remaining,
+    };
+    return;
+  }
+}
+
+function openPreemptWindow(state) {
+  syncInitiativeScores(state);
+  const candidates = [];
+  for (const id of state.order ?? []) {
+    const unit = tableEntry(state.units, id);
+    const usable = usablePreemptSkills(state, unit);
+    if (!usable.length) continue;
+    const maxScore = Math.max(...usable.map(e => e.preemptScore));
+    candidates.push({ id, maxScore, orderIdx: state.order.indexOf(id) });
+  }
+  if (!candidates.length) return;
+  candidates.sort((a, b) => b.maxScore - a.maxScore || a.orderIdx - b.orderIdx);
+  processPreemptQueue(state, candidates.map(c => c.id));
+}
+
+export function interruptTelegraphsFor(state, unitId, reason, reasonLabel, frame) {
+  if (!Array.isArray(state.telegraphs) || !state.telegraphs.length) return false;
+  const unit = tableEntry(state.units, unitId);
+  const matched = state.telegraphs.filter(tg => {
+    if (tg.actorId !== unitId) return false;
+    if (reason === 'defeated') return true;
+    if (reason === 'hard_control') return tg.interruptOn?.hardControl !== false;
+    if (reason === 'shield_break') return tg.interruptOn?.shieldBreak === true;
+    return false;
+  });
+  if (!matched.length) return false;
+  const matchedIds = new Set(matched.map(tg => tg.id));
+  state.telegraphs = state.telegraphs.filter(tg => !matchedIds.has(tg.id));
+  for (const tg of matched) {
+    const skill = unit ? actionSkill(state, unit, tg.skillId) : tableEntry(state.skills, tg.skillId);
+    if (!tg.isFallbackOnly && unit && skill) stampSkillActiveRules(state, unit, tg.skillId, skill);
+    if (tg.linkedStatusId && unit?.statuses) {
+      const sKey = Object.keys(unit.statuses).find(k => k === tg.linkedStatusId || unit.statuses[k]?.templateId === tg.linkedStatusId);
+      if (sKey) removeVMStatus(state, unit, unit.statuses[sKey], 'interrupted', unit);
+    }
+    record(state, unit ?? unitId, 'telegraph_interrupted',
+      `${unit?.name ?? unitId}的预警「${tg.skillName ?? tg.skillId}」因${reasonLabel}中止`,
+      { telegraphId: tg.id, skillId: tg.skillId, skillName: tg.skillName ?? tg.skillId, reason });
+  }
+  return true;
+}
+
+export function handleTelegraphDamage(state, target, { dealt = 0, shieldAbsorbed = 0, shieldBroken = false } = {}, frame) {
+  if (!target || !Array.isArray(state.telegraphs) || !state.telegraphs.length) return;
+  const totalHit = Math.max(0, dealt + shieldAbsorbed);
+  const toInterrupt = [];
+  for (const tg of state.telegraphs) {
+    if (tg.actorId !== target.id) continue;
+    tg.cumDamageTaken = (tg.cumDamageTaken ?? 0) + totalHit;
+    if (shieldBroken && tg.interruptOn?.shieldBreak) {
+      toInterrupt.push({ tg, reason: 'shield_break', label: '护盾击破' });
+    } else if (tg.interruptOn?.damageThreshold > 0 && tg.cumDamageTaken >= tg.interruptOn.damageThreshold) {
+      toInterrupt.push({ tg, reason: 'damage_threshold', label: '受击超阈值' });
+    }
+  }
+  if (!toInterrupt.length) return;
+  const ids = new Set(toInterrupt.map(x => x.tg.id));
+  state.telegraphs = state.telegraphs.filter(tg => !ids.has(tg.id));
+  for (const { tg, reason, label } of toInterrupt) {
+    const skill = actionSkill(state, target, tg.skillId);
+    if (!tg.isFallbackOnly && skill) stampSkillActiveRules(state, target, tg.skillId, skill);
+    if (tg.linkedStatusId && target.statuses) {
+      const sKey = Object.keys(target.statuses).find(k => k === tg.linkedStatusId || target.statuses[k]?.templateId === tg.linkedStatusId);
+      if (sKey) removeVMStatus(state, target, target.statuses[sKey], 'interrupted', target);
+    }
+    record(state, target, 'telegraph_interrupted',
+      `${target.name}的预警「${tg.skillName ?? tg.skillId}」因${label}中止`,
+      { telegraphId: tg.id, skillId: tg.skillId, skillName: tg.skillName ?? tg.skillId, reason, cumDamageTaken: tg.cumDamageTaken });
+  }
+}
+
+function hasDueTelegraphs(state, threshold) {
+  return Array.isArray(state.telegraphs) && state.telegraphs.some(tg => tg.resolveInitiative > threshold);
+}
+
+export function flushDueTelegraphs(state, threshold = -Infinity) {
+  if (!hasDueTelegraphs(state, threshold)) return false;
+  initializeVMWorld(state);
+  const idle = !state.vm.stack.length;
+  if (idle) state.vm.stepsRemaining = 2000;
+  pushFrame(state, { native: 'flush_telegraphs', ownerId: null, sourceId: null, data: { threshold } });
+  if (idle) stepVM(state, vmHost);
+  return true;
+}
+
+export function continueFlushTelegraphs({ state, frame, host, options }) {
+  const threshold = frame.data?.threshold ?? -Infinity;
+  if (frame.pendingFallback) {
+    const { tg, actionKind, fbSkillId, fbOverrides } = frame.pendingFallback;
+    const actor = tableEntry(state.units, tg.actorId);
+    const chosenRef = frame.vars.__fallbackTarget;
+    delete frame.vars.__fallbackTarget;
+    delete frame.pendingFallback;
+    const chosenId = typeof chosenRef === 'string' ? chosenRef : chosenRef?.id;
+    const chosen = tableEntry(state.units, chosenId);
+    if (alive(actor) && !actor.fled && alive(chosen) && !chosen.fled) {
+      record(state, actor, 'telegraph_resolved',
+        `${actor.name}触发后制保底：${tg.skillName ?? tg.skillId} → ${chosen.name}`,
+        { telegraphId: tg.id, skillId: tg.skillId, fallback: true, targetId: chosen.id, resolveInitiative: tg.resolveInitiative });
+      queueVMAction(state, {
+        actorId: actor.id,
+        action: { type: actionKind, ...(fbSkillId && { skillId: fbSkillId }), x: chosen.x, y: chosen.y, targetId: chosen.id },
+        overrides: { free: true, ignoreSlots: true, ...fbOverrides },
+        record: false,
+      });
+    }
+    return;
+  }
+
+  if (refreshOutcome(state)) { state.vm.stack.pop(); return; }
+  if (!Array.isArray(state.telegraphs) || !state.telegraphs.length) { state.vm.stack.pop(); return; }
+  const due = state.telegraphs
+    .filter(tg => tg.resolveInitiative > threshold)
+    .sort((a, b) => b.resolveInitiative - a.resolveInitiative || (a.seq ?? 0) - (b.seq ?? 0) || (a.id < b.id ? -1 : 1));
+  if (!due.length) { state.vm.stack.pop(); return; }
+  const tg = due[0];
+  state.telegraphs = state.telegraphs.filter(item => item.id !== tg.id);
+  const actor = tableEntry(state.units, tg.actorId);
+  if (!alive(actor) || actor.fled) return;
+  if (tg.interruptOn?.hardControl !== false && unitSkipped(state, actor)) {
+    record(state, actor, 'telegraph_interrupted',
+      `${actor.name}的预警「${tg.skillName ?? tg.skillId}」因强控中止`,
+      { telegraphId: tg.id, skillId: tg.skillId, reason: 'hard_control' });
+    return;
+  }
+
+  if (tg.isFallbackOnly) {
+    if (tg.linkedStatusId) {
+      const sKey = Object.keys(actor.statuses ?? {}).find(k => k === tg.linkedStatusId || actor.statuses[k]?.templateId === tg.linkedStatusId);
+      if (!sKey) return;
+      removeVMStatus(state, actor, actor.statuses[sKey], 'expired', actor);
+    }
+    const fb = tg.fallbackAction ?? {};
+    const actionKind = fb.actionKind ?? fb.type ?? 'attack';
+    const fbSkillId = actionKind === 'skill' ? fb.skillId : undefined;
+    const fbOverrides = fb.overrides ?? {};
+    const candidates = living(state).filter(u => {
+      if (!isHostilePair(state, actor, u) || !visibleEnemy(state, actor, u)) return false;
+      if (fb.range != null && distance(state, actor, u) > fb.range + 1e-9) return false;
+      const check = host.planAction(state, actor,
+        { type: actionKind, ...(fbSkillId && { skillId: fbSkillId }), x: u.x, y: u.y, targetId: u.id },
+        { free: true, ignoreSlots: true, ...fbOverrides });
+      return Boolean(check?.ok);
+    }).sort((a, b) => distance(state, actor, a) - distance(state, actor, b) || a.hp - b.hp || byId(a, b));
+
+    if (!candidates.length) {
+      record(state, actor, 'telegraph_resolved',
+        `${actor.name}的「${tg.skillName ?? tg.skillId}」后制保底到期，射程内无合法目标`,
+        { telegraphId: tg.id, skillId: tg.skillId, fallback: true, dissipated: true, resolveInitiative: tg.resolveInitiative });
+      return;
+    }
+    if (isAiControlled(state, actor) || options?.dryRun) {
+      const chosen = candidates[0];
+      record(state, actor, 'telegraph_resolved',
+        `${actor.name}触发后制保底：${tg.skillName ?? tg.skillId} → ${chosen.name}`,
+        { telegraphId: tg.id, skillId: tg.skillId, fallback: true, targetId: chosen.id, resolveInitiative: tg.resolveInitiative });
+      queueVMAction(state, {
+        actorId: actor.id,
+        action: { type: actionKind, ...(fbSkillId && { skillId: fbSkillId }), x: chosen.x, y: chosen.y, targetId: chosen.id },
+        overrides: { free: true, ignoreSlots: true, ...fbOverrides },
+        record: false,
+      });
+      return;
+    }
+    frame.pendingFallback = { tg, actionKind, fbSkillId, fbOverrides };
+    askEntityChoice(state, frame, actor, '__fallbackTarget', `${tg.skillName ?? '守望'}保底射击：选择目标`, candidates);
+    return;
+  }
+
+  if (tg.linkedStatusId && actor.statuses) {
+    const sKey = Object.keys(actor.statuses).find(k => k === tg.linkedStatusId || actor.statuses[k]?.templateId === tg.linkedStatusId);
+    if (sKey) removeVMStatus(state, actor, actor.statuses[sKey], 'expired', actor);
+  }
+  record(state, actor, 'telegraph_resolved',
+    `${actor.name}结算延迟预警：${tg.skillName ?? tg.skillId} → (${tg.lockedAim.x}, ${tg.lockedAim.y})`,
+    { telegraphId: tg.id, skillId: tg.skillId, lockedOrigin: tg.lockedOrigin, lockedAim: tg.lockedAim, resolveInitiative: tg.resolveInitiative });
+  queueVMAction(state, {
+    actorId: actor.id,
+    action: { type: 'skill', skillId: tg.skillId, x: tg.lockedAim.x, y: tg.lockedAim.y },
+    overrides: {
+      origin: tg.lockedOrigin,
+      free: true,
+      ignoreSlots: true,
+      ignoreRange: true,
+      allowEmptyAim: true,
+      ignoreTaunt: true,
+    },
+    record: false,
+  });
 }
 
 export function initializeSummonTurn(state, unit) {
@@ -408,6 +920,9 @@ function completeTurnEnd(state, unit, remaining = Object.keys(unit.statuses)) {
     const status = statusOf(unit, id);
     if (!status) continue;
     if (status.durationType !== 'battle_turns') continue;
+    if (Array.isArray(state.telegraphs) && state.telegraphs.some(tg =>
+      tg.actorId === unit.id && tg.createdRound === state.round
+      && (tg.linkedStatusId === id || tg.linkedStatusId === status.templateId))) continue;
     if (status.appliedTurnSerial != null && currentTurnSerial(state) != null
       ? status.appliedTurnSerial === currentTurnSerial(state)
       : status.appliedRound === state.round && status.appliedTurn === state.turn) continue;
@@ -427,12 +942,32 @@ function completeTurnEnd(state, unit, remaining = Object.keys(unit.statuses)) {
 // Automatic skips are bounded even if sandbox commands make every living unit permanently stunned.
 export function settleTurn(state) {
   if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
+  if (state.pendingPreempt) return;
   if (state.vm) delete state.vm.settlingTurn;
+  if (!state.outcome && !state.vm?.activeExtraTurn && !state.vm?.startingTurn && !state.vm?.endingTurn
+      && state.turn === 0 && state.preemptCheckedRound !== state.round
+      && !state.logs?.some(log => log.round === state.round && log.type === 'turn')) {
+    if (hasAnyTimingSkill(state)) {
+      state.preemptCheckedRound = state.round;
+      openPreemptWindow(state);
+      if (state.pendingPreempt || state.outcome) return;
+      if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
+    }
+  }
   let regular = 0;
   for (let checked = 0; checked < state.order.length + MAX_EXTRA_TURNS_PER_ROUND; checked++) {
     if (!state.vm?.activeExtraTurn && regular++ >= state.order.length) break;
     const unit = currentUnit(state);
     if (state.outcome) return;
+    if (unit && !state.vm?.activeExtraTurn && state.vm?.startingTurn !== unit.id && alive(unit) && !unit.fled && Array.isArray(state.telegraphs) && state.telegraphs.length) {
+      syncInitiativeScores(state);
+      const nextInit = state.initiativeScores?.[unit.id] ?? (effectiveStat(state, unit, 'agi') + 10);
+      if (hasDueTelegraphs(state, nextInit)) {
+        flushDueTelegraphs(state, nextInit);
+        if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
+        if (refreshOutcome(state)) return;
+      }
+    }
     if (unit && (state.vm?.startingTurn === unit.id || (alive(unit) && !unit.fled))) {
       if (state.vm?.startingTurn !== unit.id) {
         beginUnitTurn(state, unit);
@@ -445,13 +980,31 @@ export function settleTurn(state) {
       if (state.vm.pendingAsk) return;
       if (refreshOutcome(state)) { unit.ap = 0; return; }
       if (unit.fled) { if (!advanceCursor(state)) return; if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; } continue; }
-      if (alive(unit) && !unitSkipped(state, unit)) return;
+      if (alive(unit) && !unitSkipped(state, unit)) {
+        const linked = linkedTurnMembers(state, unit.id).filter(member => member.team === unit.team);
+        if (unit.hadPrecommitThisTurn && ![unit, ...linked].some(member => canMemberStillAct(state, member))) {
+          endTurn(state, unit);
+          if (state.vm?.pendingAsk || refreshOutcome(state)) return;
+          if (!advanceCursor(state)) return;
+          if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
+          continue;
+        }
+        return;
+      }
+      if (alive(unit) && hasExecutableWhileControlledAction(state, unit)) return;
       if (alive(unit)) record(state, unit, 'skip', `${unit.name}${unit.surprised && state.round === 1 ? '因受惊' : '因控制'}跳过行动`);
       endTurn(state, unit);
       if (state.vm?.pendingAsk || refreshOutcome(state)) return;
     }
+    const prevRound = state.round;
     if (!advanceCursor(state)) return;
     if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
+    if (state.round !== prevRound && !state.outcome && state.preemptCheckedRound !== state.round && hasAnyTimingSkill(state)) {
+      state.preemptCheckedRound = state.round;
+      openPreemptWindow(state);
+      if (state.pendingPreempt || state.outcome) return;
+      if (state.vm?.pendingAsk) { state.vm.settlingTurn = true; return; }
+    }
   }
   const stalled = currentUnit(state);
   if (stalled) stalled.ap = 0;
@@ -516,7 +1069,8 @@ function resetFacing(state) {
   }
 }
 // Save only turn-local resources. HP, positions, statuses and round limits keep evolving.
-const budgetKeys = ['ap', 'apMax', 'used', 'turnQuota', 'moved', 'reactionAvailable', 'moveSpentPermille',
+const budgetKeys = ['ap', 'apMax', 'used', 'turnQuota', 'moved', 'movedCellsThisTurn', 'usedInspectThisTurn',
+  'usedLocateThisTurn', 'moveLockedThisTurn', 'hadPrecommitThisTurn', 'reactionAvailable', 'moveSpentPermille',
   'moveBonusPermille', 'moveCarryInPermille', 'moveBanked', 'followupUsed'];
 
 function suspendBudget(state, ticket) {
@@ -582,7 +1136,12 @@ function advanceCursor(state) {
 }
 
 export function continueRound({ state, frame, host }) {
+  if (frame.pc === 0 && !state.vm.roundEndDispatched && Array.isArray(state.telegraphs) && state.telegraphs.length) {
+    pushFrame(state, { native: 'flush_telegraphs', ownerId: null, sourceId: null, data: { threshold: -Infinity } });
+    return;
+  }
   if (frame.pc++ === 0 && !state.vm.roundEndDispatched) {
+    if (refreshOutcome(state)) { state.vm.stack.pop(); return; }
     host.hooks(state, frame, 'round_end', host.event(state, { round: state.round }));
     return;
   }
@@ -604,6 +1163,11 @@ export function continueRound({ state, frame, host }) {
     return;
   }
   state.vm.stack.pop();
+  for (const unit of Object.values(state.units)) {
+    delete unit.precommittedSlots;
+    delete unit.hadPrecommitThisTurn;
+    delete unit.moveLockedThisTurn;
+  }
   refreshInitiativeOrder(state, { midRound: false });
   for (const unit of Object.values(state.units)) if (unit.surprised) delete unit.surprised;
   resetFacing(state);
@@ -659,6 +1223,9 @@ export function refreshInitiativeOrder(state, { midRound = false } = {}) {
     const baseFlat = row ? Number(row.flatInit ?? 0) : Number(unit.flatInitiative ?? 0);
     return Boolean(aggregateModifiers(state, unit.id).stats.initiativeFlat) && baseFlat === Number(unit.flatInitiative ?? 0);
   }));
+  if (state.initiativeScores) {
+    for (const row of rows) state.initiativeScores[row.id] = row.total;
+  }
   const lastChange = state.logs.findLast(log => log.type === 'initiative_order');
   if (!hasAnyModifier && !lastChange?.detail?.modified) return false;
 
@@ -759,7 +1326,17 @@ export function beginBattle(state, openingRolls) {
   state.vm.extraTurnQueue = [];
   state.vm.extraTurnCounts = {};
   state.order = initiative.map(entry => entry.unitId);
+  state.initiativeScores = Object.fromEntries(initiative.map(entry => [entry.unitId, entry.total]));
+  delete state.pendingPreempt;
+  delete state.preemptCheckedRound;
+  if (Array.isArray(state.telegraphs)) state.telegraphs = [];
   for (const unit of values(state.units)) {
+    delete unit.precommittedSlots;
+    delete unit.hadPrecommitThisTurn;
+    delete unit.moveLockedThisTurn;
+    delete unit.movedCellsThisTurn;
+    delete unit.usedInspectThisTurn;
+    delete unit.usedLocateThisTurn;
     unit.stance ??= loadoutStance(state, unit);
     if (unit.stance === 'attunement') unit.attunementCharges ??= stanceRules('attunement').itemCharges;
     unit.ap = 0;
@@ -812,6 +1389,7 @@ export function isUntouchedOpening(state) {
   return state.round === 1 && state.turn === 0 && !state.tape?.length && !state.vm?.pendingAsk
     && state.logs[0]?.type === 'initiative'
     && state.logs.every(log => log.type === 'initiative' || (log.type === 'status' && log.detail?.initial)
+      || log.type === 'telegraph_declared'
       || (log.type === 'turn' && log.detail?.turn === 0));
 }
 
@@ -840,6 +1418,7 @@ export function refreshOpeningInitiative(state) {
       && row.attackInit === previous[i]?.attackInit && row.actionInit === previous[i]?.actionInit)) return;
   currentUnit(state).ap = 0;
   state.order = initiative.map(row => row.unitId);
+  state.initiativeScores = Object.fromEntries(initiative.map(row => [row.unitId, row.total]));
   entry.detail.initiative = initiative;
   const first = currentUnit(state);
   first.ap = first.apMax = turnAP(state, first);
@@ -908,6 +1487,12 @@ export function actionSkill(state, unit, id) {
 export const syncEquipmentEffects = initializeVMWorld;
 
 export function movementBudget(state, unit, { prospectiveSprint = false } = {}) {
+  if (unit?.moveLockedThisTurn) {
+    const maxBoardSteps = (state.scale?.width ?? 10) + (state.scale?.height ?? 10);
+    return { effectiveMoveM: 0, stepPermille: 0, carryInPermille: 0, bonusPermille: 0, spentPermille: 0, grossPermille: 0,
+      remainingPermille: 0, maxBoardSteps, maxCells: 0, remainingCells: 0, currentCarryPermille: 0, subCell: false,
+      scaleSuppressed: false, canBankSubcell: false, bankedProgress: null, exhausted: true };
+  }
   const tier = Math.max(1, Math.min(7, Math.trunc(Number(unit?.tier) || 1)));
   const cellM = Math.max(1e-9, Number(state.scale?.cellM) || 2);
   const tierM = TIER_CELL_M[tier];
@@ -933,7 +1518,7 @@ export function movementBudget(state, unit, { prospectiveSprint = false } = {}) 
     exhausted: remainingCells === 0 && !canBankSubcell && (spentPermille > 0 || Boolean(unit.moveBanked)) };
 }
 export function reachable(state, type = 'move', unit = currentUnit(state), distanceLimit = undefined) {
-  if (!alive(unit) || aggregateModifiers(state, unit.id).locks.move) return [];
+  if (!alive(unit) || unit.moveLockedThisTurn || aggregateModifiers(state, unit.id).locks.move) return [];
   const budget = movementBudget(state, unit, { prospectiveSprint: type === 'sprint' });
   const limit = distanceLimit ?? budget.remainingCells;
   const routes = movementOptions(state, unit, limit, { ignoreZoc: type === 'disengage' });
@@ -1523,11 +2108,12 @@ const ACTIONS = Object.freeze({
   jump: { ap: 1, slot: 'action' }, dip: { ap: 1, slot: 'action' },
   charge: { ap: 1, slot: 'action' }, help: { ap: 1, slot: 'action' }, reaction_policy: { ap: 0, slot: null }, overwatch: { ap: 1, slot: 'action' }, lock_on: { ap: 1, slot: 'action' }, scan: { ap: 1, slot: 'action' },
   free_ally: { ap: 1, slot: 'attack' }, suppress: { ap: 1, slot: 'attack' }, grapple: { ap: 1, slot: 'attack' }, disarm: { ap: 1, slot: 'attack' }, trip: { ap: 1, slot: 'attack' }, push: { ap: 1, slot: 'attack' },
-  flee: { ap: 1, slot: 'action' }, interact: { ap: 1, slot: 'action' }, end: { ap: 0, slot: null },
+  flee: { ap: 1, slot: 'action' }, interact: { ap: 1, slot: 'action' },
+  granted_action: { ap: 0, slot: null }, skip_preempt: { ap: 0, slot: null }, end: { ap: 0, slot: null },
 });
 const movementNames = Object.freeze({ move: '移动', sprint: '疾跑', disengage: '撤离' });
 const isMovement = type => Object.hasOwn(movementNames, type);
-export const isTapeAction = type => type === 'skill' || (Object.hasOwn(ACTIONS, type) && type !== 'end' && type !== 'end_encounter');
+export const isTapeAction = type => type === 'skill' || (Object.hasOwn(ACTIONS, type) && !['end', 'end_encounter', 'skip_preempt'].includes(type));
 export const isStrikeAction = (action, plan) => ['attack', 'skill', 'shield_bash'].includes(action.type) && !plan.interactiveId;
 
 const DIP_SOURCES = {
@@ -1682,15 +2268,28 @@ export function preview(state, action, options = {}) {
   return result.canceled && !result.conditional ? { ...plan, ...fail(result.cancelReason, { forbidden: true }) } : plan;
 }
 
-function previewAction(state, action, { simulateRules = true, actionOrigin, actingUnit, ignoreRange = false, ignoreLOS = false, deferGeometry = false, limitClock = state } = {}) {
+function previewAction(state, action, { simulateRules = true, actionOrigin, actingUnit, ignoreRange = false, ignoreLOS = false, deferGeometry = false, allowEmptyAim = false, ignoreTaunt = false, limitClock = state } = {}) {
   if (state.outcome) return fail('战斗已经结束');
   const unit = actingUnit ?? actionActor(state, action);
   if (!unit && action?.actorId != null) return fail('该单位不能在当前阶段行动');
-  if (!alive(unit) && action?.type !== 'end') return fail('当前单位不能行动');
+  if (!alive(unit) && action?.type !== 'end' && action?.type !== 'skip_preempt') return fail('当前单位不能行动');
   if (!action || typeof action !== 'object' || Array.isArray(action)) return fail('动作格式错误');
   const { type, skillId } = action;
   let { x, y } = action;
-  if (!Object.keys(action).every(field => (type === 'switch_weapon' && field === 'itemId') || ['type', 'x', 'y', 'targetId', 'skillId', 'actorId', 'bonusDice', 'intent', 'nonLethal', 'maneuver', 'policy'].includes(field))) return fail('动作含未知字段');
+  if (!Object.keys(action).every(field => (type === 'switch_weapon' && field === 'itemId')
+    || (type === 'granted_action' && (field === 'grantedId' || field === 'statusId'))
+    || ['type', 'x', 'y', 'targetId', 'skillId', 'actorId', 'bonusDice', 'intent', 'nonLethal', 'maneuver', 'policy'].includes(field))) return fail('动作含未知字段');
+  if (state.pendingPreempt) {
+    if (unit?.id !== state.pendingPreempt.unitId) return fail('该单位不能在当前先制阶段行动');
+    if (type === 'skip_preempt' || type === 'end') return { ok: true, ap: 0, cost: 0, slot: null, hp: 0, mp: 0, sp: 0, name: '跳过先制 (+40)' };
+    if (type !== 'skill' || !state.pendingPreempt.skillIds.includes(skillId)) {
+      return fail('当前处于先制宣告窗口 (+40)，仅可宣告先制技能或跳过先制');
+    }
+    const probeUnit = prospectivePreemptUnit(state, unit);
+    const probeState = { ...state, pendingPreempt: undefined, units: { ...state.units, [unit.id]: probeUnit } };
+    return previewAction(probeState, action, { simulateRules: false, actingUnit: probeUnit, limitClock: state });
+  }
+  if (type === 'skip_preempt') return fail('当前不在先制宣告窗口');
   if (action.bonusDice !== undefined && (!Number.isInteger(action.bonusDice) || action.bonusDice < 0 || action.bonusDice > Math.min(2, unit?.bonusDice ?? 0))) return fail('奖励骰储备不足');
   if (action.intent !== undefined && !['normal','function','core','kill','concept'].includes(action.intent)) return fail('意图类型无效');
   const equipmentSkill = type === 'skill' ? new Map(equippedActiveSkills(state, unit)).get(skillId) : null;
@@ -1702,6 +2301,9 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     if (!skill.damage && !skill.heal && !skill.rules?.some(rule => rule.hook === 'active' && rule.enabled !== false && rule.program.length)) return fail('背包物品尚无可执行效果，请先标准化');
   } else if (type === 'skill' && (!skill || (!equipmentSkill && !unit.skills.includes(skillId)))) return fail('单位没有此技能');
   if (isPassiveSkill(skill)) return fail('被动技能不能主动施放');
+  if (type === 'skill' && skillId && state.telegraphs?.some(tg => tg.actorId === unit.id && tg.skillId === skillId) && !allowEmptyAim) {
+    return fail('该技能已在本回合先制预警中');
+  }
   if (type === 'skill' && skill && (skill.formation || skill.tags?.includes('formation'))) {
     if (!unit?.cluster) return fail('仅集群单位可施放战阵技能');
     const minCount = skill.formation?.minCount ?? 2;
@@ -1717,7 +2319,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   if (!cost) return fail('未知动作');
   const aimed = needsTarget(type);
   const unplaced = x === undefined && y === undefined;
-  if (type !== 'skill' && skillId !== undefined || (!unplaced && !aimed && type !== 'dip' && type !== 'reaction_policy')) return fail('动作带有不适用的参数');
+  if (type !== 'skill' && skillId !== undefined || (!unplaced && !aimed && type !== 'dip' && type !== 'reaction_policy' && type !== 'granted_action')) return fail('动作带有不适用的参数');
   if (!unplaced && (!Number.isInteger(x) || !Number.isInteger(y) || !tileAt(state, x, y))) return fail('目标坐标超出棋盘');
   if (type === 'interact' && unplaced) {
     const cells = values(state.interactives).filter(v => !v.spent && preview(state, {type, x:v.x, y:v.y}, { actingUnit: unit }).ok).sort(byId).map(v => pos(v.x,v.y));
@@ -1731,6 +2333,52 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   if (type === 'end') return { ...opening, hp: 0, mp: 0, sp: 0 };
   if (type === 'end_encounter') return ['spar','arena'].includes(state.battleType)
     ? {...opening,hp:0,mp:0,sp:0,name:state.battleType === 'spar' ? '叫停切磋（平局）' : '全队认输'} : fail('本场不能直接叫停或认输');
+  if (type === 'granted_action') {
+    if (!action.grantedId) return fail('缺少状态派生动作 ID');
+    const allEntries = grantedActionsForUnit(state, unit).filter(e => e.grantedId === action.grantedId
+      && (!action.statusId || e.statusKey === action.statusId || e.status.templateId === action.statusId));
+    if (!allEntries.length) return fail('当前没有可用的状态交互动作');
+    const centerPt = unplaced ? null : pos(x, y);
+    const entry = centerPt
+      ? allEntries.find(e => (!action.targetId || e.holderId === action.targetId) && sameCell(state.units[e.holderId], centerPt))
+      : (action.targetId ? allEntries.find(e => e.holderId === action.targetId) : allEntries[0]);
+    if (centerPt && !entry) return fail('目标格没有持有该状态的友方单位');
+    if (!entry) return fail('当前没有可用的状态交互动作');
+    const controlled = unitSkipped(state, unit);
+    if (controlled && entry.spec.allowWhileControlled !== true) return fail('当前单位受控制，无法执行该动作');
+    const gaCostType = entry.spec.costType ?? 'action';
+    const gaAp = gaCostType === 'free' ? 0 : 1;
+    const gaSlot = gaCostType === 'free' ? null : gaCostType;
+    const gaBase = { hp: entry.spec.hpCost ?? 0, mp: entry.spec.mpCost ?? 0, sp: entry.spec.spCost ?? 0, poolCostId: null, poolCost: 0 };
+    const holder = state.units[entry.holderId];
+    const gaContext = buildActionContext(state, unit, { ...action, x: holder.x, y: holder.y, targetId: holder.id },
+      { skill: null, weapon: weaponInfo(state, unit), ap: gaAp, slot: gaSlot, detonate: false, costs: gaBase });
+    const gaCosts = actorCost(state, unit, gaBase, gaContext);
+    if (entry.spec.allowWhileControlled === true) {
+      if (gaAp > 0 && unit.ap < gaAp) return fail(`需要 ${gaAp} AP`);
+      if (gaSlot && (unit.used[gaSlot] ?? 0) >= (unit.turnQuota?.[gaSlot] ?? 1)) return fail('本回合对应的行动槽已使用');
+      if (gaCosts.hp > 0 && gaCosts.hp >= unit.hp) return fail(insufficientHP);
+      if (unit.mp < gaCosts.mp) return fail('魔力不足');
+      if (unit.sp < gaCosts.sp) return fail('体力不足');
+    } else {
+      const err = paymentError(state, unit, gaAp, gaSlot, entry.spec, gaCosts, false, { ...gaContext, ...costFields(gaCosts) });
+      if (err) return typeof err === 'string' ? fail(err) : { ok: false, ...err };
+    }
+    const cells = allEntries.map(e => pos(state.units[e.holderId].x, state.units[e.holderId].y));
+    return {
+      ok: true, ap: gaAp, cost: gaAp, slot: gaSlot, ...gaCosts,
+      actionContext: { ...gaContext, ...costFields(gaCosts) },
+      name: entry.spec.name,
+      grantedId: entry.grantedId,
+      holderId: entry.holderId,
+      targetId: entry.holderId,
+      statusKey: entry.statusKey,
+      statusName: entry.status.name ?? entry.statusKey,
+      grantedSpec: entry.spec,
+      cells,
+      center: pos(holder.x, holder.y),
+    };
+  }
   if (unitSkipped(state, unit)) return fail('当前单位受控制，只能结束回合');
   const center = unplaced ? undefined : pos(x, y);
   const weapon = weaponInfo(state, unit);
@@ -1759,7 +2407,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   }
   if (type === 'stance_mode') {
     if (weapon.stance !== 'greatsword' || !['offensive','defensive'].includes(action.maneuver) || action.maneuver === (unit.greatswordMode ?? 'offensive')) return fail('当前不能切换该重剑态势');
-    if (unit.used.attack || unit.used.action || unit.moved || unit.moveBanked) return fail('只能在回合开始行动前切换重剑态势');
+    if (unit.used.attack || unit.used.action || unit.moved || unit.moveBanked || unit.hadPrecommitThisTurn) return fail('只能在回合开始行动前切换重剑态势');
     return { ...common, name: action.maneuver === 'defensive' ? '转为沉势' : '转为攻势' };
   }
   if (type === 'block') {
@@ -1790,6 +2438,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     return source ? { ...common, name: `蘸取${source.label}`, dip: source } : fail('附近没有可蘸取的元素媒介');
   }
   if (type === 'jump') {
+    if (unit.moveLockedThisTurn) return fail('本回合因先制空间锁定，无法主动移动');
     if (aggregateModifiers(state, unit.id).locks.move) return fail('当前不能纵跃');
     const range = clamp(2 + Math.floor(Math.max(effectiveStat(state, unit, 'str'), effectiveStat(state, unit, 'agi')) / 6), 2, 6);
     const eligible = to => {
@@ -1874,6 +2523,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     return { ...common, name: ({ grapple:'擒抱', disarm:'缴械', trip:'绊摔', push:'推撞' })[type], maneuver: type, targetId: target.id };
   }
   if (isMovement(type)) {
+    if (unit.moveLockedThisTurn) return fail('本回合因先制空间锁定，无法主动移动');
     if (aggregateModifiers(state, unit.id).locks.move) return fail('定身时不能移动');
     const cells = reachable(state, type, unit);
     const budget = movementBudget(state, unit, { prospectiveSprint: type === 'sprint' });
@@ -1961,14 +2611,14 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   const coverTarget = Boolean(solid && template.target !== 'cell' && (attack || hasStrikeDamage(template)));
   const cells = area(state, origin, aim, template, ammo, { ignoreRange, ignoreLOS, deferGeometry });
   if (!cells.length && !deferGeometry) return fail('请选择一个方向', { ...geometry, originSensitive: true });
-  if (!aoe) {
+  if (!aoe && !allowEmptyAim) {
     if (!selectionAllows(state, template, unit, aimedUnit, targeting) && !coverTarget && template.target !== 'cell') {
       return fail('该格没有合适的目标', geometry);
     }
     if (!deferGeometry && aimedUnit && (aimedUnit.team !== unit.team || hostile && aimedUnit.id !== unit.id)
       && !visibleUnit(state, origin, aimedUnit)) return fail('目标正在隐身', { ...geometry, originSensitive: true });
   }
-  const tauntState = hostile && !deferGeometry ? resolveTauntState(state, unit, origin) : { liveVisibleTaunters: [], mandatoryTaunterIds: new Set() };
+  const tauntState = hostile && !deferGeometry && !ignoreTaunt ? resolveTauntState(state, unit, origin) : { liveVisibleTaunters: [], mandatoryTaunterIds: new Set() };
   const templateForHit = template;
   const targetUnits = shapeTargets(state, unit, cells, template, aim, origin, ammo,
     ignoreRange || deferGeometry, ignoreLOS || deferGeometry, targeting, action.targetId ?? (!aoe ? aimedUnit?.id : undefined));
@@ -2291,6 +2941,7 @@ function knockback(state, actor, target, effect) {
   if (steps > 0) {
     refreshFollowingZones(state, vmHost);
     target.moved = steps;
+    target.movedCellsThisTurn = (target.movedCellsThisTurn ?? 0) + steps;
     target.lastMoveDir = movementDirection(from, to, target.lastMoveDir);
     dispatchVMHook(state, 'after_move', { actorId: target.id, targetId: target.id,
       fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, steps, moveKind: 'push', traversedCells });
@@ -2602,6 +3253,7 @@ function continueMovement(state, actor, type, plan, progress, host, frame, optio
   const movedCells = path.length;
   const movedBefore = actor.moved ?? 0;
   actor.moved = movedBefore + movedCells;
+  if (movedCells > 0) actor.movedCellsThisTurn = (actor.movedCellsThisTurn ?? 0) + movedCells;
   if (movedCells || progress.from.z !== landing.z) {
     actor.lastMoveDir = movementDirection(progress.from, landing, actor.lastMoveDir);
     progress.moveEvent = { actorId: actor.id, targetId: actor.id,
@@ -2650,6 +3302,7 @@ function continueJump(state, actor, plan, progress, host, frame, options) {
   const landing = pointAt(state, actor);
   progress.path = [landing];
   progress.jumpSteps = plan.steps;
+  if (plan.steps > 0) actor.movedCellsThisTurn = (actor.movedCellsThisTurn ?? 0) + plan.steps;
   progress.phase = 'after_move';
   flushMoveSegment(state, actor, 'jump', progress, { final: true });
   dispatchVMHook(state, 'after_move', { actorId: actor.id, targetId: actor.id, fromX: from.x, fromY: from.y,
@@ -2711,6 +3364,31 @@ function continueInteraction(state, actor, plan, progress, ammoBefore) {
 }
 
 export function applyAction(state, action) {
+  if (state.pendingPreempt && action?.type !== 'answer') {
+    const before = state.logs.length;
+    const preemptActor = tableEntry(state.units, state.pendingPreempt.unitId);
+    if (action?.actorId !== undefined && action.actorId !== state.pendingPreempt.unitId) throw new Error('该单位不能在当前先制阶段行动');
+    if (action?.type === 'skip_preempt' || action?.type === 'end') {
+      const queue = state.pendingPreempt.queue ?? [];
+      processPreemptQueue(state, queue);
+      if (!state.pendingPreempt && !state.vm?.pendingAsk && !refreshOutcome(state)) settleTurn(state);
+      return state.logs.slice(before);
+    }
+    if (action?.type !== 'skill' || !state.pendingPreempt.skillIds.includes(action.skillId)) {
+      throw new Error('当前处于先制宣告窗口 (+40)，仅可宣告先制技能或跳过先制');
+    }
+    declarePreemptSkill(state, preemptActor, action);
+    if (state.vm?.pendingAsk || refreshOutcome(state)) return state.logs.slice(before);
+    const more = usablePreemptSkills(state, preemptActor);
+    if (more.length) {
+      state.pendingPreempt = { ...state.pendingPreempt, skillIds: more.map(e => e.skillId) };
+    } else {
+      const queue = state.pendingPreempt.queue ?? [];
+      processPreemptQueue(state, queue);
+      if (!state.pendingPreempt && !state.vm?.pendingAsk && !refreshOutcome(state)) settleTurn(state);
+    }
+    return state.logs.slice(before);
+  }
   if (action?.type !== 'answer' && action?.actorId !== undefined && !canRouteActor(state, action.actorId)) throw new Error('该单位不能在当前阶段行动');
   if (action?.type !== 'answer' && action?.actorId !== undefined) {
     const indices = manualSharedWindowIndices(state);
@@ -2850,9 +3528,49 @@ export function continueNativeAction({ state, frame, actor, plan, event, overrid
       grantStatus(state, actor, 'dipped', { sourceId: actor.id, remainingTurns: 2, vars });
       break;
     }
+    case 'granted_action': {
+      if (frame.nativeProgress.grantedDispatched) return true;
+      frame.nativeProgress.grantedDispatched = true;
+      const holder = tableEntry(state.units, plan.holderId);
+      const status = holder?.statuses?.[plan.statusKey];
+      const spec = plan.grantedSpec;
+      if (!holder || !status || !spec) break;
+      const onPass = normalizeGrantedProgram(spec.onSuccess ?? []);
+      const onFail = normalizeGrantedProgram(spec.onFail ?? []);
+      const program = spec.check
+        ? [{
+          op: 'check',
+          kind: spec.check.kind ?? 'd20',
+          ...(spec.check.stat && { stat: spec.check.stat }),
+          ...(spec.check.defenderStat && { defenderStat: spec.check.defenderStat }),
+          ...(spec.check.dc !== undefined && { dc: spec.check.dc }),
+          onPass,
+          ...(onFail.length ? { onFail } : {}),
+        }]
+        : onPass;
+      if (program.length) {
+        const sourceId = status.sourceId && tableEntry(state.units, status.sourceId) ? status.sourceId : actor.id;
+        pushFrame(state, {
+          kind: 'action',
+          ownerId: actor.id,
+          sourceId: actor.id,
+          carrier: { type: 'status', id: plan.statusKey, ownerId: holder.id },
+          grantedStatusKey: plan.statusKey,
+          eventRef: frame.eventRef,
+          scope: {
+            target: { type: 'unit', id: holder.id },
+            status: { type: 'status', id: plan.statusKey, ownerId: holder.id },
+            source: { type: 'unit', id: sourceId },
+          },
+          program,
+        });
+        return false;
+      }
+      break;
+    }
     case 'charge': grantStatus(state, actor, actionStatuses.charge, { sourceId: actor.id }); break;
-    case 'lock_on': actor.lockedTargetId = plan.targetId; grantStatus(state, actor, actionStatuses.lock_on, { sourceId: actor.id, vars: { targetId: plan.targetId } }); record(state, actor, 'maneuver', `${actor.name}锁定${state.units[plan.targetId].name}`, { targetId: plan.targetId }); break;
-    case 'scan': grantStatus(state, actor, actionStatuses.scan, { sourceId: actor.id, stacks: 3 }); break;
+    case 'lock_on': actor.usedLocateThisTurn = 1; actor.lockedTargetId = plan.targetId; grantStatus(state, actor, actionStatuses.lock_on, { sourceId: actor.id, vars: { targetId: plan.targetId } }); record(state, actor, 'maneuver', `${actor.name}锁定${state.units[plan.targetId].name}`, { targetId: plan.targetId }); break;
+    case 'scan': actor.usedInspectThisTurn = 1; grantStatus(state, actor, actionStatuses.scan, { sourceId: actor.id, stacks: 3 }); break;
     case 'flee': {
       if (actor.fled) break;
       const enemies = living(state).filter(u => u.team !== actor.team).sort((a,b) => effectiveStat(state, b, 'agi') - effectiveStat(state, a, 'agi') || byId(a,b));
@@ -2975,10 +3693,7 @@ function finishAction(state, actor, type) {
   if (!state.vm?.activeExtraTurn) refreshInitiativeOrder(state, { midRound: true });
   const shared = state.vm?.sharedTurn;
   if (shared && actor && shared.started.includes(actor.id)) {
-    const canAct = actor => alive(actor) && !actor.fled && !unitSkipped(state, actor)
-      && (actor.ap > 0 || preview(state, { type: 'move' }, { actingUnit: actor }).ok
-        || preview(state, { type: 'use_item' }, { actingUnit: actor }).ok);
-    if (type === 'end' || !canAct(actor)) {
+    if (type === 'end' || !canMemberStillAct(state, actor)) {
       endTurn(state, actor);
       finishSharedTurnEnd(state, actor);
     } else if (popNextExtraTurn(state, false)) settleTurn(state);
@@ -2987,15 +3702,7 @@ function finishAction(state, actor, type) {
   const turnOwner = currentUnit(state) ?? actor;
   if (!turnOwner) return;
   const linked = linkedTurnMembers(state, turnOwner.id).filter(member => member.team === turnOwner.team);
-  const canStillAct = member => {
-    if (!alive(member) || member.fled || unitSkipped(state, member)) return false;
-    if (member.ap > 0) return true;
-    if (preview(state, { type: 'move' }, { actingUnit: member }).ok) return true;
-    if (preview(state, { type: 'use_item' }, { actingUnit: member }).ok) return true;
-    const skills = [...(member.skills ?? []), ...equippedActiveSkills(state, member).map(([id]) => id)];
-    return skills.some(skillId => actionSkill(state, member, skillId)?.ap === 0 && preview(state, { type: 'skill', skillId }, { actingUnit: member }).ok);
-  };
-  if (type === 'end' || !alive(turnOwner) || turnOwner.fled || ![turnOwner, ...linked].some(canStillAct)) {
+  if (type === 'end' || !alive(turnOwner) || turnOwner.fled || ![turnOwner, ...linked].some(member => canMemberStillAct(state, member))) {
     if (!turnOwner.fled || linked.length) endTurn(state, turnOwner);
     if (!state.vm?.pendingAsk && !refreshOutcome(state) && advanceCursor(state)) settleTurn(state);
   }

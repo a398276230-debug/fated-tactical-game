@@ -51,7 +51,14 @@ function cancelProgram(program, context) {
  * nested immunity queries. Unsupported/non-deterministic programs simply do
  * not prove immunity.
  */
+const REFLECTION_TAGS = new Set(['reflection', 'reflect', 'attack_reflect', '反射', '攻击反射']);
+
+export function hasReflectionTag(entity) {
+  return Boolean(entity?.tags?.some(tag => REFLECTION_TAGS.has(tag)));
+}
+
 export function isTierSuppressedControlTemplate(template) {
+  if (hasReflectionTag(template)) return true;
   if (!template?.mods?.length) return false;
   const locks = new Set(template.mods.flatMap(m => m.locks ?? []));
   if (locks.has('attack') && locks.has('action') && locks.has('move')) return true;

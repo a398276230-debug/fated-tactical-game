@@ -16,7 +16,11 @@ export function queueVMAction(state, { actorId, action, overrides = {}, record =
     data: { action, overrides, record }, answers: [] });
 }
 
-export function perform({ state, context, select, op }) {
+export function perform({ state, frame, context, select, op }) {
+  if ((context.event?.reactive === true || frame?.reactive === true)
+      && (context.event?.noReaction === true || frame?.noReaction === true)) {
+    return;
+  }
   const parentAction = state.vm.stack.findLast(frame => frame.native === 'action');
   const chainDepth = (parentAction?.chainDepth ?? 0) + 1;
   if (chainDepth > MAX_ACTION_CHAIN_DEPTH) {
@@ -189,7 +193,7 @@ export function continueAction({ state, frame, host, options }) {
     return;
   }
   if (record && isTapeAction(action.type)) {
-    const parameters = Object.fromEntries(['itemId', 'maneuver', 'intent', 'nonLethal', 'bonusDice']
+    const parameters = Object.fromEntries(['itemId', 'grantedId', 'maneuver', 'intent', 'nonLethal', 'bonusDice']
       .filter(key => Object.hasOwn(action, key)).map(key => [key, action[key]]));
     state.tape ??= [];
     state.tape.push({ seq: (state.tape.at(-1)?.seq ?? 0) + 1, round: state.round, turn: state.turn,

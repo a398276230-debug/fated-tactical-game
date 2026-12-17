@@ -3,7 +3,7 @@ import { removeSummon, removeZone } from './vm-spatial-ops.js';
 
 const alive = unit => unit?.hp > 0 && !unit.fled;
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
-const sourceBound = entity => entity.bindToSource === true || entity.concentration === true;
+const sourceBound = entity => entity.bindToSource === true || entity.concentration === true || entity.removeOnOwnerHardControl === true;
 
 // Tickets belong to the beneficiary. Losing the granting source does not cancel them.
 export function pruneExtraTurnQueue(state) {
@@ -14,6 +14,7 @@ export function pruneExtraTurnQueue(state) {
 }
 
 export function clearTurnSchedule(state) {
+  delete state.pendingPreempt;
   const vm = state.vm;
   delete vm.activeExtraTurn;
   delete vm.sharedTurn;
@@ -87,6 +88,17 @@ export function breakConcentration(state, sourceId, reason, host, frame, { excep
   const seen = new Set([sourceId]);
   removeBoundEntities(state, sourceId, entity => entity.concentration === true &&
     (exceptRef === undefined || entity.concentrationRef !== exceptRef), reason, host, frame, seen);
+}
+
+export function cleanupOwnerHardControlEntities(state, ownerId, reason, host, frame) {
+  if (ownerId == null) return;
+  const seen = new Set([ownerId]);
+  for (const unitId of Object.keys(state.units ?? {}).sort()) {
+    const unit = own(state.units, unitId);
+    if (unitId !== ownerId && unit?.summoned && unit.sourceId === ownerId && alive(unit) && unit.removeOnOwnerHardControl === true) {
+      removeSummon(state, unit, host, frame, reason, seen);
+    }
+  }
 }
 
 export function switchConcentration(state, effect, host, frame) {

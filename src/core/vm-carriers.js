@@ -125,10 +125,11 @@ export function carrierScope(state, row, ownerId, event, queries = {}) {
     { collectRules, carrierScope }));
   const source = eventUnit(state, sourceIdOf(row, ownerId, event));
   const target = eventUnit(state, event.targetId ?? event.target);
+  const collidedUnit = eventUnit(state, event.collidedUnitId ?? event.collidedUnit);
   const attacker = eventUnit(state, event.actorId ?? event.actor ?? event.attackerId ?? event.attacker
     ?? event.sourceId ?? event.source ?? event.killerId ?? event.killer) ?? source;
   return {
-    state, self, source, target, attacker, opponent: eventOpponent(state, self, event, target), event: { extraTurn: !!state.vm?.activeExtraTurn, soloTurn: !!state.vm?.activeExtraTurn?.solo, ...event, actor: attacker, source, target },
+    state, self, source, target, collidedUnit, attacker, opponent: eventOpponent(state, self, event, target), event: { extraTurn: !!state.vm?.activeExtraTurn, soloTurn: !!state.vm?.activeExtraTurn?.solo, ...event, actor: attacker, source, target, ...(collidedUnit && { collidedUnit }) },
     vars: row.entity.vars,
     status: row.carrier.type === 'status' ? row.entity : undefined,
     zone: row.carrier.type === 'zone' ? row.entity : undefined,

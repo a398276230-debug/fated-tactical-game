@@ -28,18 +28,19 @@ const unitFields = {
 const vmUnitFields = {
   id: '实体 ID', armor: '护甲', x: '横坐标', y: '纵坐标', z: '实际高度',
   altitude: '离地高度', mc: '巨型系数', count: '集群存活数(单体1)', maxCount: '集群初始数(单体1)', unitMaxHp: '单兵生命上限',
-  alive: '是否存活且在场', team: '阵营（blue/red）', summoned: '是否为召唤物',
+  alive: '是否存活在场', team: '阵营(blue/red)', summoned: '是否召唤物',
   construct: '是否造物', invulnerable: '是否免伤', noCellCost: '不占格',
-  sourceId: '召唤者或候选实体创建者 ID', summonGroup: '召唤分组键', level: '等级（缺省取层级或 1）',
-  sourceSkillId: '生成该召唤物的技能 ID（无记录时为 null）',
-  name: '单位名称', templateId: '模板 ID', moved: '本回合累计位移格数',
-  ap: '当前剩余行动点', apMax: '本回合行动点上限（缺省 2）', reactionAvailable: '本回合反应是否可用',
-  inTurn: '是否处于自己的行动回合（含可行动的随主与共享回合成员，不按剩余 AP 判断）',
-  inExtraTurn: '是否为当前额外回合的宿主',
-  stance: '当前架势，无架势时为 null', fled: '是否已逃离战场', moraleState: '士气状态（steady/shaken/routed）',
-  facing: '当前朝向 N/S/E/W', lastMoveDir: '最近一次水平位移主方向 N/S/E/W，无记录时为 null'
+  sourceId: '召唤或创建者 ID', summonGroup: '召唤分组键', level: '等级(缺省层级)',
+  sourceSkillId: '召唤来源技能 ID',
+  name: '名称', templateId: '模板 ID', moved: '本回位移格',
+  movedCellsThisTurn: '本回累计位移格', usedInspectThisTurn: '本回已探察(0/1)', usedLocateThisTurn: '本回已定位(0/1)',
+  ap: '剩余行动点', apMax: '行动点上限', reactionAvailable: '本回反应可用',
+  inTurn: '是否处于自身行动回合',
+  inExtraTurn: '是否额外回合宿主',
+  stance: '当前架势', fled: '是否已逃离', moraleState: '士气(steady/shaken/routed)',
+  facing: '朝向 N/S/E/W', lastMoveDir: '最近水平位移方向 N/S/E/W'
 };
-const unitScopes = { self: '效果主体', attacker: '事件攻击者', opponent: '事件对手', target: '当前目标', source: '效果来源', candidate: '当前筛选实体' };
+const unitScopes = { self: '效果主体', attacker: '事件攻击者', opponent: '事件对手', target: '当前目标', source: '效果来源', candidate: '当前筛选实体', collidedUnit: '被撞单位' };
 const entityScopes = new Set([...Object.keys(unitScopes), 'status', 'zone']);
 const tagScopes = new Set([...entityScopes, 'skill', 'item', 'event']);
 const statusFields = { id: '状态实例 ID', templateId: '状态模板 ID', category: '状态类别', originClass: '状态来源分类', tier: '状态层级', stacks: '状态层数', remainingTurns: '剩余回合',
@@ -89,9 +90,10 @@ function unitField(context, unit, field) {
     if (field === 'apMax') return value ?? 2;
     if (field === 'reactionAvailable') return value !== false;
     if (field === 'fled' || field === 'construct' || field === 'invulnerable' || field === 'noCellCost') return Boolean(value);
+    if (field === 'usedInspectThisTurn' || field === 'usedLocateThisTurn') return value ? 1 : 0;
   }
   if (field === 'level' && unit != null) return value ?? own(unit, 'tier') ?? 1;
-  if ((field === 'moved' || field === 'altitude') && unit != null) return value ?? 0;
+  if ((field === 'moved' || field === 'movedCellsThisTurn' || field === 'altitude') && unit != null) return value ?? 0;
   if (field === 'facing' && Array.isArray(value)) {
     const [x, y] = value;
     return Math.abs(x) >= Math.abs(y) && x ? (x > 0 ? 'E' : 'W') : y ? (y > 0 ? 'S' : 'N') : null;
@@ -215,35 +217,39 @@ register('distanceM', '效果主体到当前目标的三维米距', context => n
 register('weapon.attack', '事件武器模板的攻击力', context => own(callback(context, 'weapon'), 'attack'));
 register('weapon.range', '事件武器模板的基础射程', context => own(callback(context, 'weapon'), 'range'));
 for (const [name, description] of Object.entries({
-  automatic: '原生打击是否自动命中（无需命中骰，豁免另计）',
-  followup: '是否为双持副手追击',
-  hostile: '动作计划是否为敌对行动',
-  skillId: '本次行动施放的技能 ID（非技能为 null；限定本技能写 event.skillId == skill.id）',
-  actionType: '行动类型（attack/skill/move/sprint/disengage/interact/brace/block/charge/scan/flee/reload/switch_weapon/use_item）',
-  apCost: '行动点消耗', slot: '占用行动槽，无为 null',
+  automatic: '是否自动命中',
+  followup: '是否双持追击',
+  hostile: '是否敌对行动',
+  skillId: '施放技能 ID（限定本技能写 event.skillId == skill.id）',
+  actionType: '行动类型(attack/skill/move/sprint/scan/lock_on等)',
+  apCost: '行动点消耗', slot: '占用行动槽',
   hpCost: '生命消耗', mpCost: '法力消耗', spCost: '体力消耗',
-  poolCost: '自定义池或物品池消耗', poolCostId: '消耗的池 ID，无为 null',
-  itemId: '关联物品实例 ID',
-  hasHeal: '动作是否含治疗', hasDamage: '动作是否含伤害', redirected: '目标是否已重定向',
-  nHit: '范围命中集群人数', casualties: '本次伤害集群减员数',
-  category: '事件状态类别', tier: '事件状态层级', roll: '检定骰面', total: '检定总值',
-  intent: '敌对打击意图（normal/function/core/kill/concept，检定失败后为 normal）',
-  infiniteAmmo: '本次攻击声明时是否免耗弹药', weaponId: '本次使用的武器实例 ID',
-  actorId: '本次事件的发起单位 ID', targetId: '本次事件的主目标单位 ID',
-  damageType: '已登记伤害类型 ID（14 种内置或 customElements）', direct: '是否为直接伤害（true/false）',
-  commitKind: 'before_commit 提交类别（damage/heal/resource）', pool: 'before_commit 目标资源池键（hp/mp/sp 等）',
-  stat: '本次检定的单项属性（str/agi/con/int/spi 或 null）', overkill: '致命伤害扣除护盾与剩余生命后的溢出量',
-  rawAmount: '本次提交减免前的原始数值', finalAmount: '本次提交的最终数值',
-  sourceRuleId: '产生本笔提交的 VM 规则 ID（不是技能 ID）',
-  power: '技能威力', dealt: '本次实际扣除的 HP', absorbed: '本次被护盾吸收的伤害',
-  previous: '本次提交变更前的数值', change: '资源净变化量', healing: '本次治疗量', statusId: '触发本次检定或事件的状态 ID',
-  checkKind: '检定类型（attack/save/contest/skill/chance/d20/authority/flee/flee_chase）',
-  passed: '检定是否通过（true/false）', hit: '攻击检定是否命中（true/false）', critical: '是否暴击（true/false）', saved: '豁免是否通过（true/false）',
-  baseDC: 'VM 检定初始 DC', finalDC: 'VM 检定完成时计入修饰后的 DC'
+  poolCost: '自定义或物品池消耗', poolCostId: '消耗池 ID',
+  itemId: '物品实例 ID',
+  hasHeal: '是否含治疗', hasDamage: '是否含伤害', redirected: '是否已重定向',
+  nHit: '范围命中集群人数', casualties: '集群减员数',
+  shieldAbsorbed: '本次护盾吸收量', shieldBroken: '本次是否击破护盾(0/1)',
+  requestedSteps: '期望位移格数', movedSteps: '实际位移格数', blockedSteps: '碰撞受阻格数',
+  collisionKind: '碰撞类型(none/boundary/obstacle/unit)', collidedUnitId: '被撞单位 ID',
+  noReaction: '是否无来源免反伤',
+  category: '状态类别', tier: '状态层级', roll: '检定骰面', total: '检定总值',
+  intent: '打击意图(normal/function/core/kill/concept)',
+  infiniteAmmo: '是否免耗弹药', weaponId: '使用武器实例 ID',
+  actorId: '发起单位 ID', targetId: '主目标单位 ID',
+  damageType: '伤害类型 ID', direct: '是否直接伤害',
+  commitKind: '提交类别(damage/heal/resource)', pool: '目标资源池键',
+  stat: '检定属性(str/agi/con/int/spi)', overkill: '致死溢出伤害',
+  rawAmount: '减免前原始值', finalAmount: '提交最终值',
+  sourceRuleId: '产生提交的规则 ID',
+  power: '技能威力', dealt: '实际扣血量', absorbed: '护盾吸收量',
+  previous: '变更前数值', change: '资源净变化', healing: '实际治疗量', statusId: '关联状态 ID',
+  checkKind: '检定类型(attack/save/contest/chance/d20等)',
+  passed: '检定是否通过', hit: '攻击是否命中', critical: '是否暴击', saved: '豁免是否通过',
+  baseDC: '初始 DC', finalDC: '最终 DC'
 })) register(`event.${name}`, description, context => path(context, 'event', name));
-register('event.centerX', '本次行动落点的横坐标', context => path(context, 'event', 'centerX') ?? path(context, 'event', 'center', 'x'));
-register('event.centerY', '本次行动落点的纵坐标', context => path(context, 'event', 'centerY') ?? path(context, 'event', 'center', 'y'));
-register('event.rating', '命中或检定评级（攻击检定为 超暴击/强暴击/平暴击/有效/勉强/擦伤/失手；VM check 为 hit/miss/crit）', context => {
+register('event.centerX', '落点横坐标', context => path(context, 'event', 'centerX') ?? path(context, 'event', 'center', 'x'));
+register('event.centerY', '落点纵坐标', context => path(context, 'event', 'centerY') ?? path(context, 'event', 'center', 'y'));
+register('event.rating', '命中或检定评级(超暴击/强暴击/平暴击/有效/勉强/擦伤/失手或hit/miss/crit)', context => {
   const rating = path(context, 'event', 'rating');
   return typeof rating === 'string' ? rating : own(rating, 'name');
 });

@@ -139,8 +139,10 @@ function teleport({ state, frame, host, context, op }, targets) {
   refreshFollowingZones(state, host);
   for (const { unit, from } of landings) if (!same(unit, from)) {
     const dx = unit.x - from.x, dy = unit.y - from.y;
+    const stepDelta = Math.max(Math.abs(dx), Math.abs(dy));
     if (dx || dy) unit.lastMoveDir = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'W' : 'E') : (dy < 0 ? 'N' : 'S');
-    unit.moved = (unit.moved ?? 0) + Math.max(Math.abs(dx), Math.abs(dy));
+    unit.moved = (unit.moved ?? 0) + stepDelta;
+    unit.movedCellsThisTurn = (unit.movedCellsThisTurn ?? 0) + stepDelta;
     host.hooks?.(state, frame, 'after_move', newEvent(state, { actorId: unit.id, targetId: unit.id,
       fromX: from.x, fromY: from.y, toX: unit.x, toY: unit.y,
       steps: Math.max(Math.abs(dx), Math.abs(dy)), moveKind: 'teleport' }));
@@ -168,7 +170,7 @@ function continueMove({ state, frame, host, context }) {
   const scope = { ...context, target: unit };
   const from = resumed?.from ?? at(state, unit);
   const path = resumed?.path ?? [];
-  let collision, cliffDrop = resumed?.cliffDrop ?? 0;
+  let collision, cliffDrop = resumed?.cliffDrop ?? 0, requestedSteps = 0;
   const pause = extra => {
     frame.pc--;
     frame.moveProgress = { from, path, cliffDrop, ...extra };
@@ -215,8 +217,9 @@ function continueMove({ state, frame, host, context }) {
       away = facingToward(origin, unit);
       if (!away.some(Boolean)) return;
     }
+    requestedSteps = Math.max(0, Math.floor(distance));
     const slipped = resumed && applyMediumEntry(state, host, frame, unit, unit);
-    for (let step = path.length; !slipped && live(unit) && step < Math.floor(distance); step++) {
+    for (let step = path.length; !slipped && live(unit) && step < requestedSteps; step++) {
       const [dx, dy] = op.mode === 'push' ? away : facingToward(unit, origin);
       if (!dx && !dy) break;
       const next = { x: unit.x + dx, y: unit.y + dy, altitude: unit.altitude ?? 0 };
@@ -234,11 +237,20 @@ function continueMove({ state, frame, host, context }) {
     const dx = unit.x - from.x, dy = unit.y - from.y;
     if (dx || dy) unit.lastMoveDir = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'W' : 'E') : (dy < 0 ? 'N' : 'S');
     unit.moved = (unit.moved ?? 0) + path.length;
+    if (path.length > 0) unit.movedCellsThisTurn = (unit.movedCellsThisTurn ?? 0) + path.length;
     host.hooks?.(state, frame, 'after_move', newEvent(state, { actorId: unit.id, targetId: unit.id,
       fromX: from.x, fromY: from.y, toX: unit.x, toY: unit.y, steps: path.length,
       moveKind: op.mode, ...(path.length && { traversedCells: path.map(pt => at(state, { ...pt, altitude: unit.altitude })) }) }));
   }
-  logMove(state, host, unit, op.mode, from, path, collision);
+  const movedSteps = path.length;
+  const blockedSteps = collision ? Math.max(1, requestedSteps - movedSteps) : 0;
+  const blocker = collision ? displacementBlocker(state, unit, collision) : null;
+  const collisionKind = !collision ? 'none'
+    : !cellAt(state, collision.x, collision.y) ? 'boundary'
+    : blocker?.unit ? 'unit' : 'obstacle';
+  const collidedUnitId = blocker?.unit?.id ?? null;
+  const collisionDetail = collision ? { ...collision, requestedSteps, movedSteps, blockedSteps, collisionKind, collidedUnitId } : undefined;
+  logMove(state, host, unit, op.mode, from, path, collisionDetail);
   const sourceId = context.self?.id ?? frame.sourceId;
   if (cliffDrop >= 2) {
     host.grantStatus(state, unit, 'prone', { sourceId, remainingTurns: 1 });
@@ -248,11 +260,23 @@ function continueMove({ state, frame, host, context }) {
   if (!collision) return;
   const target = { type: 'unit', id: unit.id };
   const inherited = inherit(frame);
-  if (op.onCollide?.length) pushFrame(state, { ...inherited, kind: frame.hook ? 'hook' : 'action',
-    scope: { ...inherited.scope, target }, program: op.onCollide });
+  if (op.onCollide?.length) {
+    const collideEventRef = newEvent(state, {
+      ...(own(state.vm.events, frame.eventRef) ?? {}),
+      actorId: sourceId ?? null,
+      targetId: unit.id,
+      requestedSteps,
+      movedSteps,
+      blockedSteps,
+      collisionKind,
+      collidedUnitId,
+    });
+    pushFrame(state, { ...inherited, eventRef: collideEventRef, kind: frame.hook ? 'hook' : 'action',
+      scope: { ...inherited.scope, target, ...(collidedUnitId && { collidedUnit: { type: 'unit', id: collidedUnitId } }) },
+      program: op.onCollide });
+  }
   const amount = op.collisionDamage === undefined ? 3 : evaluateExpr(op.collisionDamage, scope);
   if (Number.isFinite(amount) && amount > 0) {
-    const blocker = displacementBlocker(state, unit, collision);
     if (blocker.cover) host.coverDamage?.(state, state.units?.[sourceId], blocker.cover, amount, { label: '撞击' });
     if (blocker.unit) scheduleCommit(state, frame, { op: 'damage', pool: 'hp', damageType: 'true', direct: false,
       amount, targetId: blocker.unit.id, sourceId, label: '连环撞击' });
@@ -390,7 +414,7 @@ function unitPlan(state, context, spec, original) {
       ? panel.moveM / TIER_CELL_M[tier]
       : panel.move ?? defaultMoveFromAgi(stats.agi, tier));
   const constructFlags = {};
-  for (const flagKey of ['construct', 'invulnerable', 'noCellCost']) {
+  for (const flagKey of ['construct', 'invulnerable', 'noCellCost', 'unattributedDamage', 'removeOnOwnerHardControl']) {
     const flagVal = spec[flagKey] ?? spec.spawnPanel?.[flagKey] ?? original?.[flagKey];
     if (typeof flagVal === 'boolean') constructFlags[flagKey] = flagVal;
   }
@@ -462,7 +486,7 @@ function spawnUnits({ state, frame, host, context, op, select, push }, center) {
   if (!actor || !point(center) || requested.copyOf && !original) return fail('invalid_panel');
   const form = requested.copyOf ? 'copy' : requested.spawnPanel ? 'panel' : requested.templateId ? 'template' : 'panel';
   const defaults = {};
-  if (requested.templateId) for (const key of ['group', 'maxActive', 'stackPolicy', 'remainingTurns', 'clusterCount', 'summonCount', 'construct', 'invulnerable', 'noCellCost']) {
+  if (requested.templateId) for (const key of ['group', 'maxActive', 'stackPolicy', 'remainingTurns', 'clusterCount', 'summonCount', 'construct', 'invulnerable', 'noCellCost', 'unattributedDamage', 'removeOnOwnerHardControl']) {
     if (original[key] !== undefined) defaults[key] = original[key];
   }
   const spec = resolveSpawnSpec({ ...defaults, ...requested, ...(requested.copyOf ? {} : { spawnPanel: { ...original, ...requested.spawnPanel } }) }, context, 'unit');

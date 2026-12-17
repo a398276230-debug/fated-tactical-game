@@ -2,7 +2,7 @@ import { createGameAPI } from '../api/game_api.js';
 import { SCENARIOS } from '../presets/scenarios.js';
 import { createRenderer, ACTION_LABELS, ACTION_HINTS } from './render.js';
 import { createPlayback } from './animation.js';
-import { currentUnit, equippedActiveSkills, isAiControlled, isPassiveSkill, switchableWeapons, visibleEnemy, preview as rulesPreview } from '../core/combat.js';
+import { currentUnit, equippedActiveSkills, grantedActionsForUnit, hasExecutableWhileControlledAction, isAiControlled, isPassiveSkill, switchableWeapons, visibleEnemy, preview as rulesPreview } from '../core/combat.js';
 import { activeTurnOwnerId, canRouteActor, currentTurnSerial } from '../core/turn-routing.js';
 import { createScopedPreviewCache } from './preview-cache.js';
 import { placeTargetCard } from './target_card.js';
@@ -11,7 +11,7 @@ import { requestBattleAi } from '../core/battle-ai.js';
 import { unitSkipped } from '../core/vm-carriers.js';
 
 const THEMES = ['amethyst', 'night-gold', 'frost-silver'];
-const TARGETLESS = ['end_encounter','switch_weapon','stance_mode', 'brace', 'block', 'charge', 'scan', 'flee', 'use_item', 'reload', 'dip', 'overwatch', 'end'];
+const TARGETLESS = ['end_encounter','switch_weapon','stance_mode', 'brace', 'block', 'charge', 'scan', 'flee', 'use_item', 'reload', 'dip', 'overwatch', 'skip_preempt', 'end'];
 const PATH_NAMES = { units: '单位', items: '物品', grid: '地形', statuses: '状态', counters: '计数', statusTemplates: '状态模板', covers: '掩体', interactives: '互动点' };
 
 /** 把沙盒试算结果写成人能读的句子（保留原始键名，便于对照命令）。 */
@@ -74,19 +74,19 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     || a.vm?.turnSerial !== b.vm?.turnSerial
     || a.vm?.activeExtraTurn?.id !== b.vm?.activeExtraTurn?.id
     || currentTurnSerial(a) !== currentTurnSerial(b);
-  const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
+  const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && (!unitSkipped(s, unit) || hasExecutableWhileControlledAction(s, unit)));
   const mayActManually = (s, unit = active(s)) => {
     const owner = active(s);
     return Boolean(!waitingToStart() && s && !s.outcome && owner && unit
       && canRouteActor(s, unit.id) && actorEligible(s, unit)
       && !isAiControlled(s, owner) && !isAiControlled(s, unit));
   };
-  const routed = command => actorId && command.actorId === undefined && !['answer', 'end'].includes(command.type) ? { ...command, actorId } : command;
+  const routed = command => actorId && command.actorId === undefined && !['answer', 'end', 'skip_preempt'].includes(command.type) ? { ...command, actorId } : command;
   const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(command));
   const previewSelected = command => previewCached(live, routed(command));
   const view = createRenderer(root, id => Object.hasOwn(portraits, id) ? portraits[id] : [],
     (source, command) => source === live ? previewSelected(command) : rulesPreview(source, command));
-  const TARGETED = new Set(['attack', 'skill', 'lock_on', 'free_ally', 'help', 'suppress', 'grapple', 'disarm', 'trip', 'push', 'shield_bash']);
+  const TARGETED = new Set(['attack', 'skill', 'lock_on', 'free_ally', 'help', 'suppress', 'grapple', 'disarm', 'trip', 'push', 'shield_bash', 'granted_action']);
   let snapshotSaveFailed = false;
   const error = value => {
     const node = $('action-error');
@@ -701,7 +701,27 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
         options.push({ command, plan, label, unreachableTaunt });
       }
     };
-    if (canAct) {
+    if (canAct && state.pendingPreempt) {
+      for (const skillId of state.pendingPreempt.skillIds ?? []) {
+        const template = state.skills[skillId] ?? new Map(equippedActiveSkills(state, actor)).get(skillId);
+        if (template && (!template.itemId || self)) add('skill', skillId, undefined, `[先制] ${template.name}`, undefined, template);
+      }
+      if (self) add('skip_preempt', null, null, '跳过先制 (+40)');
+    } else if (canAct) {
+      for (const entry of grantedActionsForUnit(state, actor)) {
+        const isSelfStatus = entry.holderId === actor.id;
+        if (isSelfStatus ? !onActorCell : !(unit && unit.id === entry.holderId)) continue;
+        const gaCmd = { type: 'granted_action', grantedId: entry.grantedId, statusId: entry.statusKey, targetId: entry.holderId, x: at.x, y: at.y };
+        const gaPlan = previewSelected(gaCmd);
+        if (gaPlan.ok || (!unitSkipped(state, actor) && gaPlan.error)) {
+          options.push({
+            command: gaCmd,
+            plan: gaPlan,
+            label: `❖ [${entry.status.name ?? entry.statusKey}] ${entry.spec.name}`,
+            grantedBadge: entry.status.name ?? entry.statusKey,
+          });
+        }
+      }
       if (onActorCell) { add('move'); add('sprint'); }
       if (self) for (const t of ['brace', 'block', 'charge', 'scan', 'flee', 'use_item', 'reload', 'dip', 'overwatch']) add(t);
       else {
@@ -778,6 +798,10 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'game-button'; button.dataset.action = command.type;
       if (command.skillId) button.dataset.skillId = command.skillId;
+      if (command.grantedId) {
+        button.dataset.grantedId = command.grantedId;
+        button.dataset.grantedStatus = choice.grantedBadge ?? '';
+      }
       const ap = plan.ap ?? choice.item?.ap, mp = plan.mp ?? choice.item?.mp, sp = plan.sp ?? choice.item?.sp;
       const extraMp = plan.aoeExtraMpCost ?? plan.aoeExtraMp ?? 0;
       const extraSp = plan.aoeExtraSpCost ?? plan.aoeExtraSp ?? 0;
@@ -967,7 +991,7 @@ export function initializeUI(root, { game = createGameAPI(), storageKey = 'fated
     on('end-turn', 'click', () => {
       if (pendingAsk()) return;
       playback.skip();
-      if (mayActManually(live)) execute({ type: 'end' });
+      if (mayActManually(live)) execute(live?.pendingPreempt ? { type: 'skip_preempt' } : { type: 'end' });
     });
     on('undo-button', 'click', () => safely(() => {
       if (pendingAsk()) return;

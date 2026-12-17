@@ -1,4 +1,4 @@
-import { weaponInfo, actionSkill, currentUnit, equippedActiveSkills, getStatusTemplate, isPassiveSkill, preview, reachable, shieldTotal, visibleUnit, resolveTauntState, switchableWeapons } from './combat.js';
+import { weaponInfo, actionSkill, currentUnit, equippedActiveSkills, getStatusTemplate, grantedActionsForUnit, isPassiveSkill, preview, reachable, shieldTotal, visibleUnit, resolveTauntState, switchableWeapons } from './combat.js';
 import { aggregateModifiers, unitSkipped } from './vm-carriers.js';
 import { zoneContains } from './vm-select.js';
 import { isMedium } from './element-media.js';
@@ -363,6 +363,18 @@ export function zoneCellScore(state, unit, cell = unit) {
   }, 0);
 }
 
+export function telegraphCellScore(state, unit, cell = unit) {
+  if (!Array.isArray(state.telegraphs) || !state.telegraphs.length) return 0;
+  let score = 0;
+  for (const tg of state.telegraphs) {
+    if (tg.isFallbackOnly || !tg.previewCells?.length) continue;
+    const caster = state.units?.[tg.actorId];
+    if (!caster || caster.team === unit.team) continue;
+    if (tg.previewCells.some(pt => pt.x === cell.x && pt.y === cell.y)) score -= 28;
+  }
+  return score;
+}
+
 function coverQuality(state, destination, enemies) {
   return Math.max(0, ...enemies.map(enemy => (coverBetween(state, enemy, destination)?.cover ?? 0) * .35));
 }
@@ -371,8 +383,19 @@ function coverQuality(state, destination, enemies) {
 export function chooseAction(state, actor = currentUnit(state)) {
   if (state.outcome) return null;
   if (!actor || !actor.hp) return { ...END };
+  if (state.pendingPreempt?.unitId === actor.id) return { type: 'skip_preempt' };
   const plan = action => preview(state, action, { actingUnit: actor });
-  if (!actor.ap && !plan({ type: 'move' }).ok) return { ...END };
+  if (unitSkipped(state, actor)) {
+    for (const entry of grantedActionsForUnit(state, actor)) {
+      if (entry.spec.allowWhileControlled !== true) continue;
+      const holder = state.units[entry.holderId];
+      const cmd = { type: 'granted_action', grantedId: entry.grantedId, targetId: holder.id, x: holder.x, y: holder.y };
+      if (plan(cmd).ok) return cmd;
+    }
+    return { ...END };
+  }
+  const availableGranted = grantedActionsForUnit(state, actor);
+  if (!actor.ap && !plan({ type: 'move' }).ok && !availableGranted.length) return { ...END };
   const { isEnemy } = targetingPolicy(state, actor);
   const score = (action, plan) => state.ruleset === 'protocol' && plan.kind !== 'altar'
     ? protocolTactics(state, actor, plan, { isEnemy }) : tactics(state, actor, action, plan, { isEnemy });
@@ -436,9 +459,31 @@ export function chooseAction(state, actor = currentUnit(state)) {
       const coversTaunter = (choice.plan.targets ?? []).some(target => taunt.mandatoryTaunterIds.has(target.recipientId ?? target.id));
       if (coversTaunter) choice.score += 35;
     }
+    if (Array.isArray(state.telegraphs) && state.telegraphs.length && choice.plan?.targets?.length) {
+      for (const prof of choice.plan.targets) {
+        if (prof.kind === 'cover') continue;
+        const tUnit = state.units[prof.recipientId ?? prof.id];
+        if (!tUnit || !isEnemy(tUnit)) continue;
+        const activeTgs = state.telegraphs.filter(tg => tg.actorId === tUnit.id && !tg.isFallbackOnly);
+        if (!activeTgs.length) continue;
+        const tShield = shieldTotal(tUnit);
+        if (tShield > 0 && (prof.expectedShieldDamage ?? 0) >= tShield && activeTgs.some(tg => tg.interruptOn?.shieldBreak)) {
+          choice.score += 12;
+        } else if ((prof.damageMin ?? 0) >= tUnit.hp) {
+          choice.score += 10;
+        }
+      }
+    }
     if (choice.score > best.score + 1e-8) best = choice;
   }
   for (const choice of aimedOptions(state, actor)) consider(choice);
+  for (const entry of availableGranted) {
+    const holder = state.units[entry.holderId];
+    if (!holder || !['control', 'debuff', 'dot'].includes(entry.status?.category)) continue;
+    const cmd = { type: 'granted_action', grantedId: entry.grantedId, targetId: holder.id, x: holder.x, y: holder.y };
+    const gaPlan = plan(cmd);
+    if (gaPlan.ok) consider({ action: cmd, plan: gaPlan, score: entry.status?.category === 'control' ? 16 : 11 });
+  }
   for (const ally of Object.values(state.units).filter(unit => unit.id !== actor.id && unit.team === actor.team
     && unit.hp > 0 && unit.statuses?.downed && dist(actor, unit) <= 1).sort(byId)) {
     const action = { type: 'help', targetId: ally.id, x: ally.x, y: ally.y };
@@ -494,9 +539,13 @@ export function chooseAction(state, actor = currentUnit(state)) {
       const high = elevation(state, cell) - z0;
       const cover = coverQuality(state, cell, objectives) - startingCover;
       const zoneDelta = zoneCellScore(state, actor, cell) - zoneCellScore(state, actor, actor);
+      const hasTelegraphs = Array.isArray(state.telegraphs) && state.telegraphs.length > 0;
+      const telegraphHere = hasTelegraphs ? telegraphCellScore(state, actor, actor) : 0;
+      const telegraphDelta = hasTelegraphs ? telegraphCellScore(state, actor, cell) - telegraphHere : 0;
       let score = (canAttack ? (projectedDepth ? 1.8 + projectedDepth * .55 : progress * .35) : 0)
-        + high * .8 + cover + zoneDelta;
+        + high * .8 + cover + zoneDelta + telegraphDelta;
       if (zoneCellScore(state, actor, actor) <= -14 && zoneDelta > 0) score += Math.min(50, 14 + zoneDelta);
+      if (telegraphHere <= -20 && telegraphDelta > 0) score += Math.min(50, 18 + telegraphDelta);
       if (cell.bankedProgress != null) {
         const gain = cell.bankedProgress - (actor.moveCarryPermille ?? 0);
         if (gain <= 0 || !plannedPath.length) continue;

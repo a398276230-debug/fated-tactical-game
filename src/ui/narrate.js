@@ -336,6 +336,23 @@ export function narrate(log, state) {
       return out({ tone, icon: '🎲', roll });
     }
     case 'opportunity': return out({ tone: 'crit', icon: '⚡', title: `借机攻击！${log.text}` });
+    case 'telegraph_declared': {
+      const conds = [
+        d.interruptOn?.shieldBreak ? '破盾' : '',
+        d.interruptOn?.hardControl !== false ? '强控' : '',
+        d.interruptOn?.damageThreshold > 0 ? `受击≥${d.interruptOn.damageThreshold}` : '',
+      ].filter(Boolean).join(' / ');
+      const lines = [
+        d.lockedAim && d.mode === 'telegraph_delayed' ? `锁定坐标：(${d.lockedAim.x}, ${d.lockedAim.y})` : null,
+        Number.isFinite(d.resolveInitiative) ? `结算刻度：先攻 ${num(d.resolveInitiative)}` : null,
+        conds ? `打断条件：${conds}` : null,
+      ].filter(Boolean);
+      return out({ tone: 'status', icon: '◈', lines });
+    }
+    case 'telegraph_interrupted':
+      return out({ tone: 'hit', icon: '✕', lines: d.cumDamageTaken > 0 ? [`预警期间累计受击 ${num(d.cumDamageTaken)}`] : [] });
+    case 'telegraph_resolved':
+      return out({ tone: d.dissipated ? 'info' : 'crit', icon: '✦' });
     case 'overwatch': return d.targetId
       ? out({ tone: 'crit', icon: '⚡', title: `守望射击！${log.text}` })
       : out({ tone: 'status', icon: '⌖', lines: Number.isFinite(d.watchRange) ? [`守望射程 ${d.watchRange} 格`] : [] });

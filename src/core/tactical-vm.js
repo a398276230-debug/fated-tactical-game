@@ -63,6 +63,8 @@ function childFrame(state, frame, patch) {
     eventRef: frame.eventRef, carrier: frame.carrier ?? null, attribution: frame.attribution ?? null, scope: frame.scope ?? null, hook: frame.hook ?? null, localsRef: frame.localsRef ?? frame.frameId,
     ...(frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId }),
     ...(frame.rootActionActorId && { rootActionActorId: frame.rootActionActorId }),
+    ...(frame.noReaction && { noReaction: true }),
+    ...(frame.grantedStatusKey && { grantedStatusKey: frame.grantedStatusKey }),
     ...(frame.reactiveChain && { reactiveChain: true }), ...(frame.reactivePerform && { reactivePerform: true }), ...patch });
 }
 
@@ -75,6 +77,7 @@ function contextFor(state, frame, host) {
   const self = own(state.units, frame.ownerId);
   const source = own(state.units, frame.sourceId);
   const target = resolveEntity(state, frame.scope?.target) ?? own(state.units, event.targetId);
+  const collidedUnit = resolveEntity(state, frame.scope?.collidedUnit) ?? own(state.units, event.collidedUnitId);
   const attacker = own(state.units, event.actorId) ?? source;
   const vars = { ...registers(state, frame) };
   const bound = resolveEntity(state, frame.scope?.bound);
@@ -82,7 +85,7 @@ function contextFor(state, frame, host) {
   const carrier = resolveEntity(state, frame.carrier);
   const itemTemplate = frame.carrier?.type === 'item' ? own(state.equipment, carrier?.templateId) : undefined;
   return {
-    state, self, source, target, attacker, opponent: eventOpponent(state, self, event, target), candidate: bound, vars, event: { ...event, ...(frame.reactive ? { reactive: true } : {}), actor: attacker, source, target },
+    state, self, source, target, collidedUnit, attacker, opponent: eventOpponent(state, self, event, target), candidate: bound, vars, event: { ...event, ...(frame.reactive ? { reactive: true } : {}), actor: attacker, source, target, ...(collidedUnit && { collidedUnit }) },
     resolveEntity: (value, kind) => {
       const entity = typeof value === 'string' ? own(state.units, value) ?? own(state.zones, value) ?? own(state.items, value)
         : value?.type && (value.type === 'literal' ? Object.hasOwn(value, 'value') : Object.hasOwn(value, 'id'))
@@ -129,6 +132,7 @@ export function scheduleHooks(state, parent, hook, eventRef, host) {
   for (const entry of ordered.reverse()) pushFrame(state, { kind: 'hook', hook, eventRef, ownerId: entry.ownerId,
     sourceId: entry.sourceId ?? parent.sourceId, ruleId: entry.rule.id, carrier: entry.carrier ?? null,
     rootActionActorId,
+    ...(parent.noReaction || event?.noReaction ? { noReaction: true } : {}),
     reactiveChain: Boolean(parent.reactiveChain || event?.reactive || event?.shared || (['before_commit','after_damage','after_hit','after_check'].includes(hook) && entry.ownerId !== rootActionActorId)),
     reactive: Boolean(event?.reactive || (['before_commit','after_damage','after_hit','after_check'].includes(hook) && entry.ownerId !== rootActionActorId)),
     ...(parent.data && { data: parent.data }),
@@ -222,6 +226,13 @@ export function askReaction(state, unit, outVar, prompt, id, label) {
     options: [{ id, label }, { id: 'hold', label: '保留反应' }], aiPolicy: 'first' };
 }
 
+export function askEntityChoice(state, frame, unit, outVar, prompt, candidates) {
+  const options = candidates.map(u => ({ id: u.id, label: u.name ?? u.id }));
+  frame.choiceRefs = Object.fromEntries(candidates.map(u => [u.id, { type: 'unit', id: u.id }]));
+  state.vm.pendingAsk = { askId: nextId(state.vm, 'ask'), chooserId: unit.id, kind: 'entity', outVar, prompt,
+    options, aiPolicy: 'first' };
+}
+
 export function answerVM(state, action, host) {
   const ask = state.vm?.pendingAsk;
   const frame = state.vm?.stack.at(-1);
@@ -272,7 +283,7 @@ function execute(state, frame, op, host, options) {
       const owner = frame.carrier ? resolveEntity(state, frame.carrier) : context.self;
       const skill = frame.carrier?.type === 'skill' ? frame.carrier : null;
       if (op.scope === 'owner' && !owner && !skill) return;
-      const entityName = ['self', 'source', 'target', 'attacker'].includes(op.value) ? op.value : null;
+      const entityName = ['self', 'source', 'target', 'attacker', 'collidedUnit'].includes(op.value) ? op.value : null;
       const entity = entityName ? context[entityName] : typeof op.value === 'string' && op.value.startsWith('vars.')
         ? context.resolveEntity(readRegister(context, op.value.slice(5))) : null;
       const value = entity ? entityRef(state, entity, entityName ?? op.value, context.self, context) : evaluate(op.value);
