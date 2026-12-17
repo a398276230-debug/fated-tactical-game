@@ -27,7 +27,8 @@ const unitFields = {
 };
 const vmUnitFields = {
   id: '实体 ID', armor: '护甲', x: '横坐标', y: '纵坐标', z: '实际高度',
-  altitude: '离地高度', mc: '巨型系数', alive: '是否存活且在场', team: '阵营（blue/red）', summoned: '是否为召唤物',
+  altitude: '离地高度', mc: '巨型系数', count: '集群存活数(单体1)', maxCount: '集群初始数(单体1)', unitMaxHp: '单兵生命上限',
+  alive: '是否存活且在场', team: '阵营（blue/red）', summoned: '是否为召唤物',
   sourceId: '召唤者或候选实体创建者 ID', summonGroup: '召唤分组键', level: '等级（缺省取层级或 1）',
   sourceSkillId: '生成该召唤物的技能 ID（无记录时为 null）',
   name: '单位名称', templateId: '模板 ID', moved: '本回合累计位移格数',
@@ -76,6 +77,14 @@ function unitField(context, unit, field) {
       const ownerId = path(context, 'state', 'vm', 'activeExtraTurn', 'unitId');
       return ownerId != null && ownerId === own(unit, 'id');
     }
+    if (field === 'count') {
+      const cluster = own(unit, 'cluster');
+      if (cluster) return own(cluster, 'count') ?? 0;
+      const hp = own(unit, 'hp');
+      return (own(unit, 'alive') ?? (Number.isFinite(hp) ? hp > 0 && !own(unit, 'fled') : false)) ? 1 : 0;
+    }
+    if (field === 'maxCount') return path(unit, 'cluster', 'maxCount') ?? 1;
+    if (field === 'unitMaxHp') return path(unit, 'cluster', 'unitMaxHp') ?? own(unit, 'maxHp');
     if (field === 'apMax') return value ?? 2;
     if (field === 'reactionAvailable') return value !== false;
     if (field === 'fled') return Boolean(value);
@@ -215,6 +224,7 @@ for (const [name, description] of Object.entries({
   poolCost: '自定义池或物品池消耗', poolCostId: '消耗的池 ID，无为 null',
   itemId: '关联物品实例 ID',
   hasHeal: '动作是否含治疗', hasDamage: '动作是否含伤害', redirected: '目标是否已重定向',
+  nHit: '范围命中集群人数', casualties: '本次伤害集群减员数',
   category: '事件状态类别', tier: '事件状态层级', roll: '检定骰面', total: '检定总值',
   intent: '敌对打击意图（normal/function/core/kill/concept，检定失败后为 normal）',
   infiniteAmmo: '本次攻击声明时是否免耗弹药', weaponId: '本次使用的武器实例 ID',

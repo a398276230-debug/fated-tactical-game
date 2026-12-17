@@ -3,7 +3,7 @@ import { atBattleEdge, aoeCells, canStep, cellAt as tileAt, cellStepCost, coverA
   isFlanked as flank, isGround as ground, movementOptions, unitAt, unitsAt, canOccupy, supercoverLine, displacementDrop, displacementBlocker } from './spatial.js';
 import { critChance as criticalOdds, rollD20, rollProtocolD20, rollDice, rollDie,
   saveChance as saveOdds } from './rng.js';
-import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, ratingFor, sizeHitModifier, meleeMultiplier, intentCheck, INTENTS, RATING_TABLE, MORALE, moraleModifiers, moraleLabels, moraleResult, initiative as protocolInitiative, typedArmor, damageAttributeReduction, TIER_CELL_M, scaledCells, scaledTemplate, sizeFor, BL_SIZE_TABLE, shapeCoverageFor } from './combat_protocol.js';
+import { isRangedMain, stanceFor, stanceLabel, stanceRules, distanceTier, ratingFor, sizeHitModifier, meleeMultiplier, intentCheck, INTENTS, RATING_TABLE, MORALE, moraleModifiers, moraleLabels, moraleResult, initiative as protocolInitiative, typedArmor, damageAttributeReduction, TIER_CELL_M, scaledCells, scaledTemplate, sizeFor, BL_SIZE_TABLE, shapeCoverageFor, clusterAttackCount, resolveClusterAreaScale } from './combat_protocol.js';
 
 import { elementMitigationCategory, elementTraits } from './elements.js';
 import { applyMediumEntry, hasIceEntry, isMedium, mediumRank } from './element-media.js';
@@ -17,7 +17,7 @@ import { ruleAvailability } from './vm-rule-limits.js';
 import { resolveVMAction, dispatchVMHook, initializeVMWorld, removeVMStatus, commitVMEffect, advanceVMSpatial, advanceVMAnchorTurn, advanceVMRound, vmHost } from './vm-runtime.js';
 import { askReaction } from './tactical-vm.js';
 import { refreshFollowingZones } from './vm-spatial-ops.js';
-import { getPool, updatePoolCurrent } from './vm-pools.js';
+import { getPool, syncClusterCount, updatePoolCurrent } from './vm-pools.js';
 import { movementProgressText } from './log-attribution.js';
 import { authorityContest, authorityFor, authorityProse, protectionCarrier } from './vm-authority.js';
 import { resolveStatusApplication } from './status-application.js';
@@ -121,7 +121,8 @@ export function grantStatus(state, unit, statusId, options = {}) {
   if (!unit || !template) throw new Error(`未知状态：${statusId}`);
   if (!alive(unit) || unit.fled) return null;
   unit.statuses ??= {};
-  const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId]: template } }, unit, statusId, options, { strict: true });
+  const statusOpts = unit.cluster && options.isArea === undefined ? { ...options, isArea: false } : options;
+  const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId]: template } }, unit, statusId, statusOpts, { strict: true });
   if (!result) return null;
   if (result.previousKey && result.previousKey !== result.slotKey) delete unit.statuses[result.previousKey];
   unit.statuses[result.slotKey] = result.nextStatus;
@@ -270,6 +271,7 @@ function damageTarget(state, target, sourceId, amount, damageType, label, option
   const source = tableEntry(state.units, sourceId);
   commitVMEffect(state, { op: 'damage', targetId: target.id, sourceId, amount, damageType, label,
     direct: options.direct ?? options.hit ?? false, melee: options.melee ?? false,
+    ...(options.areaSpec && { areaSpec: options.areaSpec, isArea: true, isSingle: false, allowIndirectArea: options.allowIndirectArea === true }),
     ...(options.details && { details: options.details }),
     lethal: !(options.preserveLife || target.nonLethal || vmFlag(state, target, 'preserveLife') || encounterNonlethal(state, source)) });
 }
@@ -1316,7 +1318,10 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const arrow = Boolean(weapon?.ammo);
   const arc = target && !cover ? facingArc(target, origin) : 'front';
   const backstab = !cover && arc !== 'front' && geometry.melee;
-  const intent = context.intent ?? 'normal';
+  const clusterTarget = !cover && (target?.cluster?.count ?? 1) > 1;
+  const requestedIntent = context.intent ?? 'normal';
+  const intent = clusterTarget && (context.hostile ?? Boolean(weapon)) ? 'normal' : requestedIntent;
+  const intentSuppressedByCluster = Boolean(clusterTarget && (context.hostile ?? Boolean(weapon)) && requestedIntent !== 'normal');
   const saveStat = !cover && target ? template.save : null;
   const areaStrike = hasStrikeDamage(template) && (template.shape ?? 'single') !== 'single';
   const automatic = Boolean(areaStrike || !weapon && (!hasStrikeDamage(template) || saveStat || template.autoHit));
@@ -1331,7 +1336,7 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const guaranteeCrit = hasStrikeDamage(template) && Boolean(flags.guaranteed_crit);
   const guaranteeHit = hasStrikeDamage(template) && Boolean(guaranteeCrit || flags.guaranteed_hit);
   const guaranteeMiss = Boolean(targetFlags.guaranteed_miss);
-  const execution = !cover && target?.team !== actor.team && ['shaken','routed'].includes(target?.moraleState) && ['kill','concept'].includes(context.intent) && hasStrikeDamage(template);
+  const execution = !cover && !clusterTarget && target?.team !== actor.team && ['shaken','routed'].includes(target?.moraleState) && ['kill','concept'].includes(intent) && hasStrikeDamage(template);
   const rawDodge = execution || cover || !target ? 0 : modStat(state, target, 'dodge', 0, { ...strike, attacker: actor })
     - (target?.surprised && state.round === 1 ? 2 : 0);
   const targetLocks = target ? aggregateModifiers(state, target.id, { actorId: actor.id, targetId: target.id, checkKind: 'attack' }).locks : {};
@@ -1420,7 +1425,11 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     const value = modStat(state, actor, stat, Number.isFinite(base) ? base : fallback, strike);
     return Number.isFinite(value) ? value : fallback;
   };
-  const power = template.power != null || template.damage ? Math.max(0, resolve('power', template.damage ? 20 : 0)) : null;
+  const formationBonus = template.formation && actor.cluster
+    ? (template.formation.bonusPower ?? 0) * Math.max(0, (actor.cluster.count ?? 0) - (template.formation.minCount ?? 0))
+    : 0;
+  const basePower = template.power != null || template.damage || template.formation ? Math.max(0, resolve('power', template.damage ? 20 : 0)) : null;
+  const power = basePower === null ? null : basePower + formationBonus;
   const hits = template.damage ? clamp(Math.floor(resolve('hits', 1)), 1, 20) : 1;
   const protocolInitial = state.ruleset === 'protocol' && template.damage
     ? (attributeBase() + power + weaponAttack) / hits : null;
@@ -1432,21 +1441,27 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const absorb = cover ? 0 : shieldTotal(recipient);
   const dice = template.damage == null ? null : diceFormula(state, template.damage, actor);
   const strikeEvent = { ...strike, damageType };
-  const outgoing = aggregateModifiers(state, actor.id, modifierEvent(actor, strikeEvent)).stats;
+  const actorAgg = aggregateModifiers(state, actor.id, modifierEvent(actor, strikeEvent));
+  const outgoing = actorAgg.stats;
+  const clusterStrikes = strike.actionType === 'attack' && actor.cluster
+    ? clusterAttackCount(actor, { disrupted: actorAgg.clusterDisrupted })
+    : 1;
   const flatDamage = applyStatMod(0, outgoing.damageFlat);
   const flatReduction = cover || damageType === 'true' ? 0 : modStat(state, recipient, 'damageReductionFlat', 0,
     { ...strikeEvent, attacker: actor, target: recipient, intercepting: recipient !== target });
-  const shapeCoverage = !cover && areaStrike ? shapeCoverageFor(template.shape ?? 'single') : null;
-  const isColossusArea = !cover && areaStrike && (target?.mc ?? 1) >= 2;
-  const colossusAreaScale = isColossusArea ? Math.round(target.mc * shapeCoverage * 1000) / 1000 : 1;
-  const areaTotalScale = colossusAreaScale;
+  const areaInfo = !cover && areaStrike ? resolveClusterAreaScale(state, recipient, template) : null;
+  const shapeCoverage = areaInfo ? areaInfo.shapeCoverage : null;
+  const isColossusArea = Boolean(areaInfo && (recipient?.mc ?? 1) >= 2);
+  const colossusAreaScale = areaInfo ? areaInfo.colossusAreaScale : 1;
+  const nHit = areaInfo ? areaInfo.nHit : 1;
+  const areaTotalScale = areaInfo ? areaInfo.areaTotalScale : 1;
   const shownBeforeShield = (raw, factor = 1) => {
     const base = raw * multiplier * factor;
     const scaled = Math.floor(applyStatMod(base + (base > 0 ? flatDamage : 0), outgoing.damageMult));
     if (cover) return Math.max(0, scaled - (target.armor ?? 0)) * hits;
     const modified = Math.max(0, Math.floor(scaled * reduction.multiplier * reduction.armorMultiplier * (1 - reduction.attributeReduction)));
     const mitigated = Math.max(0, Math.floor(modified - flatReduction)) * (1 - reduction.dr);
-    return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult) * areaTotalScale) * hits);
+    return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult) * areaTotalScale * clusterStrikes) * hits);
   };
   const shown = (raw, factor = 1) => Math.max(0, shownBeforeShield(raw, factor) - absorb);
   const flat = protocolInitial !== null;
@@ -1478,7 +1493,10 @@ function targetProfile(state, actor, target, at, template, context = {}) {
     dodgeBonus: dodge, rawDodgeBonus: rawDodge,
     damageMultiplier: modStat(state, actor, 'damage', multiplier, { ...strike, damageType }),
     offHand: Boolean(weapon?.offHand?.template), armor: reduction.armor, damagePipeline: reduction.armorMultiplier,
-    ...(isColossusArea && { colossusAreaScale, shapeCoverage, areaTotalScale }),
+    ...(isColossusArea && { colossusAreaScale }),
+    ...(areaInfo && (isColossusArea || recipient?.cluster) && { shapeCoverage, nHit, areaTotalScale }),
+    ...(actor.cluster && strike.actionType === 'attack' && { clusterStrikes, clusterDisrupted: actorAgg.clusterDisrupted }),
+    ...(intentSuppressedByCluster && { intentSuppressedByCluster: true }),
     shield: absorb, expectedShieldDamage, preserveLife, downed: Boolean(target?.statuses?.downed), lethalPrevented: false,
     damage, damageMin: damage[0], damageMax: damage[1], fixedDamage: false, criticalDamage,
     savedDamage, expectedDamage, dice };
@@ -1670,6 +1688,12 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
     if (!skill.damage && !skill.heal && !skill.rules?.some(rule => rule.hook === 'active' && rule.enabled !== false && rule.program.length)) return fail('背包物品尚无可执行效果，请先标准化');
   } else if (type === 'skill' && (!skill || (!equipmentSkill && !unit.skills.includes(skillId)))) return fail('单位没有此技能');
   if (isPassiveSkill(skill)) return fail('被动技能不能主动施放');
+  if (type === 'skill' && skill && (skill.formation || skill.tags?.includes('formation'))) {
+    if (!unit?.cluster) return fail('仅集群单位可施放战阵技能');
+    const minCount = skill.formation?.minCount ?? 2;
+    const curCount = unit.cluster.count ?? 0;
+    if (curCount < minCount) return fail(`战阵人数不足（当前 ${curCount} / 需 ${minCount}）`);
+  }
   if (skill?.itemId && x === undefined && y === undefined) ({ x, y } = unit);
   const availability = skill ? skillAvailability(limitClock, unit, skill, skillId) : {};
   if (availability.usesLeft === 0) return fail('技能次数已用尽', availability);
@@ -1866,10 +1890,14 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
         const guard = guardFor(state, u) ?? u;
         const context = { attacker: unit, targetId: guard.id, damageType: 'energy', intercepting: guard !== u };
         const formula = mitigation(state, guard, 'energy', true, 0, context);
+        const barrelArea = resolveClusterAreaScale(state, guard, { shape: 'circle', radius: item.radius ?? 1.5 });
         const modified = Math.floor((item.damage ?? 12) * formula.multiplier * formula.armorMultiplier
-          * (1 - formula.attributeReduction) * modStat(state, unit, 'finalDamageMult', 1, { target: guard, damageType: 'energy' }));
-        const damage = Math.max(0, Math.floor(damageAfterFlatReduction(state, guard, modified, context) * (1 - formula.dr)) - shieldTotal(guard));
+          * (1 - formula.attributeReduction));
+        const mitigated = damageAfterFlatReduction(state, guard, modified, context) * (1 - formula.dr);
+        const scaled = Math.floor(modStat(state, unit, 'finalDamageMult', mitigated, { target: guard, damageType: 'energy' }) * barrelArea.areaTotalScale);
+        const damage = Math.max(0, scaled - shieldTotal(guard));
         return { id: u.id, targetId: u.id, recipientId: guard.id, name: u.name, x: u.x, y: u.y,
+          ...(guard.cluster || (guard.mc ?? 1) >= 2 ? { nHit: barrelArea.nHit, colossusAreaScale: barrelArea.colossusAreaScale, shapeCoverage: barrelArea.shapeCoverage, areaTotalScale: barrelArea.areaTotalScale } : {}),
           damage:[damage, damage], expectedDamage:damage, damageMax:damage, hitChance:1, automatic:true };
       });
     if (detonate && targets.some(profile => forbidden(state.units[profile.id]) || forbidden(state.units[profile.recipientId]))) return fail(forbiddenTargetError);
@@ -1941,7 +1969,7 @@ function previewAction(state, action, { simulateRules = true, actionOrigin, acti
   const intentLock = controlPolicy.intentLock;
   const resolvedIntent = areaAttack || !hostile ? 'normal' : intentLock ?? declaredIntent;
   const targets = targetUnits.map(t => ({ ...targetProfile(state, unit, t, t, templateForHit, { weapon: attack && !shieldBash ? weapon : null, origin, hostile, intent: resolvedIntent, skillId: action.skillId }),
-    bonusDice: action.bonusDice ?? 0, intent: resolvedIntent, nonLethal: action.nonLethal ?? unit.nonLethal ?? false }));
+    bonusDice: action.bonusDice ?? 0, nonLethal: action.nonLethal ?? unit.nonLethal ?? false }));
   if (template.target !== 'cell' && hasStrikeDamage(template)) {
     for (const c of values(state.covers).filter(c => c.hp > 0 && cells.some(at => sameCell(at, c))).sort(byId)) {
       targets.push({ ...targetProfile(state, unit, c, c, templateForHit, { weapon: attack && !shieldBash ? weapon : null, origin, hostile, cover: true, intent: resolvedIntent, skillId: action.skillId }), kind: 'cover' });
@@ -2057,7 +2085,8 @@ function maneuverContest(state, actor, target, maneuver) {
   const defenderTotal = effectiveStat(state, target, defenseStat) + targetSize.martial + defenderRoll
     + modStat(state, target, 'checkBonus', 0, { ...event, stat: defenseStat });
   const sizeDelta = attackerSize.martial - targetSize.martial;
-  const sizeBlocked = ['push', 'grapple', 'trip'].includes(maneuver) && sizeDelta <= -8;
+  const clusterBlocked = ['push', 'grapple', 'trip', 'disarm'].includes(maneuver) && (target.cluster?.count ?? 1) >= 3;
+  const sizeBlocked = clusterBlocked || (['push', 'grapple', 'trip'].includes(maneuver) && sizeDelta <= -8);
   const success = !sizeBlocked && attackerTotal >= defenderTotal;
   record(state, actor, 'contest', `${actor.name}${success ? '成功' : '未能'}${({ grapple:'擒抱', disarm:'缴械', trip:'绊摔', push:'推撞' })[maneuver]}`, {
     maneuver, targetId: target.id, attackerRoll, defenderRoll, attackerTotal, defenderTotal, sizeDelta, sizeBlocked, success });
@@ -2374,13 +2403,21 @@ export function continueStrike({ state, frame, host, options }) {
       ? (actor.greatswordMode === 'defensive' ? profile.stanceRules.defensiveDamage : profile.stanceRules.offensiveDamage) : 1;
     const amount = dice.value * profile.multiplier * meleeMultiplier(actor) * ratingScale * (intent?.success ? intent.multiplier ?? 1 : 1)
       * stanceScale * (saved ? .5 : 1) * (actionEvent?.damageScale ?? 1) * (frame.scale ?? 1);
-    const shapeCoverage = !detail.isSingle ? shapeCoverageFor(template.shape ?? 'single') : null;
     const recipient = profile.kind === 'cover' ? null : (state.units[frame.guardId] ?? target);
-    const colossusAreaScale = recipient && !detail.isSingle && (recipient.mc ?? 1) >= 2
-      ? Math.round(recipient.mc * shapeCoverage * 1000) / 1000 : 1;
+    const areaInfo = recipient && !detail.isSingle ? resolveClusterAreaScale(state, recipient, template) : null;
+    const shapeCoverage = areaInfo ? areaInfo.shapeCoverage : null;
+    const colossusAreaScale = areaInfo ? areaInfo.colossusAreaScale : 1;
+    const nHit = areaInfo ? areaInfo.nHit : 1;
+    const areaTotalScale = areaInfo ? areaInfo.areaTotalScale : 1;
+    const actorAgg = detail.actionType === 'attack' && actor.cluster
+      ? aggregateModifiers(state, actor.id, modifierEvent(actor, { ...detail, damageType: profile.damageType }))
+      : null;
+    const clusterStrikes = actorAgg ? clusterAttackCount(actor, { disrupted: actorAgg.clusterDisrupted }) : 1;
     const details = { dice, critical, saved, rating: rating?.name ?? '有效', ratingMultiplier: ratingScale,
       intent: intent ?? { success: true, multiplier: 1 }, attackMultiplier: profile.multiplier, stanceScale,
-      ...(colossusAreaScale !== 1 && { colossusAreaScale, shapeCoverage }) };
+      ...(actor.cluster && detail.actionType === 'attack' && { clusterStrikes }),
+      ...(colossusAreaScale !== 1 && { colossusAreaScale, shapeCoverage }),
+      ...(recipient?.cluster && !detail.isSingle && { nHit, shapeCoverage }) };
     if (profile.kind === 'cover') {
       coverDamage(state, actor, target, Math.floor(amount), details);
       frame.phase = 'next_hit';
@@ -2392,7 +2429,9 @@ export function continueStrike({ state, frame, host, options }) {
     host.commit(state, frame, { ...detail, intent: event.intent, op: 'damage', pool: 'hp', targetId: recipient.id, sourceId: actor.id,
       amount, label: template.name, direct: true, intercepted: recipient !== target, armorPierce: profile.armorPierce,
       ...(shapeCoverage != null && { shapeCoverage }),
-      ...(colossusAreaScale !== 1 && { areaTotalScale: colossusAreaScale }),
+      ...(nHit > 1 && { nHit }),
+      ...(areaTotalScale !== 1 && { areaTotalScale }),
+      ...(actor.cluster && detail.actionType === 'attack' && { clusterStrikes }),
       critical: isCritical, ratingMultiplier: ratingScale, details, resultEventRef: frame.awaitEvent,
       lethal: !(profile.nonLethal || recipient.nonLethal || vmFlag(state, recipient, 'preserveLife') || encounterNonlethal(state, actor)) });
     return;
@@ -2628,7 +2667,11 @@ function continueInteraction(state, actor, plan, progress, ammoBefore) {
     while (progress.targets.length) {
       const target = state.units[progress.targets.shift()];
       if (!alive(target)) continue;
-      damageTarget(state, target, actor.id, item.damage ?? 12, 'energy', item.name, { direct: false });
+      damageTarget(state, target, actor.id, item.damage ?? 12, 'energy', item.name, {
+        direct: false,
+        areaSpec: { shape: 'circle', radius: item.radius ?? 1.5 },
+        allowIndirectArea: true,
+      });
       return false;
     }
     for (const cover of values(state.covers).filter(c => c.hp > 0 && plan.cells.some(at => sameCell(at, c))).sort(byId)) {

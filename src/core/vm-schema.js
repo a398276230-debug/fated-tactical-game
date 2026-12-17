@@ -46,7 +46,7 @@ export const EVENT_SCALAR_KEYS = Object.freeze([
   'unitId', 'weaponId', 'infiniteAmmo', 'weaponTemplateId', 'instanceId', 'eventRef',
   'apCost', 'hpCost', 'mpCost', 'spCost', 'slot', 'poolCost', 'poolCostId', 'itemId', 'centerX', 'centerY',
   'category', 'tier', 'roll', 'total', 'previous', 'extraTurn', 'soloTurn',
-  'hasHeal', 'hasDamage', 'redirected',
+  'hasHeal', 'hasDamage', 'redirected', 'nHit', 'casualties',
 ]);
 import { BUILTIN_DAMAGE_TYPES } from './elements.js';
 
@@ -186,7 +186,7 @@ const spawnPanelFields = {
 export const summonTemplatePanelFields = Object.freeze(Object.keys(spawnPanelFields));
 const spawnSpecs = {
   unit: withRules(object({
-    ...carrier, ...lifecycleFlags, tier: spawnTier, templateId: id, copyOf: target, count: either(integer(1, 10), formula), remainingTurns: spawnTurns,
+    ...carrier, ...lifecycleFlags, tier: spawnTier, templateId: id, copyOf: target, count: either(integer(1, 10), formula), clusterCount: either(integer(2, 1000), formula), remainingTurns: spawnTurns,
     group: id, stackPolicy: enumOf('replace', 'fifo', 'cap'), maxActive: either(integer(1, 50), formula), summoner: target,
     durationUnit: summonDuration, durationAnchor: target, spawnPanel: object(spawnPanelFields),
     turnMode: enumOf('independent', 'linked_group', 'linked_each', 'none'), turnAnchor: target,

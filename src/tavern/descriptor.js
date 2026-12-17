@@ -158,7 +158,21 @@ function parseSummon(parts, row, battle) {
     else if (key === '上限' && /^(?:[1-9]|1\d|20)$/.test(value)) summon.maxActive = Number(value);
     else if (key === '类型' && value.length <= 100) summon.archetypeHint = value;
     else if (key === '开场') summon.opening = value === '随主' ? 'owner' : parsePoint(value, row, battle, true);
-    else fail(`${row}含无效选项「${option}」`);
+    else if (key === '集群' || key === '人数') {
+      if (seen.has('集群') && seen.has('人数')) fail(`${row}含重复的集群人数选项「${option}」`);
+      if (!/^\d+$/.test(value)) fail(`${row}的集群人数无效：${option}`);
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < 1 || n > 200) fail(`${row}的集群人数须为 1..200 的整数：${option}`);
+      if (n >= 2) summon.clusterCount = n;
+    } else if (key === '总召唤数') {
+      if (!/^\d+$/.test(value)) fail(`${row}的总召唤数无效：${option}`);
+      const ns = Number(value);
+      if (!Number.isInteger(ns) || ns < 1 || ns > 1000) fail(`${row}的总召唤数须为 1..1000 的整数：${option}`);
+      summon.summonCount = ns;
+    } else fail(`${row}含无效选项「${option}」`);
+  }
+  if (summon.summonCount != null && summon.clusterCount != null && summon.summonCount < summon.clusterCount) {
+    fail(`${row}的总召唤数（${summon.summonCount}）不能小于集群人数（${summon.clusterCount}）`);
   }
   return summon;
 }
@@ -199,7 +213,7 @@ export function parseBattleDescriptor(value) {
       claimId(id, label);
       effects.push(parseEffect(parts, label, battle));
     } else if (kind === 'unit') {
-      if (parts.length < 6 || parts.length > 8) fail(`${row}需要 6 段字段（可选受惊、种族，当前为 ${parts.length} 段）`);
+      if (parts.length < 6 || parts.length > 9) fail(`${row}需要 6 段字段（可选受惊、种族、集群，当前为 ${parts.length} 段）`);
       claimId(id, row);
       const [, , team, source, name, point, ...tails] = parts;
       if (!['blue', 'red'].includes(team)) fail(`${row}的阵营「${team}」无效，必须为 blue 或 red`);
@@ -207,14 +221,27 @@ export function parseBattleDescriptor(value) {
       if (!name || name.length > 100) fail(`${row}的显示名不能为空且不超过 100 字`);
       const position = parsePoint(point, row, battle, true);
       claimPosition(position, row, true);
-      let surprised = false, creatureType;
+      const isProtagonistSource = /^mvu:(?:主角|player|protagonist)(?:\/|$)/iu.test(source);
+      let surprised = false, creatureType, clusterSpec;
       for (const tail of tails) {
         if (tail === '受惊' && !surprised) { surprised = true; continue; }
         const species = tail.match(/^种族\s*=\s*(.+)$/u)?.[1].trim();
         if (species && species.length <= 100 && creatureType === undefined) { creatureType = species; continue; }
+        const clusterRaw = tail.match(/^(?:集群|人数)\s*=\s*(.+)$/u)?.[1]?.trim();
+        if (clusterRaw !== undefined && clusterSpec === undefined) {
+          if (isProtagonistSource) fail(`${row}的主角不能声明为集群`);
+          const cm = clusterRaw.match(/^(\d+)(?:\s*[/／]\s*(\d+))?$/);
+          if (!cm) fail(`${row}的集群标记格式无效：${tail}`);
+          const aliveNum = Number(cm[1]), maxNum = cm[2] == null ? aliveNum : Number(cm[2]);
+          if (!Number.isInteger(maxNum) || maxNum < 1 || maxNum > 1000 || !Number.isInteger(aliveNum) || aliveNum < 1 || aliveNum > maxNum) {
+            fail(`${row}的集群人数须在 1..1000 且存活数 ≤ 初始数：${tail}`);
+          }
+          clusterSpec = maxNum >= 2 ? { count: aliveNum, maxCount: maxNum, explicitAlive: cm[2] != null } : null;
+          continue;
+        }
         fail(`${row}的尾部标记无效或重复：${tail}`);
       }
-      units.push({ id, team, source, name, ...position, ...(surprised && { surprised: true }), ...(creatureType && { creatureType }) });
+      units.push({ id, team, source, name, ...position, ...(surprised && { surprised: true }), ...(creatureType && { creatureType }), ...(clusterSpec && { clusterSpec }) });
     } else if (kind === 'summon') {
       if (parts.length < 5) fail(`${row}需要 summon|ID|归属单位ID|来源|显示名`);
       if (summons.length >= 24) fail('最多 24 条 summon 记录');

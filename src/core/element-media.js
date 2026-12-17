@@ -12,7 +12,7 @@ const ground = 'self.altitude == 0';
 const clear = (...ids) => ({ op: 'remove_status', target: 'self', where: ids.map(id => `status.id == "${id}"`).join(' || ') });
 const apply = statusId => ({ op: 'apply_status', target: 'self', statusId, turns: 2 });
 const damage = (damageType, minimum, percent) => ({ op: 'damage', target: 'self', damageType, direct: false,
-  amount: `max(${minimum}, floor(self.maxHp * ${percent}))` });
+  amount: `max(${minimum}, floor(self.unitMaxHp * ${percent}))` });
 const exposure = (id, program, filter = ground, onEntry = false) => [
   { id: `${id}_turn`, hook: 'turn_start', priority: 10, ...(filter && { filter }), program },
   ...(onEntry ? [{ id: `${id}_entry`, hook: 'after_move', filter: [filter, 'self.id == event.actorId'].filter(Boolean).join(' && '), program }] : []),

@@ -187,7 +187,11 @@ export function equipmentTemplate(v, state) {
   if (own(v, 'pools')) poolDefinitions(v.pools);
 }
 export function skillTemplate(v, state) {
-  fields(v, ['name', 'ap', 'slot', 'range', 'shape', 'target'], ['quality','power','hits','mp', 'sp', 'radius', 'innerRadius', 'width', 'angle', 'accuracy', 'save', 'saveDC', 'damage', 'heal', 'resourceCost', 'school', 'damageType','backpackItem', 'initiativeBonus', 'passive', 'usesPerBattle', ...rawDistanceFields, ...carrierFields, 'pools', ...lifecycleFlags]);
+  fields(v, ['name', 'ap', 'slot', 'range', 'shape', 'target'], ['quality','power','hits','mp', 'sp', 'radius', 'innerRadius', 'width', 'angle', 'accuracy', 'save', 'saveDC', 'damage', 'heal', 'resourceCost', 'school', 'damageType','backpackItem', 'initiativeBonus', 'passive', 'usesPerBattle', 'formation', ...rawDistanceFields, ...carrierFields, 'pools', ...lifecycleFlags]);
+  if (own(v, 'formation')) {
+    fields(v.formation, ['minCount', 'bonusPower'], [], '战阵');
+    requireThat(int(v.formation.minCount, 2, 1000) && num(v.formation.bonusPower, 0, 1e9), '战阵');
+  }
   validateLifecycle(v);
   carrierFieldsValue(v, state);
   if (own(v, 'pools')) poolDefinitions(v.pools);
@@ -275,7 +279,7 @@ function turnBudget(v) {
   for (const key of ['moveBanked', 'followupUsed', 'reactionAvailable']) checkOptional(v, key, x => typeof x === 'boolean');
 }
 export function unitValue(v, key, state) {
-  fields(v, unitKeys, ['initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
+  fields(v, unitKeys, ['cluster', 'initialMaxHp','initialMaxMp','initialMaxSp','apMax','turnQuota','moved','rawMove','moveM','moveCarryPermille','moveCarryInPermille','moveSpentPermille','moveBonusPermille','moveBanked','lastMoveDir','remainingTurns','reactionAvailable', ...protocolUnitKeys, 'surprised', 'reactionPolicy', 'fled', 'diedAt', 'corpseOf', 'corpseConsumed', 'creatureType', 'resources', 'inventory', 'bagWeapons', 'altitude', ...carrierFields.filter(field => field !== 'ascensionTier'), 'pools', 'templateId', 'sourceId', 'sourceSkillId', 'summonGroup', 'summoned', 'turnMode', 'turnAnchorId', 'durationUnit', 'durationAnchorId', ...lifecycleInstanceFields]);
   validateLifecycle(v, true);
   carrierFieldsValue(v, state, true);
   if (own(v, 'pools')) poolBindings(v.pools);
@@ -309,6 +313,18 @@ export function unitValue(v, key, state) {
   list(v.facing, 2, x => int(x, -1, 1), '朝向');
   requireThat(v.facing.length === 2 && v.facing.some(Boolean), '朝向');
   for (const [r, max] of [['hp','maxHp'], ['mp','maxMp'], ['sp','maxSp']]) requireThat((v.pools ? num : int)(v[max], r === 'hp' ? 1 : 0, 1000000000) && (v.pools ? num : int)(v[r], 0, v[max]), r);
+  if (own(v, 'cluster')) {
+    fields(v.cluster, ['count', 'maxCount', 'unitMaxHp'], ['unitMaxMp', 'unitMaxSp'], 'cluster');
+    const { count, maxCount, unitMaxHp, unitMaxMp, unitMaxSp } = v.cluster;
+    requireThat(int(maxCount, 2, 1000) && int(count, 0, maxCount) && num(unitMaxHp, 1e-4, 1e9)
+      && (unitMaxMp === undefined || num(unitMaxMp, 0, 1e9))
+      && (unitMaxSp === undefined || num(unitMaxSp, 0, 1e9)), 'cluster');
+    if (v.hp <= 0) requireThat(count === 0, 'cluster.count(hp=0)');
+    else {
+      const minAlive = Math.ceil(v.hp / unitMaxHp - 1e-9);
+      requireThat(count >= Math.max(1, minAlive) && count <= maxCount && v.hp <= count * unitMaxHp + 1e-4, 'cluster.count');
+    }
+  }
   fields(v.stats, attrs);
   requireThat(attrs.every(k => int(v.stats[k], -20, 50))
     && int(v.armor, 0, 1000000) && int(v.size, 1, 5) && int(v.move, 0, 1000000), '单位数值');
@@ -481,7 +497,9 @@ function validateSummonReferences(node, state) {
 const creatureTypeValue = value => text(value) || Array.isArray(value) && value.length <= 12 && Array.from(value).every(token => text(token));
 
 function summonTemplateValue(v, state) {
-  fields(v, ['name'], [...new Set([...carrierFields, ...summonTemplatePanelFields]), 'creatureType', 'ownerId', 'level', 'group', 'maxActive', 'stackPolicy', 'turnMode', 'durationUnit', 'remainingTurns', ...lifecycleInstanceFields]);
+  fields(v, ['name'], [...new Set([...carrierFields, ...summonTemplatePanelFields]), 'creatureType', 'ownerId', 'level', 'group', 'maxActive', 'stackPolicy', 'turnMode', 'durationUnit', 'remainingTurns', 'clusterCount', 'summonCount', ...lifecycleInstanceFields]);
+  checkOptional(v, 'clusterCount', x => int(x, 2, 1000));
+  checkOptional(v, 'summonCount', x => int(x, 1, 1000));
   validateLifecycle(v, true);
   requireThat(text(v.name), '召唤模板名称');
   checkOptional(v, 'ownerId', owner => id(owner) && has(state.units, owner));

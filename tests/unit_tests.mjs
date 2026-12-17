@@ -113,6 +113,8 @@ import './six_topics_prompt_contract_tests.mjs';
 import './prompt_dsl_contract_tests.mjs';
 import './bugfix_audit_20261206_tests.mjs';
 import './midround_initiative_and_hijack_tests.mjs';
+import './cluster_combat_tests.mjs';
+import './cluster_tavern_tests.mjs';
 
 test('all active test modules are registered in the unified entry point', () => {
   const source = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');

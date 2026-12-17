@@ -6,7 +6,7 @@ import { resolveSpatialImpulse } from './element-impulse.js';
 export { removeZone } from './element-media.js';
 import { MAX_CELL_CAPACITY, unitCellCost, canOccupy, cellAt, canDisplaceStep, canStep, coverAt, distance3D, elevation, facingToward, findPath, movementOptions, isGround, unitAt, unitsAt, displacementDrop, displacementBlocker } from './spatial.js';
 import { spawnPanel, spawnBudgetIssue } from './spawn-unit.js';
-import { sizeMultiplier } from './prebattle_resources.js';
+import { calculatePrebattleResources, sizeMultiplier } from './prebattle_resources.js';
 import { newEvent, pushFrame, scheduleHooks } from './tactical-vm.js';
 import { scheduleCommit } from './vm-commit.js';
 import { createPool, initializeUnitPools, syncUnitPools, unlinkPools } from './vm-pools.js';
@@ -50,7 +50,7 @@ function spawnNumber(expression, context, min, max = Infinity, integer = true) {
 
 function resolveSpawnSpec(spec, context, kind) {
   const resolved = { ...spec };
-  const bounds = { tier: [1, 7], count: [1, kind === 'unit' ? 10 : Infinity], maxActive: [1, kind === 'unit' ? 50 : Infinity], remainingTurns: [1, 100] };
+  const bounds = { tier: [1, 7], count: [1, kind === 'unit' ? 10 : Infinity], ...(kind === 'unit' && { clusterCount: [2, 1000] }), maxActive: [1, kind === 'unit' ? 50 : Infinity], remainingTurns: [1, 100] };
   for (const [key, [min, max]] of Object.entries(bounds)) {
     if (spec[key] === undefined) continue;
     resolved[key] = spawnNumber(spec[key], context, min, max);
@@ -319,6 +319,7 @@ function spawnItems({ state, frame, host, context, op }) {
 function unitPlan(state, context, spec, original) {
   const actor = context.self;
   const count = spec.count ?? 1;
+  const clusterCount = Number.isInteger(spec.clusterCount) && spec.clusterCount >= 2 ? spec.clusterCount : null;
   const panelSpec = spec.spawnPanel ? { ...spec.spawnPanel, tier: spec.tier ?? spec.spawnPanel.tier, count } : null;
   const issue = panelSpec && spawnBudgetIssue(actor, panelSpec);
   if (issue) return { error: 'budget_exceeded', detail: issue };
@@ -339,7 +340,7 @@ function unitPlan(state, context, spec, original) {
   const bodyLengthM = panel.bodyLengthM ?? 1.7;
   const stats = { ...panel.stats };
   // Shared-pool mirrors aggregate the entire pool. Copy only the original unit's contribution.
-  const maxima = Object.fromEntries(['hp', 'mp', 'sp'].map(key => {
+  let maxima = Object.fromEntries(['hp', 'mp', 'sp'].map(key => {
     const pool = own(state.pools, own(panel.pools, key));
     const field = `max${capitalize(key)}`;
     const contributor = pool?.contributors.find(entry => entry.ownerKind === 'unit' && entry.ownerId === panel.id);
@@ -347,12 +348,49 @@ function unitPlan(state, context, spec, original) {
   }));
   const resolvedTier = spec.copyOf ? spec.tier ?? panel.tier ?? actor.tier : panel.tier;
   const tier = Math.max(1, Math.min(7, Math.trunc(Number(resolvedTier) || 1)));
+  const mc = panel.mc ?? sizeMultiplier(bodyLengthM);
+  let cluster;
+  if (clusterCount) {
+    if (spec.copyOf) {
+      const singleHp = panel.cluster?.unitMaxHp ?? maxima.maxHp;
+      const singleMp = panel.cluster?.unitMaxMp ?? maxima.maxMp;
+      const singleSp = panel.cluster?.unitMaxSp ?? maxima.maxSp;
+      maxima = {
+        maxHp: Math.max(1, Math.round(singleHp * clusterCount)),
+        maxMp: Math.max(0, Math.round(singleMp * clusterCount)),
+        maxSp: Math.max(0, Math.round(singleSp * clusterCount)),
+      };
+    } else if (panelSpec && panelSpec.maxHp == null) {
+      const totalSummoned = Number.isInteger(spec.summonCount) && spec.summonCount >= clusterCount
+        ? spec.summonCount
+        : count * clusterCount;
+      const pre = calculatePrebattleResources({ stats, tier, bodyLengthM, mc, count: clusterCount, summonCount: totalSummoned }).resources;
+      maxima = {
+        maxHp: pre.hp.max,
+        maxMp: panelSpec.maxMp != null ? Math.round(panelSpec.maxMp * clusterCount) : pre.mp.max,
+        maxSp: panelSpec.maxSp != null ? Math.round(panelSpec.maxSp * clusterCount) : pre.sp.max,
+      };
+    } else {
+      maxima = {
+        maxHp: Math.max(1, Math.round(maxima.maxHp * clusterCount)),
+        maxMp: Math.max(0, Math.round(maxima.maxMp * clusterCount)),
+        maxSp: Math.max(0, Math.round(maxima.maxSp * clusterCount)),
+      };
+    }
+    cluster = {
+      count: clusterCount,
+      maxCount: clusterCount,
+      unitMaxHp: maxima.maxHp / clusterCount,
+      unitMaxMp: maxima.maxMp / clusterCount,
+      unitMaxSp: maxima.maxSp / clusterCount,
+    };
+  }
   const rawMove = spec.move != null ? Math.max(0, Number(spec.move))
     : panel.rawMove ?? (spec.copyOf && panel.moveM != null
       ? panel.moveM / TIER_CELL_M[tier]
       : panel.move ?? defaultMoveFromAgi(stats.agi, tier));
-  return { count, gear, panel: { stats, ...maxima, bodyLengthM, size: panel.size ?? sizeClassFor(bodyLengthM),
-    mc: panel.mc ?? sizeMultiplier(bodyLengthM), armor: panel.armor ?? 0, rawMove, move: Math.round(rawMove),
+  return { count, gear, panel: { stats, ...maxima, ...(cluster && { cluster }), bodyLengthM, size: panel.size ?? sizeClassFor(bodyLengthM),
+    mc, armor: panel.armor ?? 0, rawMove, move: Math.round(rawMove),
     skills: [...(loads.skills ?? [])], team: actor.team, facing: [...(actor.facing ?? [1, 0])],
     level: (spec.templateId && original?.level) || actor.level || actor.tier || 1, tier } };
 }
@@ -417,7 +455,7 @@ function spawnUnits({ state, frame, host, context, op, select, push }, center) {
   if (!actor || !point(center) || requested.copyOf && !original) return fail('invalid_panel');
   const form = requested.copyOf ? 'copy' : requested.spawnPanel ? 'panel' : requested.templateId ? 'template' : 'panel';
   const defaults = {};
-  if (requested.templateId) for (const key of ['group', 'maxActive', 'stackPolicy', 'remainingTurns']) {
+  if (requested.templateId) for (const key of ['group', 'maxActive', 'stackPolicy', 'remainingTurns', 'clusterCount', 'summonCount']) {
     if (original[key] !== undefined) defaults[key] = original[key];
   }
   const spec = resolveSpawnSpec({ ...defaults, ...requested, ...(requested.copyOf ? {} : { spawnPanel: { ...original, ...requested.spawnPanel } }) }, context, 'unit');
@@ -549,9 +587,11 @@ function continueSpawn({ state, frame, host, context }) {
     if (data.turnMode === 'independent') state.order.push(id);
     else host.initializeSummonTurn?.(state, unit);
     first ??= id;
-    const { name, team, x, y, altitude = 0, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses } = unit;
+    delete unit.clusterCount;
+    delete unit.summonCount;
+    const { name, team, x, y, altitude = 0, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses, cluster } = unit;
     host.log(state, actor, 'spawn', `${name}登场`, { unitId: id, ...at(state, unit),
-      visualUnit: structuredClone({ id, name, team, x, y, altitude, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses }) });
+      visualUnit: structuredClone({ id, name, team, x, y, altitude, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses, ...(cluster && { cluster }) }) });
   }
   publishOut(state, frame, data.out ?? undefined, first);
   state.vm.stack.pop();

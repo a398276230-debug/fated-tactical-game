@@ -135,6 +135,30 @@ export function summarizeSummons(units) {
   }));
 }
 
+export function summarizeClusters(originUnits, finalUnits) {
+  const rows = [];
+  for (const unit of Object.values(finalUnits ?? {})) {
+    if (!unit?.cluster) continue;
+    const initial = originUnits?.[unit.id]?.cluster?.count ?? unit.cluster.maxCount;
+    const count = unit.hp <= 0 ? 0 : unit.cluster.count;
+    const maxCount = unit.cluster.maxCount;
+    rows.push({
+      id: unit.id,
+      name: unit.name,
+      team: unit.team,
+      count,
+      maxCount,
+      initial,
+      casualties: Math.max(0, initial - count),
+      hp: unit.hp,
+      maxHp: unit.maxHp,
+      fled: Boolean(unit.fled),
+      summoned: Boolean(unit.summoned),
+    });
+  }
+  return rows;
+}
+
 export function summarizeConsumables(originUnits, finalUnits, skills, logs = []) {
   const spentByUnit = new Map();
   for (const { type, actor, detail } of logs) {
@@ -353,7 +377,18 @@ export function formatBattleReportText(report, unitNames = {}) {
             const shapeCoverage = detail.shapeCoverage ?? detail.details?.shapeCoverage;
             const colossus = Number.isFinite(colossusScale) && colossusScale !== 1
               ? `（巨兽范围承伤 ×${colossusScale}${shapeCoverage != null ? `，覆盖 ${shapeCoverage}` : ''}）` : '';
-            add(replaceUnitNames(event, text) + segment + damageTypeLabel + colossus + reactive + change('HP', detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
+            const clusterStrikes = detail.clusterStrikes ?? detail.details?.clusterStrikes;
+            const volley = Number.isFinite(clusterStrikes) && clusterStrikes > 1 ? `（集群齐射 ×${clusterStrikes}）` : '';
+            const nHit = detail.nHit ?? detail.details?.nHit;
+            const countBefore = detail.clusterCountBefore ?? detail.details?.clusterCountBefore;
+            const countAfter = detail.clusterCountAfter ?? detail.details?.clusterCountAfter;
+            const maxCount = detail.clusterMaxCount ?? detail.details?.clusterMaxCount;
+            const casualties = detail.casualties ?? detail.details?.casualties ?? 0;
+            const clusterParts = [];
+            if (Number.isFinite(nHit) && nHit > 1) clusterParts.push(`命中 ${nHit}${Number.isFinite(countBefore) ? `/${countBefore}` : ''} 人`);
+            if (casualties > 0) clusterParts.push(`减员 ${casualties} 人${Number.isFinite(countAfter) && Number.isFinite(maxCount) ? `，剩余 ${countAfter}/${maxCount}` : ''}`);
+            const clusterNote = clusterParts.length ? `（${clusterParts.join('，')}）` : '';
+            add(replaceUnitNames(event, text) + segment + volley + damageTypeLabel + colossus + clusterNote + reactive + change('HP', detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
           }
           break;
         case 'skill_cost':
@@ -404,6 +439,19 @@ export function formatBattleReportText(report, unitNames = {}) {
         ? `剩余 ${unit.remainingTurns} 个${unit.durationAnchorId ? name({}, unit.durationAnchorId) : '锚点单位'}回合`
         : `剩余 ${unit.remainingTurns} 轮`;
       lines.push(`- ${name({}, unit.id)}${owner}，HP ${proseNumber(unit.hp)}/${proseNumber(unit.maxHp)}，护盾 ${proseNumber(unit.shield)}${passengers}，${duration}`);
+    }
+  }
+  const clusterRows = report.clusters ?? report.units.filter(u => u.cluster).map(u => ({
+    id: u.id, name: u.name, count: u.hp <= 0 ? 0 : u.cluster.count, maxCount: u.cluster.maxCount,
+    casualties: Math.max(0, u.cluster.maxCount - (u.hp <= 0 ? 0 : u.cluster.count)), hp: u.hp, maxHp: u.maxHp, fled: Boolean(u.fled),
+  }));
+  if (clusterRows.length) {
+    lines.push('', '集群兵力结算：');
+    for (const row of clusterRows) {
+      const identity = duplicateNames.has(row.name) ? `〔${row.id}〕` : '';
+      const status = row.count <= 0 ? `0/${row.maxCount}（全灭）`
+        : `战后存活 ${row.count}/${row.maxCount}（减员 ${row.casualties}，剩余 HP ${proseNumber(row.hp)}/${proseNumber(row.maxHp)}${row.fled ? '，已溃逃' : ''}）`;
+      lines.push(`- ${row.name}${identity}：${status}`);
     }
   }
   if (!report.outcome) lines.push('', '战斗尚未结束。');

@@ -191,10 +191,37 @@ export function damagePipeline({ initial = 0, bonus = 0, reductions = [], type =
   const result = Math.max(0, afterArmor * (1 - attributeReduction) - (ignoresMitigation ? 0 : flatReduction));
   return { initial, bonus, reduction, effectiveDefense, armorMultiplier: armor, attributeReduction, beforeDR: result, damage: result * (1 - (ignoresMitigation ? 0 : Math.max(0, Math.min(1, dr)))) };
 }
+export function clusterAttackCount(unit, { disrupted = false } = {}) {
+  if (!unit?.cluster || !(unit.maxHp > 0) || !(unit.hp > 0)) return 1;
+  const ratio = unit.hp / unit.maxHp;
+  const base = ratio >= 0.8 - 1e-9 ? 3 : ratio >= 0.5 - 1e-9 ? 2 : 1;
+  return disrupted ? Math.max(1, base - 1) : base;
+}
 export function areaResolution({ baseDamage, mc = 1, coverage = 1, rangeTier = 1, members = 1, colossus = false } = {}) {
   const nHit = Math.max(1, Math.min(members, Math.ceil(members * Math.min(rangeTier, 10) / 10 * coverage)));
   const per = colossus ? baseDamage * mc * coverage : baseDamage;
   return { nHit, damage: per * nHit, perTarget: per };
+}
+export function resolveClusterAreaScale(state, target, areaSpec) {
+  const shape = areaSpec?.shape ?? 'single';
+  if (!areaSpec || shape === 'single' || !target) {
+    return { shapeCoverage: 1, colossusAreaScale: 1, nHit: 1, areaTotalScale: 1 };
+  }
+  const coverage = shapeCoverageFor(shape);
+  const rCells = Number.isFinite(areaSpec.radius) ? areaSpec.radius
+    : shape === 'board' ? 10
+    : areaSpec.rect ? Math.max(1, (Math.abs(areaSpec.rect.x2 - areaSpec.rect.x1) + Math.abs(areaSpec.rect.y2 - areaSpec.rect.y1) + 2) / 4)
+    : Array.isArray(areaSpec.cells) ? Math.max(1, Math.sqrt(areaSpec.cells.length))
+    : Number.isFinite(areaSpec.range) && areaSpec.range > 0 ? areaSpec.range : 1.5;
+  const cellM = Math.max(1e-9, Number(state?.scale?.cellM) || 2);
+  const targetTierM = TIER_CELL_M[clampTier(target.tier ?? 1)] ?? 2;
+  const xRel = rCells * (cellM / targetTierM);
+  const members = Math.max(1, target.cluster?.count ?? 1);
+  const colossus = (target.mc ?? 1) >= 2;
+  const res = areaResolution({ baseDamage: 1, mc: target.mc ?? 1, coverage, rangeTier: xRel, members, colossus });
+  const colossusAreaScale = colossus ? Math.round((target.mc ?? 1) * coverage * 1000) / 1000 : 1;
+  const areaTotalScale = Math.round(colossusAreaScale * res.nHit * 1000) / 1000;
+  return { shapeCoverage: coverage, colossusAreaScale, nHit: res.nHit, areaTotalScale };
 }
 export const moraleTypes = Object.freeze({标准:'standard',切磋:'spar',竞技:'arena',压制:'suppress',死斗:'deathmatch',守卫:'guard'});
 export const moraleTypeFor = value => Object.hasOwn(MORALE,value) ? value : Object.hasOwn(moraleTypes,value) ? moraleTypes[value] : null;

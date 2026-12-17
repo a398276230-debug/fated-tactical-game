@@ -1,4 +1,4 @@
-import { createPool, getPool, unitPoolDefinitions, setPoolInitialShares, updatePoolCurrent, updatePoolMax } from '../core/vm-pools.js';
+import { createPool, getPool, setPoolInitialShares, syncClusterCount, unitPoolDefinitions, updatePoolCurrent, updatePoolMax } from '../core/vm-pools.js';
 import { refreshOutcome } from '../core/combat.js';
 import { stanceFor } from '../core/combat_protocol.js';
 import { resolveStatusApplication } from '../core/status-application.js';
@@ -80,8 +80,39 @@ export function reconcileLiveBattlePatch(before, draft, operations) {
     const uPath = `/units/${esc(id)}`;
     if (unit.id !== id || previous && ['summoned', 'templateId', 'turnMode', 'turnAnchorId', 'sourceId'].some(key => previous[key] !== unit[key])) reject(uPath, '不能变更单位身份');
     if (!equal(previous?.pools, unit.pools)) reject(`${uPath}/pools`, '不允许改资源池绑定');
-    if (next.vm?.pendingAsk && (!previous || ['hp', 'x', 'y', 'altitude', 'team', 'weapon', 'mainHand', 'offHand', 'shield', 'statuses', 'skills'].some(key => !equal(unit[key], previous[key])))) {
+    if (next.vm?.pendingAsk && (!previous || ['hp', 'cluster', 'x', 'y', 'altitude', 'team', 'weapon', 'mainHand', 'offHand', 'shield', 'statuses', 'skills'].some(key => !equal(unit[key], previous[key])))) {
       reject(uPath, '挂起处理期间不能改变单位的参与状态');
+    }
+    if (paths.some(path => ['units', id, 'cluster'].every((key, index) => index >= path.length || path[index] === key))) {
+      if (!unit.cluster || typeof unit.cluster !== 'object' || Array.isArray(unit.cluster)) {
+        if (previous?.cluster) reject(`${uPath}/cluster`, '不能移除已有集群结构');
+      } else {
+        const { count, maxCount } = unit.cluster;
+        if (!Number.isInteger(maxCount) || maxCount < 2 || maxCount > 1000 || !Number.isInteger(count) || count < 0 || count > maxCount) {
+          reject(`${uPath}/cluster`, '非法集群人数范围');
+        }
+        const hpPool = getPool(next, id, 'hp');
+        const prevMaxCount = previous?.cluster?.maxCount ?? maxCount;
+        const baseUnitMaxHp = Number.isFinite(unit.cluster.unitMaxHp) && unit.cluster.unitMaxHp > 0 && direct('units', id, 'cluster', 'unitMaxHp')
+          ? unit.cluster.unitMaxHp
+          : (previous?.cluster?.unitMaxHp ?? ((previous?.maxHp ?? unit.maxHp) / prevMaxCount));
+        unit.cluster.unitMaxHp = baseUnitMaxHp;
+        if (hpPool) {
+          if ((written('units', id, 'cluster', 'maxCount') || direct('units', id, 'cluster')) && !written('units', id, 'maxHp') && !written('pools', hpPool.id, 'max')) {
+            specify(hpPool.id, 'max', Math.max(1, Math.round(baseUnitMaxHp * maxCount)), `${uPath}/cluster/maxCount`);
+          }
+          if ((written('units', id, 'cluster', 'count') || direct('units', id, 'cluster')) && !written('units', id, 'hp') && !written('pools', hpPool.id, 'current')) {
+            const oldCount = previous?.cluster?.count ?? maxCount;
+            const effMax = intent(hpPool.id).max?.value ?? hpPool.max;
+            const effUnitHp = effMax / maxCount;
+            let targetHp = hpPool.current;
+            if (count === 0) targetHp = 0;
+            else if (count > oldCount) targetHp = Math.min(Math.round(count * effUnitHp), Math.max(1, Math.round(hpPool.current + (count - oldCount) * effUnitHp)));
+            else targetHp = Math.min(hpPool.current, Math.max(1, Math.floor(count * effUnitHp + 1e-6)));
+            specify(hpPool.id, 'current', targetHp, `${uPath}/cluster/count`);
+          }
+        }
+      }
     }
     for (const [kind, [current, maximum, initial]] of Object.entries(fields)) {
       const pool = getPool(next, id, kind);
@@ -163,6 +194,16 @@ export function reconcileLiveBattlePatch(before, draft, operations) {
       const path = change.initialMax?.path ?? `/pools/${esc(id)}/initialMax`;
       const shares = old.kind === 'custom' ? [initial] : fixedShares(old, initial, change.initialShares, path);
       setPoolInitialShares(next, id, initial, shares);
+    }
+  }
+  for (const [id, unit] of Object.entries(next.units)) {
+    if (!unit.cluster) continue;
+    unit.cluster.unitMaxHp = unit.maxHp / unit.cluster.maxCount;
+    const countExplicit = written('units', id, 'cluster', 'count') || direct('units', id, 'cluster');
+    if (!countExplicit) {
+      syncClusterCount(next, unit, 'reinforce');
+    } else if (unit.hp <= 0 ? unit.cluster.count !== 0 : (unit.cluster.count < Math.ceil(unit.hp / unit.cluster.unitMaxHp - 1e-9) || unit.hp > unit.cluster.count * unit.cluster.unitMaxHp + 1e-4)) {
+      reject(`/units/${esc(id)}/cluster/count`, '集群存活人数与当前生命值冲突');
     }
   }
   for (const unit of Object.values(next.units)) {

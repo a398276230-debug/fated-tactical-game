@@ -19,7 +19,7 @@ function describe(schema) {
   }
   if (schema.oneOf || schema.anyOf) return (schema.oneOf ?? schema.anyOf).map(describe).join(' 或 ');
   if (Object.hasOwn(schema, 'const')) return JSON.stringify(schema.const);
-  if (schema.enum) return schema.enum.join(' / ');
+  if (schema.enum) return schema.enum.includes('divine_kingdom') ? '登神位格枚举' : schema.enum.join(' / ');
   if (schema.type === 'array') return `数组<${describe(schema.items)}>${schema.minItems > 0 ? `（至少 ${schema.minItems} 项）` : ''}`;
   if (schema.properties) return `{${fields(schema)}}`;
   if (schema.type === 'object' && schema.propertyNames) return `ID → ${describe(schema.additionalProperties)} 的对象`;

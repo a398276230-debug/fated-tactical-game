@@ -7,7 +7,7 @@ import { linkedTurnMembers, linkedUnitsOf, sharedSquadUnits } from '../core/turn
 import { createScopedPreviewCache } from './preview-cache.js';
 import { unitSkipped } from '../core/vm-carriers.js';
 import { zoneContains } from '../core/vm-select.js';
-import { bodySizeLabel, moraleLabels, moraleTypes, stanceLabel } from '../core/combat_protocol.js';
+import { bodySizeLabel, clusterAttackCount, moraleLabels, moraleTypes, stanceLabel } from '../core/combat_protocol.js';
 import { narrateAll, STAT_NAMES, ORIGIN_CLASS_NAMES } from './narrate.js';
 import { elementLabel } from '../core/elements.js';
 import { isMedium, mediaCells } from '../core/element-media.js';
@@ -143,6 +143,21 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       image.src = portraits[0];
       head.prepend(image);
     }
+    if (unit.cluster) {
+      node.dataset.cluster = 'true';
+      node.dataset.clusterCount = String(unit.cluster.count);
+      const strikes = clusterAttackCount(unit);
+      head.style.boxShadow = '2px -2px 0 rgba(248,250,252,0.22), 4px -4px 0 rgba(15,23,42,0.45)';
+      const cBadge = el('span', 'ft-cluster-badge', `×${unit.cluster.count}`);
+      cBadge.dataset.clusterBadge = `${unit.cluster.count}/${unit.cluster.maxCount}`;
+      cBadge.title = `集群兵力 ${unit.cluster.count}/${unit.cluster.maxCount} · 普攻齐射 ×${strikes}`;
+      Object.assign(cBadge.style, {
+        position: 'absolute', left: '2px', top: '2px', padding: '0 4px', borderRadius: '4px',
+        fontSize: '10px', fontWeight: '700', lineHeight: '14px', background: 'rgba(15,23,42,0.88)',
+        color: '#f8fafc', border: '1px solid rgba(248,250,252,0.35)', zIndex: '3', pointerEvents: 'none',
+      });
+      head.append(cBadge);
+    }
     head.append(el('span', 'axis-facing-pip', ARROWS[unit.facing?.join(',')] ?? '·'));
     const bars = el('span', 'token-meters');
     for (const stat of ['hp', 'mp', 'sp']) {
@@ -231,14 +246,14 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
         answerable ? 'is-ask-option' : '', entitySelected ? 'is-ask-selected' : ''].filter(Boolean).join(' ');
       const disabled = askLocked && (!answerable || entityOption && !entitySelected && entityChoices.selected.size >= entityChoices.limit);
       const label = [`(${xy}) ${terrainLabel(tile)}`, edges.length ? '陡崖边' : '',
-        stack.length ? stack.map(u => `${side(u.team)}${u.name}，生命 ${u.hp}/${u.maxHp}`).join('；') : '',
+        stack.length ? stack.map(u => `${side(u.team)}${u.name}${u.cluster ? ` (${u.cluster.count}/${u.cluster.maxCount})` : ''}，生命 ${u.hp}/${u.maxHp}`).join('；') : '',
         cover ? coverText(cover) : '', item ? interactiveText(item) : '', ...media.map(zone => zone.name), ...reactionNames,
         reach ? '可以走到这里' : '', answerable ? '可选择此格' : ''].filter(Boolean).join(' · ');
       if (isHover) inspection = label;
       const bodies = bodiesAt.get(xy) ?? [];
       const activeExtra = state.vm?.activeExtraTurn;
       const hasExtraHost = Boolean(activeExtra && stack.some(u => u.id === activeExtra.unitId));
-      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map(zone => [zone.medium, zone.name]), className, disabled, label, answerable]);
+      const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some(u => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map(b => b.id), stack.map(u => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0, u.cluster ? [u.cluster.count, u.cluster.maxCount] : null]), media.map(zone => [zone.medium, zone.name]), className, disabled, label, answerable]);
       if (slot.signature === signature) continue;
       slot.signature = signature;
       cell.disabled = disabled;
@@ -380,9 +395,14 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       delete chip.dataset.offOrder;
       if (offOrder) chip.dataset.offOrder = offOrder;
       chip.replaceChildren(el('span', 'chip-face', Array.from(u.name)[0]), el('span', '', u.name.split(' · ')[0]));
+      if (u.cluster) {
+        const cPill = el('span', 'ft-linked-count ft-cluster-pill', `${u.cluster.count}/${u.cluster.maxCount}`);
+        cPill.dataset.clusterCount = String(u.cluster.count);
+        chip.append(cPill);
+      }
       const count = linkedUnitsOf(state, id).length;
       if (count) chip.append(el('span', 'ft-linked-count', `+${count}`));
-      const titleParts = [`${side(u.team)} ${u.name}`, `生命 ${u.hp}/${u.maxHp}`];
+      const titleParts = [`${side(u.team)} ${u.name}${u.cluster ? ` (${u.cluster.count}/${u.cluster.maxCount})` : ''}`, `生命 ${u.hp}/${u.maxHp}`];
       const isExtraActive = Boolean(activeExtra && activeExtra.unitId === id);
       if (isExtraActive) {
         chip.dataset.extraTurn = 'active';
@@ -491,7 +511,7 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
       delete node.dataset.extraSolo;
     }
     const name = el('div', 'ft-actor-name');
-    name.append(el('span', '', u.name), el('small', '', `${side(u.team)} · 第 ${state.round} 回合`));
+    name.append(el('span', '', u.cluster ? `${u.name} (${u.cluster.count}/${u.cluster.maxCount})` : u.name), el('small', '', `${side(u.team)} · 第 ${state.round} 回合`));
     if (isExtraPhase) {
       const badge = el('span', 'ft-extra-badge is-active', '⚡ 额外回合');
       badge.dataset.extraBadge = 'active';
@@ -530,6 +550,11 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     if (attackQuota > 1 || actionQuota > 1) slotChip.dataset.quotaBoosted = 'true';
     slotChip.title = `攻击槽剩余 ${attackLeft}/${attackQuota} · 动作槽剩余 ${actionLeft}/${actionQuota}`;
     meta.append(slotChip);
+    if (u.cluster) {
+      const cChip = el('span', 'ft-chip ft-cluster-chip', `集群 ${u.cluster.count}/${u.cluster.maxCount} · 齐射 ×${clusterAttackCount(u)}`);
+      cChip.title = `单兵生命上限 ${Math.round(u.cluster.unitMaxHp)}`;
+      meta.append(cChip);
+    }
     const queued = queuedExtraTurnsByUnit(state).get(u.id) ?? [];
     if (queued.length) {
       const info = formatQueuedBadge(queued);
@@ -573,7 +598,7 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     head.dataset.faction = u.team;
     const title = el('div');
     const tile = state.grid[u.y][u.x];
-    title.append(el('strong', '', u.name), el('div', 'muted', `${side(u.team)} · 战意：${u.protagonist ? '自主' : moraleLabels[u.moraleState ?? 'steady']} · 位于 (${u.x}, ${u.y})${tile.z ? `，高度 ${tile.z}` : ''} · 朝向 ${ARROWS[u.facing?.join(',')] ?? '·'}${u.hp ? '' : ' · 已倒下'}`));
+    title.append(el('strong', '', u.cluster ? `${u.name} (${u.cluster.count}/${u.cluster.maxCount})` : u.name), el('div', 'muted', `${side(u.team)} · 战意：${u.protagonist ? '自主' : moraleLabels[u.moraleState ?? 'steady']} · 位于 (${u.x}, ${u.y})${tile.z ? `，高度 ${tile.z}` : ''} · 朝向 ${ARROWS[u.facing?.join(',')] ?? '·'}${u.hp ? '' : ' · 已倒下'}`));
     head.append(face, title);
     const wrap = el('div', 'ft-actor'); wrap.dataset.faction = u.team; wrap.style.width = '100%';
     wrap.append(head);
@@ -593,7 +618,15 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
     const creatureUnique = creatureRaw.filter(v => { const k = v.toLowerCase(); if (creatureSeen.has(k)) return false; creatureSeen.add(k); return true; });
     const [creaturePrimary, ...creatureRest] = creatureUnique;
     const creatureFact = creaturePrimary ? `种族：${creaturePrimary}${creatureRest.length ? `（${creatureRest.join(' / ')}）` : ''}` : '';
-    const facts = el('p', 'muted', [creatureFact, `护甲 ${standing.armor}`, `闪避 ${sign(standing.dodge)}`, `移动 ${u.move} 格`, `体型 ${bodySizeLabel(u)}`, `高度 z=${elevation(state, u)}${u.altitude ? `（离地 ${u.altitude}）` : ''}`, weaponType ? `武器元素：${elementLabel(weaponType, state.customElements)}` : '', ...defenseTypes.map(text => `元素防护：${text}`), `持械：${stanceLabel[u.stance] ?? '未指定'}${u.stance === 'greatsword' ? `·${u.greatswordMode === 'defensive' ? '沉势' : '攻势'}` : ''}${u.stance === 'attunement' ? `（道具剩 ${u.attunementCharges} 次）` : ''}`,
+    const clusterFact = u.cluster ? `集群：${u.cluster.count}/${u.cluster.maxCount} 人（单兵 HP ${Math.round(u.cluster.unitMaxHp)} · 普攻阶梯 ×${clusterAttackCount(u)}）` : '';
+    const formationFacts = (u.skills ?? []).map(sid => get(state.skills, sid)).filter(sk => sk?.formation).map(sk => {
+      const cur = u.cluster?.count ?? 0, okForm = Boolean(u.cluster && cur >= sk.formation.minCount);
+      const bonus = okForm ? (sk.formation.bonusPower ?? 0) * (cur - sk.formation.minCount) : 0;
+      return okForm
+        ? `[战阵] ${sk.name}：需≥${sk.formation.minCount}人${bonus > 0 ? `（当前 +${bonus} 威力）` : ''}`
+        : `[战阵] ${sk.name}：需≥${sk.formation.minCount}人（当前不足）`;
+    });
+    const facts = el('p', 'muted', [clusterFact, ...formationFacts, creatureFact, `护甲 ${standing.armor}`, `闪避 ${sign(standing.dodge)}`, `移动 ${u.move} 格`, `体型 ${bodySizeLabel(u)}`, `高度 z=${elevation(state, u)}${u.altitude ? `（离地 ${u.altitude}）` : ''}`, weaponType ? `武器元素：${elementLabel(weaponType, state.customElements)}` : '', ...defenseTypes.map(text => `元素防护：${text}`), `持械：${stanceLabel[u.stance] ?? '未指定'}${u.stance === 'greatsword' ? `·${u.greatswordMode === 'defensive' ? '沉势' : '攻势'}` : ''}${u.stance === 'attunement' ? `（道具剩 ${u.attunementCharges} 次）` : ''}`,
       `奖励骰 ${u.bonusDice ?? 0}/2`, u.hp && melee ? (u.reactionAvailable === false ? '本轮借机攻击已用' : '可以借机攻击') : ''].filter(Boolean).join(' · '));
     if (creaturePrimary) {
       facts.dataset.creatureType = creaturePrimary;
@@ -787,15 +820,33 @@ export function createRenderer(root, portraitFor = () => [], preview = rulesPrev
           }
           if (t.accuracySources) bits.push(`命中中的体型修正 ${sign(t.accuracySources.size)}`);
         }
-        const targetUnit = get(state.units, t.id);
+        const targetUnit = get(state.units, t.recipientId ?? t.id) ?? get(state.units, t.id);
         const mcVal = t.mc ?? targetUnit?.mc ?? 1;
+        let clusterAreaNote = '';
+        if (targetUnit?.cluster && Number.isFinite(t.nHit) && (t.nHit > 1 || (range?.shape && range.shape !== 'single'))) {
+          const pair = t.damage ?? t.damagePreview;
+          let casNote = '';
+          if (Array.isArray(pair) && pair.length === 2 && targetUnit.cluster.unitMaxHp > 0) {
+            const calcCas = dmg => Math.max(0, targetUnit.cluster.count - (targetUnit.hp - dmg <= 0 ? 0 : Math.ceil((targetUnit.hp - dmg) / targetUnit.cluster.unitMaxHp - 1e-9)));
+            const cLo = calcCas(pair[0]), cHi = calcCas(pair[1]);
+            if (cHi > 0) casNote = `，预计减员 ${cLo === cHi ? cLo : `${cLo}–${cHi}`} 人`;
+          }
+          clusterAreaNote = mcVal >= 2 && t.colossusAreaScale && t.colossusAreaScale !== 1
+            ? `巨兽集群范围承伤 ×${t.areaTotalScale ?? (t.colossusAreaScale * t.nHit)}（MC ${mcVal} × 覆盖 ${t.shapeCoverage ?? 1} × 命中 ${t.nHit}/${targetUnit.cluster.count}${casNote}）`
+            : `集群范围命中 ×${t.nHit}（命中 ${t.nHit}/${targetUnit.cluster.count} 人${t.shapeCoverage != null ? ` · 覆盖 ${pct(t.shapeCoverage)}` : ''}${casNote}）`;
+        }
+        const clusterVolleyNote = Number.isFinite(t.clusterStrikes) && actor?.cluster
+          ? `集群齐射 ×${t.clusterStrikes}${t.clusterDisrupted ? '（阵型受扰 −1）' : ''}`
+          : '';
         const mods = [
           t.tierAdvantage > 0 && !(t.advantage > 0) ? '层级优势（2d20取高）' : '',
           t.tierAdvantage < 0 && !(t.advantage < 0) ? '层级劣势（2d20取低）' : '',
           t.tierIgnoreDodge ? '层级压制：无视正闪避' : '',
           t.incapacitatedTarget || t.isIncapacitated ? '失能目标：无视正闪避 · 保底勉强(0.8×)' : '',
           t.sprintingTarget ? '守方疾跑：距离修正 ×1.5' : '',
-          t.colossusAreaScale != null && t.colossusAreaScale !== 1 ? `巨兽范围承伤 ×${t.colossusAreaScale}（MC ${mcVal} × 覆盖 ${t.shapeCoverage ?? 1}）` : '',
+          clusterVolleyNote,
+          clusterAreaNote || (t.colossusAreaScale != null && t.colossusAreaScale !== 1 ? `巨兽范围承伤 ×${t.colossusAreaScale}（MC ${mcVal} × 覆盖 ${t.shapeCoverage ?? 1}）` : ''),
+          t.intentSuppressedByCluster ? '集群无单一要害，部位/致死意图不生效' : '',
           t.coverId ? `被${get(state.covers, t.coverId)?.name ?? '掩体'}遮挡 −${t.cover}` : '',
           t.highGround ? (t.highGround > 0 ? `居高临下 ${sign(t.highGround)}` : `仰攻 ${t.highGround}`) : '',
           t.flanked ? '夹击' : '',

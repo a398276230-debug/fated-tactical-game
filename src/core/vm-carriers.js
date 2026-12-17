@@ -273,9 +273,17 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
   let pooledCostFlat = 0;
   const forbiddenTargetIds = new Set();
   let charmTeam = null, foundCharm = false;
+  let clusterDisrupted = false;
   const seen = new Set();
-  if (own(state.units, unitId)) {
+  const subjectUnit = own(state.units, unitId);
+  const resistSingleHardControl = (subjectUnit?.cluster?.count ?? 1) >= 3;
+  if (subjectUnit) {
     for (const row of carriers(state)) {
+      let convertSingleHardControl = false;
+      if (resistSingleHardControl && row.carrier.type === 'status' && row.entity.vars?.clusterSingleControl === true && row.entity.mods?.length) {
+        const lockUnion = new Set(row.entity.mods.flatMap(m => m.locks ?? []));
+        if (lockUnion.has('attack') && lockUnion.has('action') && lockUnion.has('move')) convertSingleHardControl = true;
+      }
       if (row.carrier.type === 'skill' && !alive(own(state.units, row.nativeOwnerId))) continue;
       if (!row.entity.mods?.length || !recipients(state, row, [unitId], event, queries).length) continue;
       const context = carrierScope(state, row, unitId, event, queries);
@@ -306,7 +314,16 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
           total.additivePercent += values.additivePercent ?? 0;
           stats.set(mod.stat, total);
         }
-        for (const lock of mod.locks ?? []) if (Object.hasOwn(locks, lock)) locks[lock] = true;
+        if (convertSingleHardControl && mod.locks?.length) {
+          if (!clusterDisrupted) {
+            clusterDisrupted = true;
+            const moveTotal = stats.get('movement') ?? { flat: 0, mult: 1, additivePercent: 0 };
+            moveTotal.mult *= 0.5;
+            stats.set('movement', moveTotal);
+          }
+        } else {
+          for (const lock of mod.locks ?? []) if (Object.hasOwn(locks, lock)) locks[lock] = true;
+        }
         for (const flag of mod.flags ?? []) {
           flags.add(flag);
           (flagSources[flag] ??= []).push({ carrier: { ...row.carrier }, sourceId: sourceIdOf(row, unitId, event), ownerId: row.nativeOwnerId ?? unitId, statusId: row.carrier.type === 'status' ? row.carrier.id : null });
@@ -359,6 +376,7 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
   return {
     stats: Object.fromEntries(stats), statSources, flagSources, locks, flags: Object.fromEntries([...flags].map(flag => [flag, true])),
     controlPolicy: Object.fromEntries(policy), forbiddenTargetIds, charmTeam, forbid, forbidReason, costRedirects, pooledCostFlat,
+    clusterDisrupted,
   };
 }
 

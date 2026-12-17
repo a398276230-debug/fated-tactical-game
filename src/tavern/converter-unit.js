@@ -7,7 +7,7 @@ import { initializeVMWorld } from '../core/vm-runtime.js';
 import { getPool, updatePoolCurrent, updatePoolMax } from '../core/vm-pools.js';
 import { beginBattle, STATUSES } from '../core/combat.js';
 import { fitSpawnStats, spawnBudgetIssue } from '../core/spawn-unit.js';
-import { sizeMultiplier } from '../core/prebattle_resources.js';
+import { calculatePrebattleResources, sizeMultiplier } from '../core/prebattle_resources.js';
 import { canOccupy, elevation, zoneContains } from '../core/spatial.js';
 import { mediaCells, mediumZone, putMedium } from '../core/element-media.js';
 import { parseBattleDescriptor } from './descriptor.js';
@@ -252,6 +252,37 @@ function xyzOf(value, board, warnings) {
   return { x: boundedX, y: boundedY, z: integer(xyz[2]) };
 }
 
+const FORMATION_DEFAULT_MIN = Object.freeze({ 普通: 12, 优良: 10, 稀有: 8, 史诗: 7, 传说: 6, 神话: 3, 唯一: 3 });
+const FORMATION_CLAUSE_RE = /(?:^|[，,；;。.\s])*(?:\[[^\]]*战阵[^\]]*\]\s*)?(?:战阵需求\s*[:：]?\s*至少\s*\d+\s*(?:名成员|人)|每(?:多\s*1\s*(?:名成员|人)|人)额外威力(?:为)?\s*[:：]?\s*\d+(?:\.\d+)?)[，,；;。.\s]*/gu;
+function stripFormationEffectValue(rawEffects) {
+  const stripText = value => text(value).replace(FORMATION_CLAUSE_RE, ' ').replace(/^[，,；;。.\s]+|[，,；;。.\s]+$/gu, '').trim();
+  if (typeof rawEffects === 'string') {
+    const next = stripText(rawEffects);
+    return next || null;
+  }
+  if (Array.isArray(rawEffects)) {
+    const next = rawEffects.flatMap(item => {
+      if (typeof item === 'string') { const s = stripText(item); return s ? [s] : []; }
+      if (object(item) && !validVmRule(item)) {
+        const key = ['效果', 'effect', '描述', 'description'].find(k => typeof item[k] === 'string');
+        if (key) { const s = stripText(item[key]); return s ? [{ ...item, [key]: s }] : []; }
+      }
+      return [item];
+    });
+    return next.length ? next : null;
+  }
+  if (object(rawEffects)) {
+    const entries = Object.entries(rawEffects).flatMap(([k, v]) => {
+      if (typeof v === 'string') { const s = stripText(v); return s ? [[k, s]] : []; }
+      return [[k, v]];
+    });
+    return entries.length ? Object.fromEntries(entries) : null;
+  }
+  return rawEffects;
+}
+const isBossOrEliteRecord = record => /boss|首领|精英|头目|领主|指挥官/iu.test(text(record?.角色定位 ?? record?.定位 ?? record?.role ?? ''));
+const normalizeMergeBaseName = value => text(value).replace(/[-\s·#]*(?:\d+|[一二三四五六七八九十]+|[A-Za-z]|[甲乙丙丁戊己庚辛])$/u, '').trim() || text(value);
+
 function importBackpack(bagEntries, owner, skills, sink, entrySources, inventoryPaths, customElements) {
   const inventory = {};
   for (const { name, item, itemPath, countKey } of bagEntries) {
@@ -306,6 +337,57 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
   const size = sizeClassFor(bodyLengthM);
   const mc = Math.max(1, Math.min(64, integer(findValue(record, ['mc','MC','massClass'], bodyLengthM >= 10 ? 2 : 1), 1)));
   const resources = { hp: safeResource(resource(record, 'hp', Math.max(1, stats.con * 100), resourcesSink), 'hp', resourcesSink), mp: safeResource(resource(record, 'mp', Math.max(0, (stats.int + stats.spi) * 10), resourcesSink), 'mp', resourcesSink), sp: safeResource(resource(record, 'sp', Math.max(0, (stats.str + stats.agi) * 10), resourcesSink), 'sp', resourcesSink) };
+  let cluster = null;
+  const rawClusterSpec = p.clusterSpec ?? (object(p.cluster) && Number(p.cluster.maxCount ?? p.cluster.count) >= 2
+    ? { count: bound(p.cluster.count ?? p.cluster.maxCount, 1, 1000, 2), maxCount: bound(p.cluster.maxCount ?? p.cluster.count, 2, 1000, 2), explicitAlive: p.cluster.count != null }
+    : null);
+  if (rawClusterSpec && isProtagonist) {
+    sink('state').push('主角不支持作为集群参战，已按单体处理');
+  } else if (rawClusterSpec && rawClusterSpec.maxCount >= 2) {
+    const maxCount = bound(rawClusterSpec.maxCount, 2, 1000, 2);
+    const requestedAlive = bound(rawClusterSpec.count ?? maxCount, 1, maxCount, maxCount);
+    const explicitAlive = Boolean(rawClusterSpec.explicitAlive);
+    const singleTheory = calculatePrebattleResources({ stats, tier, bodyLengthM, mc }).resources;
+    const hasExplicitHp = resourceValue(record, 'hp').value !== undefined;
+    const preMultiplied = hasExplicitHp && mc < 2 && resources.hp.max >= singleTheory.hp.max * maxCount * 0.75;
+    if (preMultiplied) {
+      resourcesSink.push(`检测到集群「${name}」面板生命值 ${resources.hp.max} 已接近 ${maxCount} 人总和，已按预乘总面板反推单兵基准`, { kind: 'auto_adjusted' });
+      const totalMaxHp = Math.max(maxCount, resources.hp.max);
+      const unitMaxHp = totalMaxHp / maxCount;
+      const mpPre = resourceValue(record, 'mp').value !== undefined && singleTheory.mp.max > 0 && resources.mp.max >= singleTheory.mp.max * maxCount * 0.75;
+      const spPre = resourceValue(record, 'sp').value !== undefined && singleTheory.sp.max > 0 && resources.sp.max >= singleTheory.sp.max * maxCount * 0.75;
+      const totalMaxMp = mpPre ? resources.mp.max : resources.mp.max * maxCount;
+      const totalMaxSp = spPre ? resources.sp.max : resources.sp.max * maxCount;
+      const unitMaxMp = totalMaxMp / maxCount, unitMaxSp = totalMaxSp / maxCount;
+      const panelRatio = resources.hp.max > 0 ? resources.hp.current / resources.hp.max : 1;
+      const aliveRatio = explicitAlive && requestedAlive < maxCount ? requestedAlive / maxCount : 1;
+      const curHp = explicitAlive && requestedAlive < maxCount && panelRatio === 1
+        ? Math.max(1, Math.round(totalMaxHp * aliveRatio))
+        : Math.max(1, Math.min(Math.floor(requestedAlive * unitMaxHp + 1e-6), Math.round(totalMaxHp * panelRatio)));
+      const minNeeded = Math.max(1, Math.min(maxCount, Math.ceil(curHp / unitMaxHp - 1e-9)));
+      const finalCount = explicitAlive ? Math.max(minNeeded, requestedAlive) : minNeeded;
+      const mpRatio = resources.mp.max > 0 ? resources.mp.current / resources.mp.max : 1;
+      const spRatio = resources.sp.max > 0 ? resources.sp.current / resources.sp.max : 1;
+      resources.hp = { current: curHp, max: totalMaxHp };
+      resources.mp = { current: Math.round(totalMaxMp * mpRatio * aliveRatio), max: totalMaxMp };
+      resources.sp = { current: Math.round(totalMaxSp * spRatio * aliveRatio), max: totalMaxSp };
+      cluster = { count: finalCount, maxCount, unitMaxHp, unitMaxMp, unitMaxSp };
+    } else {
+      const unitMaxHp = resources.hp.max, unitMaxMp = resources.mp.max, unitMaxSp = resources.sp.max;
+      const totalMaxHp = unitMaxHp * maxCount, totalMaxMp = unitMaxMp * maxCount, totalMaxSp = unitMaxSp * maxCount;
+      const hpRatio = unitMaxHp > 0 ? resources.hp.current / unitMaxHp : 1;
+      const mpRatio = unitMaxMp > 0 ? resources.mp.current / unitMaxMp : 1;
+      const spRatio = unitMaxSp > 0 ? resources.sp.current / unitMaxSp : 1;
+      const aliveCap = requestedAlive * unitMaxHp;
+      const curHp = Math.max(1, Math.min(aliveCap, Math.round(aliveCap * hpRatio)));
+      const minNeeded = Math.max(1, Math.min(maxCount, Math.ceil(curHp / unitMaxHp - 1e-9)));
+      const finalCount = explicitAlive ? Math.max(minNeeded, requestedAlive) : minNeeded;
+      resources.hp = { current: curHp, max: totalMaxHp };
+      resources.mp = { current: Math.round(requestedAlive * unitMaxMp * mpRatio), max: totalMaxMp };
+      resources.sp = { current: Math.round(requestedAlive * unitMaxSp * spRatio), max: totalMaxSp };
+      cluster = { count: finalCount, maxCount, unitMaxHp, unitMaxMp, unitMaxSp };
+    }
+  }
   const sourcePath = Array.isArray(record.__sourcePath) ? record.__sourcePath : null;
   const equipmentKey = ['equipment', 'equipments', 'items', '装备'].find(key => record[key] != null);
   const equipmentPath = sourcePath && sourceRecord[equipmentKey] != null ? [...sourcePath, equipmentKey] : null;
@@ -434,7 +516,29 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
     const ascensionTier = ASCENSION_TIERS.has(r.ascensionTier) ? r.ascensionTier : null;
     const parsed = readCombatTags(r, passive ? 'passive' : 'active', skillName, notes, { customElements });
     const tag = (typeof r.伤害 === 'string' ? r.伤害 : null) ?? parsed.entries.map(label => label.replace(/^[\[【]\s*|\s*[\]】]$/gu, '').match(/^伤害\s*[:：]\s*(.+)$/)?.[1]?.trim()).find(Boolean) ?? parsed.damageType ?? parsed.powerType;
-    const rawEffects = r.effects ?? r.效果;
+    const rawEffectsOrig = r.effects ?? r.效果;
+    const isFormationSkill = object(r.formation)
+      || r.类型 === '战阵'
+      || parsed.entries.some(label => label.replace(/^[\[【]\s*|\s*[\]】]$/gu, '').trim() === '战阵');
+    let formation = null;
+    if (isFormationSkill) {
+      const defaultMin = FORMATION_DEFAULT_MIN[qualityOf(r)] ?? 12;
+      if (object(r.formation)) {
+        formation = {
+          minCount: bound(r.formation.minCount, 2, 1000, defaultMin),
+          bonusPower: Math.max(0, Number(r.formation.bonusPower) || 0),
+        };
+      } else {
+        const corpus = [text(r.description ?? r.描述), ...parsed.entries, ...narrativeEntries(rawEffectsOrig).map(([, v]) => describe(v))].join('；');
+        const reqMatch = corpus.match(/战阵需求\s*[:：]?\s*至少\s*(\d+)\s*(?:名成员|人)/u);
+        const bonusMatch = corpus.match(/每(?:多\s*1\s*(?:名成员|人)|人)额外威力(?:为)?\s*[:：]?\s*(\d+(?:\.\d+)?)/u);
+        formation = {
+          minCount: reqMatch ? bound(reqMatch[1], 2, 1000, defaultMin) : defaultMin,
+          bonusPower: bonusMatch ? Math.max(0, Number(bonusMatch[1])) : 0,
+        };
+      }
+    }
+    const rawEffects = formation ? stripFormationEffectValue(rawEffectsOrig) : rawEffectsOrig;
     // Old cards sometimes put the power declaration in the description rather than tags.
     const descriptionPower = text(r.description ?? r.描述).match(/(?:^|[\s，。；【\[])威力\s*[:：]\s*(\d+)(?=$|[\s，。；：、】\]]|物理|能量|精神|真实)/u)?.[1];
     // A passive tag cannot synthesize strike fields. Explicit template fields still round-trip.
@@ -483,11 +587,12 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
       notes.push(message + mainNote + parsed.suffix, metadata);
     }
     const damageType = explicitDamageType ?? resolveDamageType(r.damage?.type, customElements) ?? singleTaggedType ?? (types.length === 1 ? types[0] : undefined);
-    const tags = elementTags(r, singleTaggedType);
-    skillInfo[sid] = { description:text(r.description ?? r.描述), damageType, hp:costs.hp };
+    const baseTags = elementTags(r, singleTaggedType);
+    const tags = formation && !baseTags.includes('formation') ? [...baseTags.slice(0, 31), 'formation'] : baseTags;
+    skillInfo[sid] = { description:text(r.description ?? r.描述), damageType, hp:costs.hp, ...(formation && { formation }) };
     skills[sid] = {
       name: skillName,
-      ...(qualityOf(r) ? { quality: qualityOf(r) } : {}), ...(tags.length ? { tags } : {}), rawRange: area.range ?? 1, ...(passive ? { passive: true } : r.passive === false ? { passive: false } : {}),
+      ...(qualityOf(r) ? { quality: qualityOf(r) } : {}), ...(tags.length ? { tags } : {}), ...(formation && { formation }), rawRange: area.range ?? 1, ...(passive ? { passive: true } : r.passive === false ? { passive: false } : {}),
       ap: passive ? 0 : bound(r.ap ?? (ascensionTier && (ascensionTier.endsWith('_authority') || ascensionTier.endsWith('_law')) && r.cost == null && r.消耗 == null && !/消耗\s*[:：]?/u.test(text(rawEffects)) ? 2 : costs.ap), 0, 2), slot: passive || (r.slot ?? costs.slot) === 'action' ? 'action' : 'attack',
       range: bound(area.range, 0, 64, 1), shape: area.shape ?? 'single',
       target: area.target ?? (areaDamage && object(r.damage) ? 'any' : 'enemy'), ...geometryFields(area),
@@ -560,7 +665,7 @@ function unitFrom(record, participant, index, equipment, skills, items, sink, is
   if (facing.length !== 2 || !facing.some(Boolean)) facing.splice(0, 2, team === 'blue' ? 1 : -1, 0);
   const rawMove = number(findValue(record, ['move','movement','移动'], null), NaN);
   const defaultMove = defaultMoveFromAgi(stats.agi, tier);
-  const unit = { rawMove: Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove, id, name, team, x: pos.x, y: pos.y, facing, ...(Number.isInteger(p.altitude) && p.altitude > 0 ? { altitude: p.altitude } : {}), hp: resources.hp.current, maxHp: resources.hp.max, mp: resources.mp.current, maxMp: resources.mp.max, sp: resources.sp.current, maxSp: resources.sp.max, ...(Object.keys(unitPools).length ? { unitPools } : {}), ap: 0, used: { action: 0, attack: 0 }, stats, armor: Math.max(0, Math.min(1000000, integer(findValue(record, ['armor','defense','护甲'], 0), 0))), size, move: Math.round(Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove), weapon: mainId, mainHand: mainId, offHand: offId, shield: shieldId, gear: gear.slice(0, 12).map(item => item.id), skills: normalizedSkills, statuses, level, tier, bodyLengthM, mc, stance, ...(p.surprised && { surprised: true }), greatswordMode: 'offensive', attunementCharges: stanceRules('attunement').itemCharges, bonusDice: 0, penaltyDice: 0, intent: 'normal', nonLethal: p.nonLethal === true, moraleType: moraleTypeFor(p.moraleType) ?? 'standard', ...(isProtagonist && {protagonist:true}) };
+  const unit = { rawMove: Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove, id, name, team, x: pos.x, y: pos.y, facing, ...(Number.isInteger(p.altitude) && p.altitude > 0 ? { altitude: p.altitude } : {}), ...(cluster && { cluster }), hp: resources.hp.current, maxHp: resources.hp.max, mp: resources.mp.current, maxMp: resources.mp.max, sp: resources.sp.current, maxSp: resources.sp.max, ...(Object.keys(unitPools).length ? { unitPools } : {}), ap: 0, used: { action: 0, attack: 0 }, stats, armor: Math.max(0, Math.min(1000000, integer(findValue(record, ['armor','defense','护甲'], 0), 0))), size, move: Math.round(Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove), weapon: mainId, mainHand: mainId, offHand: offId, shield: shieldId, gear: gear.slice(0, 12).map(item => item.id), skills: normalizedSkills, statuses, level, tier, bodyLengthM, mc, stance, ...(p.surprised && { surprised: true }), greatswordMode: 'offensive', attunementCharges: stanceRules('attunement').itemCharges, bonusDice: 0, penaltyDice: 0, intent: 'normal', nonLethal: p.nonLethal === true, moraleType: moraleTypeFor(p.moraleType) ?? 'standard', ...(isProtagonist && {protagonist:true}) };
   if (p.moraleType && !moraleTypeFor(p.moraleType)) sink('state').push(`未知战斗类型「${p.moraleType}」，按标准处理`);
   if (isFriendlyCharacter) {
     const bagWeapons = [];
@@ -840,6 +945,7 @@ export function hydrateFromSources(input = {}, options = {}) {
   addOwnedSummonRows(summonRows, chars, participants, resolved, (ownerId, name) => {
     sink(ownerId, 'char_info', 'state').push(`已按归属补录召唤物「${name}」`, { kind: 'auto_adjusted' });
   });
+  const pendingRoster = [];
   for (const [i, participant] of participants.entries()) {
     const record = resolved[i];
     const summon = summonRows.find(row => row.ownerId !== participant.id && row.name === participant.name);
@@ -852,10 +958,57 @@ export function hydrateFromSources(input = {}, options = {}) {
       sink(null, 'battle_init', 'state').push(`已忽略误写为 unit 的召唤物「${participant.name}」，请使用 summon| 行`, { kind: 'auto_adjusted' });
       continue;
     }
-    const count = record?.__sourceKind === 'char_info' ? bound(record.数量 ?? record.count, 1, 100, 1) : 1;
-    for (let copy = 0; copy < count; copy++) {
-      const placement = copy ? { ...participant, id: `${participant.id ?? participant.uid ?? participant.name}-${copy + 1}` } : participant;
-      add(placement, record ?? { __sourceKind: 'battle_init' }, i * count + copy);
+    pendingRoster.push({ i, participant, record });
+  }
+  const mergeGroups = new Map();
+  for (const entry of pendingRoster) {
+    const { participant, record } = entry;
+    if (!record || record.__sourceKind !== 'char_info' || record === protagonist || participant.clusterSpec || object(participant.cluster) || isBossOrEliteRecord(record)) continue;
+    const declaredQty = bound(record.数量 ?? record.count, 1, 1000, 1);
+    if (declaredQty > 1) continue;
+    const pt = xyzOf(participant.xyz ?? participant, battle, { push() {} });
+    const alt = Number.isInteger(participant.altitude) ? participant.altitude : 0;
+    const team = teamOf(participant.faction ?? participant.team, 'red');
+    const { 数量: _q, count: _c, __sourceKind: _sk, __sourceKey: _skey, __sourcePath: _sp, ...def } = record;
+    const tplName = text(sourceName(record));
+    const baseName = normalizeMergeBaseName(participant.name || tplName);
+    if (tplName && baseName !== tplName && normalizeMergeBaseName(tplName) !== baseName) continue;
+    const sig = JSON.stringify([team, pt.x, pt.y, pt.z, alt, Boolean(participant.surprised), text(participant.creatureType), baseName, def]);
+    if (!mergeGroups.has(sig)) mergeGroups.set(sig, []);
+    mergeGroups.get(sig).push(entry);
+  }
+  const skippedMerged = new Set();
+  const mergedOverrides = new Map();
+  for (const group of mergeGroups.values()) {
+    if (group.length < 3) continue;
+    const primary = group[0];
+    const canonicalName = text(sourceName(primary.record)) || normalizeMergeBaseName(primary.participant.name) || primary.participant.name;
+    mergedOverrides.set(primary, {
+      ...primary.participant,
+      name: canonicalName,
+      clusterSpec: { count: group.length, maxCount: group.length, explicitAlive: false },
+    });
+    for (const extra of group.slice(1)) skippedMerged.add(extra);
+    const pt = xyzOf(primary.participant.xyz ?? primary.participant, battle, { push() {} });
+    sink(primary.participant.id ?? null, 'battle_init', 'state').push(
+      `已将同格 (${pt.x},${pt.y}) 的 ${group.length} 名同类单位「${canonicalName}」自动合并为集群`,
+      { kind: 'auto_adjusted' },
+    );
+  }
+  for (const entry of pendingRoster) {
+    if (skippedMerged.has(entry)) continue;
+    const { i, record } = entry;
+    const participant = mergedOverrides.get(entry) ?? entry.participant;
+    const count = record?.__sourceKind === 'char_info' ? bound(record.数量 ?? record.count, 1, 1000, 1) : 1;
+    if (participant.clusterSpec || object(participant.cluster)) {
+      add(participant, record ?? { __sourceKind: 'battle_init' }, i);
+    } else if (record?.__sourceKind === 'char_info' && count >= 3 && record !== protagonist && !isBossOrEliteRecord(record)) {
+      add({ ...participant, clusterSpec: { count, maxCount: count, explicitAlive: false } }, record, i);
+    } else {
+      for (let copy = 0; copy < count; copy++) {
+        const placement = copy ? { ...participant, id: `${participant.id ?? participant.uid ?? participant.name}-${copy + 1}` } : participant;
+        add(placement, record ?? { __sourceKind: 'battle_init' }, i * count + copy);
+      }
     }
   }
   // Older battles without an explicit roster retain the discovered characters.
@@ -920,6 +1073,7 @@ export function hydrateFromSources(input = {}, options = {}) {
       ...(itemTemplate(summonUnit.shield) && { shield: itemTemplate(summonUnit.shield) }),
       gear: summonUnit.gear.map(itemTemplate).filter(Boolean),
       group, ...(turnMode && { turnMode }), ...(maxActive && { maxActive }),
+      ...(row.clusterCount >= 2 && { clusterCount: row.clusterCount, ...(row.summonCount && { summonCount: row.summonCount }) }),
       ...(row.stackPolicy && { stackPolicy: row.stackPolicy }),
       ...(turns && { remainingTurns: turns, durationUnit: amount?.[2].endsWith('轮') ? 'rounds' : 'anchor_turns' }),
     };
