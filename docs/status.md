@@ -10,7 +10,8 @@
 
 - 展示：`id`、`name`、`icon`、`category`、`description`。
 - 时长：`durationType`、`remainingTurns`、`stackMode`、`maxStacks`。
-- VM：`vars`、`mods`、`rules`、`flags`、`expireOn`、`tags`、`tier`、`ascensionTier`、`shareRulesTo`。状态模板不能声明 `unitPools`。
+- VM：`vars`、`mods`、`rules`、`flags`、`expireOn`、`tags`、`tier`、`ascensionTier`、`shareRulesTo`、`grantedAction`。状态模板不能声明 `unitPools`。
+- 状态派生临时动作（`grantedAction`）：`{ id, name, costType: "action"|"attack"|"free", who?: "holder"|"adjacent_ally"|"both", allowWhileControlled?: boolean, range?: 0..16, mpCost?, spCost?, hpCost?, check?, onSuccess, onFail? }`。仅在该状态存活期间向携带者或邻接友军暴露 `granted_action` 交互，不写入 `unit.skills`；`allowWhileControlled: true` 允许被全锁强控的携带者消耗对应槽位执行检定挣脱，状态自带的 `grantedAction` 移除本状态时豁免 `originClass: "mechanism"` / `undispellable` 的异源位格对抗限制。
 - 来源与生命周期：`originClass`、`sourceScoped`、`bindToSource`、`concentration`。
 
 实例在 `unit.statuses[id]` 中保存模板身份和运行时字段：`id`、`templateId`、`ownerId`、`sourceId`、`sourceCarrier`、`vars`、`mods`、`rules`、`flags`、`stacks`、`maxStacks`、`remainingTurns`、`durationType`、`stackMode`、`expireOn` 以及可选的 authority/applied 字段。
@@ -54,7 +55,7 @@
 
 ## 4. 生命周期
 
-- `battle_turns` 在持有者回合结束时递减，减至零时到期。施加或刷新记录 `appliedTurnSerial`，与 `currentTurnSerial(state)` 相同时免扣。旧快照缺序号时回退到 `appliedRound`、`appliedTurn`。同一先攻下标的额外回合有独立序号，因此常规回合施加的 1 回合增益会保留至额外回合末。共享窗口恢复后沿用原成员的序号。
+- `battle_turns` 在持有者回合结束时递减，减至零时到期。施加或刷新记录 `appliedTurnSerial`，与 `currentTurnSerial(state)` 相同时免扣。旧快照缺序号时回退到 `appliedRound`、`appliedTurn`。同一先攻下标的额外回合有独立序号，因此常规回合施加的 1 回合增益会保留至额外回合末；由当轮 `preempt_stance` 预警关联（`linkedStatusId`）的 1 回合姿态状态在预警尚未结算或打断前不在持有者常规回合末提前扣零。共享窗口恢复后沿用原成员的序号。
 - 独立回合照常派发 `turn_start` 和 `turn_end`，周期伤害和治疗正常结算。`solo:true` 时连携召唤物不参与这些钩子，挂在该锚点的 `anchor_turns` 不递减。大轮时钟保持不变。
 - `until_removed` 直到显式移除或 `expireOn` 命中。
 - `persistent` 不按回合递减；导出跨战持久状态时只选这一类，不等于普通战场快照只保存这一类。
