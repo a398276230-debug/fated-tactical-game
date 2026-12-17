@@ -43,7 +43,11 @@ var FatedTacticalTavern = (() => {
   var table = (collection) => Object.values(collection ?? {});
   var MAX_CELL_CAPACITY = 4;
   function unitCellCost(state, unit = {}) {
-    const ratio3 = (Number(unit.bodyLengthM) || 1.7) / Math.max(1, Number(state.scale?.cellM) || 2);
+    if (unit?.noCellCost) return 0;
+    const baseLength = Number(unit.bodyLengthM) || 1.7;
+    const clusterCount = unit.cluster ? Math.max(1, Number(unit.cluster.count) || 1) : 1;
+    const effectiveLength = unit.cluster ? baseLength * Math.sqrt(clusterCount) : baseLength;
+    const ratio3 = effectiveLength / Math.max(1, Number(state.scale?.cellM) || 2);
     return ratio3 > 0.5 ? ratio3 <= 1 ? 2 : 4 : 1;
   }
   function unitsAt(state, x, y, exceptId) {
@@ -143,7 +147,7 @@ var FatedTacticalTavern = (() => {
       if (from !== start) reached.push(from);
       if (target2 && same(from, target2)) return [from];
       if (from.cost + 1 > limit) continue;
-      if (from.cost > 0 && !options?.ignoreZoc && unitsAt(state, from.x, from.y, unit.id).some((other) => other.team !== unit.team && Math.abs(elevation(state, other) - elevation(state, from)) < 2)) continue;
+      if (from.cost > 0 && !options?.ignoreZoc && !unit?.noCellCost && unitsAt(state, from.x, from.y, unit.id).some((other) => !other.noCellCost && other.team !== unit.team && Math.abs(elevation(state, other) - elevation(state, from)) < 2)) continue;
       for (const [dx, dy] of stepOptions.diagonal === false ? CARDINAL : NEIGHBORS) {
         const to = { x: from.x + dx, y: from.y + dy, altitude: unit.altitude };
         const id3 = key(to);
@@ -421,6 +425,7 @@ var FatedTacticalTavern = (() => {
   var QUALITY_AUTHORITY = Object.freeze({ ...QUALITY_TIER, \u552F\u4E00: 8 });
   var ASCENSION_AUTHORITY = Object.freeze({ faint_element: 4.5, full_element: 5, faint_authority: 5.5, full_authority: 6, faint_law: 6.5, full_law: 7, divine_seat: 7.5, divine_kingdom: 7.8 });
   var SHAPE_COVERAGE = Object.freeze({ single: 1, circle: 1, fan: 0.8, ring: 0.8, cone: 0.6, line: 0.5 });
+  var shapeCoverageFor = (shape2) => SHAPE_COVERAGE[shape2] ?? 1;
   var clampTier = (tier) => Math.max(1, Math.min(7, Math.trunc(Number(tier) || 1)));
   function tierFromCellM(cellM) {
     const value = Number(cellM);
@@ -533,8 +538,10 @@ var FatedTacticalTavern = (() => {
     const normalized = value > 0 && value < 1 ? 1 : Math.floor(value);
     return DISTANCE_TABLE.find((entry2) => normalized >= entry2.min && (entry2.max == null || normalized <= entry2.max)) ?? DISTANCE_TABLE.at(-1);
   }
-  function ratingFor(total2) {
-    return RATING_TABLE.find((x) => x.min === null || total2 >= x.min);
+  function ratingFor(total2, critShift = 0) {
+    const shift = Number.isFinite(critShift) ? Math.trunc(critShift) : 0;
+    if (!shift) return RATING_TABLE.find((x) => x.min === null || total2 >= x.min);
+    return RATING_TABLE.find((x) => x.min === null || total2 >= (x.min >= 20 ? Math.max(11, x.min - shift) : x.min));
   }
   function initiative({ agility = 0, percent: percent3 = 0, d20 = 0, attack = [], action = [], flat = 0 } = {}) {
     return agility * (1 + percent3) + d20 + Math.max(0, ...attack, 0) + Math.max(0, ...action, 0) + flat;
@@ -572,6 +579,34 @@ var FatedTacticalTavern = (() => {
   }
   var topThreeSum = (values5) => mergeCappedSources(values5, 3);
   var maxOneWithMinNeg = (values5) => mergeCappedSources(values5, 1);
+  function clusterAttackCount(unit, { disrupted = false } = {}) {
+    if (!unit?.cluster || !(unit.maxHp > 0) || !(unit.hp > 0)) return 1;
+    const ratio3 = unit.hp / unit.maxHp;
+    const base = ratio3 >= 0.8 - 1e-9 ? 3 : ratio3 >= 0.5 - 1e-9 ? 2 : 1;
+    return disrupted ? Math.max(1, base - 1) : base;
+  }
+  function areaResolution({ baseDamage, mc = 1, coverage = 1, rangeTier = 1, members = 1, colossus = false } = {}) {
+    const nHit = Math.max(1, Math.min(members, Math.ceil(members * Math.min(rangeTier, 10) / 10 * coverage)));
+    const per = colossus ? baseDamage * mc * coverage : baseDamage;
+    return { nHit, damage: per * nHit, perTarget: per };
+  }
+  function resolveClusterAreaScale(state, target2, areaSpec) {
+    const shape2 = areaSpec?.shape ?? "single";
+    if (!areaSpec || shape2 === "single" || !target2) {
+      return { shapeCoverage: 1, colossusAreaScale: 1, nHit: 1, areaTotalScale: 1 };
+    }
+    const coverage = shapeCoverageFor(shape2);
+    const rCells = Number.isFinite(areaSpec.radius) ? areaSpec.radius : shape2 === "board" ? 10 : areaSpec.rect ? Math.max(1, (Math.abs(areaSpec.rect.x2 - areaSpec.rect.x1) + Math.abs(areaSpec.rect.y2 - areaSpec.rect.y1) + 2) / 4) : Array.isArray(areaSpec.cells) ? Math.max(1, Math.sqrt(areaSpec.cells.length)) : Number.isFinite(areaSpec.range) && areaSpec.range > 0 ? areaSpec.range : 1.5;
+    const cellM = Math.max(1e-9, Number(state?.scale?.cellM) || 2);
+    const targetTierM = TIER_CELL_M[clampTier(target2.tier ?? 1)] ?? 2;
+    const xRel = rCells * (cellM / targetTierM);
+    const members = Math.max(1, target2.cluster?.count ?? 1);
+    const colossus = (target2.mc ?? 1) >= 2;
+    const res = areaResolution({ baseDamage: 1, mc: target2.mc ?? 1, coverage, rangeTier: xRel, members, colossus });
+    const colossusAreaScale = colossus ? Math.round((target2.mc ?? 1) * coverage * 1e3) / 1e3 : 1;
+    const areaTotalScale = Math.round(colossusAreaScale * res.nHit * 1e3) / 1e3;
+    return { shapeCoverage: coverage, colossusAreaScale, nHit: res.nHit, areaTotalScale };
+  }
   var moraleTypes = Object.freeze({ \u6807\u51C6: "standard", \u5207\u78CB: "spar", \u7ADE\u6280: "arena", \u538B\u5236: "suppress", \u6B7B\u6597: "deathmatch", \u5B88\u536B: "guard" });
   var moraleTypeFor = (value) => Object.hasOwn(MORALE, value) ? value : Object.hasOwn(moraleTypes, value) ? moraleTypes[value] : null;
   var moraleLabels = Object.freeze({ steady: "\u575A\u5B88", shaken: "\u52A8\u6447", routed: "\u6E83\u9003" });
@@ -640,8 +675,9 @@ var FatedTacticalTavern = (() => {
     if (sign3 < 0) return successes ** 2 / 400;
     return successes / 20;
   }
-  function critChance(advantage = 0, disadvantage = 0) {
-    return probability(1, advantage, disadvantage);
+  function critChance(advantage = 0, disadvantage = 0, threshold = 20) {
+    const clamped = Math.max(2, Math.min(20, Math.trunc(Number(threshold) || 20)));
+    return probability(21 - clamped, advantage, disadvantage);
   }
   function saveChance(target2, modifier = 0, advantage = 0, disadvantage = 0) {
     const needed = Math.ceil(target2 - modifier);
@@ -664,7 +700,7 @@ var FatedTacticalTavern = (() => {
     target: "self",
     damageType: damageType2,
     direct: false,
-    amount: `max(${minimum}, floor(self.maxHp * ${percent3}))`
+    amount: `max(${minimum}, floor(self.unitMaxHp * ${percent3}))`
   });
   var exposure = (id3, program2, filter = ground, onEntry = false) => [
     { id: `${id3}_turn`, hook: "turn_start", priority: 10, ...filter && { filter }, program: program2 },
@@ -768,7 +804,7 @@ var FatedTacticalTavern = (() => {
 
   // src/core/turn-routing.js
   function activeTurnOwnerId(state) {
-    return state.vm?.activeExtraTurn?.unitId ?? state.order?.[state.turn];
+    return state.pendingPreempt?.unitId ?? state.vm?.activeExtraTurn?.unitId ?? state.order?.[state.turn];
   }
   function currentTurnSerial(state) {
     return state.vm?.sharedTurn?.serials?.[activeTurnOwnerId(state)] ?? state.vm?.turnSerial;
@@ -788,7 +824,7 @@ var FatedTacticalTavern = (() => {
     return unit && !unit.summoned && unit.team === "blue" && unit.hp > 0 && !unit.fled;
   }
   function manualSharedWindowIndices(state) {
-    if (state.vm?.activeExtraTurn) return [];
+    if (state.pendingPreempt || state.vm?.activeExtraTurn) return [];
     const order = state.order ?? [];
     const shared = state.vm?.sharedTurn;
     const anchor = shared ? state.units?.[order.slice(shared.start, shared.end + 1).find((id3) => independentManualUnit(state.units?.[id3]))] : state.units?.[activeTurnOwnerId(state)];
@@ -832,6 +868,7 @@ var FatedTacticalTavern = (() => {
     const anchor = state.units?.[activeTurnOwnerId(state)];
     const actor = state.units?.[actorId];
     if (!anchor || !actor || actor.hp <= 0 || actor.fled) return false;
+    if (state.pendingPreempt) return actor.id === state.pendingPreempt.unitId;
     if (state.vm?.activeExtraTurn?.solo) return actor.id === anchor.id;
     if (actor.id === anchor.id || isLinkedMode(actor) && actor.turnAnchorId === anchor.id && actor.team === anchor.team) return true;
     return sharedSquadUnits(state).some((unit) => unit.id === actor.id);
@@ -966,28 +1003,37 @@ var FatedTacticalTavern = (() => {
     z: "\u5B9E\u9645\u9AD8\u5EA6",
     altitude: "\u79BB\u5730\u9AD8\u5EA6",
     mc: "\u5DE8\u578B\u7CFB\u6570",
-    alive: "\u662F\u5426\u5B58\u6D3B\u4E14\u5728\u573A",
-    team: "\u9635\u8425\uFF08blue/red\uFF09",
-    summoned: "\u662F\u5426\u4E3A\u53EC\u5524\u7269",
-    sourceId: "\u53EC\u5524\u8005\u6216\u5019\u9009\u5B9E\u4F53\u521B\u5EFA\u8005 ID",
+    count: "\u96C6\u7FA4\u5B58\u6D3B\u6570(\u5355\u4F531)",
+    maxCount: "\u96C6\u7FA4\u521D\u59CB\u6570(\u5355\u4F531)",
+    unitMaxHp: "\u5355\u5175\u751F\u547D\u4E0A\u9650",
+    alive: "\u662F\u5426\u5B58\u6D3B\u5728\u573A",
+    team: "\u9635\u8425(blue/red)",
+    summoned: "\u662F\u5426\u53EC\u5524\u7269",
+    construct: "\u662F\u5426\u9020\u7269",
+    invulnerable: "\u662F\u5426\u514D\u4F24",
+    noCellCost: "\u4E0D\u5360\u683C",
+    sourceId: "\u53EC\u5524\u6216\u521B\u5EFA\u8005 ID",
     summonGroup: "\u53EC\u5524\u5206\u7EC4\u952E",
-    level: "\u7B49\u7EA7\uFF08\u7F3A\u7701\u53D6\u5C42\u7EA7\u6216 1\uFF09",
-    sourceSkillId: "\u751F\u6210\u8BE5\u53EC\u5524\u7269\u7684\u6280\u80FD ID\uFF08\u65E0\u8BB0\u5F55\u65F6\u4E3A null\uFF09",
-    name: "\u5355\u4F4D\u540D\u79F0",
+    level: "\u7B49\u7EA7(\u7F3A\u7701\u5C42\u7EA7)",
+    sourceSkillId: "\u53EC\u5524\u6765\u6E90\u6280\u80FD ID",
+    name: "\u540D\u79F0",
     templateId: "\u6A21\u677F ID",
-    moved: "\u672C\u56DE\u5408\u7D2F\u8BA1\u4F4D\u79FB\u683C\u6570",
-    ap: "\u5F53\u524D\u5269\u4F59\u884C\u52A8\u70B9",
-    apMax: "\u672C\u56DE\u5408\u884C\u52A8\u70B9\u4E0A\u9650\uFF08\u7F3A\u7701 2\uFF09",
-    reactionAvailable: "\u672C\u56DE\u5408\u53CD\u5E94\u662F\u5426\u53EF\u7528",
-    inTurn: "\u662F\u5426\u5904\u4E8E\u81EA\u5DF1\u7684\u884C\u52A8\u56DE\u5408\uFF08\u542B\u53EF\u884C\u52A8\u7684\u968F\u4E3B\u4E0E\u5171\u4EAB\u56DE\u5408\u6210\u5458\uFF0C\u4E0D\u6309\u5269\u4F59 AP \u5224\u65AD\uFF09",
-    inExtraTurn: "\u662F\u5426\u4E3A\u5F53\u524D\u989D\u5916\u56DE\u5408\u7684\u5BBF\u4E3B",
-    stance: "\u5F53\u524D\u67B6\u52BF\uFF0C\u65E0\u67B6\u52BF\u65F6\u4E3A null",
-    fled: "\u662F\u5426\u5DF2\u9003\u79BB\u6218\u573A",
-    moraleState: "\u58EB\u6C14\u72B6\u6001\uFF08steady/shaken/routed\uFF09",
-    facing: "\u5F53\u524D\u671D\u5411 N/S/E/W",
-    lastMoveDir: "\u6700\u8FD1\u4E00\u6B21\u6C34\u5E73\u4F4D\u79FB\u4E3B\u65B9\u5411 N/S/E/W\uFF0C\u65E0\u8BB0\u5F55\u65F6\u4E3A null"
+    moved: "\u672C\u56DE\u4F4D\u79FB\u683C",
+    movedCellsThisTurn: "\u672C\u56DE\u7D2F\u8BA1\u4F4D\u79FB\u683C",
+    usedInspectThisTurn: "\u672C\u56DE\u5DF2\u63A2\u5BDF(0/1)",
+    usedLocateThisTurn: "\u672C\u56DE\u5DF2\u5B9A\u4F4D(0/1)",
+    ap: "\u5269\u4F59\u884C\u52A8\u70B9",
+    apMax: "\u884C\u52A8\u70B9\u4E0A\u9650",
+    reactionAvailable: "\u672C\u56DE\u53CD\u5E94\u53EF\u7528",
+    inTurn: "\u662F\u5426\u5904\u4E8E\u81EA\u8EAB\u884C\u52A8\u56DE\u5408",
+    inExtraTurn: "\u662F\u5426\u989D\u5916\u56DE\u5408\u5BBF\u4E3B",
+    stance: "\u5F53\u524D\u67B6\u52BF",
+    fled: "\u662F\u5426\u5DF2\u9003\u79BB",
+    moraleState: "\u58EB\u6C14(steady/shaken/routed)",
+    facing: "\u671D\u5411 N/S/E/W",
+    lastMoveDir: "\u6700\u8FD1\u6C34\u5E73\u4F4D\u79FB\u65B9\u5411 N/S/E/W"
   };
-  var unitScopes = { self: "\u6548\u679C\u4E3B\u4F53", attacker: "\u4E8B\u4EF6\u653B\u51FB\u8005", opponent: "\u4E8B\u4EF6\u5BF9\u624B", target: "\u5F53\u524D\u76EE\u6807", source: "\u6548\u679C\u6765\u6E90", candidate: "\u5F53\u524D\u7B5B\u9009\u5B9E\u4F53" };
+  var unitScopes = { self: "\u6548\u679C\u4E3B\u4F53", attacker: "\u4E8B\u4EF6\u653B\u51FB\u8005", opponent: "\u4E8B\u4EF6\u5BF9\u624B", target: "\u5F53\u524D\u76EE\u6807", source: "\u6548\u679C\u6765\u6E90", candidate: "\u5F53\u524D\u7B5B\u9009\u5B9E\u4F53", collidedUnit: "\u88AB\u649E\u5355\u4F4D" };
   var entityScopes = /* @__PURE__ */ new Set([...Object.keys(unitScopes), "status", "zone"]);
   var tagScopes = /* @__PURE__ */ new Set([...entityScopes, "skill", "item", "event"]);
   var statusFields = {
@@ -1033,12 +1079,21 @@ var FatedTacticalTavern = (() => {
         const ownerId = path(context, "state", "vm", "activeExtraTurn", "unitId");
         return ownerId != null && ownerId === own2(unit, "id");
       }
+      if (field2 === "count") {
+        const cluster = own2(unit, "cluster");
+        if (cluster) return own2(cluster, "count") ?? 0;
+        const hp = own2(unit, "hp");
+        return own2(unit, "alive") ?? (Number.isFinite(hp) ? hp > 0 && !own2(unit, "fled") : false) ? 1 : 0;
+      }
+      if (field2 === "maxCount") return path(unit, "cluster", "maxCount") ?? 1;
+      if (field2 === "unitMaxHp") return path(unit, "cluster", "unitMaxHp") ?? own2(unit, "maxHp");
       if (field2 === "apMax") return value ?? 2;
       if (field2 === "reactionAvailable") return value !== false;
-      if (field2 === "fled") return Boolean(value);
+      if (field2 === "fled" || field2 === "construct" || field2 === "invulnerable" || field2 === "noCellCost") return Boolean(value);
+      if (field2 === "usedInspectThisTurn" || field2 === "usedLocateThisTurn") return value ? 1 : 0;
     }
     if (field2 === "level" && unit != null) return value ?? own2(unit, "tier") ?? 1;
-    if ((field2 === "moved" || field2 === "altitude") && unit != null) return value ?? 0;
+    if ((field2 === "moved" || field2 === "movedCellsThisTurn" || field2 === "altitude") && unit != null) return value ?? 0;
     if (field2 === "facing" && Array.isArray(value)) {
       const [x, y] = value;
       return Math.abs(x) >= Math.abs(y) && x ? x > 0 ? "E" : "W" : y ? y > 0 ? "S" : "N" : null;
@@ -1152,54 +1207,68 @@ var FatedTacticalTavern = (() => {
   register("weapon.attack", "\u4E8B\u4EF6\u6B66\u5668\u6A21\u677F\u7684\u653B\u51FB\u529B", (context) => own2(callback(context, "weapon"), "attack"));
   register("weapon.range", "\u4E8B\u4EF6\u6B66\u5668\u6A21\u677F\u7684\u57FA\u7840\u5C04\u7A0B", (context) => own2(callback(context, "weapon"), "range"));
   for (const [name, description] of Object.entries({
-    automatic: "\u539F\u751F\u6253\u51FB\u662F\u5426\u81EA\u52A8\u547D\u4E2D\uFF08\u65E0\u9700\u547D\u4E2D\u9AB0\uFF0C\u8C41\u514D\u53E6\u8BA1\uFF09",
-    followup: "\u662F\u5426\u4E3A\u53CC\u6301\u526F\u624B\u8FFD\u51FB",
-    hostile: "\u52A8\u4F5C\u8BA1\u5212\u662F\u5426\u4E3A\u654C\u5BF9\u884C\u52A8",
-    skillId: "\u672C\u6B21\u884C\u52A8\u65BD\u653E\u7684\u6280\u80FD ID\uFF08\u666E\u653B\u6216\u975E\u6280\u80FD\u4E8B\u4EF6\u4E3A null\uFF1B\u9650\u5B9A\u672C\u6280\u80FD\u89E6\u53D1\u5199 event.skillId == skill.id\uFF09",
-    actionType: "\u672C\u6B21\u884C\u52A8\u7C7B\u578B\uFF08attack/skill/move/sprint/disengage/interact/brace/block/charge/scan/flee/reload/switch_weapon/use_item\uFF09",
-    apCost: "\u672C\u6B21\u884C\u52A8\u6D88\u8017\u7684\u884C\u52A8\u70B9",
-    slot: "\u672C\u6B21\u884C\u52A8\u5360\u7528\u7684\u884C\u52A8\u69FD\uFF0C\u65E0\u5219\u4E3A null",
-    hpCost: "\u672C\u6B21\u884C\u52A8\u7684\u751F\u547D\u6D88\u8017",
-    mpCost: "\u672C\u6B21\u884C\u52A8\u7684\u6CD5\u529B\u6D88\u8017",
-    spCost: "\u672C\u6B21\u884C\u52A8\u7684\u4F53\u529B\u6D88\u8017",
-    poolCost: "\u672C\u6B21\u884C\u52A8\u7684\u81EA\u5B9A\u4E49\u6C60\u6216\u7269\u54C1\u6C60\u6D88\u8017",
-    poolCostId: "\u672C\u6B21\u6D88\u8017\u7684\u81EA\u5B9A\u4E49\u6C60\u6216\u7269\u54C1\u6C60 ID\uFF0C\u65E0\u5219\u4E3A null",
-    itemId: "\u672C\u6B21\u884C\u52A8\u5173\u8054\u7684\u7269\u54C1\u5B9E\u4F8B ID",
-    category: "\u4E8B\u4EF6\u72B6\u6001\u7684\u7C7B\u522B",
-    tier: "\u4E8B\u4EF6\u72B6\u6001\u7684\u5C42\u7EA7",
-    roll: "\u68C0\u5B9A\u4F7F\u7528\u7684\u9AB0\u9762",
-    total: "\u68C0\u5B9A\u8BA1\u5165\u52A0\u503C\u540E\u7684\u603B\u503C",
-    intent: "\u654C\u5BF9\u6253\u51FB\u610F\u56FE\uFF08normal/function/core/kill/concept\uFF09\uFF1A\u68C0\u5B9A\u524D\u4E3A\u58F0\u660E\u503C\uFF0C\u53D7\u51FB\u5206\u652F\u68C0\u5B9A\u5931\u8D25\u540E\u4E3A normal\uFF0C\u975E\u6253\u51FB\u4E8B\u4EF6\u65E0\u6B64\u5B57\u6BB5",
-    infiniteAmmo: "\u672C\u6B21\u653B\u51FB\u58F0\u660E\u65F6\u662F\u5426\u514D\u8017\u5F39\u836F",
-    weaponId: "\u672C\u6B21\u4F7F\u7528\u7684\u6B66\u5668\u5B9E\u4F8B ID",
-    actorId: "\u672C\u6B21\u4E8B\u4EF6\u7684\u53D1\u8D77\u5355\u4F4D ID",
-    targetId: "\u672C\u6B21\u4E8B\u4EF6\u7684\u4E3B\u76EE\u6807\u5355\u4F4D ID",
-    damageType: "\u5DF2\u767B\u8BB0\u4F24\u5BB3\u7C7B\u578B ID\uFF0814 \u79CD\u5185\u7F6E\u6216 customElements\uFF09",
-    direct: "\u662F\u5426\u4E3A\u76F4\u63A5\u4F24\u5BB3\uFF08true/false\uFF09",
-    commitKind: "before_commit \u63D0\u4EA4\u7C7B\u522B\uFF08damage/heal/resource\uFF09",
-    pool: "before_commit \u76EE\u6807\u8D44\u6E90\u6C60\u952E\uFF08hp/mp/sp \u7B49\uFF09",
-    stat: "\u672C\u6B21\u68C0\u5B9A\u7684\u5355\u9879\u5C5E\u6027\uFF08str/agi/con/int/spi \u6216 null\uFF09",
-    overkill: "\u81F4\u547D\u4F24\u5BB3\u6263\u9664\u62A4\u76FE\u4E0E\u5269\u4F59\u751F\u547D\u540E\u7684\u6EA2\u51FA\u91CF",
-    rawAmount: "\u672C\u6B21\u63D0\u4EA4\u51CF\u514D\u524D\u7684\u539F\u59CB\u6570\u503C",
-    finalAmount: "\u672C\u6B21\u63D0\u4EA4\u7684\u6700\u7EC8\u6570\u503C",
-    sourceRuleId: "\u4EA7\u751F\u672C\u7B14\u63D0\u4EA4\u7684 VM \u89C4\u5219 ID\uFF08\u4E0D\u662F\u6280\u80FD ID\uFF09",
+    automatic: "\u662F\u5426\u81EA\u52A8\u547D\u4E2D",
+    followup: "\u662F\u5426\u53CC\u6301\u8FFD\u51FB",
+    hostile: "\u662F\u5426\u654C\u5BF9\u884C\u52A8",
+    skillId: "\u65BD\u653E\u6280\u80FD ID\uFF08\u9650\u5B9A\u672C\u6280\u80FD\u5199 event.skillId == skill.id\uFF09",
+    actionType: "\u884C\u52A8\u7C7B\u578B(attack/skill/move/sprint/scan/lock_on\u7B49)",
+    apCost: "\u884C\u52A8\u70B9\u6D88\u8017",
+    slot: "\u5360\u7528\u884C\u52A8\u69FD",
+    hpCost: "\u751F\u547D\u6D88\u8017",
+    mpCost: "\u6CD5\u529B\u6D88\u8017",
+    spCost: "\u4F53\u529B\u6D88\u8017",
+    poolCost: "\u81EA\u5B9A\u4E49\u6216\u7269\u54C1\u6C60\u6D88\u8017",
+    poolCostId: "\u6D88\u8017\u6C60 ID",
+    itemId: "\u7269\u54C1\u5B9E\u4F8B ID",
+    hasHeal: "\u662F\u5426\u542B\u6CBB\u7597",
+    hasDamage: "\u662F\u5426\u542B\u4F24\u5BB3",
+    redirected: "\u662F\u5426\u5DF2\u91CD\u5B9A\u5411",
+    nHit: "\u8303\u56F4\u547D\u4E2D\u96C6\u7FA4\u4EBA\u6570",
+    casualties: "\u96C6\u7FA4\u51CF\u5458\u6570",
+    shieldAbsorbed: "\u672C\u6B21\u62A4\u76FE\u5438\u6536\u91CF",
+    shieldBroken: "\u672C\u6B21\u662F\u5426\u51FB\u7834\u62A4\u76FE(0/1)",
+    requestedSteps: "\u671F\u671B\u4F4D\u79FB\u683C\u6570",
+    movedSteps: "\u5B9E\u9645\u4F4D\u79FB\u683C\u6570",
+    blockedSteps: "\u78B0\u649E\u53D7\u963B\u683C\u6570",
+    collisionKind: "\u78B0\u649E\u7C7B\u578B(none/boundary/obstacle/unit)",
+    collidedUnitId: "\u88AB\u649E\u5355\u4F4D ID",
+    noReaction: "\u662F\u5426\u65E0\u6765\u6E90\u514D\u53CD\u4F24",
+    category: "\u72B6\u6001\u7C7B\u522B",
+    tier: "\u72B6\u6001\u5C42\u7EA7",
+    roll: "\u68C0\u5B9A\u9AB0\u9762",
+    total: "\u68C0\u5B9A\u603B\u503C",
+    intent: "\u6253\u51FB\u610F\u56FE(normal/function/core/kill/concept)",
+    infiniteAmmo: "\u662F\u5426\u514D\u8017\u5F39\u836F",
+    weaponId: "\u4F7F\u7528\u6B66\u5668\u5B9E\u4F8B ID",
+    actorId: "\u53D1\u8D77\u5355\u4F4D ID",
+    targetId: "\u4E3B\u76EE\u6807\u5355\u4F4D ID",
+    damageType: "\u4F24\u5BB3\u7C7B\u578B ID",
+    direct: "\u662F\u5426\u76F4\u63A5\u4F24\u5BB3",
+    commitKind: "\u63D0\u4EA4\u7C7B\u522B(damage/heal/resource)",
+    pool: "\u76EE\u6807\u8D44\u6E90\u6C60\u952E",
+    stat: "\u68C0\u5B9A\u5C5E\u6027(str/agi/con/int/spi)",
+    overkill: "\u81F4\u6B7B\u6EA2\u51FA\u4F24\u5BB3",
+    rawAmount: "\u51CF\u514D\u524D\u539F\u59CB\u503C",
+    finalAmount: "\u63D0\u4EA4\u6700\u7EC8\u503C",
+    sourceRuleId: "\u4EA7\u751F\u63D0\u4EA4\u7684\u89C4\u5219 ID",
     power: "\u6280\u80FD\u5A01\u529B",
-    dealt: "\u672C\u6B21\u5B9E\u9645\u6263\u9664\u7684 HP",
-    absorbed: "\u672C\u6B21\u88AB\u62A4\u76FE\u5438\u6536\u7684\u4F24\u5BB3",
-    previous: "\u672C\u6B21\u63D0\u4EA4\u53D8\u66F4\u524D\u7684\u6570\u503C",
-    healing: "\u672C\u6B21\u6CBB\u7597\u91CF",
-    statusId: "\u89E6\u53D1\u672C\u6B21\u68C0\u5B9A\u6216\u4E8B\u4EF6\u7684\u72B6\u6001 ID",
-    checkKind: "\u68C0\u5B9A\u7C7B\u578B\uFF08attack/save/contest/skill/chance/d20/authority/flee/flee_chase\uFF09",
-    passed: "\u68C0\u5B9A\u662F\u5426\u901A\u8FC7\uFF08true/false\uFF09",
-    hit: "\u653B\u51FB\u68C0\u5B9A\u662F\u5426\u547D\u4E2D\uFF08true/false\uFF09",
-    critical: "\u662F\u5426\u66B4\u51FB\uFF08true/false\uFF09",
-    saved: "\u8C41\u514D\u662F\u5426\u901A\u8FC7\uFF08true/false\uFF09",
-    baseDC: "VM \u68C0\u5B9A\u521D\u59CB DC",
-    finalDC: "VM \u68C0\u5B9A\u5B8C\u6210\u65F6\u8BA1\u5165\u4FEE\u9970\u540E\u7684 DC"
+    dealt: "\u5B9E\u9645\u6263\u8840\u91CF",
+    absorbed: "\u62A4\u76FE\u5438\u6536\u91CF",
+    previous: "\u53D8\u66F4\u524D\u6570\u503C",
+    change: "\u8D44\u6E90\u51C0\u53D8\u5316",
+    healing: "\u5B9E\u9645\u6CBB\u7597\u91CF",
+    statusId: "\u5173\u8054\u72B6\u6001 ID",
+    checkKind: "\u68C0\u5B9A\u7C7B\u578B(attack/save/contest/chance/d20\u7B49)",
+    passed: "\u68C0\u5B9A\u662F\u5426\u901A\u8FC7",
+    hit: "\u653B\u51FB\u662F\u5426\u547D\u4E2D",
+    critical: "\u662F\u5426\u66B4\u51FB",
+    saved: "\u8C41\u514D\u662F\u5426\u901A\u8FC7",
+    baseDC: "\u521D\u59CB DC",
+    finalDC: "\u6700\u7EC8 DC"
   })) register(`event.${name}`, description, (context) => path(context, "event", name));
-  register("event.centerX", "\u672C\u6B21\u884C\u52A8\u843D\u70B9\u7684\u6A2A\u5750\u6807", (context) => path(context, "event", "centerX") ?? path(context, "event", "center", "x"));
-  register("event.centerY", "\u672C\u6B21\u884C\u52A8\u843D\u70B9\u7684\u7EB5\u5750\u6807", (context) => path(context, "event", "centerY") ?? path(context, "event", "center", "y"));
-  register("event.rating", "\u547D\u4E2D\u6216\u68C0\u5B9A\u8BC4\u7EA7\uFF08\u653B\u51FB\u68C0\u5B9A\u4E3A \u8D85\u66B4\u51FB/\u5F3A\u66B4\u51FB/\u5E73\u66B4\u51FB/\u6709\u6548/\u52C9\u5F3A/\u64E6\u4F24/\u5931\u624B\uFF1BVM check \u4E3A hit/miss/crit\uFF09", (context) => {
+  register("event.centerX", "\u843D\u70B9\u6A2A\u5750\u6807", (context) => path(context, "event", "centerX") ?? path(context, "event", "center", "x"));
+  register("event.centerY", "\u843D\u70B9\u7EB5\u5750\u6807", (context) => path(context, "event", "centerY") ?? path(context, "event", "center", "y"));
+  register("event.rating", "\u547D\u4E2D\u6216\u68C0\u5B9A\u8BC4\u7EA7(\u8D85\u66B4\u51FB/\u5F3A\u66B4\u51FB/\u5E73\u66B4\u51FB/\u6709\u6548/\u52C9\u5F3A/\u64E6\u4F24/\u5931\u624B\u6216hit/miss/crit)", (context) => {
     const rating = path(context, "event", "rating");
     return typeof rating === "string" ? rating : own2(rating, "name");
   });
@@ -1208,7 +1277,7 @@ var FatedTacticalTavern = (() => {
   register("event.authorityRank", "\u63D0\u4EA4\u6548\u679C\u7684\u6765\u6E90\u8F7D\u4F53\u4F4D\u683C\uFF0C\u552F\u4E00\u4E3A 8", (context) => path(context, "event", "authorityRank"));
   register("event.naturalRoll", "\u672A\u7ECF\u66FF\u6362\u7684\u81EA\u7136\u9AB0\u9762\uFF0C\u9002\u7528\u4E8E after_natural_roll", (context) => path(context, "event", "naturalRoll"));
   register("event.sourceTier", "\u63D0\u4EA4\u6548\u679C\u7684\u6765\u6E90\u89D2\u8272\u5C42\u7EA7", (context) => path(context, "event", "sourceTier"));
-  register("event.sourceSkillId", "\u4EC5\u9650 on_summon_evict \u4E2D\u65E7\u53EC\u5524\u7269\u7684\u6765\u6E90\u6280\u80FD ID\uFF08\u666E\u901A\u4F24\u5BB3\uFF0F\u547D\u4E2D\u4E8B\u4EF6\u4E0D\u7528\u6B64\u5B57\u6BB5\uFF0C\u7528 event.skillId\uFF09", (context) => path(context, "event", "sourceSkillId"));
+  register("event.sourceSkillId", "\u4EC5 on_summon_evict \u65E7\u53EC\u5524\u7269\u6765\u6E90\u6280\u80FD ID\uFF08\u666E\u901A\u4F24\u5BB3/\u547D\u4E2D\u7528 event.skillId\uFF09", (context) => path(context, "event", "sourceSkillId"));
   family("event.<field>", /^event\.([A-Za-z_][A-Za-z0-9_]{0,63})$/, "\u6D3B\u8DC3\u4E8B\u4EF6\u7684\u81EA\u6709\u6807\u91CF\u5B57\u6BB5", (context, key6) => path(context, "event", key6));
   function readDistance(context, from, to) {
     if (typeof own2(context, "distance") === "function") return callback(context, "distance", from, to);
@@ -1583,6 +1652,7 @@ var FatedTacticalTavern = (() => {
       case "source":
       case "target":
       case "attacker":
+      case "collidedUnit":
         return [context[selector2.from]].filter(Boolean);
       default: {
         if (!selector2.from.startsWith("vars.")) return [];
@@ -1657,6 +1727,95 @@ var FatedTacticalTavern = (() => {
       return selected2;
     }
     return [];
+  }
+
+  // src/core/vm-authority.js
+  var own3 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
+  function authorityProse(contest) {
+    if (contest.contested && contest.attack && contest.defense) {
+      const { attack: a, defense: d } = contest;
+      return `\uFF08\u653B\u65B9 d20 ${a.roll} + ${a.bonus} = ${a.total}\uFF0C\u5B88\u65B9 d20 ${d.roll} + ${d.bonus} = ${d.total}\uFF09`;
+    }
+    return `\uFF08\u4F4D\u683C ${contest.attackRank} \u5BF9 ${contest.defenderRank}\uFF0C\u5C42\u7EA7 ${contest.attackTier} \u5BF9 ${contest.defenderTier}\uFF09`;
+  }
+  function compareAuthority(attacker, defender) {
+    if (attacker.authorityRank !== defender.authorityRank) return attacker.authorityRank > defender.authorityRank ? 1 : -1;
+    if (attacker.unitTier !== defender.unitTier) return attacker.unitTier > defender.unitTier ? 1 : -1;
+    return 0;
+  }
+  var carrierOf = (state, ref2) => {
+    if (!ref2) return null;
+    if (ref2.type === "status") return own3(own3(state.units, ref2.ownerId)?.statuses, ref2.id);
+    if (ref2.type === "skill") return own3(state.skills, ref2.id);
+    if (ref2.type === "item") return own3(state.items, ref2.id);
+    if (ref2.type === "unit") return own3(state.units, ref2.id);
+    if (ref2.type === "zone") return own3(state.zones, ref2.id);
+    return null;
+  };
+  function authorityFor(state, ref2, ownerId) {
+    let carrier4 = carrierOf(state, ref2) ?? ref2 ?? {};
+    if (ref2?.type === "item") {
+      const item = own3(state.items, ref2.id);
+      const template = own3(state.equipment, item?.templateId);
+      carrier4 = { ...template, ...item, quality: template?.quality };
+    }
+    if (ref2?.type === "status" && Number.isInteger(carrier4.authorityRank) && Number.isInteger(carrier4.sourceTier)) {
+      return { authorityRank: carrier4.authorityRank, unitTier: carrier4.sourceTier };
+    }
+    return resolveAuthorityRank(carrier4, own3(state.units, ownerId ?? ref2?.ownerId));
+  }
+  function protectionCarrier(state, target2) {
+    if (!target2?.id) return null;
+    const unit = own3(state.units, target2.id) ?? target2;
+    const protects = (value) => value?.flags?.includes("concept_immune");
+    const refs = [];
+    const add = (type, id3) => refs.push({ type, id: id3, ownerId: unit.id });
+    if (protects(unit)) add("unit", unit.id);
+    for (const [id3, status] of Object.entries(unit.statuses ?? {}).sort()) if (protects(status)) add("status", id3);
+    for (const id3 of [...new Set(unit.skills ?? [])].sort()) if (protects(own3(state.skills, id3))) add("skill", id3);
+    const itemIds = [unit.mainHand, unit.offHand, unit.shield, unit.weapon, ...unit.gear ?? []].filter(Boolean);
+    for (const id3 of [...new Set(itemIds)].sort()) {
+      const item = own3(state.items, id3), template = own3(state.equipment, item?.templateId);
+      if ((!template?.boundTo || template.boundTo === unit.id) && (protects(item) || protects(template))) add("item", id3);
+    }
+    return refs.reduce((best, ref2) => !best || compareAuthority(authorityFor(state, ref2), authorityFor(state, best)) > 0 ? ref2 : best, null);
+  }
+  function authorityContest(state, attacker, defender, { dryRun = false, preview: preview2, attackStat = ["int", "spi"], defenseStat = ["con", "spi"], roll = null, checkBonus = null } = {}) {
+    const order = compareAuthority(attacker, defender);
+    if (order) return {
+      result: order,
+      contested: false,
+      conditional: false,
+      attackRank: attacker.authorityRank,
+      defenderRank: defender.authorityRank,
+      attackTier: attacker.unitTier,
+      defenderTier: defender.unitTier
+    };
+    if (dryRun || preview2?.dryRun) {
+      if (preview2) preview2.conditional = true;
+      return { result: 0, contested: true, conditional: true };
+    }
+    const a = own3(state.units, attacker.unitId), d = own3(state.units, defender.unitId);
+    const ar = roll ? { value: roll(20) } : rollDie(state.rng, 20);
+    if (!roll) state.rng = ar.rng;
+    const dr = roll ? { value: roll(20) } : rollDie(state.rng, 20);
+    if (!roll) state.rng = dr.rng;
+    const statValue = (unit, key6) => Array.isArray(key6) ? Math.max(...key6.map((name) => unit?.stats?.[name] ?? 0)) : unit?.stats?.[key6] ?? 0;
+    const ab = statValue(a, attackStat), db = statValue(d, defenseStat);
+    const aCheckBonus = checkBonus?.(a, "attacker") ?? a?.checkBonus ?? 0;
+    const dCheckBonus = checkBonus?.(d, "defender") ?? d?.checkBonus ?? 0;
+    const at3 = ar.value + ab + aCheckBonus, dt = dr.value + db + dCheckBonus;
+    return {
+      result: at3 >= dt ? 1 : -1,
+      contested: true,
+      conditional: false,
+      attackRank: attacker.authorityRank,
+      defenderRank: defender.authorityRank,
+      attackTier: attacker.unitTier,
+      defenderTier: defender.unitTier,
+      attack: { roll: ar.value, bonus: ab + aCheckBonus, total: at3 },
+      defense: { roll: dr.value, bonus: db + dCheckBonus, total: dt }
+    };
   }
 
   // src/presets/status-defaults.js
@@ -1782,18 +1941,18 @@ var FatedTacticalTavern = (() => {
   }
 
   // src/core/vm-immunity.js
-  var own3 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
+  var own4 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   function carrierEntity(state, carrier4) {
     if (!carrier4) return void 0;
-    if (carrier4.type === "status") return own3(own3(state.units, carrier4.ownerId)?.statuses, carrier4.id);
-    if (carrier4.type === "skill") return own3(state.skills, carrier4.id);
+    if (carrier4.type === "status") return own4(own4(state.units, carrier4.ownerId)?.statuses, carrier4.id);
+    if (carrier4.type === "skill") return own4(state.skills, carrier4.id);
     if (carrier4.type === "item") {
-      const item = own3(state.items, carrier4.id);
-      const template = own3(state.equipment, item?.templateId);
+      const item = own4(state.items, carrier4.id);
+      const template = own4(state.equipment, item?.templateId);
       return { ...template, ...item, vars: { ...template?.vars, ...item?.vars } };
     }
-    if (carrier4.type === "zone") return own3(state.zones, carrier4.id);
-    if (carrier4.type === "unit") return own3(state.units, carrier4.id);
+    if (carrier4.type === "zone") return own4(state.zones, carrier4.id);
+    if (carrier4.type === "unit") return own4(state.units, carrier4.id);
   }
   function ruleContext(state, entry2, event, carrierScope2) {
     const entity = carrierEntity(state, entry2.carrier);
@@ -1818,8 +1977,29 @@ var FatedTacticalTavern = (() => {
     }
     return true;
   }
+  var REFLECTION_TAGS = /* @__PURE__ */ new Set(["reflection", "reflect", "attack_reflect", "\u53CD\u5C04", "\u653B\u51FB\u53CD\u5C04"]);
+  function hasReflectionTag(entity) {
+    return Boolean(entity?.tags?.some((tag2) => REFLECTION_TAGS.has(tag2)));
+  }
+  function isTierSuppressedControlTemplate(template) {
+    if (hasReflectionTag(template)) return true;
+    if (!template?.mods?.length) return false;
+    const locks = new Set(template.mods.flatMap((m) => m.locks ?? []));
+    if (locks.has("attack") && locks.has("action") && locks.has("move")) return true;
+    if (locks.has("action") || locks.has("cast")) return true;
+    if (template.mods.some((m) => Boolean(m.controlPolicy?.mindControl))) return true;
+    if (template.mods.some((m) => m.forbidAction === true && m.when === void 0)) return true;
+    return false;
+  }
   function isStatusImmune(state, target2, statusId3, source = null, dependencies2 = {}) {
     if (!target2?.id || typeof statusId3 !== "string") return null;
+    if (target2.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, statusId3)) return true;
+    const template = getStatusTemplate(state, statusId3);
+    if (state?.ruleset === "protocol" && source?.id && source.id !== target2.id && source.team && target2.team && source.team !== target2.team) {
+      const auth = authorityFor(state, null, source.id);
+      const effTier = resolveEffectiveTier("unit", null, source.tier);
+      if (auth.authorityRank < 8 && (target2.tier ?? 1) - effTier >= 2 && isTierSuppressedControlTemplate(template)) return true;
+    }
     const event = {
       actorId: source?.id ?? null,
       sourceId: source?.id ?? null,
@@ -1884,8 +2064,37 @@ var FatedTacticalTavern = (() => {
           const contributor = pool.contributors.find((row2) => row2.ownerKind === "unit" && row2.ownerId === ownerId);
           unit[initialField] = contributor?.initialMaxBase ?? pool.initialMax ?? unit[initialField] ?? pool.max;
         }
+        if (pool.kind === "hp" && unit.cluster && unit.cluster.maxCount > 0 && pool.max > 0) {
+          unit.cluster.unitMaxHp = pool.max / unit.cluster.maxCount;
+        }
       }
     }
+  }
+  function syncClusterCount(state, unit, mode = "damage", hpBefore = unit?.hp) {
+    if (!unit?.cluster) return 0;
+    const cluster = unit.cluster;
+    const before = cluster.count ?? 0;
+    if (unit.maxHp > 0 && cluster.maxCount > 0) cluster.unitMaxHp = unit.maxHp / cluster.maxCount;
+    if (!(unit.hp > 0)) {
+      cluster.count = 0;
+      return Math.max(0, before);
+    }
+    const unitMaxHp = cluster.unitMaxHp;
+    const needed = Math.max(1, Math.min(cluster.maxCount, Math.ceil(unit.hp / unitMaxHp - 1e-9)));
+    if (mode === "reinforce") {
+      cluster.count = needed;
+    } else if (mode === "heal") {
+      cluster.count = Math.max(needed, Math.min(cluster.maxCount, before || 1));
+    } else {
+      const priorNeeded = Number.isFinite(hpBefore) && hpBefore > 0 ? Math.max(1, Math.min(cluster.maxCount, Math.ceil(hpBefore / unitMaxHp - 1e-9))) : before;
+      if (before <= priorNeeded) {
+        cluster.count = Math.min(before || needed, needed);
+      } else {
+        const lost = Math.max(0, Math.floor(((hpBefore ?? unit.hp) - unit.hp + 1e-9) / unitMaxHp));
+        cluster.count = Math.max(needed, Math.min(cluster.maxCount, before - lost));
+      }
+    }
+    return Math.max(0, before - cluster.count);
   }
   function publish(state, pools, bindings = [], removed = []) {
     if (pools.length === 0) return;
@@ -2024,6 +2233,9 @@ var FatedTacticalTavern = (() => {
       if (sources.length < 2) return;
       const kind = sources[0].kind;
       const members = sources.flatMap((pool) => unitBindings(state2, pool));
+      if (kind === "hp" && members.some(({ owner }) => owner?.cluster)) {
+        throw new RangeError("\u96C6\u7FA4\u5355\u4F4D\u4E0D\u652F\u6301\u5171\u4EAB\u751F\u547D\u6C60");
+      }
       members.sort((a, b) => a.contributor.ownerId < b.contributor.ownerId ? -1 : a.contributor.ownerId > b.contributor.ownerId ? 1 : 0);
       const contributors = members.map((member) => member.contributor);
       const max = total(contributors.map((c) => maxFor(state2, c, effectiveMax2)), "Shared pool max");
@@ -2086,7 +2298,14 @@ var FatedTacticalTavern = (() => {
       remaining -= share;
       return { ...c, initialMaxBase: c.initialMaxBase ?? c.maxBase, maxBase: share };
     });
-    const next = { ...pool, initialMax: pool.initialMax ?? before, contributors: nextBase, max, current: clamp(pool.current, 0, max) };
+    let cap = max;
+    if (pool.kind === "hp" && members.length === 1 && members[0].ownerKind === "unit") {
+      const owner = own(state.units, members[0].ownerId);
+      if (owner?.cluster && owner.cluster.maxCount > 0 && owner.cluster.count < owner.cluster.maxCount) {
+        cap = Math.min(max, max / owner.cluster.maxCount * owner.cluster.count);
+      }
+    }
+    const next = { ...pool, initialMax: pool.initialMax ?? before, contributors: nextBase, max, current: clamp(pool.current, 0, cap) };
     publish(state, [next]);
     return { ...change(next, pool.current), beforeMax: before, afterMax: max };
   }
@@ -2134,7 +2353,7 @@ var FatedTacticalTavern = (() => {
   }
 
   // src/core/vm-carriers.js
-  var own4 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
+  var own5 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
   var entries = (table4) => Object.keys(table4 ?? {}).sort().map((key6) => [key6, table4[key6]]);
   var compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   var alive = (unit) => Boolean(unit && !unit.fled && (unit.alive ?? unit.hp > 0));
@@ -2145,7 +2364,7 @@ var FatedTacticalTavern = (() => {
     return [...new Map([...template?.rules ?? [], ...item?.rules ?? []].map((rule2) => [rule2.id, rule2])).values()];
   }
   function skillCarrierVars(state, { id: id3, ownerId }) {
-    return { ...own4(state.skills, id3)?.vars, ...own4(state.vm?.skillVars, JSON.stringify([ownerId, id3])) };
+    return { ...own5(state.skills, id3)?.vars, ...own5(state.vm?.skillVars, JSON.stringify([ownerId, id3])) };
   }
   function carriers(state) {
     const units = entries(state.units);
@@ -2165,7 +2384,7 @@ var FatedTacticalTavern = (() => {
     for (const [ownerId, unit] of units) {
       if (unit.fled) continue;
       for (const id3 of [...new Set(unit.skills ?? [])].sort()) {
-        const skill2 = own4(state.skills, id3);
+        const skill2 = own5(state.skills, id3);
         if (!skill2) continue;
         const carrier4 = { type: "skill", id: id3, ownerId };
         result.push({ entity: { ...skill2, id: id3, vars: skillCarrierVars(state, carrier4) }, carrier: carrier4, nativeOwnerId: ownerId });
@@ -2173,57 +2392,57 @@ var FatedTacticalTavern = (() => {
     }
     for (const [id3, entity] of entries(state.items)) {
       const nativeOwnerId = equippedBy.get(id3) ?? entity.ownerId;
-      const template = own4(state.equipment, entity.templateId);
-      if (own4(state.units, nativeOwnerId) && (!template?.boundTo || template.boundTo === nativeOwnerId)) {
+      const template = own5(state.equipment, entity.templateId);
+      if (own5(state.units, nativeOwnerId) && (!template?.boundTo || template.boundTo === nativeOwnerId)) {
         result.push({ entity: { ...template, ...entity, id: id3, vars: { ...template?.vars, ...entity.vars } }, carrier: { type: "item", id: id3 }, nativeOwnerId });
       }
     }
     for (const [id3, entity] of entries(state.zones)) {
       if (!entity.area || !physicsEnabled(state) && isMedium(entity)) continue;
       const anchorId = entity.area.anchorUnitId;
-      if (!active(entity) || entity.follow && anchorId && !alive(own4(state.units, anchorId))) continue;
+      if (!active(entity) || entity.follow && anchorId && !alive(own5(state.units, anchorId))) continue;
       result.push({ entity, carrier: { type: "zone", id: id3 }, nativeOwnerId: anchorId ?? entity.sourceId });
     }
     return result;
   }
   function incomingDistanceOffset(state, actor, target2, event = {}) {
-    if (!actor?.team || !target2?.team || actor.team === target2.team || !own4(state.units, target2.id)) return 0;
+    if (!actor?.team || !target2?.team || actor.team === target2.team || !own5(state.units, target2.id)) return 0;
     return Math.max(0, applyStatMod(0, aggregateModifiers(state, target2.id, {
       ...event,
       actorId: actor.id,
       targetId: target2.id
     }).stats.incomingDistanceOffset));
   }
-  function carrierEffectiveTier(state, ref2, owner) {
-    const nativeOwner = own4(state.units, ref2?.ownerId) ?? owner;
+  function carrierEffectiveTier2(state, ref2, owner) {
+    const nativeOwner = own5(state.units, ref2?.ownerId) ?? owner;
     if (ref2?.type === "status") {
-      const status = own4(nativeOwner?.statuses, ref2.id);
+      const status = own5(nativeOwner?.statuses, ref2.id);
       return status?.effectiveTier ?? resolveEffectiveTier("unit", null, status?.sourceTier ?? nativeOwner?.tier);
     }
     if (ref2?.type === "skill") {
-      const skill2 = own4(state.skills, ref2.id);
+      const skill2 = own5(state.skills, ref2.id);
       return resolveEffectiveTier(skill2?.backpackItem ? "item" : "skill", skill2?.quality, nativeOwner?.tier);
     }
     if (ref2?.type === "item") {
-      const item = own4(state.items, ref2.id);
-      return resolveEffectiveTier("item", own4(state.equipment, item?.templateId)?.quality, nativeOwner?.tier);
+      const item = own5(state.items, ref2.id);
+      return resolveEffectiveTier("item", own5(state.equipment, item?.templateId)?.quality, nativeOwner?.tier);
     }
-    if (ref2?.type === "zone") return own4(state.zones, ref2.id)?.effectiveTier ?? resolveEffectiveTier("unit", null, nativeOwner?.tier);
+    if (ref2?.type === "zone") return own5(state.zones, ref2.id)?.effectiveTier ?? resolveEffectiveTier("unit", null, nativeOwner?.tier);
     return resolveEffectiveTier("unit", null, nativeOwner?.tier);
   }
   function eventUnit(state, ref2) {
-    return own4(state.units, idOf(ref2));
+    return own5(state.units, idOf(ref2));
   }
   function sourceIdOf(row2, ownerId, event) {
     return row2.entity.sourceId ?? row2.nativeOwnerId ?? event.sourceId ?? idOf(event.source) ?? ownerId;
   }
   function eventWeapon(state, event, item, unit) {
-    const weapon2 = own4(state.equipment, event.weaponTemplateId) ?? own4(state.equipment, own4(state.items, event.weaponId)?.templateId);
+    const weapon2 = own5(state.equipment, event.weaponTemplateId) ?? own5(state.equipment, own5(state.items, event.weaponId)?.templateId);
     if (weapon2) return weapon2;
-    const carried = own4(state.equipment, item?.templateId);
+    const carried = own5(state.equipment, item?.templateId);
     if (carried?.kind === "weapon" && carried.attack !== void 0) return carried;
-    const main = own4(state.items, unit?.mainHand ?? unit?.weapon);
-    const template = own4(state.equipment, main?.templateId);
+    const main = own5(state.items, unit?.mainHand ?? unit?.weapon);
+    const template = own5(state.equipment, main?.templateId);
     return !template?.boundTo || template.boundTo === unit?.id ? template : null;
   }
   function eventOpponent(state, self, event, target2 = eventUnit(state, event.targetId ?? event.target)) {
@@ -2232,37 +2451,40 @@ var FatedTacticalTavern = (() => {
     return attacker && attacker.id !== self.id ? attacker : target2 && target2.id !== self.id ? target2 : void 0;
   }
   function carrierScope(state, row2, ownerId, event, queries2 = {}) {
-    const self = own4(state.units, ownerId);
+    const self = own5(state.units, ownerId);
     const immunity = queries2.isImmune ?? ((currentState, unit, key6, context) => isStatusImmune(
       currentState,
       unit,
       key6,
-      context?.source ?? own4(currentState.units, event.sourceId ?? event.actorId),
+      context?.source ?? own5(currentState.units, event.sourceId ?? event.actorId),
       { collectRules, carrierScope }
     ));
     const source = eventUnit(state, sourceIdOf(row2, ownerId, event));
     const target2 = eventUnit(state, event.targetId ?? event.target);
+    const collidedUnit = eventUnit(state, event.collidedUnitId ?? event.collidedUnit);
     const attacker = eventUnit(state, event.actorId ?? event.actor ?? event.attackerId ?? event.attacker ?? event.sourceId ?? event.source ?? event.killerId ?? event.killer) ?? source;
     return {
       state,
       self,
       source,
       target: target2,
+      collidedUnit,
       attacker,
       opponent: eventOpponent(state, self, event, target2),
-      event: { extraTurn: !!state.vm?.activeExtraTurn, soloTurn: !!state.vm?.activeExtraTurn?.solo, ...event, actor: attacker, source, target: target2 },
+      event: { extraTurn: !!state.vm?.activeExtraTurn, soloTurn: !!state.vm?.activeExtraTurn?.solo, ...event, actor: attacker, source, target: target2, ...collidedUnit && { collidedUnit } },
       vars: row2.entity.vars,
       status: row2.carrier.type === "status" ? row2.entity : void 0,
       zone: row2.carrier.type === "zone" ? row2.entity : void 0,
       skill: row2.carrier.type === "skill" ? row2.entity : void 0,
       item: row2.carrier.type === "item" ? row2.entity : void 0,
       center: event.center,
+      pool: event.pool,
       round: state.round,
       turn: state.turn,
       timeOfDay: state.time?.timeOfDay,
       units: state.units,
       zones: state.zones,
-      effectiveTier: carrierEffectiveTier(state, row2.carrier, own4(state.units, row2.nativeOwnerId) ?? self),
+      effectiveTier: carrierEffectiveTier2(state, row2.carrier, own5(state.units, row2.nativeOwnerId) ?? self),
       cellM: state.scale?.cellM ?? 2,
       boardW: state.grid?.[0]?.length,
       boardH: state.grid?.length,
@@ -2271,12 +2493,12 @@ var FatedTacticalTavern = (() => {
         hasLOS: (a = self, b = target2) => Number.isFinite(a?.x) && Number.isFinite(a?.y) && Number.isFinite(b?.x) && Number.isFinite(b?.y) ? hasLOS(state, a, b) : false
       },
       elevation: (entity) => pointElevation(state, entity),
-      resource: (unit, key6) => key6 === "move" ? unit ? movementBudget(state, unit).remainingCells : 0 : key6 === "attack" || key6 === "action" ? Math.max(0, (unit?.turnQuota?.[key6] ?? 1) - (unit?.used?.[key6] ?? 0)) : key6 === "reaction" && unit ? unit.reactionAvailable === false ? 0 : 1 : getPool(state, unit?.id, key6, "unit")?.current ?? own4(unit, key6),
+      resource: (unit, key6) => key6 === "move" ? unit ? movementBudget(state, unit).remainingCells : 0 : key6 === "attack" || key6 === "action" ? Math.max(0, (unit?.turnQuota?.[key6] ?? 1) - (unit?.used?.[key6] ?? 0)) : key6 === "reaction" && unit ? unit.reactionAvailable === false ? 0 : 1 : getPool(state, unit?.id, key6, "unit")?.current ?? own5(unit, key6),
       itemResource: (item, key6) => getPool(state, item?.id, key6, "item")?.current ?? 0,
       inZone: (unit, key6) => entries(state.zones).some(([, zone]) => active(zone) && (zone.id === key6 || zone.templateId === key6 || zone.tags?.includes(key6)) && zoneContains(state, zone, unit)),
       isImmune: (unit, key6, context) => immunity(state, unit, key6, context ?? { source }),
       weapon: () => eventWeapon(state, event, row2.carrier.type === "item" ? row2.entity : void 0, attacker ?? self),
-      select: (key6, context) => selectVM(state, own4(queries2.selectors, key6) ?? key6, context, { pure: true })
+      select: (key6, context) => selectVM(state, own5(queries2.selectors, key6) ?? key6, context, { pure: true })
     };
   }
   function recipients(state, row2, unitIds, event, queries2, hook2) {
@@ -2288,7 +2510,7 @@ var FatedTacticalTavern = (() => {
       { pure: true }
     )) : null;
     return unitIds.filter((id3) => {
-      const unit = own4(state.units, id3);
+      const unit = own5(state.units, id3);
       return carrier4.type === "zone" ? zoneContains(state, entity, unit) || hook2 === "after_move" && id3 === event.actorId && Array.isArray(event.traversedCells) && event.traversedCells.some((pt) => zoneContains(state, entity, pt)) || shared?.has(unit) : id3 === nativeOwnerId || shared?.has(unit);
     });
   }
@@ -2309,11 +2531,49 @@ var FatedTacticalTavern = (() => {
     else if (hook2 === "on_kill") refs = [killer];
     else if (hook2 === "turn_start" || hook2 === "turn_end") refs = [event.unitId ?? event.unit ?? actor ?? target2];
     else refs = [actor, event.sourceId ?? event.source, target2, ...event.targets ?? []];
-    return [...new Set(refs.map(idOf).filter((id3) => id3 != null && own4(state.units, id3)))].sort();
+    return [...new Set(refs.map(idOf).filter((id3) => id3 != null && own5(state.units, id3)))].sort();
   }
   function carrierDedupePrefix({ entity, carrier: carrier4, nativeOwnerId }, ownerId, pooled = false) {
     if (!pooled && ownerId === nativeOwnerId && carrier4.type === "item") return `item:${carrier4.id}`;
     return entity.templateId ?? JSON.stringify([carrier4.type, carrier4.ownerId, carrier4.id]);
+  }
+  function carrierSuppressionFor(state, unitId, event = {}, queries2 = {}, preloadedRows = null) {
+    const subject2 = own5(state.units, unitId);
+    if (!subject2) return { equipment: null, passives: null };
+    const rows2 = preloadedRows ?? carriers(state);
+    let equipment = null, passives = null;
+    const seen = /* @__PURE__ */ new Set();
+    for (const row2 of rows2) {
+      const cType = row2.carrier.type;
+      if (cType !== "unit" && cType !== "status" && cType !== "zone") continue;
+      if (!row2.entity.mods?.length || !recipients(state, row2, [unitId], event, queries2).length) continue;
+      let context;
+      for (const [index, mod2] of row2.entity.mods.entries()) {
+        const cp = mod2.controlPolicy;
+        if (!cp?.suppressEquipment && !cp?.suppressPassives) continue;
+        const key6 = JSON.stringify([carrierDedupePrefix(row2, unitId), index]);
+        if (seen.has(key6) || !matchesModifier(mod2, event)) continue;
+        context ??= carrierScope(state, row2, unitId, event, queries2);
+        if (mod2.when !== void 0 && evaluateExpr(mod2.when, context) !== true) continue;
+        seen.add(key6);
+        const auth = authorityFor(state, row2.carrier, sourceIdOf(row2, unitId, event));
+        if (cp.suppressEquipment === true && (!equipment || compareAuthority(auth, equipment) > 0)) equipment = auth;
+        if (cp.suppressPassives === true && (!passives || compareAuthority(auth, passives) > 0)) passives = auth;
+      }
+    }
+    return { equipment, passives };
+  }
+  function isCarrierSuppressed(state, row2, ownerId, suppression) {
+    if (!suppression) return false;
+    if (row2.carrier.type === "item") {
+      if (!suppression.equipment) return false;
+      return compareAuthority(authorityFor(state, row2.carrier, row2.nativeOwnerId ?? ownerId), suppression.equipment) < 0;
+    }
+    if (row2.carrier.type === "skill") {
+      if (!suppression.passives || !isPassiveSkill(row2.entity)) return false;
+      return compareAuthority(authorityFor(state, row2.carrier, row2.nativeOwnerId ?? ownerId), suppression.passives) < 0;
+    }
+    return false;
   }
   function collectRules(state, hook2, event = {}, queries2 = {}) {
     if (hook2 === "active") return [];
@@ -2328,14 +2588,23 @@ var FatedTacticalTavern = (() => {
       carrierRows.push({ entity: removed, carrier: { type: "status", id: removed.id, ownerId: event.targetId }, nativeOwnerId: event.targetId });
     }
     for (const [carrierOrder, row2] of carrierRows.entries()) {
-      if (hook2 === "after_move" && row2.nativeOwnerId && !alive(own4(state.units, row2.nativeOwnerId))) continue;
-      if (row2.carrier.type === "skill" && !["on_lethal_p1", "on_lethal_p2", "on_death"].includes(hook2) && !alive(own4(state.units, row2.nativeOwnerId))) continue;
+      if (hook2 === "after_move" && row2.nativeOwnerId && !alive(own5(state.units, row2.nativeOwnerId))) continue;
+      if (row2.carrier.type === "skill" && !["on_lethal_p1", "on_lethal_p2", "on_death"].includes(hook2) && !alive(own5(state.units, row2.nativeOwnerId))) continue;
       const rules = row2.entity.rules?.filter((rule2) => rule2.enabled !== false && rule2.hook === hook2);
       if (!rules?.length) continue;
       let participantRecipients, boardRecipients;
       for (const rule2 of rules) {
         const owners = rule2.listenScope === "board" ? boardRecipients ??= recipients(state, row2, boardOwners(), event, queries2, hook2) : participantRecipients ??= unitIds.length ? recipients(state, row2, unitIds, event, queries2, hook2) : [];
         for (const ownerId of owners) {
+          if (row2.carrier.type === "item" || row2.carrier.type === "skill") {
+            const supCache = queries2.__supCache ??= /* @__PURE__ */ new Map();
+            let sup = supCache.get(ownerId);
+            if (!sup) {
+              sup = carrierSuppressionFor(state, ownerId, event, queries2, carrierRows);
+              supCache.set(ownerId, sup);
+            }
+            if (isCarrierSuppressed(state, row2, ownerId, sup)) continue;
+          }
           const dedupeKey = rule2.dedupeKey ?? `${carrierDedupePrefix(row2, ownerId, pooled)}:${rule2.id}`;
           const useKey = JSON.stringify([ownerId, dedupeKey]);
           candidates.push({ dedupeKey, entry: { rule: rule2, carrierOrder, ownerId, sourceId: sourceIdOf(row2, ownerId, event), carrier: row2.carrier, useKey } });
@@ -2367,10 +2636,21 @@ var FatedTacticalTavern = (() => {
     let pooledCostFlat = 0;
     const forbiddenTargetIds = /* @__PURE__ */ new Set();
     let charmTeam = null, foundCharm = false;
+    let clusterDisrupted = false;
     const seen = /* @__PURE__ */ new Set();
-    if (own4(state.units, unitId)) {
-      for (const row2 of carriers(state)) {
-        if (row2.carrier.type === "skill" && !alive(own4(state.units, row2.nativeOwnerId))) continue;
+    const subjectUnit = own5(state.units, unitId);
+    const resistSingleHardControl = (subjectUnit?.cluster?.count ?? 1) >= 3;
+    if (subjectUnit) {
+      const allRows = carriers(state);
+      const suppression = carrierSuppressionFor(state, unitId, event, queries2, allRows);
+      for (const row2 of allRows) {
+        if ((row2.carrier.type === "item" || row2.carrier.type === "skill") && isCarrierSuppressed(state, row2, unitId, suppression)) continue;
+        let convertSingleHardControl = false;
+        if (resistSingleHardControl && row2.carrier.type === "status" && row2.entity.vars?.clusterSingleControl === true && row2.entity.mods?.length) {
+          const lockUnion = new Set(row2.entity.mods.flatMap((m) => m.locks ?? []));
+          if (lockUnion.has("attack") && lockUnion.has("action") && lockUnion.has("move")) convertSingleHardControl = true;
+        }
+        if (row2.carrier.type === "skill" && !alive(own5(state.units, row2.nativeOwnerId))) continue;
         if (!row2.entity.mods?.length || !recipients(state, row2, [unitId], event, queries2).length) continue;
         const context = carrierScope(state, row2, unitId, event, queries2);
         for (const [index, mod2] of row2.entity.mods.entries()) {
@@ -2398,7 +2678,16 @@ var FatedTacticalTavern = (() => {
             total2.additivePercent += values5.additivePercent ?? 0;
             stats.set(mod2.stat, total2);
           }
-          for (const lock of mod2.locks ?? []) if (Object.hasOwn(locks, lock)) locks[lock] = true;
+          if (convertSingleHardControl && mod2.locks?.length) {
+            if (!clusterDisrupted) {
+              clusterDisrupted = true;
+              const moveTotal = stats.get("movement") ?? { flat: 0, mult: 1, additivePercent: 0 };
+              moveTotal.mult *= 0.5;
+              stats.set("movement", moveTotal);
+            }
+          } else {
+            for (const lock of mod2.locks ?? []) if (Object.hasOwn(locks, lock)) locks[lock] = true;
+          }
           for (const flag of mod2.flags ?? []) {
             flags2.add(flag);
             (flagSources[flag] ??= []).push({ carrier: { ...row2.carrier }, sourceId: sourceIdOf(row2, unitId, event), ownerId: row2.nativeOwnerId ?? unitId, statusId: row2.carrier.type === "status" ? row2.carrier.id : null });
@@ -2419,7 +2708,7 @@ var FatedTacticalTavern = (() => {
       }
     }
     if (state.ruleset === "protocol") {
-      for (const statName of ["checkBonus", "dodge", "initiativeFlat", "dcBonus", "resistBonus"]) {
+      for (const statName of ["checkBonus", "dodge", "initiativeFlat", "critThresholdFlat", "dcBonus", "resistBonus"]) {
         const sources = statSources[statName];
         if (!sources?.length) continue;
         const flat = (source) => source.flat ?? 0;
@@ -2456,7 +2745,8 @@ var FatedTacticalTavern = (() => {
       forbid,
       forbidReason,
       costRedirects,
-      pooledCostFlat
+      pooledCostFlat,
+      clusterDisrupted
     };
   }
   function unitSkipped(state, unit) {
@@ -2476,8 +2766,8 @@ var FatedTacticalTavern = (() => {
   // src/core/tactical-vm.js
   var maxSteps = 2e3;
   var maxDepth = 64;
-  var own5 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
-  var readRegister2 = (context, key6) => own5(context.vars, key6);
+  var own6 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
+  var readRegister2 = (context, key6) => own6(context.vars, key6);
   var compareId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   var coordinate2 = (value) => Number.isInteger(value?.x) && Number.isInteger(value?.y);
   var samePoint = (a, b) => a.x === b.x && a.y === b.y;
@@ -2485,21 +2775,21 @@ var FatedTacticalTavern = (() => {
   var nextId2 = (vm, prefix) => `${prefix}_${++vm.serial}`;
   function resolveEntity(state, ref2) {
     if (!ref2) return void 0;
-    return ref2.type === "status" ? own5(own5(state.units, ref2.ownerId)?.statuses, ref2.id) : ref2.type === "unit" ? own5(state.units, ref2.id) : ref2.type === "zone" ? own5(state.zones, ref2.id) : ref2.type === "item" ? own5(state.items, ref2.id) : ref2.value;
+    return ref2.type === "status" ? own6(own6(state.units, ref2.ownerId)?.statuses, ref2.id) : ref2.type === "unit" ? own6(state.units, ref2.id) : ref2.type === "zone" ? own6(state.zones, ref2.id) : ref2.type === "item" ? own6(state.items, ref2.id) : ref2.value;
   }
   function entityRef(state, value, from, owner, context) {
     if (from.startsWith("vars.")) {
-      const register2 = own5(context.vars, from.slice(5));
+      const register2 = own6(context.vars, from.slice(5));
       const refs = Array.isArray(register2) ? register2 : [register2];
       const ref2 = refs.find((entry2) => entry2 && typeof entry2 === "object" && resolveEntity(state, entry2) === value);
       if (ref2) return ref2;
-      if (own5(state.zones, value.id) === value) return { type: "zone", id: value.id };
-      if (own5(state.items, value.id) === value) return { type: "item", id: value.id };
+      if (own6(state.zones, value.id) === value) return { type: "zone", id: value.id };
+      if (own6(state.items, value.id) === value) return { type: "item", id: value.id };
     }
     if (from === "statuses") return { type: "status", ownerId: owner.id, id: Object.keys(owner.statuses).find((key6) => owner.statuses[key6] === value) };
     if (from === "tape" || from === "cells") return { type: "literal", value };
     if (from === "zones") return { type: "zone", id: value.id };
-    if (own5(state.units, value.id) === value) return { type: "unit", id: value.id };
+    if (own6(state.units, value.id) === value) return { type: "unit", id: value.id };
     return { type: "literal", value };
   }
   function makeFrame(vm, spec) {
@@ -2535,6 +2825,8 @@ var FatedTacticalTavern = (() => {
       localsRef: frame.localsRef ?? frame.frameId,
       ...frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId },
       ...frame.rootActionActorId && { rootActionActorId: frame.rootActionActorId },
+      ...frame.noReaction && { noReaction: true },
+      ...frame.grantedStatusKey && { grantedStatusKey: frame.grantedStatusKey },
       ...frame.reactiveChain && { reactiveChain: true },
       ...frame.reactivePerform && { reactivePerform: true },
       ...patch
@@ -2544,43 +2836,45 @@ var FatedTacticalTavern = (() => {
     return (state.vm.stack.find((entry2) => entry2.frameId === frame.localsRef) ?? frame).vars;
   }
   function contextFor(state, frame, host) {
-    const event = own5(state.vm.events, frame.eventRef) ?? {};
-    const self = own5(state.units, frame.ownerId);
-    const source = own5(state.units, frame.sourceId);
-    const target2 = resolveEntity(state, frame.scope?.target) ?? own5(state.units, event.targetId);
-    const attacker = own5(state.units, event.actorId) ?? source;
+    const event = own6(state.vm.events, frame.eventRef) ?? {};
+    const self = own6(state.units, frame.ownerId);
+    const source = own6(state.units, frame.sourceId);
+    const target2 = resolveEntity(state, frame.scope?.target) ?? own6(state.units, event.targetId);
+    const collidedUnit = resolveEntity(state, frame.scope?.collidedUnit) ?? own6(state.units, event.collidedUnitId);
+    const attacker = own6(state.units, event.actorId) ?? source;
     const vars = { ...registers(state, frame) };
     const bound2 = resolveEntity(state, frame.scope?.bound);
     Object.assign(vars, frame.scope?.bindings);
     const carrier4 = resolveEntity(state, frame.carrier);
-    const itemTemplate = frame.carrier?.type === "item" ? own5(state.equipment, carrier4?.templateId) : void 0;
+    const itemTemplate = frame.carrier?.type === "item" ? own6(state.equipment, carrier4?.templateId) : void 0;
     return {
       state,
       self,
       source,
       target: target2,
+      collidedUnit,
       attacker,
       opponent: eventOpponent(state, self, event, target2),
       candidate: bound2,
       vars,
-      event: { ...event, ...frame.reactive ? { reactive: true } : {}, actor: attacker, source, target: target2 },
+      event: { ...event, ...frame.reactive ? { reactive: true } : {}, actor: attacker, source, target: target2, ...collidedUnit && { collidedUnit } },
       resolveEntity: (value, kind) => {
-        const entity = typeof value === "string" ? own5(state.units, value) ?? own5(state.zones, value) ?? own5(state.items, value) : value?.type && (value.type === "literal" ? Object.hasOwn(value, "value") : Object.hasOwn(value, "id")) ? resolveEntity(state, value) : value;
-        return kind === "unit" && own5(state.units, entity?.id) !== entity ? void 0 : entity;
+        const entity = typeof value === "string" ? own6(state.units, value) ?? own6(state.zones, value) ?? own6(state.items, value) : value?.type && (value.type === "literal" ? Object.hasOwn(value, "value") : Object.hasOwn(value, "id")) ? resolveEntity(state, value) : value;
+        return kind === "unit" && own6(state.units, entity?.id) !== entity ? void 0 : entity;
       },
       status: resolveEntity(state, frame.scope?.status) ?? event.removedStatus ?? (frame.carrier?.type === "status" ? carrier4 : void 0),
       zone: resolveEntity(state, frame.scope?.zone) ?? (frame.carrier?.type === "zone" ? carrier4 : void 0),
-      skill: frame.carrier?.type === "skill" ? { ...own5(state.skills, frame.carrier.id), id: frame.carrier.id, vars: skillCarrierVars(state, frame.carrier) } : void 0,
+      skill: frame.carrier?.type === "skill" ? { ...own6(state.skills, frame.carrier.id), id: frame.carrier.id, vars: skillCarrierVars(state, frame.carrier) } : void 0,
       item: frame.carrier?.type === "item" ? { ...itemTemplate, ...carrier4, id: frame.carrier.id, tags: carrier4?.tags ?? itemTemplate?.tags, vars: { ...itemTemplate?.vars, ...carrier4?.vars } } : void 0,
       tape: resolveEntity(state, frame.scope?.tape),
       center: event.center,
-      pool: frame.scope?.pool,
+      pool: frame.scope?.pool ?? event.pool,
       round: state.round,
       turn: state.turn,
       timeOfDay: state.time?.timeOfDay,
       units: Object.values(state.units),
       zones: state.zones,
-      effectiveTier: carrierEffectiveTier(state, frame.carrier, source ?? self),
+      effectiveTier: carrierEffectiveTier2(state, frame.carrier, source ?? self),
       hostileAreaDistance: (origin, unit) => distance3D(state, origin, unit) + incomingDistanceOffset(state, self ?? source, unit, event),
       warn: (message) => host.log?.(state, self, "warning", message, { ruleId: frame.ruleId }),
       cellM: state.scale?.cellM ?? 2,
@@ -2589,7 +2883,7 @@ var FatedTacticalTavern = (() => {
       distance: (a = self, b = target2) => coordinate2(a) && coordinate2(b) ? distance3D(state, a, b) : null,
       hasLOS: (a = self, b = target2) => coordinate2(a) && coordinate2(b) ? hasLOS(state, a, b) : false,
       elevation: (entity) => pointElevation(state, entity),
-      resource: (entity, key6) => host.resource?.(state, entity, key6) ?? own5(entity, key6),
+      resource: (entity, key6) => host.resource?.(state, entity, key6) ?? own6(entity, key6),
       itemResource: (item, key6) => getPool(state, item?.id, key6, "item")?.current ?? 0,
       weapon: () => eventWeapon(state, event, frame.carrier?.type === "item" ? carrier4 : void 0, attacker ?? self),
       inZone: (entity, key6) => Object.values(state.zones ?? {}).some((zone) => (zone.id === key6 || zone.templateId === key6 || zone.tags?.includes(key6)) && zoneContains(state, zone, entity)),
@@ -2603,7 +2897,7 @@ var FatedTacticalTavern = (() => {
     return eventRef;
   }
   function scheduleHooks(state, parent, hook2, eventRef, host) {
-    const event = own5(state.vm.events, eventRef);
+    const event = own6(state.vm.events, eventRef);
     const rootActionActorId = parent.rootActionActorId ?? event?.rootActionActorId ?? event?.actorId ?? parent.sourceId ?? null;
     host.expireMatchingStatuses?.(state, hook2, event);
     const entries3 = host.rules?.(state, hook2, event) ?? [];
@@ -2617,6 +2911,7 @@ var FatedTacticalTavern = (() => {
       ruleId: entry2.rule.id,
       carrier: entry2.carrier ?? null,
       rootActionActorId,
+      ...parent.noReaction || event?.noReaction ? { noReaction: true } : {},
       reactiveChain: Boolean(parent.reactiveChain || event?.reactive || event?.shared || ["before_commit", "after_damage", "after_hit", "after_check"].includes(hook2) && entry2.ownerId !== rootActionActorId),
       reactive: Boolean(event?.reactive || ["before_commit", "after_damage", "after_hit", "after_check"].includes(hook2) && entry2.ownerId !== rootActionActorId),
       ...parent.data && { data: parent.data },
@@ -2633,15 +2928,15 @@ var FatedTacticalTavern = (() => {
   }
   function writeChoice(state, frame, ask, value, host, automatic = false) {
     const multi = ask.maxSelect !== void 0;
-    const choiceRef = ask.kind === "entity" ? own5(frame.choiceRefs, value) : void 0;
-    registers(state, frame)[ask.outVar] = multi ? value.map((id3) => own5(frame.choiceRefs, id3)) : choiceRef ?? value;
+    const choiceRef = ask.kind === "entity" ? own6(frame.choiceRefs, value) : void 0;
+    registers(state, frame)[ask.outVar] = multi ? value.map((id3) => own6(frame.choiceRefs, id3)) : choiceRef ?? value;
     delete frame.choiceRefs;
     const action = state.vm.stack.findLast((entry2) => entry2.native === "action");
     if (action) action.answers.push(value);
-    const unit = own5(state.units, ask.chooserId);
+    const unit = own6(state.units, ask.chooserId);
     const labelFor = (id3) => ask.options.find((option) => option.id === id3)?.label ?? id3;
     const label = multi ? value.map(labelFor).join("\u3001") : coordinate2(value) ? `(${value.x}, ${value.y})` : Array.isArray(ask.options) ? labelFor(value) : value;
-    const event = own5(state.vm.events, frame.eventRef);
+    const event = own6(state.vm.events, frame.eventRef);
     const commit = event?.commitKind ? {
       kind: event.commitKind,
       targetId: event.targetId,
@@ -2724,6 +3019,19 @@ var FatedTacticalTavern = (() => {
       aiPolicy: "first"
     };
   }
+  function askEntityChoice(state, frame, unit, outVar, prompt2, candidates) {
+    const options = candidates.map((u) => ({ id: u.id, label: u.name ?? u.id }));
+    frame.choiceRefs = Object.fromEntries(candidates.map((u) => [u.id, { type: "unit", id: u.id }]));
+    state.vm.pendingAsk = {
+      askId: nextId2(state.vm, "ask"),
+      chooserId: unit.id,
+      kind: "entity",
+      outVar,
+      prompt: prompt2,
+      options,
+      aiPolicy: "first"
+    };
+  }
   function answerVM(state, action, host) {
     const ask = state.vm?.pendingAsk;
     const frame = state.vm?.stack.at(-1);
@@ -2772,7 +3080,7 @@ var FatedTacticalTavern = (() => {
         const owner = frame.carrier ? resolveEntity(state, frame.carrier) : context.self;
         const skill2 = frame.carrier?.type === "skill" ? frame.carrier : null;
         if (op.scope === "owner" && !owner && !skill2) return;
-        const entityName = ["self", "source", "target", "attacker"].includes(op.value) ? op.value : null;
+        const entityName = ["self", "source", "target", "attacker", "collidedUnit"].includes(op.value) ? op.value : null;
         const entity = entityName ? context[entityName] : typeof op.value === "string" && op.value.startsWith("vars.") ? context.resolveEntity(readRegister2(context, op.value.slice(5))) : null;
         const value = entity ? entityRef(state, entity, entityName ?? op.value, context.self, context) : evaluate3(op.value);
         if (value !== null && value !== void 0 && (typeof value === "object" || ["number", "string", "boolean"].includes(typeof value))) {
@@ -2821,7 +3129,7 @@ var FatedTacticalTavern = (() => {
     while (vm.stack.length && !vm.pendingAsk) {
       const frame = vm.stack.at(-1);
       if (vm.stepsRemaining-- <= 0 || vm.stack.length > maxDepth) {
-        host.log(state, own5(state.units, frame.ownerId), "vm_halt", "\u7ED3\u7B97\u8D85\u8FC7\u6307\u4EE4\u6B65\u6570\u6216\u6808\u6DF1\u9650\u5236\uFF0C\u5DF2\u4E2D\u6B62\u672C\u6B21\u7ED3\u7B97");
+        host.log(state, own6(state.units, frame.ownerId), "vm_halt", "\u7ED3\u7B97\u8D85\u8FC7\u6307\u4EE4\u6B65\u6570\u6216\u6808\u6DF1\u9650\u5236\uFF0C\u5DF2\u4E2D\u6B62\u672C\u6B21\u7ED3\u7B97");
         vm.stack.length = 0;
         break;
       }
@@ -3004,7 +3312,21 @@ var FatedTacticalTavern = (() => {
     "total",
     "previous",
     "extraTurn",
-    "soloTurn"
+    "soloTurn",
+    "hasHeal",
+    "hasDamage",
+    "redirected",
+    "nHit",
+    "casualties",
+    "shieldAbsorbed",
+    "shieldBroken",
+    "requestedSteps",
+    "movedSteps",
+    "blockedSteps",
+    "collisionKind",
+    "collidedUnitId",
+    "noReaction",
+    "unattributed"
   ]);
   var damageTypes = BUILTIN_DAMAGE_TYPES;
   var damageType = { type: "string", pattern: `^${idPattern2}$`, format: "tactical-damage-type" };
@@ -3012,7 +3334,7 @@ var FatedTacticalTavern = (() => {
   var slot = enumOf("attack", "action", "move", "cast", "reaction", "fly", "teleport");
   var point2 = object({ x: number, y: number }, ["x", "y"]);
   var point = object({ x: number, y: number, z: number }, ["x", "y"]);
-  var scopes = ["self", "source", "target", "attacker"];
+  var scopes = ["self", "source", "target", "attacker", "collidedUnit"];
   var pointRef = either(object({ x: numericExpr, y: numericExpr, z: numericExpr }, ["x", "y"]), enumOf(...scopes, "center"), variable);
   var redirectRef = either(entityId, formula);
   var selector = ref("selector");
@@ -3025,8 +3347,8 @@ var FatedTacticalTavern = (() => {
     before_target: { cancel: booleanExpr, redirectTarget: redirectRef, replaceTarget: object({ from: redirectRef, to: redirectRef }, ["from", "to"]), damageScale: numericExpr },
     before_check: { dcDelta: numericExpr, bonusDelta: numericExpr, advantageDelta: numericExpr, ignoreDodge: booleanExpr, ratingDelta: numericExpr, minRating: text, forceOutcome: enumOf("pass", "fail", "hit", "miss", "crit") },
     after_natural_roll: { replaceNaturalRoll: numericExpr },
-    before_commit: { cancel: booleanExpr, finalAmount: numericExpr, preserveLife: booleanExpr, damageType, shareTo: redirectRef, shareRatio: numericExpr },
-    before_status: { cancel: booleanExpr },
+    before_commit: { cancel: booleanExpr, finalAmount: numericExpr, preserveLife: booleanExpr, damageType, shareTo: redirectRef, shareRatio: numericExpr, redirectTarget: redirectRef, convertToHealRatio: either({ ...number, minimum: 0, maximum: 2 }, formula) },
+    before_status: { cancel: booleanExpr, redirectTarget: redirectRef },
     on_lethal_p2: { preventDeath: booleanExpr }
   };
   var vmHooks = Object.freeze([
@@ -3045,6 +3367,7 @@ var FatedTacticalTavern = (() => {
     "after_hit",
     "after_damage",
     "after_heal",
+    "after_resource",
     "after_status_applied",
     "after_status_removed",
     "on_status_immunized",
@@ -3093,7 +3416,9 @@ var FatedTacticalTavern = (() => {
     allowFriendlyTarget: bool,
     moraleLock: literal("steady"),
     mindControl: enumOf("berserk", "charm"),
-    forbidTargetSource: bool
+    forbidTargetSource: bool,
+    suppressEquipment: bool,
+    suppressPassives: bool
   }), minProperties: 1 };
   var statNames = Object.freeze([
     ...attribute.enum,
@@ -3120,6 +3445,7 @@ var FatedTacticalTavern = (() => {
     "advantage",
     "initiativeFlat",
     "critDamageBonus",
+    "critThresholdFlat",
     "apMax",
     "incomingAccuracy",
     "intentBonus",
@@ -3153,6 +3479,7 @@ var FatedTacticalTavern = (() => {
     "checkBonus",
     "initiativeFlat",
     "critDamageBonus",
+    "critThresholdFlat",
     "incomingAccuracy",
     "intentBonus",
     "intentDifficulty",
@@ -3185,7 +3512,7 @@ var FatedTacticalTavern = (() => {
     when("flat", {}, needs("stat")),
     when("mult", {}, needs("stat")),
     when("additivePercent", {}, needs("stat")),
-    when("independent", {}, withRules(needs("stat"), { properties: { stat: enumOf("checkBonus", "dodge", "initiativeFlat") } })),
+    when("independent", {}, withRules(needs("stat"), { properties: { stat: enumOf("checkBonus", "dodge", "initiativeFlat", "critThresholdFlat") } })),
     when("stat", ratioStats, { properties: { flat: ratioFlat }, not: needs("additivePercent") }),
     when("stat", multiplierStats, { not: needs("flat") }),
     when("stat", enumOf(...flatOnlyStats), { not: { anyOf: [needs("mult"), needs("additivePercent")] } })
@@ -3231,7 +3558,7 @@ var FatedTacticalTavern = (() => {
   var baseCarrier = { name: text, tags: list(tag), tier: integer(1, 7), ascensionTier, vars: mapOf(id, scalarOrExpr), flags: list(enumOf("undispellable", "concept_immune"), 1), mods: list(ref("statMod")), rules: list(ref("rule")), shareRulesTo: ref("pureSelector"), sourceScoped: bool };
   var carrier2 = { ...baseCarrier, unitPools };
   var carrierFields = Object.freeze(Object.keys(carrier2).filter((key6) => key6 !== "name"));
-  var statusPatchFields = Object.freeze(["remainingTurns", "durationType", "stackMode", "stacks", "expireOn", ...carrierFields]);
+  var statusPatchFields = Object.freeze(["remainingTurns", "durationType", "stackMode", "stacks", "expireOn", "grantedAction", ...carrierFields]);
   var validCarrierScalar = (value) => Number.isFinite(value) || typeof value === "boolean" || typeof value === "string" && value.length <= scalarOrExpr.anyOf[2].maxLength;
   var lifecycleFlags = { bindToSource: bool, concentration: bool };
   var summonDuration = enumOf("rounds", "anchor_turns");
@@ -3251,7 +3578,12 @@ var FatedTacticalTavern = (() => {
     gear: { ...list(id), maxItems: 12 },
     mainHand: id,
     offHand: id,
-    shield: id
+    shield: id,
+    construct: bool,
+    invulnerable: bool,
+    noCellCost: bool,
+    unattributedDamage: bool,
+    removeOnOwnerHardControl: bool
   };
   var summonTemplatePanelFields = Object.freeze(Object.keys(spawnPanelFields));
   var spawnSpecs = {
@@ -3262,6 +3594,7 @@ var FatedTacticalTavern = (() => {
       templateId: id,
       copyOf: target,
       count: either(integer(1, 10), formula),
+      clusterCount: either(integer(2, 1e3), formula),
       remainingTurns: spawnTurns,
       group: id,
       stackPolicy: enumOf("replace", "fifo", "cap"),
@@ -3271,7 +3604,12 @@ var FatedTacticalTavern = (() => {
       durationAnchor: target,
       spawnPanel: object(spawnPanelFields),
       turnMode: enumOf("independent", "linked_group", "linked_each", "none"),
-      turnAnchor: target
+      turnAnchor: target,
+      construct: bool,
+      invulnerable: bool,
+      noCellCost: bool,
+      unattributedDamage: bool,
+      removeOnOwnerHardControl: bool
     }), when("copyOf", {}, { not: either(needs("templateId"), needs("spawnPanel")) })),
     zone: withRules(
       object({
@@ -3339,7 +3677,7 @@ var FatedTacticalTavern = (() => {
       when("kind", literal("option"), withRules(needs("options"), { not: either(needs("select"), needs("min"), needs("max")) })),
       when("kind", literal("number"), withRules(needs("min", "max"), { not: either(needs("options"), needs("select")) }))
     ),
-    opcode("damage", { target, amount: numericExpr, damageType, ignoreArmor: bool, lethal: bool, instantDeath: bool, direct: bool, out: id }, ["target", "amount", "damageType"]),
+    opcode("damage", { target, amount: numericExpr, damageType, ignoreArmor: bool, lethal: bool, instantDeath: bool, direct: bool, noReaction: bool, out: id }, ["target", "amount", "damageType"]),
     opcode("heal", { target, amount: numericExpr, out: id }, ["target", "amount"]),
     opcode(
       "resource",
@@ -3594,94 +3932,26 @@ var FatedTacticalTavern = (() => {
   }
   var validVmTag = (value) => valid(value, "tag", {});
   var validVmSourceSkillId = (value) => matches(value, sourceSkillId, {});
-
-  // src/core/vm-authority.js
-  var own6 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
-  function authorityProse(contest) {
-    if (contest.contested && contest.attack && contest.defense) {
-      const { attack: a, defense: d } = contest;
-      return `\uFF08\u653B\u65B9 d20 ${a.roll} + ${a.bonus} = ${a.total}\uFF0C\u5B88\u65B9 d20 ${d.roll} + ${d.bonus} = ${d.total}\uFF09`;
-    }
-    return `\uFF08\u4F4D\u683C ${contest.attackRank} \u5BF9 ${contest.defenderRank}\uFF0C\u5C42\u7EA7 ${contest.attackTier} \u5BF9 ${contest.defenderTier}\uFF09`;
-  }
-  function compareAuthority(attacker, defender) {
-    if (attacker.authorityRank !== defender.authorityRank) return attacker.authorityRank > defender.authorityRank ? 1 : -1;
-    if (attacker.unitTier !== defender.unitTier) return attacker.unitTier > defender.unitTier ? 1 : -1;
-    return 0;
-  }
-  var carrierOf = (state, ref2) => {
-    if (!ref2) return null;
-    if (ref2.type === "status") return own6(own6(state.units, ref2.ownerId)?.statuses, ref2.id);
-    if (ref2.type === "skill") return own6(state.skills, ref2.id);
-    if (ref2.type === "item") return own6(state.items, ref2.id);
-    if (ref2.type === "unit") return own6(state.units, ref2.id);
-    if (ref2.type === "zone") return own6(state.zones, ref2.id);
-    return null;
-  };
-  function authorityFor(state, ref2, ownerId) {
-    let carrier4 = carrierOf(state, ref2) ?? ref2 ?? {};
-    if (ref2?.type === "item") {
-      const item = own6(state.items, ref2.id);
-      const template = own6(state.equipment, item?.templateId);
-      carrier4 = { ...template, ...item, quality: template?.quality };
-    }
-    if (ref2?.type === "status" && Number.isInteger(carrier4.authorityRank) && Number.isInteger(carrier4.sourceTier)) {
-      return { authorityRank: carrier4.authorityRank, unitTier: carrier4.sourceTier };
-    }
-    return resolveAuthorityRank(carrier4, own6(state.units, ownerId ?? ref2?.ownerId));
-  }
-  function protectionCarrier(state, target2) {
-    if (!target2?.id) return null;
-    const unit = own6(state.units, target2.id) ?? target2;
-    const protects = (value) => value?.flags?.includes("concept_immune");
-    const refs = [];
-    const add = (type, id3) => refs.push({ type, id: id3, ownerId: unit.id });
-    if (protects(unit)) add("unit", unit.id);
-    for (const [id3, status] of Object.entries(unit.statuses ?? {}).sort()) if (protects(status)) add("status", id3);
-    for (const id3 of [...new Set(unit.skills ?? [])].sort()) if (protects(own6(state.skills, id3))) add("skill", id3);
-    const itemIds = [unit.mainHand, unit.offHand, unit.shield, unit.weapon, ...unit.gear ?? []].filter(Boolean);
-    for (const id3 of [...new Set(itemIds)].sort()) {
-      const item = own6(state.items, id3), template = own6(state.equipment, item?.templateId);
-      if ((!template?.boundTo || template.boundTo === unit.id) && (protects(item) || protects(template))) add("item", id3);
-    }
-    return refs.reduce((best, ref2) => !best || compareAuthority(authorityFor(state, ref2), authorityFor(state, best)) > 0 ? ref2 : best, null);
-  }
-  function authorityContest(state, attacker, defender, { dryRun = false, preview: preview2, attackStat = ["int", "spi"], defenseStat = ["con", "spi"], roll = null, checkBonus = null } = {}) {
-    const order = compareAuthority(attacker, defender);
-    if (order) return {
-      result: order,
-      contested: false,
-      conditional: false,
-      attackRank: attacker.authorityRank,
-      defenderRank: defender.authorityRank,
-      attackTier: attacker.unitTier,
-      defenderTier: defender.unitTier
-    };
-    if (dryRun || preview2?.dryRun) {
-      if (preview2) preview2.conditional = true;
-      return { result: 0, contested: true, conditional: true };
-    }
-    const a = own6(state.units, attacker.unitId), d = own6(state.units, defender.unitId);
-    const ar = roll ? { value: roll(20) } : rollDie(state.rng, 20);
-    if (!roll) state.rng = ar.rng;
-    const dr = roll ? { value: roll(20) } : rollDie(state.rng, 20);
-    if (!roll) state.rng = dr.rng;
-    const statValue = (unit, key6) => Array.isArray(key6) ? Math.max(...key6.map((name) => unit?.stats?.[name] ?? 0)) : unit?.stats?.[key6] ?? 0;
-    const ab = statValue(a, attackStat), db = statValue(d, defenseStat);
-    const aCheckBonus = checkBonus?.(a, "attacker") ?? a?.checkBonus ?? 0;
-    const dCheckBonus = checkBonus?.(d, "defender") ?? d?.checkBonus ?? 0;
-    const at3 = ar.value + ab + aCheckBonus, dt = dr.value + db + dCheckBonus;
-    return {
-      result: at3 >= dt ? 1 : -1,
-      contested: true,
-      conditional: false,
-      attackRank: attacker.authorityRank,
-      defenderRank: defender.authorityRank,
-      attackTier: attacker.unitTier,
-      defenderTier: defender.unitTier,
-      attack: { roll: ar.value, bonus: ab + aCheckBonus, total: at3 },
-      defense: { roll: dr.value, bonus: db + dCheckBonus, total: dt }
-    };
+  function normalizeGrantedProgram(program2) {
+    if (!Array.isArray(program2)) return program2;
+    return program2.map((step) => {
+      if (!step || typeof step !== "object" || Array.isArray(step)) return step;
+      let next = step;
+      if (step.op === "remove_status" && typeof step.statusId === "string" && step.where === void 0) {
+        const { statusId: statusId3, ...rest } = step;
+        next = {
+          ...rest,
+          target: rest.target ?? "target",
+          where: `status.id == '${statusId3}' || status.templateId == '${statusId3}'`,
+          ...rest.force === void 0 && { force: true }
+        };
+      }
+      const copy2 = { ...next };
+      for (const branch2 of instructionBranches) {
+        if (Array.isArray(copy2[branch2])) copy2[branch2] = normalizeGrantedProgram(copy2[branch2]);
+      }
+      return copy2;
+    });
   }
 
   // src/core/prebattle_resources.js
@@ -3814,7 +4084,7 @@ var FatedTacticalTavern = (() => {
   }
   function resolveSpawnSpec(spec, context, kind) {
     const resolved = { ...spec };
-    const bounds = { tier: [1, 7], count: [1, kind === "unit" ? 10 : Infinity], maxActive: [1, kind === "unit" ? 50 : Infinity], remainingTurns: [1, 100] };
+    const bounds = { tier: [1, 7], count: [1, kind === "unit" ? 10 : Infinity], ...kind === "unit" && { clusterCount: [2, 1e3] }, maxActive: [1, kind === "unit" ? 50 : Infinity], remainingTurns: [1, 100] };
     for (const [key6, [min, max]] of Object.entries(bounds)) {
       if (spec[key6] === void 0) continue;
       resolved[key6] = spawnNumber(spec[key6], context, min, max);
@@ -3908,8 +4178,10 @@ var FatedTacticalTavern = (() => {
     refreshFollowingZones(state, host);
     for (const { unit, from } of landings) if (!same2(unit, from)) {
       const dx = unit.x - from.x, dy = unit.y - from.y;
+      const stepDelta = Math.max(Math.abs(dx), Math.abs(dy));
       if (dx || dy) unit.lastMoveDir = Math.abs(dx) >= Math.abs(dy) ? dx < 0 ? "W" : "E" : dy < 0 ? "N" : "S";
-      unit.moved = (unit.moved ?? 0) + Math.max(Math.abs(dx), Math.abs(dy));
+      unit.moved = (unit.moved ?? 0) + stepDelta;
+      unit.movedCellsThisTurn = (unit.movedCellsThisTurn ?? 0) + stepDelta;
       host.hooks?.(state, frame, "after_move", newEvent(state, {
         actorId: unit.id,
         targetId: unit.id,
@@ -3948,7 +4220,7 @@ var FatedTacticalTavern = (() => {
     const scope = { ...context, target: unit };
     const from = resumed?.from ?? at(state, unit);
     const path2 = resumed?.path ?? [];
-    let collision, cliffDrop = resumed?.cliffDrop ?? 0;
+    let collision, cliffDrop = resumed?.cliffDrop ?? 0, requestedSteps = 0;
     const pause = (extra) => {
       frame.pc--;
       frame.moveProgress = { from, path: path2, cliffDrop, ...extra };
@@ -3997,8 +4269,9 @@ var FatedTacticalTavern = (() => {
         away = facingToward(origin, unit);
         if (!away.some(Boolean)) return;
       }
+      requestedSteps = Math.max(0, Math.floor(distance2));
       const slipped = resumed && applyMediumEntry(state, host, frame, unit, unit);
-      for (let step = path2.length; !slipped && live(unit) && step < Math.floor(distance2); step++) {
+      for (let step = path2.length; !slipped && live(unit) && step < requestedSteps; step++) {
         const [dx, dy] = op.mode === "push" ? away : facingToward(unit, origin);
         if (!dx && !dy) break;
         const next = { x: unit.x + dx, y: unit.y + dy, altitude: unit.altitude ?? 0 };
@@ -4022,6 +4295,7 @@ var FatedTacticalTavern = (() => {
       const dx = unit.x - from.x, dy = unit.y - from.y;
       if (dx || dy) unit.lastMoveDir = Math.abs(dx) >= Math.abs(dy) ? dx < 0 ? "W" : "E" : dy < 0 ? "N" : "S";
       unit.moved = (unit.moved ?? 0) + path2.length;
+      if (path2.length > 0) unit.movedCellsThisTurn = (unit.movedCellsThisTurn ?? 0) + path2.length;
       host.hooks?.(state, frame, "after_move", newEvent(state, {
         actorId: unit.id,
         targetId: unit.id,
@@ -4034,7 +4308,13 @@ var FatedTacticalTavern = (() => {
         ...path2.length && { traversedCells: path2.map((pt) => at(state, { ...pt, altitude: unit.altitude })) }
       }));
     }
-    logMove(state, host, unit, op.mode, from, path2, collision);
+    const movedSteps = path2.length;
+    const blockedSteps = collision ? Math.max(1, requestedSteps - movedSteps) : 0;
+    const blocker = collision ? displacementBlocker(state, unit, collision) : null;
+    const collisionKind = !collision ? "none" : !cellAt(state, collision.x, collision.y) ? "boundary" : blocker?.unit ? "unit" : "obstacle";
+    const collidedUnitId = blocker?.unit?.id ?? null;
+    const collisionDetail = collision ? { ...collision, requestedSteps, movedSteps, blockedSteps, collisionKind, collidedUnitId } : void 0;
+    logMove(state, host, unit, op.mode, from, path2, collisionDetail);
     const sourceId2 = context.self?.id ?? frame.sourceId;
     if (cliffDrop >= 2) {
       host.grantStatus(state, unit, "prone", { sourceId: sourceId2, remainingTurns: 1 });
@@ -4052,15 +4332,27 @@ var FatedTacticalTavern = (() => {
     if (!collision) return;
     const target2 = { type: "unit", id: unit.id };
     const inherited = inherit(frame);
-    if (op.onCollide?.length) pushFrame(state, {
-      ...inherited,
-      kind: frame.hook ? "hook" : "action",
-      scope: { ...inherited.scope, target: target2 },
-      program: op.onCollide
-    });
+    if (op.onCollide?.length) {
+      const collideEventRef = newEvent(state, {
+        ...own7(state.vm.events, frame.eventRef) ?? {},
+        actorId: sourceId2 ?? null,
+        targetId: unit.id,
+        requestedSteps,
+        movedSteps,
+        blockedSteps,
+        collisionKind,
+        collidedUnitId
+      });
+      pushFrame(state, {
+        ...inherited,
+        eventRef: collideEventRef,
+        kind: frame.hook ? "hook" : "action",
+        scope: { ...inherited.scope, target: target2, ...collidedUnitId && { collidedUnit: { type: "unit", id: collidedUnitId } } },
+        program: op.onCollide
+      });
+    }
     const amount = op.collisionDamage === void 0 ? 3 : evaluateExpr(op.collisionDamage, scope);
     if (Number.isFinite(amount) && amount > 0) {
-      const blocker = displacementBlocker(state, unit, collision);
       if (blocker.cover) host.coverDamage?.(state, state.units?.[sourceId2], blocker.cover, amount, { label: "\u649E\u51FB" });
       if (blocker.unit) scheduleCommit(state, frame, {
         op: "damage",
@@ -4146,6 +4438,7 @@ var FatedTacticalTavern = (() => {
   function unitPlan(state, context, spec, original) {
     const actor = context.self;
     const count = spec.count ?? 1;
+    const clusterCount = Number.isInteger(spec.clusterCount) && spec.clusterCount >= 2 ? spec.clusterCount : null;
     const panelSpec = spec.spawnPanel ? { ...spec.spawnPanel, tier: spec.tier ?? spec.spawnPanel.tier, count } : null;
     const issue = panelSpec && spawnBudgetIssue(actor, panelSpec);
     if (issue) return { error: "budget_exceeded", detail: issue };
@@ -4166,7 +4459,7 @@ var FatedTacticalTavern = (() => {
     if (items.some((id3) => !itemPlan(state, id3, context))) return void 0;
     const bodyLengthM = panel.bodyLengthM ?? 1.7;
     const stats = { ...panel.stats };
-    const maxima = Object.fromEntries(["hp", "mp", "sp"].map((key6) => {
+    let maxima = Object.fromEntries(["hp", "mp", "sp"].map((key6) => {
       const pool = own7(state.pools, own7(panel.pools, key6));
       const field2 = `max${capitalize(key6)}`;
       const contributor = pool?.contributors.find((entry2) => entry2.ownerKind === "unit" && entry2.ownerId === panel.id);
@@ -4174,13 +4467,55 @@ var FatedTacticalTavern = (() => {
     }));
     const resolvedTier = spec.copyOf ? spec.tier ?? panel.tier ?? actor.tier : panel.tier;
     const tier = Math.max(1, Math.min(7, Math.trunc(Number(resolvedTier) || 1)));
+    const mc = panel.mc ?? sizeMultiplier(bodyLengthM);
+    let cluster;
+    if (clusterCount) {
+      if (spec.copyOf) {
+        const singleHp = panel.cluster?.unitMaxHp ?? maxima.maxHp;
+        const singleMp = panel.cluster?.unitMaxMp ?? maxima.maxMp;
+        const singleSp = panel.cluster?.unitMaxSp ?? maxima.maxSp;
+        maxima = {
+          maxHp: Math.max(1, Math.round(singleHp * clusterCount)),
+          maxMp: Math.max(0, Math.round(singleMp * clusterCount)),
+          maxSp: Math.max(0, Math.round(singleSp * clusterCount))
+        };
+      } else if (panelSpec && panelSpec.maxHp == null) {
+        const totalSummoned = Number.isInteger(spec.summonCount) && spec.summonCount >= clusterCount ? spec.summonCount : count * clusterCount;
+        const pre = calculatePrebattleResources({ stats, tier, bodyLengthM, mc, count: clusterCount, summonCount: totalSummoned }).resources;
+        maxima = {
+          maxHp: pre.hp.max,
+          maxMp: panelSpec.maxMp != null ? Math.round(panelSpec.maxMp * clusterCount) : pre.mp.max,
+          maxSp: panelSpec.maxSp != null ? Math.round(panelSpec.maxSp * clusterCount) : pre.sp.max
+        };
+      } else {
+        maxima = {
+          maxHp: Math.max(1, Math.round(maxima.maxHp * clusterCount)),
+          maxMp: Math.max(0, Math.round(maxima.maxMp * clusterCount)),
+          maxSp: Math.max(0, Math.round(maxima.maxSp * clusterCount))
+        };
+      }
+      cluster = {
+        count: clusterCount,
+        maxCount: clusterCount,
+        unitMaxHp: maxima.maxHp / clusterCount,
+        unitMaxMp: maxima.maxMp / clusterCount,
+        unitMaxSp: maxima.maxSp / clusterCount
+      };
+    }
     const rawMove = spec.move != null ? Math.max(0, Number(spec.move)) : panel.rawMove ?? (spec.copyOf && panel.moveM != null ? panel.moveM / TIER_CELL_M[tier] : panel.move ?? defaultMoveFromAgi(stats.agi, tier));
+    const constructFlags = {};
+    for (const flagKey of ["construct", "invulnerable", "noCellCost", "unattributedDamage", "removeOnOwnerHardControl"]) {
+      const flagVal = spec[flagKey] ?? spec.spawnPanel?.[flagKey] ?? original?.[flagKey];
+      if (typeof flagVal === "boolean") constructFlags[flagKey] = flagVal;
+    }
     return { count, gear, panel: {
       stats,
       ...maxima,
+      ...cluster && { cluster },
+      ...constructFlags,
       bodyLengthM,
       size: panel.size ?? sizeClassFor(bodyLengthM),
-      mc: panel.mc ?? sizeMultiplier(bodyLengthM),
+      mc,
       armor: panel.armor ?? 0,
       rawMove,
       move: Math.round(rawMove),
@@ -4225,10 +4560,12 @@ var FatedTacticalTavern = (() => {
     host.log(state, actor, "spawn", `${name}\u672A\u80FD\u767B\u573A\uFF1A${messages[reason]()}`, { failed: true, reason, ...detail });
   }
   function summonLandings(state, { center, explicitAt, plan }, leaving = /* @__PURE__ */ new Set()) {
-    const candidates = cells(state).filter((cell) => !same2(cell, center) || !explicitAt).filter((cell) => !blocked(state, cell, leaving)).sort((a, b) => distance3D(state, center, a) - distance3D(state, center, b));
+    const zeroCostOccupant = plan.panel?.noCellCost ? [plan.panel] : [];
+    const candidates = cells(state).filter((cell) => !same2(cell, center) || !explicitAt).filter((cell) => !blocked(state, cell, leaving, zeroCostOccupant)).sort((a, b) => distance3D(state, center, a) - distance3D(state, center, b));
     if (explicitAt && isGround(state, center) && ((state.scale?.cellM ?? 2) >= 10 || !coverAt(state, center.x, center.y))) {
       const occupied = unitsAt(state, center.x, center.y).filter((unit) => !leaving.has(unit.id)).reduce((total2, unit) => total2 + unitCellCost(state, unit), 0);
-      const available = Math.floor((MAX_CELL_CAPACITY - occupied) / unitCellCost(state, plan.panel));
+      const unitCost = unitCellCost(state, plan.panel);
+      const available = unitCost <= 0 ? plan.count : Math.floor((MAX_CELL_CAPACITY - occupied) / unitCost);
       candidates.unshift(...Array.from({ length: Math.max(0, available) }, () => xy(center)));
     }
     return candidates.slice(0, plan.count).map((cell) => ({ ...cell, altitude: Number.isFinite(center.z) ? clamp2(Math.round(center.z - elevation(state, cell)), 0, 12) : 0 }));
@@ -4244,7 +4581,7 @@ var FatedTacticalTavern = (() => {
     if (!actor || !point3(center) || requested.copyOf && !original) return fail5("invalid_panel");
     const form = requested.copyOf ? "copy" : requested.spawnPanel ? "panel" : requested.templateId ? "template" : "panel";
     const defaults = {};
-    if (requested.templateId) for (const key6 of ["group", "maxActive", "stackPolicy", "remainingTurns"]) {
+    if (requested.templateId) for (const key6 of ["group", "maxActive", "stackPolicy", "remainingTurns", "clusterCount", "summonCount", "construct", "invulnerable", "noCellCost", "unattributedDamage", "removeOnOwnerHardControl"]) {
       if (original[key6] !== void 0) defaults[key6] = original[key6];
     }
     const spec = resolveSpawnSpec({ ...defaults, ...requested, ...requested.copyOf ? {} : { spawnPanel: { ...original, ...requested.spawnPanel } } }, context, "unit");
@@ -4404,11 +4741,13 @@ var FatedTacticalTavern = (() => {
       if (data.turnMode === "independent") state.order.push(id3);
       else host.initializeSummonTurn?.(state, unit);
       first ??= id3;
-      const { name, team: team2, x, y, altitude = 0, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses } = unit;
+      delete unit.clusterCount;
+      delete unit.summonCount;
+      const { name, team: team2, x, y, altitude = 0, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses, cluster } = unit;
       host.log(state, actor, "spawn", `${name}\u767B\u573A`, {
         unitId: id3,
         ...at(state, unit),
-        visualUnit: structuredClone({ id: id3, name, team: team2, x, y, altitude, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses })
+        visualUnit: structuredClone({ id: id3, name, team: team2, x, y, altitude, facing, hp, maxHp, mp, maxMp, sp, maxSp, statuses, ...cluster && { cluster } })
       });
     }
     publishOut(state, frame, data.out ?? void 0, first);
@@ -4749,7 +5088,7 @@ var FatedTacticalTavern = (() => {
   // src/core/vm-lifecycle.js
   var alive2 = (unit) => unit?.hp > 0 && !unit.fled;
   var own8 = (table4, key6) => table4 && Object.hasOwn(table4, key6) ? table4[key6] : void 0;
-  var sourceBound = (entity) => entity.bindToSource === true || entity.concentration === true;
+  var sourceBound = (entity) => entity.bindToSource === true || entity.concentration === true || entity.removeOnOwnerHardControl === true;
   function pruneExtraTurnQueue(state) {
     const vm = state.vm;
     if (vm?.extraTurnQueue?.length) {
@@ -4757,6 +5096,7 @@ var FatedTacticalTavern = (() => {
     }
   }
   function clearTurnSchedule(state) {
+    delete state.pendingPreempt;
     const vm = state.vm;
     delete vm.activeExtraTurn;
     delete vm.sharedTurn;
@@ -4820,6 +5160,16 @@ var FatedTacticalTavern = (() => {
     const seen = /* @__PURE__ */ new Set([sourceId2]);
     removeBoundEntities(state, sourceId2, (entity) => entity.concentration === true && (exceptRef === void 0 || entity.concentrationRef !== exceptRef), reason, host, frame, seen);
   }
+  function cleanupOwnerHardControlEntities(state, ownerId, reason, host, frame) {
+    if (ownerId == null) return;
+    const seen = /* @__PURE__ */ new Set([ownerId]);
+    for (const unitId of Object.keys(state.units ?? {}).sort()) {
+      const unit = own8(state.units, unitId);
+      if (unitId !== ownerId && unit?.summoned && unit.sourceId === ownerId && alive2(unit) && unit.removeOnOwnerHardControl === true) {
+        removeSummon(state, unit, host, frame, reason, seen);
+      }
+    }
+  }
   function switchConcentration(state, effect, host, frame) {
     if (effect.concentration === true) breakConcentration(state, effect.sourceId, "\u5207\u6362\u4E13\u6CE8", host, frame, { exceptRef: effect.concentrationRef });
   }
@@ -4880,6 +5230,11 @@ var FatedTacticalTavern = (() => {
       if (value !== null && value !== void 0) vars[key6] = value;
     }
     for (const [key6, value] of Object.entries(input.vars ?? {})) if (value !== null) vars[key6] = structuredClone(value);
+    if (target2.cluster) {
+      if (input.isArea === true) delete vars.clusterSingleControl;
+      else if (input.isArea === false) vars.clusterSingleControl = true;
+      else if (!replace && previous?.vars?.clusterSingleControl) vars.clusterSingleControl = true;
+    }
     const sourceCarrier = replace ? input.sourceCarrier ?? null : input.sourceCarrier ?? previous?.sourceCarrier ?? null;
     const authority = authorityFor(state, sourceCarrier, effectiveSourceId ?? target2.id);
     const { bindToSource, concentration, ...definition } = structuredClone(template);
@@ -4902,6 +5257,7 @@ var FatedTacticalTavern = (() => {
       authorityRank: authority.authorityRank,
       sourceTier: authority.unitTier,
       ...Number.isFinite(input.effectiveTier) ? { effectiveTier: input.effectiveTier } : {},
+      ...template.grantedAction ? { grantedAction: structuredClone(template.grantedAction) } : {},
       tags: structuredClone(template.tags ?? []),
       flags: structuredClone(template.flags ?? []),
       mods: structuredClone(template.mods ?? []),
@@ -4947,6 +5303,8 @@ var FatedTacticalTavern = (() => {
         carrier: frame.carrier ?? null,
         attribution: frame.attribution ?? null,
         scope: { ...frame.scope, target: { type: "unit", id: target2.id } },
+        ...frame.noReaction && { noReaction: true },
+        ...frame.grantedStatusKey && { grantedStatusKey: frame.grantedStatusKey },
         eventRef: frame.eventRef,
         localsRef: frame.localsRef ?? frame.frameId,
         callerId: frame.localsRef ?? frame.frameId,
@@ -4970,6 +5328,26 @@ var FatedTacticalTavern = (() => {
       operation(env, "check");
     },
     apply_status(env) {
+      if ((env.context.event?.reactive === true || env.frame.reactive === true) && (env.context.event?.noReaction === true || env.frame.noReaction === true)) {
+        const targets2 = (env.op.target === void 0 ? [env.context.target ?? env.context.self] : env.select(env.op.target)).filter((target2) => target2 && own10(env.state.units, target2.id) === target2 && (target2.id === env.frame.ownerId || target2.team === env.context.self?.team));
+        for (const target2 of targets2.reverse()) {
+          pushFrame(env.state, {
+            native: "apply_status",
+            ownerId: env.frame.ownerId,
+            sourceId: env.frame.sourceId,
+            ruleId: env.frame.ruleId,
+            carrier: env.frame.carrier ?? null,
+            attribution: env.frame.attribution ?? null,
+            scope: { ...env.frame.scope, target: { type: "unit", id: target2.id } },
+            eventRef: env.frame.eventRef,
+            localsRef: env.frame.localsRef ?? env.frame.frameId,
+            callerId: env.frame.localsRef ?? env.frame.frameId,
+            branchFrameId: env.frame.frameId,
+            data: env.op
+          });
+        }
+        return;
+      }
       operation(env, "apply_status", env.op.target);
     },
     remove_status(env) {
@@ -4988,6 +5366,7 @@ var FatedTacticalTavern = (() => {
         });
         if (values5.some(({ flat }) => !Number.isFinite(flat))) continue;
         for (const { pool, flat } of values5) updatePoolCurrent(state, pool.id, "set", bounded2(flat, pool.kind === "hp" ? 1 : 0, pool.max));
+        if (target2.cluster) syncClusterCount(state, target2, "reinforce");
         delete target2.diedAt;
         if (!state.order.includes(target2.id)) state.order.push(target2.id);
         host.log(state, context.self, "revive", `${target2.name}\u590D\u6D3B\uFF0C\u6062\u590D\u81F3${target2.hp}\u70B9\u751F\u547D`, { targetId: target2.id });
@@ -5015,6 +5394,7 @@ var FatedTacticalTavern = (() => {
         else value = evaluateExpr(expression, context);
         if (value == null || key6 === "replaceTarget" && (!value.from || !value.to)) continue;
         event[key6] = value;
+        if (frame.hook === "before_commit" && key6 === "finalAmount") event.finalAmountLocked = true;
         if (key6 === "cancel" && ["before_action", "before_target"].includes(frame.hook)) {
           if (value) event.cancelReason = `${context.self.name}\u62E6\u622A\u4E86\u672C\u6B21\u7ED3\u7B97`;
           else delete event.cancelReason;
@@ -5158,10 +5538,16 @@ var FatedTacticalTavern = (() => {
         const defenderEvent = { ...event, stat: defenderStat ?? null };
         const checkBonus = host.checkBonus?.(state, subject2, checkEvent) ?? 0;
         const attribute2 = key6 ? stat3(subject2, key6) : 0;
-        const total3 = roll2 + (frame.halfAttribute ? Math.floor(attribute2 / 2) : attribute2) + checkBonus + (event.bonusDelta ?? 0);
+        const caster = frame.halfAttribute ? own10(state.units, frame.sourceId) : context.self;
+        const hostileSave = kind === "save" && state.ruleset === "protocol" && Boolean(caster && subject2 && caster.id !== subject2.id && caster.team && subject2.team && caster.team !== subject2.team);
+        const casterAuth = hostileSave ? authorityFor(state, frame.carrier, caster?.id ?? frame.ownerId) : null;
+        const effTier = hostileSave ? context.effectiveTier ?? caster?.tier ?? 1 : 0;
+        const deltaT = hostileSave && casterAuth.authorityRank < 8 ? Math.max(0, (subject2.tier ?? 1) - effTier) : 0;
+        const crossTierSaveBonus = deltaT > 0 ? deltaT * 4 : 0;
+        const total3 = roll2 + (frame.halfAttribute ? Math.floor(attribute2 / 2) : attribute2) + checkBonus + crossTierSaveBonus + (event.bonusDelta ?? 0);
         const difficulty = kind === "contest" ? defenderRoll + stat3(context.target, defenderStat) + (host.checkBonus?.(state, context.target, defenderEvent) ?? 0) + (host.resistBonus?.(state, context.target, defenderEvent) ?? 0) - (host.dcBonus?.(state, context.self, checkEvent) ?? 0) : event.dc + (event.dcDelta ?? 0) + (event.actorId ? host.dcBonus?.(state, context.self, checkEvent) ?? 0 : 0);
         const passed2 = kind === "chance" ? roll2 <= difficulty : total3 >= difficulty;
-        return { roll: roll2, total: total3, difficulty, passed: passed2 };
+        return { roll: roll2, total: total3, difficulty, passed: passed2, ...crossTierSaveBonus > 0 && { crossTierSaveBonus } };
       });
       const { roll, total: total2 } = outcomes[0];
       const forcedFailure = ["fail", "miss"].includes(event.forceOutcome);
@@ -5182,6 +5568,7 @@ var FatedTacticalTavern = (() => {
           saveStat: stats[index],
           saveRoll: outcome.roll,
           saveBonus: outcome.total - outcome.roll,
+          ...outcome.crossTierSaveBonus > 0 && { crossTierSaveBonus: outcome.crossTierSaveBonus },
           saveTotal: outcome.total,
           saveDC: outcome.difficulty,
           saved: outcome.passed
@@ -5217,6 +5604,8 @@ var FatedTacticalTavern = (() => {
         eventRef: parent.eventRef,
         scope: parent.scope ?? null,
         localsRef: frame.callerId,
+        ...parent.noReaction && { noReaction: true },
+        ...parent.grantedStatusKey && { grantedStatusKey: parent.grantedStatusKey },
         ...parent.sourceSkillId && { sourceSkillId: parent.sourceSkillId },
         program: program2
       });
@@ -5231,10 +5620,21 @@ var FatedTacticalTavern = (() => {
       return;
     }
     if (frame.pc === 0) {
+      const actorId = Object.hasOwn(frame, "statusSourceId") ? frame.statusSourceId : context.self?.id ?? null;
+      const invulnPhysical = Boolean(target2.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, op.statusId));
+      const actorUnit = actorId ? own10(state.units, actorId) : null;
+      const hostileApply = Boolean(actorUnit && target2 && actorUnit.id !== target2.id && actorUnit.team && target2.team && actorUnit.team !== target2.team);
+      const attackerAuth = state.ruleset === "protocol" && hostileApply ? authorityFor(state, frame.carrier, actorId ?? frame.ownerId) : null;
+      const effTier = context.effectiveTier ?? actorUnit?.tier ?? 1;
+      const deltaT = attackerAuth && attackerAuth.authorityRank < 8 ? (target2.tier ?? 1) - effTier : 0;
+      const tierSuppressed = Boolean(deltaT >= 2 && isTierSuppressedControlTemplate(template));
       frame.awaitEvent = newEvent(state, {
-        actorId: Object.hasOwn(frame, "statusSourceId") ? frame.statusSourceId : context.self?.id ?? null,
+        actorId,
         targetId: target2.id,
         statusId: op.statusId,
+        redirected: Boolean(frame.redirected),
+        ...invulnPhysical || tierSuppressed ? { cancel: true, immunityOwnerId: target2.id } : {},
+        ...tierSuppressed ? { tierSuppressed: true } : {},
         tags: template.tags ?? [],
         category: template.category ?? "special",
         tier: template.tier ?? 1
@@ -5246,7 +5646,9 @@ var FatedTacticalTavern = (() => {
     if (frame.pc === 1) {
       frame.pc++;
       const event = state.vm.events[frame.awaitEvent];
-      if (event.cancel && op.ignoreImmunity === true) {
+      const invulnPhysical = Boolean(target2.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, op.statusId));
+      if (invulnPhysical) event.cancel = true;
+      if (event.cancel && !invulnPhysical && op.ignoreImmunity === true) {
         const attacker = authorityFor(state, frame.carrier, context.self?.id);
         const defenderRef = event.immunityCarrier ?? { type: "unit", id: target2.id };
         const defender = authorityFor(state, defenderRef, event.immunityOwnerId ?? target2.id);
@@ -5262,6 +5664,31 @@ var FatedTacticalTavern = (() => {
         host.log(state, context.self, "authority", `${target2.name}\u7684\u72B6\u6001\u514D\u75AB${contest.result > 0 ? "\u88AB\u7A7F\u900F" : "\u751F\u6548"}${authorityProse(contest)}`, { targetId: target2.id, contest });
         if (contest.result > 0) event.cancel = false;
       }
+      if (!frame.redirected && !event.cancel && event.redirectTarget && event.redirectTarget !== target2.id) {
+        const newTarget = own10(state.units, event.redirectTarget);
+        if (live2(newTarget)) {
+          state.vm.stack.pop();
+          pushFrame(state, {
+            native: "apply_status",
+            ownerId: frame.ownerId,
+            sourceId: frame.sourceId,
+            ruleId: frame.ruleId,
+            carrier: frame.carrier ?? null,
+            attribution: frame.attribution ?? null,
+            ...Object.hasOwn(frame, "statusSourceId") && { statusSourceId: frame.statusSourceId },
+            ...frame.applicationResult !== void 0 && { applicationResult: frame.applicationResult },
+            ...frame.sourceSkillId && { sourceSkillId: frame.sourceSkillId },
+            scope: { ...frame.scope, target: { type: "unit", id: newTarget.id } },
+            eventRef: frame.eventRef,
+            localsRef: frame.localsRef,
+            callerId: frame.callerId,
+            branchFrameId: frame.branchFrameId,
+            redirected: true,
+            data: op
+          });
+          return;
+        }
+      }
       if (event.cancel) {
         host.log(state, target2, "status_immune", `${target2.name}\u514D\u75AB\u4E86${template.name}`, { targetId: target2.id, statusId: op.statusId, ...event.authorityContest ? { contest: event.authorityContest } : {} });
         scheduleHooks(state, frame, "on_status_immunized", frame.awaitEvent, host);
@@ -5271,6 +5698,9 @@ var FatedTacticalTavern = (() => {
       const evaluatedVars = Object.fromEntries(Object.entries(op.vars ?? {}).map(([key6, value]) => [key6, typeof value === "string" && !validExpr(value) ? value : evaluateExpr(value, context)]).filter(([, value]) => value !== null));
       const lifecycle = effectLifecycle(state, frame, context.event, op, template);
       const sourceId2 = Object.hasOwn(frame, "statusSourceId") ? frame.statusSourceId : lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
+      const activeSkill = context.event?.skillId ? own10(state.skills, context.event.skillId) : null;
+      const inAreaLoop = state.vm.stack.some((entry2) => entry2.kind === "loop" && (entry2.select?.area?.shape && entry2.select.area.shape !== "single" || entry2.select?.from === "action_targets" && activeSkill && (activeSkill.shape ?? "single") !== "single"));
+      const isAreaStatus = Boolean(context.event?.isArea === true || frame.carrier?.type === "zone" || activeSkill && (activeSkill.shape ?? "single") !== "single" || inAreaLoop);
       const result = resolveStatusApplication(state, target2, op.statusId, {
         ...op,
         ...lifecycle,
@@ -5278,7 +5708,8 @@ var FatedTacticalTavern = (() => {
         contextVars: context.vars,
         sourceId: sourceId2 ?? null,
         sourceCarrier: frame.carrier ?? null,
-        effectiveTier: context.effectiveTier
+        effectiveTier: context.effectiveTier,
+        ...target2.cluster && { isArea: isAreaStatus }
       }, { strict: false });
       if (!result || !canPlaceBoundEffect(state, result.nextStatus)) return;
       if (result.replacePrevious) removeStatus(state, target2, result.previous, "replaced", context.self, host, frame);
@@ -5307,7 +5738,12 @@ var FatedTacticalTavern = (() => {
       target2.statuses[slotKey] = status;
       output(state, frame, frame.applicationResult, true);
       host.log(state, context.self, "status", `${target2.name}\u83B7\u5F97${status.name}\uFF08${status.stacks}\u5C42\uFF09`, host.statusLogDetail(target2, status));
-      if (hasActiveConcentration(state, target2.id) && unitSkipped(state, target2)) {
+      const nowControlled = unitSkipped(state, target2);
+      if (nowControlled) {
+        cleanupOwnerHardControlEntities(state, target2.id, "\u4E3B\u63A7\u53D7\u5F3A\u63A7\u6D88\u6563", host, frame);
+        host.onTelegraphHardControl?.(state, target2, frame);
+      }
+      if (hasActiveConcentration(state, target2.id) && nowControlled) {
         frame.notifyAfterConcentrationBreak = true;
         breakConcentration(state, target2.id, "\u9677\u5165\u5931\u80FD\uFF0C\u4E13\u6CE8\u4E2D\u65AD", host, frame);
       } else scheduleHooks(state, frame, "after_status_applied", frame.awaitEvent, host);
@@ -5365,8 +5801,9 @@ var FatedTacticalTavern = (() => {
     const protectedStatus = status.durationType === "persistent" || status.flags?.includes("undispellable") || status.originClass === "mechanism";
     if (protectedStatus && op.force !== true) return;
     const releaseOwnStatus = context.self?.id === target2.id && (status.sourceId ?? target2.id) === target2.id;
+    const releaseGrantedStatus = Boolean(frame.grantedStatusKey && frame.carrier?.type === "status" && frame.carrier.ownerId === target2.id && (frame.grantedStatusKey === statusId3 || frame.carrier.id === statusId3));
     let authorityContestDetail;
-    if (protectedStatus && !releaseOwnStatus) {
+    if (protectedStatus && !releaseOwnStatus && !releaseGrantedStatus) {
       const attacker = authorityFor(state, frame.carrier, context.self?.id);
       const defender = Number.isFinite(status.authorityRank) && Number.isFinite(status.sourceTier) ? { authorityRank: status.authorityRank, unitTier: status.sourceTier } : authorityFor(state, status.sourceCarrier ?? { type: "unit", id: status.sourceId ?? target2.id }, status.sourceId ?? target2.id);
       authorityContestDetail = authorityContest(state, { ...attacker, unitId: context.self?.id }, { ...defender, unitId: target2.id }, {
@@ -5440,11 +5877,13 @@ var FatedTacticalTavern = (() => {
     return true;
   }
   function scheduleCommit(state, parent, data) {
+    const noReaction = Boolean(parent.noReaction || data.noReaction);
     return pushFrame(state, {
       native: "commit",
       ownerId: parent.ownerId,
       sourceId: parent.sourceId,
       rootActionActorId: parent.rootActionActorId ?? state.vm?.events?.[parent.eventRef]?.rootActionActorId ?? null,
+      ...noReaction && { noReaction: true },
       reactiveChain: parent.reactiveChain === true || parent.reactivePerform === true || data.shared === true,
       ruleId: parent.ruleId,
       carrier: parent.carrier ?? null,
@@ -5457,11 +5896,15 @@ var FatedTacticalTavern = (() => {
     const { state, frame, op, context, select } = env;
     let targets2 = select(op.target).filter((unit) => entry(state.units, unit.id) === unit);
     const reactive = context.event?.reactive === true;
-    if (reactive && op.op === "damage") {
+    const incomingNoReaction = Boolean(frame.noReaction || context.event?.noReaction);
+    if (reactive && incomingNoReaction && (op.op === "damage" || op.op === "resource" && ["sub", "sub_max"].includes(op.mode))) {
+      targets2 = targets2.filter((target2) => target2.id === frame.ownerId);
+    } else if (reactive && op.op === "damage") {
       const rootId = frame.rootActionActorId ?? context.event?.rootActionActorId;
       targets2 = targets2.filter((target2) => target2.id === frame.ownerId || target2.id === rootId);
     }
     const sourceId2 = context.self?.id ?? frame.sourceId;
+    const emitNoReaction = Boolean(op.noReaction || context.self?.unattributedDamage);
     const poolId = (ref2) => ref2?.startsWith("vars.") ? entry(context.vars, ref2.slice(5)) : ref2;
     const validPoolId2 = (key6) => typeof key6 === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key6);
     const pools = op.op === "resource" ? [op.pool].flat().map(poolId).reverse() : ["hp"];
@@ -5476,14 +5919,32 @@ var FatedTacticalTavern = (() => {
         const action = context.event;
         const item = frame.carrier?.type === "item" ? entry(state.items, frame.carrier.id) : null;
         const label = op.label ?? context.status?.name ?? context.zone?.name ?? (frame.carrier?.type === "skill" ? entry(state.skills, frame.carrier.id)?.name : void 0) ?? entry(state.equipment, item?.templateId)?.name ?? entry(state.skills, action?.skillId)?.name;
+        let areaSpec = null;
+        let allowIndirectArea = false;
+        if (op.op === "damage" && !(frame.reactiveChain === true || frame.reactivePerform === true)) {
+          if (frame.carrier?.type === "zone") {
+            const zone = entry(state.zones, frame.carrier.id);
+            if (zone?.area && zone.area.shape !== "single") {
+              areaSpec = zone.area;
+              allowIndirectArea = true;
+            }
+          } else if (op.direct !== false) {
+            const loopWithArea = [...state.vm?.stack ?? []].reverse().find((entryFrame) => entryFrame.kind === "loop" && entryFrame.select?.area?.shape && entryFrame.select.area.shape !== "single");
+            const skill2 = action?.skillId ? entry(state.skills, action.skillId) : null;
+            if (loopWithArea) areaSpec = loopWithArea.select.area;
+            else if (skill2 && (skill2.shape ?? "single") !== "single") areaSpec = skill2;
+          }
+        }
         scheduleCommit(state, frame, {
           ...op,
+          ...emitNoReaction && { noReaction: true },
           sourceId: sourceId2,
           targetId: target2.id,
           pool,
           amount,
           minRemain,
           ...op.mode === "swap" && { otherPool },
+          ...areaSpec && { areaSpec, isArea: true, isSingle: false, ...allowIndirectArea && { allowIndirectArea: true } },
           ...label && { label },
           actionType: action?.actionType ?? null,
           skillId: action?.skillId ?? null,
@@ -5546,9 +6007,19 @@ var FatedTacticalTavern = (() => {
     resource: commitOp,
     grant_turn: commitGrantTurn,
     link_pool({ state, context, select, op, host }) {
-      const ids = select(op.units).filter((unit) => entry(state.units, unit.id) === unit).map((unit) => unit.id);
+      const selectedUnits = select(op.units).filter((unit) => entry(state.units, unit.id) === unit);
+      const ids = selectedUnits.map((unit) => unit.id);
       if (ids.length < (op.mode === "link" ? 2 : 1)) return;
-      (op.mode === "link" ? linkPools : unlinkPools)(state, ids, op.pools);
+      let pools = op.pools;
+      if (op.mode === "link" && pools.includes("hp")) {
+        const touchesCluster = selectedUnits.some((unit) => unit.cluster || (getPool(state, unit.id, "hp")?.contributors ?? []).some((c) => entry(state.units, c.ownerId)?.cluster));
+        if (touchesCluster) {
+          host.log(state, context.self, "warning", "\u96C6\u7FA4\u5355\u4F4D\u4E0D\u652F\u6301\u5171\u4EAB\u751F\u547D\u6C60\uFF0C\u5DF2\u8DF3\u8FC7 HP \u5408\u6C60");
+          pools = pools.filter((kind) => kind !== "hp");
+          if (!pools.length) return;
+        }
+      }
+      (op.mode === "link" ? linkPools : unlinkPools)(state, ids, pools);
       host.log(state, context.self, "pool_link", `${context.self.name}${op.mode === "link" ? "\u8FDE\u63A5" : "\u62C6\u5206"}\u4E86\u8D44\u6E90\u6C60`);
     }
   };
@@ -5581,7 +6052,7 @@ var FatedTacticalTavern = (() => {
       origin,
       center,
       sourceId: data.sourceId,
-      tier: carrierEffectiveTier(state, carrier4, source),
+      tier: carrierEffectiveTier2(state, carrier4, source),
       rank: authorityFor(state, carrier4, data.sourceId).authorityRank,
       directTargetIds: [target2.id]
     });
@@ -5610,8 +6081,22 @@ var FatedTacticalTavern = (() => {
         state.vm.stack.pop();
         return;
       }
-      const amount = op === "damage" ? host.prepareDamage?.(state, source, target2, data) ?? data.amount : op === "heal" ? host.prepareHeal?.(state, source, target2, data) ?? data.amount : data.amount;
+      const areaMetrics = op === "damage" && !data.redirected && data.areaSpec ? resolveClusterAreaScale(state, target2, data.areaSpec) : null;
+      const resolvedNhit = Number.isFinite(data.nHit) && !data.redirected ? data.nHit : areaMetrics?.nHit ?? 1;
+      const effectiveData = areaMetrics && !Number.isFinite(data.areaTotalScale) ? { ...data, shapeCoverage: areaMetrics.shapeCoverage, colossusAreaScale: areaMetrics.colossusAreaScale, nHit: areaMetrics.nHit, areaTotalScale: areaMetrics.areaTotalScale } : data;
+      let amount;
+      if (Number.isFinite(data.lockedFinalAmount)) {
+        amount = data.lockedFinalAmount;
+      } else if (op === "damage" && data.instantDeath === true) {
+        amount = (target2.cluster?.count ?? 1) > 1 ? Math.min(pool.current, Math.ceil(resolvedNhit * target2.cluster.unitMaxHp)) : pool.current;
+      } else {
+        amount = op === "damage" ? host.prepareDamage?.(state, source, target2, effectiveData) ?? data.amount : op === "heal" ? host.prepareHeal?.(state, source, target2, effectiveData) ?? data.amount : data.amount;
+      }
+      frame.areaMetrics = areaMetrics;
+      frame.resolvedNhit = resolvedNhit;
       const authority = authorityFor(state, frame.carrier, data.sourceId);
+      const ratingName = typeof data.details?.rating === "string" ? data.details.rating : typeof data.rating === "string" ? data.rating : null;
+      const isNoReaction = Boolean(data.noReaction || frame.noReaction || source?.unattributedDamage);
       frame.eventRef = newEvent(state, {
         commitKind: op,
         actorId: data.sourceId,
@@ -5619,6 +6104,9 @@ var FatedTacticalTavern = (() => {
         pool: key6,
         authorityRank: authority.authorityRank,
         sourceTier: authority.unitTier,
+        redirected: Boolean(data.redirected),
+        ...isNoReaction && { noReaction: true, unattributed: true },
+        ...op === "damage" && { nHit: resolvedNhit, casualties: 0 },
         ...data.instantDeath === true && { instantDeath: true },
         poolId: pool.id,
         damageType: data.damageType ?? null,
@@ -5640,6 +6128,7 @@ var FatedTacticalTavern = (() => {
         backstab: data.backstab ?? false,
         critical: data.critical ?? false,
         ratingMultiplier: data.ratingMultiplier ?? 1,
+        ...ratingName && { rating: ratingName },
         ...typeof data.intent === "string" && { intent: data.intent }
       });
       frame.pc++;
@@ -5651,6 +6140,33 @@ var FatedTacticalTavern = (() => {
       if (event.cancel || !Number.isFinite(event.finalAmount)) {
         state.vm.stack.pop();
         return;
+      }
+      if (!data.redirected && !localOwner && event.redirectTarget && event.redirectTarget !== target2.id) {
+        const newTarget = entry(state.units, event.redirectTarget);
+        if (alive3(newTarget)) {
+          const nextData = {
+            ...data,
+            targetId: newTarget.id,
+            damageType: event.damageType ?? data.damageType,
+            redirected: true,
+            ...event.finalAmountLocked ? { lockedFinalAmount: event.finalAmount } : {}
+          };
+          if (!event.finalAmountLocked) delete nextData.lockedFinalAmount;
+          state.vm.stack.pop();
+          pushFrame(state, {
+            native: "commit",
+            ownerId: frame.ownerId,
+            sourceId: frame.sourceId,
+            rootActionActorId: frame.rootActionActorId ?? null,
+            reactiveChain: frame.reactiveChain === true,
+            ruleId: frame.ruleId,
+            carrier: frame.carrier ?? null,
+            attribution: frame.attribution ?? null,
+            callerId: frame.callerId,
+            data: nextData
+          });
+          return;
+        }
       }
       const conceptProtection = op === "damage" && event.instantDeath === true ? protectionCarrier(state, target2) : null;
       if (conceptProtection) {
@@ -5687,35 +6203,133 @@ var FatedTacticalTavern = (() => {
       }
       const before = pool.current, beforeMax = pool.max;
       event.previous = before;
-      const canRestore = op === "heal" || op === "resource" && !localOwner && !pseudo && (data.mode === "add" || data.mode === "set" || data.mode === "swap");
+      const convertRatio = op === "damage" && Number.isFinite(event.convertToHealRatio) && event.convertToHealRatio > 0 ? Math.min(2, event.convertToHealRatio) : 0;
+      const canRestore = op === "heal" || convertRatio > 0 || op === "resource" && !localOwner && !pseudo && (data.mode === "add" || data.mode === "set" || data.mode === "swap");
       const blockRestore = canRestore && host.flag?.(state, target2, "blockResourceRestore") === true;
       let absorbed = 0;
-      if (op === "damage") {
-        let pending = Math.max(0, Math.floor(event.finalAmount));
-        for (const statusKey of Object.keys(target2.statuses ?? {}).sort()) {
-          const status = target2.statuses[statusKey];
-          const shield = status.category === "shield" ? status.vars?.shieldAmount : 0;
-          if (!(shield > 0) || !pending) continue;
-          const amount = Math.min(shield, pending);
-          pending -= amount;
-          absorbed += amount;
-          status.vars.shieldAmount -= amount;
-          host.log(state, target2, "shield", `${target2.name}\u7684${status.name}\u5438\u6536${amount}\u70B9\u4F24\u5BB3`, { targetId: target2.id, statusId: status.id ?? status.templateId ?? null });
-          if (!status.vars.shieldAmount) removeStatus(state, target2, status, "shield_depleted", source, host, frame);
+      if (op === "damage" && convertRatio > 0) {
+        event.convertedToHeal = true;
+        event.dealt = 0;
+        event.absorbed = 0;
+        event.shieldAbsorbed = 0;
+        event.shieldBroken = 0;
+        event.casualties = 0;
+        const baseForHeal = event.finalAmountLocked ? Math.max(0, event.finalAmount) : Math.max(0, (Number(data.amount) || 0) / Math.max(1, Number(data.ratingMultiplier) || 1));
+        const rawConverted = baseForHeal * convertRatio;
+        const scaledHeal = blockRestore ? 0 : host.prepareConvertedHeal?.(state, source, target2, rawConverted, data) ?? rawConverted;
+        event.finalAmount = blockRestore ? 0 : Math.max(0, Math.floor(scaledHeal));
+        const clusterCountBefore = target2.cluster ? target2.cluster.count : null;
+        if (!blockRestore && event.finalAmount > 0) {
+          let healAdd = event.finalAmount;
+          if (target2.cluster) {
+            const aliveCap = Math.min(pool.max, target2.cluster.count * target2.cluster.unitMaxHp);
+            healAdd = Math.min(healAdd, Math.max(0, Math.floor(aliveCap - before + 1e-6)));
+          }
+          updatePoolCurrent(state, pool.id, "add", healAdd);
         }
-        updatePoolCurrent(state, pool.id, "sub", pending, { minRemain: event.preserveLife ? 1 : 0 });
-        event.dealt = before - getPool(state, target2.id, key6).current;
-        event.absorbed = absorbed;
-        host.log(state, source, "damage", `${target2.name}\u53D7\u5230${event.dealt}\u70B9${data.label ?? ""}\u4F24\u5BB3`, { ...data.details, targetId: target2.id, damageType: event.damageType, amount: event.dealt, absorbed, hpBefore: before, hpAfter: target2.hp });
-      } else if (op === "heal") {
-        if (blockRestore) event.finalAmount = 0;
-        else updatePoolCurrent(state, pool.id, "add", Math.max(0, Math.floor(event.finalAmount)));
         event.healing = target2.hp - before;
         if (event.healing > 0 && target2.statuses?.downed) {
           removeStatus(state, target2, target2.statuses.downed, "healed", source, host, frame);
           host.log(state, source, "revived", `${target2.name}\u6062\u590D\u610F\u8BC6`, { targetId: target2.id });
         }
-        host.log(state, source, "heal", `${target2.name}${data.label ? `\u56E0${data.label}` : ""}\u6062\u590D${event.healing}\u70B9\u751F\u547D`, { ...data.details, targetId: target2.id, amount: event.healing, hpBefore: before, hpAfter: target2.hp });
+        host.log(state, source, "heal", `${target2.name}${data.label ? `\u5C06${data.label}\u8F6C\u5316\u4E3A\u6CBB\u7597\uFF0C` : ""}\u6062\u590D${event.healing}\u70B9\u751F\u547D`, {
+          ...data.details,
+          convertedFromDamage: true,
+          ...target2.cluster ? { clusterCountBefore, clusterCountAfter: target2.cluster.count, clusterMaxCount: target2.cluster.maxCount } : {},
+          targetId: target2.id,
+          amount: event.healing,
+          hpBefore: before,
+          hpAfter: target2.hp
+        });
+      } else if (op === "damage" && target2.invulnerable) {
+        event.dealt = 0;
+        event.absorbed = 0;
+        event.shieldAbsorbed = 0;
+        event.shieldBroken = 0;
+        event.casualties = 0;
+        host.log(state, source, "damage", `${target2.name}\u53D7\u52300\u70B9${data.label ?? ""}\u4F24\u5BB3`, {
+          ...data.details,
+          invulnerable: true,
+          targetId: target2.id,
+          damageType: event.damageType,
+          amount: 0,
+          absorbed: 0,
+          hpBefore: before,
+          hpAfter: target2.hp
+        });
+      } else if (op === "damage") {
+        if (event.instantDeath === true && (target2.cluster?.count ?? 1) > 1) {
+          const cap = Math.ceil((frame.resolvedNhit ?? 1) * target2.cluster.unitMaxHp);
+          event.finalAmount = Math.min(event.finalAmount, cap);
+        }
+        const totalShieldOf = (unit) => Object.values(unit.statuses ?? {}).reduce((sum, st) => sum + (st?.category === "shield" && st.vars?.shieldAmount > 0 ? st.vars.shieldAmount : 0), 0);
+        const shieldBefore = totalShieldOf(target2);
+        let pending = Math.max(0, Math.floor(event.finalAmount));
+        const bypassShield = event.instantDeath === true && !((target2.cluster?.count ?? 1) > 1);
+        if (!bypassShield) {
+          for (const statusKey of Object.keys(target2.statuses ?? {}).sort()) {
+            const status = target2.statuses[statusKey];
+            const shield = status.category === "shield" ? status.vars?.shieldAmount : 0;
+            if (!(shield > 0) || !pending) continue;
+            const amount = Math.min(shield, pending);
+            pending -= amount;
+            absorbed += amount;
+            status.vars.shieldAmount -= amount;
+            host.log(state, target2, "shield", `${target2.name}\u7684${status.name}\u5438\u6536${amount}\u70B9\u4F24\u5BB3`, { targetId: target2.id, statusId: status.id ?? status.templateId ?? null });
+            if (!status.vars.shieldAmount) removeStatus(state, target2, status, "shield_depleted", source, host, frame);
+          }
+        }
+        const shieldAfter = totalShieldOf(target2);
+        const shieldAbsorbed = Math.max(0, shieldBefore - shieldAfter);
+        const shieldBroken = shieldBefore > 0 && shieldAfter === 0 ? 1 : 0;
+        const clusterCountBefore = target2.cluster ? target2.cluster.count : null;
+        updatePoolCurrent(state, pool.id, "sub", pending, { minRemain: event.preserveLife ? 1 : 0 });
+        const casualties = target2.cluster ? syncClusterCount(state, target2, "damage", before) : 0;
+        const clusterCountAfter = target2.cluster ? target2.cluster.count : null;
+        event.dealt = before - getPool(state, target2.id, key6).current;
+        event.absorbed = absorbed;
+        event.shieldAbsorbed = shieldAbsorbed;
+        event.shieldBroken = shieldBroken;
+        event.casualties = casualties;
+        const nHitVal = frame.resolvedNhit ?? data.nHit ?? 1;
+        const areaColossus = frame.areaMetrics?.colossusAreaScale ?? data.details?.colossusAreaScale;
+        const areaCov = frame.areaMetrics?.shapeCoverage ?? data.details?.shapeCoverage;
+        host.log(state, source, "damage", `${target2.name}\u53D7\u5230${event.dealt}\u70B9${data.label ?? ""}\u4F24\u5BB3`, {
+          ...data.details,
+          ...areaColossus && areaColossus !== 1 ? { colossusAreaScale: areaColossus, shapeCoverage: areaCov } : {},
+          ...target2.cluster ? { clusterCountBefore, clusterCountAfter, clusterMaxCount: target2.cluster.maxCount, casualties, ...nHitVal > 1 || data.isArea ? { nHit: nHitVal } : {} } : {},
+          targetId: target2.id,
+          damageType: event.damageType,
+          amount: event.dealt,
+          absorbed,
+          hpBefore: before,
+          hpAfter: target2.hp
+        });
+      } else if (op === "heal") {
+        const clusterCountBefore = target2.cluster ? target2.cluster.count : null;
+        if (blockRestore) {
+          event.finalAmount = 0;
+        } else {
+          let healAdd = Math.max(0, Math.floor(event.finalAmount));
+          if (target2.cluster) {
+            const aliveCap = Math.min(pool.max, target2.cluster.count * target2.cluster.unitMaxHp);
+            healAdd = Math.min(healAdd, Math.max(0, Math.floor(aliveCap - before + 1e-6)));
+          }
+          updatePoolCurrent(state, pool.id, "add", healAdd);
+        }
+        event.healing = target2.hp - before;
+        if (event.healing > 0 && target2.statuses?.downed) {
+          removeStatus(state, target2, target2.statuses.downed, "healed", source, host, frame);
+          host.log(state, source, "revived", `${target2.name}\u6062\u590D\u610F\u8BC6`, { targetId: target2.id });
+        }
+        host.log(state, source, "heal", `${target2.name}${data.label ? `\u56E0${data.label}` : ""}\u6062\u590D${event.healing}\u70B9\u751F\u547D`, {
+          ...data.details,
+          ...target2.cluster ? { clusterCountBefore, clusterCountAfter: target2.cluster.count, clusterMaxCount: target2.cluster.maxCount } : {},
+          targetId: target2.id,
+          amount: event.healing,
+          hpBefore: before,
+          hpAfter: target2.hp
+        });
       } else {
         let applied = true;
         if (pseudo) {
@@ -5771,6 +6385,10 @@ var FatedTacticalTavern = (() => {
           state.vm.stack.pop();
           return;
         }
+        if (!pseudo && !localOwner && key6 === "hp") {
+          if (target2.cluster) syncClusterCount(state, target2, "reinforce", before);
+          if (other && data.mode === "swap" && data.otherPool === "hp" && target2.cluster) syncClusterCount(state, target2, "reinforce", otherBefore);
+        }
         const after = pseudo ? pseudoState(state, target2, key6).current : entry(state.pools, pool.id).current;
         const maxChange = data.mode.endsWith("_max");
         const from = maxChange ? beforeMax : before, to = maxChange ? entry(state.pools, pool.id).max : after;
@@ -5781,14 +6399,21 @@ var FatedTacticalTavern = (() => {
       }
       const result = entry(state.vm.events, data.resultEventRef);
       if (result) {
-        for (const key7 of ["dealt", "absorbed", "healing"]) if (event[key7] !== void 0) result[key7] = event[key7];
+        if (data.redirected) result.targetId = target2.id;
+        for (const field2 of ["dealt", "absorbed", "healing", "shieldAbsorbed", "shieldBroken", "noReaction", "unattributed"]) {
+          if (event[field2] !== void 0) result[field2] = event[field2];
+        }
+      }
+      if (op === "damage" && !event.convertedToHeal && !target2.invulnerable) {
+        host.onTelegraphDamage?.(state, target2, { dealt: event.dealt ?? 0, shieldAbsorbed: event.shieldAbsorbed ?? 0, shieldBroken: event.shieldBroken === 1 }, frame);
       }
       if (data.out) {
         const caller = state.vm.stack.find((parent) => parent.frameId === frame.callerId);
         if (caller) caller.vars[data.out] = event.dealt ?? event.healing ?? event.change;
       }
-      const depletion = Object.values(state.pools).filter((candidate) => candidate.kind === "hp" && candidate.current === 0 && (candidate.id === pool.id && before > 0 || other && candidate.id === other.id && otherBefore > 0) && !state.vm.stack.some((parent) => parent.native === "lethal" && parent.data.poolId === candidate.id));
-      if (op === "damage" && event.dealt > 0 && alive3(target2) && hasActiveConcentration(state, target2.id)) {
+      const skipLethal = Boolean(event.convertedToHeal || op === "damage" && target2.invulnerable);
+      const depletion = skipLethal ? [] : Object.values(state.pools).filter((candidate) => candidate.kind === "hp" && candidate.current === 0 && (candidate.id === pool.id && before > 0 || other && candidate.id === other.id && otherBefore > 0) && !state.vm.stack.some((parent) => parent.native === "lethal" && parent.data.poolId === candidate.id));
+      if (op === "damage" && !skipLethal && event.dealt > 0 && alive3(target2) && hasActiveConcentration(state, target2.id)) {
         const dc = Math.min(30, 10 + Math.floor(event.dealt / Math.max(1, target2.maxHp) * 20));
         pushFrame(state, {
           native: "check",
@@ -5823,9 +6448,10 @@ var FatedTacticalTavern = (() => {
     }
     if (frame.pc === 2) {
       frame.pc++;
-      const hook2 = op === "damage" ? "after_damage" : op === "heal" ? "after_heal" : null;
+      const fireResourceHook = op === "resource" && !localOwner && !pseudo && (!data.mode?.endsWith("_max") || (event.change ?? 0) !== 0);
+      const hook2 = op === "damage" ? event.convertedToHeal ? "after_heal" : "after_damage" : op === "heal" ? "after_heal" : fireResourceHook ? "after_resource" : null;
       if (hook2) scheduleHooks(state, frame, hook2, frame.eventRef, host);
-      if (op === "damage") emitDamageImpulse(state, host, frame, source, target2, event);
+      if (op === "damage" && !event.convertedToHeal) emitDamageImpulse(state, host, frame, source, target2, event);
       return;
     }
     if (frame.sharedDamage) {
@@ -5867,7 +6493,7 @@ var FatedTacticalTavern = (() => {
         updatePoolCurrent(state, pool.id, "set", 1);
         return;
       }
-      const downed = event.units.map((id3) => entry(state.units, id3)).find((unit) => unit && state.heroicDowned && unit.team === "blue" && !unit.summoned && !unit.statuses?.downed && !unit.statuses?.wounded && !["spar", "arena", "suppress"].includes(state.battleType) && Object.values(state.units).some((other) => other.id !== unit.id && other.team === "blue" && alive3(other) && !other.fled && !other.statuses?.downed));
+      const downed = event.units.map((id3) => entry(state.units, id3)).find((unit) => unit && !unit.cluster && state.heroicDowned && unit.team === "blue" && !unit.summoned && !unit.statuses?.downed && !unit.statuses?.wounded && !["spar", "arena", "suppress"].includes(state.battleType) && Object.values(state.units).some((other) => other.id !== unit.id && other.team === "blue" && alive3(other) && !other.fled && !other.statuses?.downed));
       if (downed) {
         updatePoolCurrent(state, pool.id, "set", 1);
         host.grantStatus(state, downed, "downed", { sourceId: frame.sourceId, remainingTurns: 3 });
@@ -5892,10 +6518,14 @@ var FatedTacticalTavern = (() => {
         }
         unit.diedAt = { round: state.round, turn: state.turn };
         unit.corpseOf ??= unit.id;
+        if (unit.construct) unit.corpseConsumed = true;
         host.log(state, entry(state.units, frame.sourceId), "defeat", `${unit.name}\u5012\u4E0B`, { targetId: unit.id });
       }
       data.victims = event.units.filter((id3) => entry(state.units, id3)?.pools?.hp === pool.id);
-      for (const id3 of data.victims) cleanupSourceBoundEntities(state, id3, "\u6765\u6E90\u79BB\u573A", host, frame);
+      for (const id3 of data.victims) {
+        cleanupSourceBoundEntities(state, id3, "\u6765\u6E90\u79BB\u573A", host, frame);
+        host.onTelegraphUnitDefeated?.(state, id3, frame);
+      }
       scheduleHooks(state, frame, "on_death", frame.eventRef, host);
       return;
     }
@@ -5992,6 +6622,7 @@ var FatedTacticalTavern = (() => {
       } };
     };
     const changeStatus = (unit, statusId3, turns) => {
+      if (turns > 0 && unit?.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, statusId3)) return;
       if (!statuses.has(unit.id)) statuses.set(unit.id, /* @__PURE__ */ new Map());
       statuses.get(unit.id).set(statusId3, turns > 0);
       effects.push({ op: "status", targetId: unit.id, statusId: statusId3, turns });
@@ -6306,8 +6937,11 @@ var FatedTacticalTavern = (() => {
       answers: []
     });
   }
-  function perform({ state, context, select, op }) {
-    const parentAction = state.vm.stack.findLast((frame) => frame.native === "action");
+  function perform({ state, frame, context, select, op }) {
+    if ((context.event?.reactive === true || frame?.reactive === true) && (context.event?.noReaction === true || frame?.noReaction === true)) {
+      return;
+    }
+    const parentAction = state.vm.stack.findLast((frame2) => frame2.native === "action");
     const chainDepth = (parentAction?.chainDepth ?? 0) + 1;
     if (chainDepth > MAX_ACTION_CHAIN_DEPTH) {
       context.warn?.(`perform \u5D4C\u5957\u8D85\u8FC7 ${MAX_ACTION_CHAIN_DEPTH} \u5C42\uFF0C\u5DF2\u622A\u65AD`);
@@ -6424,32 +7058,46 @@ var FatedTacticalTavern = (() => {
     const event = state.vm.events[frame.eventRef];
     let { plan } = frame;
     if (frame.pc === 1) {
-      frame.pc++;
-      if (event.cancel) {
-        if (frame.chainDepth === 0) options?.onCancel?.(event);
-        if (event.consumeCostOnCancel) host.payAction(state, actor, plan, event, overrides2);
+      if (frame.cancelAfterPay) {
         state.vm.stack.pop();
         return;
       }
-      if (!isStrikeAction(action, plan)) {
-        frame.pc = 5;
-        return;
-      }
-      const originalOrigin = frame.originalOrigin ?? overrides2.origin ?? actor;
-      const intentLock = aggregateIntentLock(state, actor.id);
-      if (plan.provisional || event.origin.x !== originalOrigin.x || event.origin.y !== originalOrigin.y || event.origin.z !== originalOrigin.z || event.origin.altitude !== originalOrigin.altitude || event.ignoreLOS === true !== (overrides2.ignoreLOS === true) || intentLock !== frame.initialIntentLock) {
-        const replanned = host.planAction(state, actor, action, { ...overrides2, origin: event.origin, ignoreLOS: event.ignoreLOS });
-        if (!replanned?.ok) {
-          if (record3 && !host.rejectAction?.(state, actor, action, replanned?.error)) throw new Error(replanned?.error ?? "\u65E0\u6CD5\u6267\u884C\u52A8\u4F5C");
+      if (!frame.paidAction) {
+        if (event.cancel) {
+          if (frame.chainDepth === 0) options?.onCancel?.(event);
+          if (event.consumeCostOnCancel) {
+            host.payAction(state, actor, plan, event, overrides2);
+            if (state.vm.stack.at(-1) !== frame) {
+              frame.cancelAfterPay = true;
+              return;
+            }
+          }
           state.vm.stack.pop();
           return;
         }
-        frame.plan = plan = replanned;
-        Object.assign(event, plan.actionContext);
-        frame.initialIntentLock = intentLock;
+        if (!isStrikeAction(action, plan)) {
+          frame.pc = 5;
+          return;
+        }
+        const originalOrigin = frame.originalOrigin ?? overrides2.origin ?? actor;
+        const intentLock = aggregateIntentLock(state, actor.id);
+        if (plan.provisional || event.origin.x !== originalOrigin.x || event.origin.y !== originalOrigin.y || event.origin.z !== originalOrigin.z || event.origin.altitude !== originalOrigin.altitude || event.ignoreLOS === true !== (overrides2.ignoreLOS === true) || intentLock !== frame.initialIntentLock) {
+          const replanned = host.planAction(state, actor, action, { ...overrides2, origin: event.origin, ignoreLOS: event.ignoreLOS });
+          if (!replanned?.ok) {
+            if (record3 && !host.rejectAction?.(state, actor, action, replanned?.error)) throw new Error(replanned?.error ?? "\u65E0\u6CD5\u6267\u884C\u52A8\u4F5C");
+            state.vm.stack.pop();
+            return;
+          }
+          frame.plan = plan = replanned;
+          Object.assign(event, plan.actionContext);
+          frame.initialIntentLock = intentLock;
+        }
+        if (isStrikeAction(action, plan) && plan.hostile === true) event.intent = plan.intent ?? "normal";
+        frame.paidAction = true;
+        host.payAction(state, actor, plan, event, overrides2);
+        if (state.vm.stack.at(-1) !== frame) return;
       }
-      if (isStrikeAction(action, plan) && plan.hostile === true) event.intent = plan.intent ?? "normal";
-      host.payAction(state, actor, plan, event, overrides2);
+      frame.pc++;
       frame.beforeTargetPosition = { x: actor.x, y: actor.y };
       const primary = own11(state.units, plan.targetIds[0]);
       const [facingX, facingY] = primary?.facing ?? [1, 0];
@@ -6474,8 +7122,10 @@ var FatedTacticalTavern = (() => {
         state.vm.stack.pop();
         return;
       }
+      const hadRedirect = Boolean(event.redirectTarget || event.replaceTarget);
       if (event.redirectTarget) event.targets = [event.redirectTarget];
       if (event.replaceTarget) event.targets = event.targets.map((id3) => id3 === event.replaceTarget.from ? event.replaceTarget.to : id3);
+      if (hadRedirect) event.redirected = true;
       event.targets = [...new Set(event.targets)].filter((id3) => own11(state.units, id3));
       event.targetId = event.targets[0] ?? null;
       host.runAction({ state, frame, actor, plan, event, overrides: overrides2 });
@@ -6499,7 +7149,7 @@ var FatedTacticalTavern = (() => {
       return;
     }
     if (record3 && isTapeAction(action.type)) {
-      const parameters = Object.fromEntries(["itemId", "maneuver", "intent", "nonLethal", "bonusDice"].filter((key6) => Object.hasOwn(action, key6)).map((key6) => [key6, action[key6]]));
+      const parameters = Object.fromEntries(["itemId", "grantedId", "maneuver", "intent", "nonLethal", "bonusDice"].filter((key6) => Object.hasOwn(action, key6)).map((key6) => [key6, action[key6]]));
       state.tape ??= [];
       state.tape.push({
         seq: (state.tape.at(-1)?.seq ?? 0) + 1,
@@ -6613,7 +7263,8 @@ var FatedTacticalTavern = (() => {
     spatial_impulse: continueSpatialImpulse,
     environment_save: continueEnvironmentalSave,
     strike: continueStrike,
-    round: continueRound
+    round: continueRound,
+    flush_telegraphs: continueFlushTelegraphs
   };
   function initializeVMWorld(state) {
     state.vm ??= newVM();
@@ -6698,6 +7349,13 @@ var FatedTacticalTavern = (() => {
   var vmHost = {
     grantStatus,
     coverDamage,
+    onTelegraphDamage: handleTelegraphDamage,
+    onTelegraphHardControl(state, target2, frame) {
+      if (target2?.id) interruptTelegraphsFor(state, target2.id, "hard_control", "\u5F3A\u63A7", frame);
+    },
+    onTelegraphUnitDefeated(state, unitId, frame) {
+      if (unitId) interruptTelegraphsFor(state, unitId, "defeated", "\u9635\u4EA1", frame);
+    },
     environmentalSave(state, parent, target2, options) {
       const sourceId2 = own13(state.units, parent?.sourceId)?.id ?? null;
       pushFrame(state, {
@@ -6764,7 +7422,7 @@ var FatedTacticalTavern = (() => {
       const actionRules = hook2 === "active" || !isHeld ? skill2?.rules : void 0;
       const usedItem = event.actionType === "use_item" ? event.itemId : null;
       const carrier4 = usedItem || skill2?.itemId ? { type: "item", id: usedItem ?? skill2.itemId } : skill2 ? { type: "skill", id: event.skillId, ownerId: actor?.id } : null;
-      return [...entries3, ...(event.rules ?? actionRules ?? []).filter((rule2) => rule2.hook === hook2).map((rule2) => ({
+      const combined = [...entries3, ...(event.rules ?? actionRules ?? []).filter((rule2) => rule2.hook === hook2).map((rule2) => ({
         rule: rule2,
         ownerId: event.actorId,
         sourceId: event.actorId,
@@ -6773,6 +7431,29 @@ var FatedTacticalTavern = (() => {
         ...skill2 && !event.rules && { sourceSkillId: event.skillId },
         useKey: JSON.stringify([event.actorId, usedItem ?? event.skillId, rule2.id])
       }))];
+      if (state.ruleset !== "protocol") return combined;
+      const attacker = own13(state.units, event?.rootActionActorId ?? event?.actorId);
+      return combined.filter((entryItem) => {
+        if (!attacker || !entryItem.ownerId || entryItem.ownerId === attacker.id) return true;
+        const defender = own13(state.units, entryItem.ownerId);
+        if (!defender || !attacker.team || !defender.team || attacker.team === defender.team) return true;
+        const c = entryItem.carrier;
+        const cEntity = c?.type === "status" ? own13(defender.statuses, c.id) : c?.type === "skill" ? own13(state.skills, c.id) : c?.type === "item" ? { ...own13(state.equipment, own13(state.items, c.id)?.templateId), ...own13(state.items, c.id) } : c?.type === "zone" ? own13(state.zones, c.id) : c?.type === "unit" ? defender : null;
+        if (!hasReflectionTag(cEntity)) return true;
+        const auth = authorityFor(state, c ?? { type: "unit", id: defender.id }, defender.id);
+        const effTier = carrierEffectiveTier(state, c, defender);
+        if (auth.authorityRank < 8 && (attacker.tier ?? 1) - effTier >= 2) {
+          recordVM(
+            state,
+            attacker,
+            "status_immune",
+            `${attacker.name}\u8DE8\u7EA7\u538B\u5236\uFF08\u0394T\u22652\uFF09\uFF0C\u514D\u75AB${cEntity?.name ?? "\u653B\u51FB\u53CD\u5C04"}`,
+            { targetId: attacker.id, sourceId: defender.id, tierSuppressed: true, reflectionSuppressed: true }
+          );
+          return false;
+        }
+        return true;
+      });
     },
     enterRule(state, frame, key6) {
       const { rule: rule2 } = frame;
@@ -6855,9 +7536,19 @@ var FatedTacticalTavern = (() => {
       };
       const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
       const reduction = mitigation(state, target2, damageType2, data.direct !== false, pierce, context);
+      let areaScale = 1;
+      if (Number.isFinite(data.areaTotalScale) && !data.redirected) {
+        areaScale = data.areaTotalScale;
+      } else if (data.areaSpec && (data.direct !== false || data.allowIndirectArea)) {
+        areaScale = resolveClusterAreaScale(state, target2, data.areaSpec).areaTotalScale;
+      } else if (data.isArea && data.direct !== false && (target2.mc ?? 1) >= 2) {
+        areaScale = Math.round(target2.mc * (data.shapeCoverage ?? 1) * 1e3) / 1e3;
+      }
+      const clusterStrikes = Number.isFinite(data.clusterStrikes) ? data.clusterStrikes : data.actionType === "attack" && data.direct !== false && source?.cluster ? clusterAttackCount(source, { disrupted: aggregateModifiers(state, source.id, event).clusterDisrupted }) : 1;
+      const postDrScale = areaScale * clusterStrikes;
       if (damageType2 === "true" && state.ruleset !== "protocol") {
         amount = mod(state, event, target2.id, "incomingDamageMult", amount);
-        return Math.max(0, source ? mod(state, event, source.id, "finalDamageMult", amount) : amount);
+        return Math.max(0, (source ? mod(state, event, source.id, "finalDamageMult", amount) : amount) * postDrScale);
       }
       if (data.direct === false) {
         const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
@@ -6868,7 +7559,7 @@ var FatedTacticalTavern = (() => {
       }
       amount = damageAfterFlatReduction(state, target2, amount, context);
       amount *= 1 - reduction.dr;
-      return Math.max(0, source ? mod(state, event, source.id, "finalDamageMult", amount) : amount);
+      return Math.max(0, (source ? mod(state, event, source.id, "finalDamageMult", amount) : amount) * postDrScale);
     },
     preserveLife: encounterNonlethal,
     rejectAction(state, actor, action, error2) {
@@ -6887,12 +7578,22 @@ var FatedTacticalTavern = (() => {
       const scaled = source ? mod(state, event, source.id, "healingMult", data.amount) : data.amount;
       return Math.max(0, mod(state, event, target2.id, "incomingHealMult", scaled));
     },
+    prepareConvertedHeal(state, source, target2, baseAmount, data) {
+      if (source && vmHost.flag(state, source, "harmless")) return 0;
+      const event = {
+        actorId: source?.id ?? null,
+        targetId: target2.id,
+        actionType: data.actionType ?? null,
+        ...typeof data.intent === "string" && { intent: data.intent }
+      };
+      return Math.max(0, mod(state, event, target2.id, "incomingHealMult", baseAmount));
+    },
     planAction(state, actor, action, overrides2) {
       const unit = { ...actor };
       if (overrides2.free) Object.assign(unit, { hp: unit.maxHp, mp: unit.maxMp, sp: unit.maxSp });
-      if (overrides2.ignoreSlots) Object.assign(unit, { ap: 2, used: { attack: 0, action: 0 } });
+      if (overrides2.ignoreSlots) Object.assign(unit, { ap: 2, turnQuota: { attack: Math.max(1, unit.turnQuota?.attack ?? 1), action: Math.max(1, unit.turnQuota?.action ?? 1) }, used: { attack: 0, action: 0 } });
       const skill2 = actionSkill(state, actor, action.skillId);
-      const view = { ...state, units: { ...state.units, [actor.id]: unit } };
+      const view = { ...state, ...overrides2.ignoreSlots && { pendingPreempt: void 0 }, units: { ...state.units, [actor.id]: unit } };
       const planned = preview(view, action, {
         actingUnit: unit,
         simulateRules: false,
@@ -6900,6 +7601,8 @@ var FatedTacticalTavern = (() => {
         ignoreRange: overrides2.ignoreRange === true,
         ignoreLOS: overrides2.ignoreLOS === true,
         deferGeometry: overrides2.deferGeometry === true,
+        allowEmptyAim: overrides2.allowEmptyAim === true,
+        ignoreTaunt: overrides2.ignoreTaunt === true,
         limitClock: state
       });
       if (!planned.ok) return planned;
@@ -6907,7 +7610,8 @@ var FatedTacticalTavern = (() => {
       if (overrides2.interactiveId && planned.interactiveId !== overrides2.interactiveId) return { ok: false, error: "\u539F\u4E92\u52A8\u70B9\u5DF2\u4E0D\u53EF\u7528" };
       const primary = planned.targets?.find((row2) => row2.id === planned.targetId) ?? planned.targets?.[0];
       const basePower = evaluateExpr(skill2?.power, { state, self: actor, source: actor, attacker: actor, units: state.units });
-      const power = skill2?.power == null ? 0 : primary?.power ?? (Number.isFinite(basePower) ? basePower : 0);
+      const formationBonus = skill2?.formation && actor.cluster ? (skill2.formation.bonusPower ?? 0) * Math.max(0, (actor.cluster.count ?? 0) - (skill2.formation.minCount ?? 0)) : 0;
+      const power = skill2?.power == null && !skill2?.formation ? 0 : primary?.power ?? (Number.isFinite(basePower) ? basePower : 0) + formationBonus;
       return {
         ...planned,
         center: planned.center ?? { x: action.x ?? actor.x, y: action.y ?? actor.y },
@@ -6931,7 +7635,9 @@ var FatedTacticalTavern = (() => {
       }
       if (overrides2.free) return;
       const scaledPoolCost = (amount) => Math.max(0, Math.floor(amount * (event.costScale ?? 1)));
-      paySkillEquipmentCost(state, actor, plan.costTemplate, scaledPoolCost(event.poolCost ?? 0));
+      const resourceChanges = [];
+      const equipChange = paySkillEquipmentCost(state, actor, plan.costTemplate, scaledPoolCost(event.poolCost ?? 0));
+      if (equipChange) resourceChanges.push(equipChange);
       for (const [resource3, amount] of plan.extraPoolCosts ?? []) {
         const cost = scaledPoolCost(amount);
         const pool = getPool(state, actor.id, resource3);
@@ -6944,19 +7650,45 @@ var FatedTacticalTavern = (() => {
           `${actor.name} \xB7 ${resource3} ${before} \u2192 ${after}`,
           { targetId: actor.id, resource: resource3, amount: before - after, before, after }
         );
+        if (after !== before) resourceChanges.push({ pool: resource3, previous: before, change: after - before });
       }
       for (const key6 of ["hp", "mp", "sp"]) {
-        const cost = Math.max(0, Math.floor((event[`${key6}Cost`] ?? 0) * (event.costScale ?? 1)));
+        const extra = key6 === "mp" ? plan.aoeExtraMpCost ?? 0 : key6 === "sp" ? plan.aoeExtraSpCost ?? 0 : 0;
+        const cost = Math.max(0, Math.floor(((event[`${key6}Cost`] ?? 0) + extra) * (event.costScale ?? 1)));
         if (!cost) continue;
         const pool = getPool(state, actor.id, key6);
         const { before, after } = updatePoolCurrent(state, pool.id, "sub", cost, { minRemain: key6 === "hp" ? 1 : 0 });
+        if (key6 === "hp" && actor.cluster) syncClusterCount(state, actor, "damage", before);
         recordVM(
           state,
           actor,
           "resource",
           `${actor.name}\u56E0${plan.name}\u6D88\u8017${before - after}\u70B9 ${key6.toUpperCase()}`,
-          { targetId: actor.id, resource: key6, amount: before - after, before, after }
+          {
+            targetId: actor.id,
+            resource: key6,
+            amount: before - after,
+            before,
+            after,
+            ...extra > 0 && { aoeDeltaP: plan.aoeDeltaP, aoeExtraCost: Math.floor(extra * (event.costScale ?? 1)) }
+          }
         );
+        if (after !== before) resourceChanges.push({ pool: key6, previous: before, change: after - before });
+      }
+      if (resourceChanges.length) {
+        const parent = state.vm.stack.at(-1) ?? { ownerId: actor.id, sourceId: actor.id };
+        for (const item of [...resourceChanges].reverse()) {
+          const resEventRef = newEvent(state, {
+            actorId: actor.id,
+            targetId: actor.id,
+            pool: item.pool,
+            previous: item.previous,
+            change: item.change,
+            actionType: event.actionType ?? null,
+            skillId: event.skillId ?? null
+          });
+          scheduleHooks(state, parent, "after_resource", resEventRef, vmHost);
+        }
       }
     },
     runAction({ state, frame, actor, plan, event, overrides: overrides2 }) {
@@ -6986,6 +7718,7 @@ var FatedTacticalTavern = (() => {
         ap: plan.ap,
         mp: plan.mp,
         sp: plan.sp,
+        ...plan.aoeDeltaP > 0 && { aoeDeltaP: plan.aoeDeltaP, aoeExtraMpCost: plan.aoeExtraMpCost ?? 0, aoeExtraSpCost: plan.aoeExtraSpCost ?? 0 },
         remainingAP: actor.ap
       });
       const targets2 = event.targets.filter((id3) => id3 !== plan.corpseId).map((id3) => (plan.targets ?? []).find((profile) => profile.id === id3) ?? retargetStrike(state, actor, frame.data.action, state.units[id3], plan));
@@ -7052,7 +7785,7 @@ var FatedTacticalTavern = (() => {
     }
     return state.tape === void 0 || Array.isArray(state.tape) ? null : issue("/tape", "\u78C1\u5E26\u5FC5\u987B\u4E3A\u6570\u7EC4");
   }
-  function resolveVMAction(state, action, { actor = actionActor(state, action), dryRun = false } = {}) {
+  function resolveVMAction(state, action, { actor = actionActor(state, action), dryRun = false, overrides: overrides2 = {} } = {}) {
     if (dryRun) {
       state = structuredClone(state);
       actor = own13(state.units, actor?.id);
@@ -7063,7 +7796,7 @@ var FatedTacticalTavern = (() => {
       if (state.vm.stack.length || state.vm.pendingAsk) throw new Error("\u8BF7\u5148\u56DE\u7B54\u5F53\u524D\u6218\u6597\u9009\u62E9");
       if (!actor) throw new Error("\u6CA1\u6709\u884C\u52A8\u8005");
       state.vm.stepsRemaining = 2e3;
-      queueVMAction(state, { actorId: actor.id, action, record: true });
+      queueVMAction(state, { actorId: actor.id, action, overrides: overrides2, record: true });
     }
     const runOptions = { dryRun, onCancel(event) {
       this.canceled = true;
@@ -7166,9 +7899,12 @@ var FatedTacticalTavern = (() => {
     const template = getStatusTemplate(state, statusId3);
     if (!unit || !template) throw new Error(`\u672A\u77E5\u72B6\u6001\uFF1A${statusId3}`);
     if (!alive5(unit) || unit.fled) return null;
+    if (unit.invulnerable && Object.hasOwn(PHYSICAL_STATUSES, statusId3)) return null;
     unit.statuses ??= {};
-    const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId3]: template } }, unit, statusId3, options, { strict: true });
+    const statusOpts = unit.cluster && options.isArea === void 0 ? { ...options, isArea: false } : options;
+    const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId3]: template } }, unit, statusId3, statusOpts, { strict: true });
     if (!result) return null;
+    const wasControlled = unitSkipped(state, unit);
     if (result.previousKey && result.previousKey !== result.slotKey) delete unit.statuses[result.previousKey];
     unit.statuses[result.slotKey] = result.nextStatus;
     record(
@@ -7178,6 +7914,11 @@ var FatedTacticalTavern = (() => {
       `${unit.name}\u83B7\u5F97${template.name} \xD7${result.nextStatus.stacks}`,
       statusLogDetail(unit, result.nextStatus)
     );
+    if (!wasControlled && unitSkipped(state, unit)) {
+      const parent = state.vm?.stack?.at(-1) ?? { sourceId: result.nextStatus.sourceId ?? unit.id };
+      cleanupOwnerHardControlEntities(state, unit.id, "\u4E3B\u63A7\u53D7\u5F3A\u63A7\u6D88\u6563", vmHost, parent);
+      interruptTelegraphsFor(state, unit.id, "hard_control", "\u5F3A\u63A7");
+    }
     return result.nextStatus;
   }
   function statusLogDetail(unit, status) {
@@ -7269,7 +8010,7 @@ var FatedTacticalTavern = (() => {
         }
         continue;
       }
-      if (unit.protagonist || unit.moraleCheckedRound === state.round) continue;
+      if (unit.protagonist || unit.construct || unit.moraleCheckedRound === state.round) continue;
       const type = unit.moraleType ?? "standard", rule2 = MORALE[type];
       const low = unit.hp / unit.maxHp < rule2.threshold;
       const impaired = ["shaken", "routed"].includes(unit.moraleState);
@@ -7331,6 +8072,7 @@ var FatedTacticalTavern = (() => {
       label,
       direct: options.direct ?? options.hit ?? false,
       melee: options.melee ?? false,
+      ...options.areaSpec && { areaSpec: options.areaSpec, isArea: true, isSingle: false, allowIndirectArea: options.allowIndirectArea === true },
       ...options.details && { details: options.details },
       lethal: !(options.preserveLife || target2.nonLethal || vmFlag(state, target2, "preserveLife") || encounterNonlethal(state, source))
     });
@@ -7382,6 +8124,11 @@ var FatedTacticalTavern = (() => {
   }
   function resetUnitTurn(state, unit) {
     delete unit.followupUsed;
+    delete unit.movedCellsThisTurn;
+    delete unit.usedInspectThisTurn;
+    delete unit.usedLocateThisTurn;
+    delete unit.moveLockedThisTurn;
+    delete unit.hadPrecommitThisTurn;
     unit.turnQuota = { attack: 1, action: 1 };
     unit.used = { attack: 0, action: 0 };
     unit.moved = 0;
@@ -7391,6 +8138,541 @@ var FatedTacticalTavern = (() => {
     delete unit.moveBanked;
     unit.reactionAvailable = true;
     unit.ap = unit.apMax = turnAP(state, unit);
+    if (!state.vm?.activeExtraTurn && unit.precommittedSlots) {
+      const pre = unit.precommittedSlots;
+      delete unit.precommittedSlots;
+      unit.hadPrecommitThisTurn = true;
+      if (pre.attack) {
+        unit.used.attack = Math.min(unit.turnQuota.attack, unit.used.attack + 1);
+        unit.ap = Math.max(0, unit.ap - 1);
+      }
+      if (pre.action) {
+        unit.used.action = Math.min(unit.turnQuota.action, unit.used.action + 1);
+        unit.ap = Math.max(0, unit.ap - 1);
+      }
+      if (pre.lockMove) unit.moveLockedThisTurn = true;
+    }
+  }
+  function grantedActionsForUnit(state, actor) {
+    if (!alive5(actor) || actor.fled) return [];
+    const entries3 = [];
+    for (const [statusKey, status] of Object.entries(actor.statuses ?? {})) {
+      const spec = status?.grantedAction;
+      if (!spec) continue;
+      const who = spec.who ?? "holder";
+      if (who === "holder" || who === "both") {
+        entries3.push({ grantedId: spec.id, holderId: actor.id, statusKey, status, spec });
+      }
+    }
+    for (const ally of living(state)) {
+      if (ally.id === actor.id || ally.team !== actor.team) continue;
+      for (const [statusKey, status] of Object.entries(ally.statuses ?? {})) {
+        const spec = status?.grantedAction;
+        if (!spec) continue;
+        const who = spec.who ?? "holder";
+        if (who !== "adjacent_ally" && who !== "both") continue;
+        const maxRange = spec.range && spec.range > 0 ? spec.range : 1;
+        if (gridDistance(actor, ally) <= maxRange && Math.abs(elevation(state, actor) - elevation(state, ally)) <= 1 && clearSight(state, actor, ally)) {
+          entries3.push({ grantedId: spec.id, holderId: ally.id, statusKey, status, spec });
+        }
+      }
+    }
+    return entries3;
+  }
+  function hasExecutableWhileControlledAction(state, unit) {
+    if (!alive5(unit) || unit.fled || unit.statuses?.downed) return false;
+    return grantedActionsForUnit(state, unit).some((entry2) => entry2.spec.allowWhileControlled === true && preview(state, { type: "granted_action", grantedId: entry2.grantedId, targetId: entry2.holderId, x: state.units[entry2.holderId].x, y: state.units[entry2.holderId].y }, { actingUnit: unit, simulateRules: false }).ok);
+  }
+  function canMemberStillAct(state, member) {
+    if (!alive5(member) || member.fled) return false;
+    if (unitSkipped(state, member)) return hasExecutableWhileControlledAction(state, member);
+    if (member.ap > 0) {
+      if (!member.hadPrecommitThisTurn) return true;
+      const hasAttack = (member.used?.attack ?? 0) < (member.turnQuota?.attack ?? 1);
+      const hasAction = (member.used?.action ?? 0) < (member.turnQuota?.action ?? 1);
+      if (hasAttack || hasAction) return true;
+    }
+    if (preview(state, { type: "move" }, { actingUnit: member }).ok) return true;
+    if (preview(state, { type: "use_item" }, { actingUnit: member }).ok) return true;
+    if (grantedActionsForUnit(state, member).some((entry2) => preview(state, { type: "granted_action", grantedId: entry2.grantedId, targetId: entry2.holderId, x: state.units[entry2.holderId].x, y: state.units[entry2.holderId].y }, { actingUnit: member, simulateRules: false }).ok)) return true;
+    const skills = [...member.skills ?? [], ...equippedActiveSkills(state, member).map(([id3]) => id3)];
+    return skills.some((skillId) => actionSkill(state, member, skillId)?.ap === 0 && preview(state, { type: "skill", skillId }, { actingUnit: member }).ok);
+  }
+  function syncInitiativeScores(state) {
+    state.initiativeScores ??= {};
+    const opening = state.logs?.find((log) => log.type === "initiative")?.detail?.initiative;
+    const openingMap = Array.isArray(opening) ? new Map(opening.map((r) => [r.unitId, r])) : /* @__PURE__ */ new Map();
+    for (const id3 of state.order ?? []) {
+      const unit = tableEntry(state.units, id3);
+      if (!unit) continue;
+      const row2 = openingMap.get(id3);
+      if (row2) {
+        const baseFlat = Number(row2.flatInit ?? 0);
+        const currentFlat = alive5(unit) && !unit.fled ? modStat(state, unit, "initiative", Number(unit.flatInitiative ?? 0)) : baseFlat;
+        state.initiativeScores[id3] = row2.total + (currentFlat - baseFlat);
+      } else if (state.initiativeScores[id3] === void 0) {
+        const currentFlat = alive5(unit) && !unit.fled ? modStat(state, unit, "initiative", Number(unit.flatInitiative ?? 0)) : Number(unit.flatInitiative ?? 0);
+        state.initiativeScores[id3] = effectiveStat(state, unit, "agi") + 10 + currentFlat;
+      }
+    }
+  }
+  function hasAnyTimingSkill(state) {
+    return living(state).some((u) => {
+      const ids = [...u.skills ?? [], ...equippedActiveSkills(state, u).map(([id3]) => id3)];
+      return ids.some((id3) => {
+        const mode = tableEntry(state.skills, id3)?.timing?.mode ?? actionSkill(state, u, id3)?.timing?.mode;
+        return mode === "preempt_stance" || mode === "telegraph_delayed";
+      });
+    });
+  }
+  function prospectivePreemptUnit(state, unit) {
+    const pre = unit.precommittedSlots ?? { attack: false, action: false, lockMove: false };
+    const apMax = turnAP(state, unit);
+    const used = { attack: pre.attack ? 1 : 0, action: pre.action ? 1 : 0 };
+    const ap = Math.max(0, apMax - used.attack - used.action);
+    return { ...unit, apMax, ap, turnQuota: { attack: 1, action: 1 }, used, ...pre.lockMove && { moveLockedThisTurn: true } };
+  }
+  function usablePreemptSkills(state, unit) {
+    if (!alive5(unit) || unit.fled || unitSkipped(state, unit)) return [];
+    const probeUnit = prospectivePreemptUnit(state, unit);
+    const probeState = { ...state, pendingPreempt: void 0, units: { ...state.units, [unit.id]: probeUnit } };
+    const ids = [.../* @__PURE__ */ new Set([...unit.skills ?? [], ...equippedActiveSkills(state, unit).map(([id3]) => id3)])];
+    const baseInit = state.initiativeScores?.[unit.id] ?? effectiveStat(state, unit, "agi") + 10;
+    const out = [];
+    for (const skillId of ids) {
+      const skill2 = actionSkill(state, unit, skillId);
+      const mode = skill2?.timing?.mode;
+      if (!skill2 || isPassiveSkill(skill2) || mode !== "preempt_stance" && mode !== "telegraph_delayed") continue;
+      if (state.telegraphs?.some((tg) => tg.actorId === unit.id && tg.skillId === skillId)) continue;
+      const query2 = previewAction(probeState, { type: "skill", skillId }, { actingUnit: probeUnit, simulateRules: false, limitClock: state });
+      if (!query2.ok) continue;
+      if (skill2.target !== "self" && !skill2.itemId && (!query2.cells || !query2.cells.length)) continue;
+      out.push({ skillId, skill: skill2, query: query2, preemptScore: baseInit + (skill2.timing.preemptOffset ?? 40) });
+    }
+    return out;
+  }
+  function chooseAiPreemptDeclaration(state, unit, usable) {
+    const sorted = [...usable].sort((a, b) => b.preemptScore - a.preemptScore || (b.skill.ap ?? 0) - (a.skill.ap ?? 0));
+    const probeUnit = prospectivePreemptUnit(state, unit);
+    const probeState = { ...state, pendingPreempt: void 0, units: { ...state.units, [unit.id]: probeUnit } };
+    const enemies = living(state).filter((e) => isHostilePair(state, unit, e) && visibleUnit(state, unit, e));
+    for (const { skillId, skill: skill2, query: query2 } of sorted) {
+      if (skill2.timing.mode === "preempt_stance") {
+        if (!enemies.length) continue;
+        if (skill2.target === "self" || skill2.range === 0) return { skillId, x: unit.x, y: unit.y, targetId: unit.id };
+        const cell = query2.cells?.[0];
+        if (cell) return { skillId, x: cell.x, y: cell.y };
+        continue;
+      }
+      if (!enemies.length) continue;
+      const isSingleEnemy = (skill2.shape ?? "single") === "single" && skill2.target === "enemy";
+      const candidatePoints = isSingleEnemy ? enemies.map((e) => ({ x: e.x, y: e.y, targetId: e.id })) : [
+        ...enemies.map((e) => ({ x: e.x, y: e.y })),
+        ...(query2.cells ?? []).slice().sort((a, b) => Math.min(...enemies.map((e) => gridDistance(a, e))) - Math.min(...enemies.map((e) => gridDistance(b, e)))).slice(0, 20)
+      ];
+      const seen = /* @__PURE__ */ new Set();
+      let best = null, bestScore = 0;
+      for (const pt of candidatePoints) {
+        const k = `${pt.x},${pt.y},${pt.targetId ?? ""}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const plan = previewAction(
+          probeState,
+          { type: "skill", skillId, x: pt.x, y: pt.y, ...pt.targetId && { targetId: pt.targetId } },
+          { actingUnit: probeUnit, simulateRules: false, limitClock: state }
+        );
+        if (!plan.ok) continue;
+        let enemyHits = 0, allyHits = 0, dmgSum = 0;
+        for (const prof of plan.targets ?? []) {
+          if (prof.kind === "cover") continue;
+          const tUnit = tableEntry(state.units, prof.recipientId ?? prof.id);
+          if (!tUnit) continue;
+          if (isHostilePair(state, unit, tUnit)) {
+            enemyHits++;
+            dmgSum += prof.expectedDamage ?? prof.damageMax ?? 10;
+          } else allyHits++;
+        }
+        if (enemyHits <= 0) continue;
+        const sc = enemyHits * 100 - allyHits * 150 + dmgSum;
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = { skillId, x: pt.x, y: pt.y };
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  function stampSkillActiveRules(state, actor, skillId, skill2) {
+    for (const rule2 of skill2?.rules ?? []) {
+      if (rule2.hook === "active" && rule2.enabled !== false) {
+        vmHost.enterRule(state, { rule: rule2, ownerId: actor.id, sourceId: actor.id }, JSON.stringify([actor.id, skillId, rule2.id]));
+      }
+    }
+  }
+  function declarePreemptSkill(state, unit, { skillId, x, y, targetId }) {
+    initializeVMWorld(state);
+    const skill2 = actionSkill(state, unit, skillId);
+    if (!skill2?.timing || !["preempt_stance", "telegraph_delayed"].includes(skill2.timing.mode)) {
+      throw new Error("\u8BE5\u6280\u80FD\u4E0D\u652F\u6301\u5148\u5236\u5BA3\u544A");
+    }
+    const probeUnit = prospectivePreemptUnit(state, unit);
+    const probeState = { ...state, pendingPreempt: void 0, units: { ...state.units, [unit.id]: probeUnit } };
+    const aimX = x ?? (skill2.target === "self" || skill2.range === 0 ? unit.x : void 0);
+    const aimY = y ?? (skill2.target === "self" || skill2.range === 0 ? unit.y : void 0);
+    const plan = previewAction(
+      probeState,
+      { type: "skill", skillId, ...aimX !== void 0 && { x: aimX, y: aimY }, ...targetId && { targetId } },
+      { actingUnit: probeUnit, simulateRules: false, limitClock: state }
+    );
+    if (!plan.ok) throw new Error(plan.error);
+    const payEvent = { ...plan.actionContext, actorId: unit.id, actionType: "skill", skillId, costScale: 1 };
+    vmHost.payAction(state, unit, plan, payEvent, { ignoreSlots: true });
+    if (state.vm.stack.length) stepVM(state, vmHost);
+    const pre = unit.precommittedSlots ??= { attack: false, action: false, lockMove: false };
+    if (plan.ap === 2) {
+      pre.attack = true;
+      pre.action = true;
+    } else if (plan.ap > 0 && plan.slot === "attack") pre.attack = true;
+    else if (plan.ap > 0 && plan.slot === "action") pre.action = true;
+    const lockSpatial = skill2.timing.lockSpatial ?? skill2.timing.mode === "telegraph_delayed";
+    if (lockSpatial) pre.lockMove = true;
+    const timing = skill2.timing;
+    const evalScope = { state, self: unit, source: unit, round: state.round, turn: state.turn };
+    if (timing.grantShieldFormula != null) {
+      const shieldAmt = Math.floor(Number(evaluateExpr(timing.grantShieldFormula, evalScope) ?? 0));
+      if (shieldAmt > 0) grantShield(state, unit, shieldAmt, { sourceId: unit.id, stack: true });
+    }
+    const lockedOrigin = { x: unit.x, y: unit.y, ...unit.altitude ? { altitude: unit.altitude } : {} };
+    const lockedAim = { x: plan.center?.x ?? aimX ?? unit.x, y: plan.center?.y ?? aimY ?? unit.y };
+    if (!sameCell(unit, lockedAim)) unit.facing = facingToward(unit, lockedAim);
+    const actorInit = state.initiativeScores?.[unit.id] ?? effectiveStat(state, unit, "agi") + 10;
+    const resolveInitiative = actorInit + (timing.resolveOffset ?? -40);
+    const damageThreshold = timing.interruptOn?.damageThresholdFormula != null ? Math.max(0, Number(evaluateExpr(timing.interruptOn.damageThresholdFormula, evalScope) ?? 0)) : 0;
+    const interruptOn = {
+      shieldBreak: Boolean(timing.interruptOn?.shieldBreak),
+      hardControl: timing.interruptOn?.hardControl !== false,
+      damageThreshold
+    };
+    state.telegraphsSerial = (state.telegraphsSerial ?? 0) + 1;
+    const id3 = `tg_${state.telegraphsSerial}`;
+    if (timing.mode === "telegraph_delayed") {
+      const previewCells = (plan.cells?.length ? plan.cells : [lockedAim]).map((c) => ({ x: c.x, y: c.y }));
+      if (timing.linkedStatusId && getStatusTemplate(state, timing.linkedStatusId) && !unit.statuses?.[timing.linkedStatusId]) {
+        grantStatus(state, unit, timing.linkedStatusId, { sourceId: unit.id });
+      }
+      (state.telegraphs ??= []).push({
+        id: id3,
+        seq: state.telegraphsSerial,
+        actorId: unit.id,
+        skillId,
+        skillName: skill2.name,
+        createdRound: state.round,
+        resolveInitiative,
+        lockedOrigin,
+        lockedAim,
+        previewCells,
+        cumDamageTaken: 0,
+        ...timing.linkedStatusId ? { linkedStatusId: timing.linkedStatusId } : {},
+        interruptOn,
+        isFallbackOnly: false
+      });
+      record(
+        state,
+        unit,
+        "telegraph_declared",
+        `${unit.name}\u5BA3\u544A\u5148\u5236\u9884\u8B66\uFF1A${skill2.name}\uFF08\u9501\u5B9A (${lockedAim.x}, ${lockedAim.y})\uFF0C\u7ED3\u7B97\u523B\u5EA6 ${resolveInitiative}\uFF09`,
+        { telegraphId: id3, mode: timing.mode, skillId, skillName: skill2.name, lockedOrigin, lockedAim, previewCells, resolveInitiative, interruptOn }
+      );
+    } else {
+      const beforeKeys = new Set(Object.keys(unit.statuses ?? {}));
+      resolveVMAction(
+        state,
+        { type: "skill", skillId, x: lockedAim.x, y: lockedAim.y, ...targetId && { targetId } },
+        { actor: unit, overrides: { free: true, ignoreSlots: true } }
+      );
+      const detectedStatusId = timing.linkedStatusId ?? timing.fallbackAction?.statusId ?? Object.keys(unit.statuses ?? {}).find((k) => !beforeKeys.has(k) && k !== actionStatuses.shield);
+      record(
+        state,
+        unit,
+        "telegraph_declared",
+        `${unit.name}\u5F00\u542F\u5148\u5236\u59FF\u6001\uFF1A${skill2.name}${timing.fallbackAction ? `\uFF08\u540E\u5236\u4FDD\u5E95\u523B\u5EA6 ${resolveInitiative}\uFF09` : ""}`,
+        {
+          telegraphId: id3,
+          mode: timing.mode,
+          skillId,
+          skillName: skill2.name,
+          lockedOrigin,
+          lockedAim,
+          previewCells: [],
+          resolveInitiative,
+          interruptOn,
+          ...detectedStatusId && { linkedStatusId: detectedStatusId }
+        }
+      );
+      if (timing.fallbackAction) {
+        (state.telegraphs ??= []).push({
+          id: id3,
+          seq: state.telegraphsSerial,
+          actorId: unit.id,
+          skillId,
+          skillName: skill2.name,
+          createdRound: state.round,
+          resolveInitiative,
+          lockedOrigin,
+          lockedAim,
+          previewCells: [],
+          cumDamageTaken: 0,
+          ...detectedStatusId ? { linkedStatusId: detectedStatusId } : {},
+          fallbackAction: structuredClone(timing.fallbackAction),
+          interruptOn,
+          isFallbackOnly: true
+        });
+      }
+    }
+  }
+  function processPreemptQueue(state, queue) {
+    delete state.pendingPreempt;
+    const remaining = [...queue];
+    while (remaining.length) {
+      if (state.outcome || state.vm?.pendingAsk) return;
+      const unitId = remaining.shift();
+      const unit = tableEntry(state.units, unitId);
+      if (!alive5(unit) || unit.fled || unitSkipped(state, unit)) continue;
+      const usable = usablePreemptSkills(state, unit);
+      if (!usable.length) continue;
+      if (isAiControlled(state, unit)) {
+        const choice = chooseAiPreemptDeclaration(state, unit, usable);
+        if (choice) declarePreemptSkill(state, unit, choice);
+        if (refreshOutcome(state) || state.vm?.pendingAsk) return;
+        continue;
+      }
+      state.pendingPreempt = {
+        unitId: unit.id,
+        skillIds: usable.map((e) => e.skillId),
+        queue: remaining
+      };
+      return;
+    }
+  }
+  function openPreemptWindow(state) {
+    syncInitiativeScores(state);
+    const candidates = [];
+    for (const id3 of state.order ?? []) {
+      const unit = tableEntry(state.units, id3);
+      const usable = usablePreemptSkills(state, unit);
+      if (!usable.length) continue;
+      const maxScore = Math.max(...usable.map((e) => e.preemptScore));
+      candidates.push({ id: id3, maxScore, orderIdx: state.order.indexOf(id3) });
+    }
+    if (!candidates.length) return;
+    candidates.sort((a, b) => b.maxScore - a.maxScore || a.orderIdx - b.orderIdx);
+    processPreemptQueue(state, candidates.map((c) => c.id));
+  }
+  function interruptTelegraphsFor(state, unitId, reason, reasonLabel, frame) {
+    if (!Array.isArray(state.telegraphs) || !state.telegraphs.length) return false;
+    const unit = tableEntry(state.units, unitId);
+    const matched = state.telegraphs.filter((tg) => {
+      if (tg.actorId !== unitId) return false;
+      if (reason === "defeated") return true;
+      if (reason === "hard_control") return tg.interruptOn?.hardControl !== false;
+      if (reason === "shield_break") return tg.interruptOn?.shieldBreak === true;
+      return false;
+    });
+    if (!matched.length) return false;
+    const matchedIds = new Set(matched.map((tg) => tg.id));
+    state.telegraphs = state.telegraphs.filter((tg) => !matchedIds.has(tg.id));
+    for (const tg of matched) {
+      const skill2 = unit ? actionSkill(state, unit, tg.skillId) : tableEntry(state.skills, tg.skillId);
+      if (!tg.isFallbackOnly && unit && skill2) stampSkillActiveRules(state, unit, tg.skillId, skill2);
+      if (tg.linkedStatusId && unit?.statuses) {
+        const sKey = Object.keys(unit.statuses).find((k) => k === tg.linkedStatusId || unit.statuses[k]?.templateId === tg.linkedStatusId);
+        if (sKey) removeVMStatus(state, unit, unit.statuses[sKey], "interrupted", unit);
+      }
+      record(
+        state,
+        unit ?? unitId,
+        "telegraph_interrupted",
+        `${unit?.name ?? unitId}\u7684\u9884\u8B66\u300C${tg.skillName ?? tg.skillId}\u300D\u56E0${reasonLabel}\u4E2D\u6B62`,
+        { telegraphId: tg.id, skillId: tg.skillId, skillName: tg.skillName ?? tg.skillId, reason }
+      );
+    }
+    return true;
+  }
+  function handleTelegraphDamage(state, target2, { dealt = 0, shieldAbsorbed = 0, shieldBroken = false } = {}, frame) {
+    if (!target2 || !Array.isArray(state.telegraphs) || !state.telegraphs.length) return;
+    const totalHit = Math.max(0, dealt + shieldAbsorbed);
+    const toInterrupt = [];
+    for (const tg of state.telegraphs) {
+      if (tg.actorId !== target2.id) continue;
+      tg.cumDamageTaken = (tg.cumDamageTaken ?? 0) + totalHit;
+      if (shieldBroken && tg.interruptOn?.shieldBreak) {
+        toInterrupt.push({ tg, reason: "shield_break", label: "\u62A4\u76FE\u51FB\u7834" });
+      } else if (tg.interruptOn?.damageThreshold > 0 && tg.cumDamageTaken >= tg.interruptOn.damageThreshold) {
+        toInterrupt.push({ tg, reason: "damage_threshold", label: "\u53D7\u51FB\u8D85\u9608\u503C" });
+      }
+    }
+    if (!toInterrupt.length) return;
+    const ids = new Set(toInterrupt.map((x) => x.tg.id));
+    state.telegraphs = state.telegraphs.filter((tg) => !ids.has(tg.id));
+    for (const { tg, reason, label } of toInterrupt) {
+      const skill2 = actionSkill(state, target2, tg.skillId);
+      if (!tg.isFallbackOnly && skill2) stampSkillActiveRules(state, target2, tg.skillId, skill2);
+      if (tg.linkedStatusId && target2.statuses) {
+        const sKey = Object.keys(target2.statuses).find((k) => k === tg.linkedStatusId || target2.statuses[k]?.templateId === tg.linkedStatusId);
+        if (sKey) removeVMStatus(state, target2, target2.statuses[sKey], "interrupted", target2);
+      }
+      record(
+        state,
+        target2,
+        "telegraph_interrupted",
+        `${target2.name}\u7684\u9884\u8B66\u300C${tg.skillName ?? tg.skillId}\u300D\u56E0${label}\u4E2D\u6B62`,
+        { telegraphId: tg.id, skillId: tg.skillId, skillName: tg.skillName ?? tg.skillId, reason, cumDamageTaken: tg.cumDamageTaken }
+      );
+    }
+  }
+  function hasDueTelegraphs(state, threshold) {
+    return Array.isArray(state.telegraphs) && state.telegraphs.some((tg) => tg.resolveInitiative > threshold);
+  }
+  function flushDueTelegraphs(state, threshold = -Infinity) {
+    if (!hasDueTelegraphs(state, threshold)) return false;
+    initializeVMWorld(state);
+    const idle = !state.vm.stack.length;
+    if (idle) state.vm.stepsRemaining = 2e3;
+    pushFrame(state, { native: "flush_telegraphs", ownerId: null, sourceId: null, data: { threshold } });
+    if (idle) stepVM(state, vmHost);
+    return true;
+  }
+  function continueFlushTelegraphs({ state, frame, host, options }) {
+    const threshold = frame.data?.threshold ?? -Infinity;
+    if (frame.pendingFallback) {
+      const { tg: tg2, actionKind, fbSkillId, fbOverrides } = frame.pendingFallback;
+      const actor2 = tableEntry(state.units, tg2.actorId);
+      const chosenRef = frame.vars.__fallbackTarget;
+      delete frame.vars.__fallbackTarget;
+      delete frame.pendingFallback;
+      const chosenId = typeof chosenRef === "string" ? chosenRef : chosenRef?.id;
+      const chosen = tableEntry(state.units, chosenId);
+      if (alive5(actor2) && !actor2.fled && alive5(chosen) && !chosen.fled) {
+        record(
+          state,
+          actor2,
+          "telegraph_resolved",
+          `${actor2.name}\u89E6\u53D1\u540E\u5236\u4FDD\u5E95\uFF1A${tg2.skillName ?? tg2.skillId} \u2192 ${chosen.name}`,
+          { telegraphId: tg2.id, skillId: tg2.skillId, fallback: true, targetId: chosen.id, resolveInitiative: tg2.resolveInitiative }
+        );
+        queueVMAction(state, {
+          actorId: actor2.id,
+          action: { type: actionKind, ...fbSkillId && { skillId: fbSkillId }, x: chosen.x, y: chosen.y, targetId: chosen.id },
+          overrides: { free: true, ignoreSlots: true, ...fbOverrides },
+          record: false
+        });
+      }
+      return;
+    }
+    if (refreshOutcome(state)) {
+      state.vm.stack.pop();
+      return;
+    }
+    if (!Array.isArray(state.telegraphs) || !state.telegraphs.length) {
+      state.vm.stack.pop();
+      return;
+    }
+    const due = state.telegraphs.filter((tg2) => tg2.resolveInitiative > threshold).sort((a, b) => b.resolveInitiative - a.resolveInitiative || (a.seq ?? 0) - (b.seq ?? 0) || (a.id < b.id ? -1 : 1));
+    if (!due.length) {
+      state.vm.stack.pop();
+      return;
+    }
+    const tg = due[0];
+    state.telegraphs = state.telegraphs.filter((item) => item.id !== tg.id);
+    const actor = tableEntry(state.units, tg.actorId);
+    if (!alive5(actor) || actor.fled) return;
+    if (tg.interruptOn?.hardControl !== false && unitSkipped(state, actor)) {
+      record(
+        state,
+        actor,
+        "telegraph_interrupted",
+        `${actor.name}\u7684\u9884\u8B66\u300C${tg.skillName ?? tg.skillId}\u300D\u56E0\u5F3A\u63A7\u4E2D\u6B62`,
+        { telegraphId: tg.id, skillId: tg.skillId, reason: "hard_control" }
+      );
+      return;
+    }
+    if (tg.isFallbackOnly) {
+      if (tg.linkedStatusId) {
+        const sKey = Object.keys(actor.statuses ?? {}).find((k) => k === tg.linkedStatusId || actor.statuses[k]?.templateId === tg.linkedStatusId);
+        if (!sKey) return;
+        removeVMStatus(state, actor, actor.statuses[sKey], "expired", actor);
+      }
+      const fb = tg.fallbackAction ?? {};
+      const actionKind = fb.actionKind ?? fb.type ?? "attack";
+      const fbSkillId = actionKind === "skill" ? fb.skillId : void 0;
+      const fbOverrides = fb.overrides ?? {};
+      const candidates = living(state).filter((u) => {
+        if (!isHostilePair(state, actor, u) || !visibleEnemy(state, actor, u)) return false;
+        if (fb.range != null && distance3D(state, actor, u) > fb.range + 1e-9) return false;
+        const check = host.planAction(
+          state,
+          actor,
+          { type: actionKind, ...fbSkillId && { skillId: fbSkillId }, x: u.x, y: u.y, targetId: u.id },
+          { free: true, ignoreSlots: true, ...fbOverrides }
+        );
+        return Boolean(check?.ok);
+      }).sort((a, b) => distance3D(state, actor, a) - distance3D(state, actor, b) || a.hp - b.hp || byId3(a, b));
+      if (!candidates.length) {
+        record(
+          state,
+          actor,
+          "telegraph_resolved",
+          `${actor.name}\u7684\u300C${tg.skillName ?? tg.skillId}\u300D\u540E\u5236\u4FDD\u5E95\u5230\u671F\uFF0C\u5C04\u7A0B\u5185\u65E0\u5408\u6CD5\u76EE\u6807`,
+          { telegraphId: tg.id, skillId: tg.skillId, fallback: true, dissipated: true, resolveInitiative: tg.resolveInitiative }
+        );
+        return;
+      }
+      if (isAiControlled(state, actor) || options?.dryRun) {
+        const chosen = candidates[0];
+        record(
+          state,
+          actor,
+          "telegraph_resolved",
+          `${actor.name}\u89E6\u53D1\u540E\u5236\u4FDD\u5E95\uFF1A${tg.skillName ?? tg.skillId} \u2192 ${chosen.name}`,
+          { telegraphId: tg.id, skillId: tg.skillId, fallback: true, targetId: chosen.id, resolveInitiative: tg.resolveInitiative }
+        );
+        queueVMAction(state, {
+          actorId: actor.id,
+          action: { type: actionKind, ...fbSkillId && { skillId: fbSkillId }, x: chosen.x, y: chosen.y, targetId: chosen.id },
+          overrides: { free: true, ignoreSlots: true, ...fbOverrides },
+          record: false
+        });
+        return;
+      }
+      frame.pendingFallback = { tg, actionKind, fbSkillId, fbOverrides };
+      askEntityChoice(state, frame, actor, "__fallbackTarget", `${tg.skillName ?? "\u5B88\u671B"}\u4FDD\u5E95\u5C04\u51FB\uFF1A\u9009\u62E9\u76EE\u6807`, candidates);
+      return;
+    }
+    if (tg.linkedStatusId && actor.statuses) {
+      const sKey = Object.keys(actor.statuses).find((k) => k === tg.linkedStatusId || actor.statuses[k]?.templateId === tg.linkedStatusId);
+      if (sKey) removeVMStatus(state, actor, actor.statuses[sKey], "expired", actor);
+    }
+    record(
+      state,
+      actor,
+      "telegraph_resolved",
+      `${actor.name}\u7ED3\u7B97\u5EF6\u8FDF\u9884\u8B66\uFF1A${tg.skillName ?? tg.skillId} \u2192 (${tg.lockedAim.x}, ${tg.lockedAim.y})`,
+      { telegraphId: tg.id, skillId: tg.skillId, lockedOrigin: tg.lockedOrigin, lockedAim: tg.lockedAim, resolveInitiative: tg.resolveInitiative }
+    );
+    queueVMAction(state, {
+      actorId: actor.id,
+      action: { type: "skill", skillId: tg.skillId, x: tg.lockedAim.x, y: tg.lockedAim.y },
+      overrides: {
+        origin: tg.lockedOrigin,
+        free: true,
+        ignoreSlots: true,
+        ignoreRange: true,
+        allowEmptyAim: true,
+        ignoreTaunt: true
+      },
+      record: false
+    });
   }
   function initializeSummonTurn(state, unit) {
     if (unit.turnMode === "independent") return;
@@ -7456,6 +8738,7 @@ var FatedTacticalTavern = (() => {
       const status = statusOf2(unit, id3);
       if (!status) continue;
       if (status.durationType !== "battle_turns") continue;
+      if (Array.isArray(state.telegraphs) && state.telegraphs.some((tg) => tg.actorId === unit.id && tg.createdRound === state.round && (tg.linkedStatusId === id3 || tg.linkedStatusId === status.templateId))) continue;
       if (status.appliedTurnSerial != null && currentTurnSerial(state) != null ? status.appliedTurnSerial === currentTurnSerial(state) : status.appliedRound === state.round && status.appliedTurn === state.turn) continue;
       if (--status.remainingTurns > 0) continue;
       if (id3 === "downed" && state.heroicDowned && alive5(unit)) {
@@ -7483,12 +8766,36 @@ var FatedTacticalTavern = (() => {
       state.vm.settlingTurn = true;
       return;
     }
+    if (state.pendingPreempt) return;
     if (state.vm) delete state.vm.settlingTurn;
+    if (!state.outcome && !state.vm?.activeExtraTurn && !state.vm?.startingTurn && !state.vm?.endingTurn && state.turn === 0 && state.preemptCheckedRound !== state.round && !state.logs?.some((log) => log.round === state.round && log.type === "turn")) {
+      if (hasAnyTimingSkill(state)) {
+        state.preemptCheckedRound = state.round;
+        openPreemptWindow(state);
+        if (state.pendingPreempt || state.outcome) return;
+        if (state.vm?.pendingAsk) {
+          state.vm.settlingTurn = true;
+          return;
+        }
+      }
+    }
     let regular = 0;
     for (let checked = 0; checked < state.order.length + MAX_EXTRA_TURNS_PER_ROUND; checked++) {
       if (!state.vm?.activeExtraTurn && regular++ >= state.order.length) break;
       const unit = currentUnit(state);
       if (state.outcome) return;
+      if (unit && !state.vm?.activeExtraTurn && state.vm?.startingTurn !== unit.id && alive5(unit) && !unit.fled && Array.isArray(state.telegraphs) && state.telegraphs.length) {
+        syncInitiativeScores(state);
+        const nextInit = state.initiativeScores?.[unit.id] ?? effectiveStat(state, unit, "agi") + 10;
+        if (hasDueTelegraphs(state, nextInit)) {
+          flushDueTelegraphs(state, nextInit);
+          if (state.vm?.pendingAsk) {
+            state.vm.settlingTurn = true;
+            return;
+          }
+          if (refreshOutcome(state)) return;
+        }
+      }
       if (unit && (state.vm?.startingTurn === unit.id || alive5(unit) && !unit.fled)) {
         if (state.vm?.startingTurn !== unit.id) {
           beginUnitTurn(state, unit);
@@ -7511,15 +8818,39 @@ var FatedTacticalTavern = (() => {
           }
           continue;
         }
-        if (alive5(unit) && !unitSkipped(state, unit)) return;
+        if (alive5(unit) && !unitSkipped(state, unit)) {
+          const linked = linkedTurnMembers(state, unit.id).filter((member) => member.team === unit.team);
+          if (unit.hadPrecommitThisTurn && ![unit, ...linked].some((member) => canMemberStillAct(state, member))) {
+            endTurn(state, unit);
+            if (state.vm?.pendingAsk || refreshOutcome(state)) return;
+            if (!advanceCursor(state)) return;
+            if (state.vm?.pendingAsk) {
+              state.vm.settlingTurn = true;
+              return;
+            }
+            continue;
+          }
+          return;
+        }
+        if (alive5(unit) && hasExecutableWhileControlledAction(state, unit)) return;
         if (alive5(unit)) record(state, unit, "skip", `${unit.name}${unit.surprised && state.round === 1 ? "\u56E0\u53D7\u60CA" : "\u56E0\u63A7\u5236"}\u8DF3\u8FC7\u884C\u52A8`);
         endTurn(state, unit);
         if (state.vm?.pendingAsk || refreshOutcome(state)) return;
       }
+      const prevRound = state.round;
       if (!advanceCursor(state)) return;
       if (state.vm?.pendingAsk) {
         state.vm.settlingTurn = true;
         return;
+      }
+      if (state.round !== prevRound && !state.outcome && state.preemptCheckedRound !== state.round && hasAnyTimingSkill(state)) {
+        state.preemptCheckedRound = state.round;
+        openPreemptWindow(state);
+        if (state.pendingPreempt || state.outcome) return;
+        if (state.vm?.pendingAsk) {
+          state.vm.settlingTurn = true;
+          return;
+        }
       }
     }
     const stalled = currentUnit(state);
@@ -7595,6 +8926,11 @@ var FatedTacticalTavern = (() => {
     "used",
     "turnQuota",
     "moved",
+    "movedCellsThisTurn",
+    "usedInspectThisTurn",
+    "usedLocateThisTurn",
+    "moveLockedThisTurn",
+    "hadPrecommitThisTurn",
     "reactionAvailable",
     "moveSpentPermille",
     "moveBonusPermille",
@@ -7651,15 +8987,25 @@ var FatedTacticalTavern = (() => {
         if (group) (vm.linkedGroupUsed ??= {})[group] = { ...unit.used };
       }
       delete shared.savedBudgets;
+      refreshInitiativeOrder(state, { midRound: true });
       resumeSharedTurn(state);
       return false;
     }
+    refreshInitiativeOrder(state, { midRound: true });
     if (state.turn + 1 < state.order.length) state.turn++;
     else advanceVMRound(state);
     return true;
   }
   function continueRound({ state, frame, host }) {
+    if (frame.pc === 0 && !state.vm.roundEndDispatched && Array.isArray(state.telegraphs) && state.telegraphs.length) {
+      pushFrame(state, { native: "flush_telegraphs", ownerId: null, sourceId: null, data: { threshold: -Infinity } });
+      return;
+    }
     if (frame.pc++ === 0 && !state.vm.roundEndDispatched) {
+      if (refreshOutcome(state)) {
+        state.vm.stack.pop();
+        return;
+      }
       host.hooks(state, frame, "round_end", host.event(state, { round: state.round }));
       return;
     }
@@ -7684,29 +9030,146 @@ var FatedTacticalTavern = (() => {
       return;
     }
     state.vm.stack.pop();
-    const opening = state.logs.find((log) => log.type === "initiative")?.detail?.initiative;
-    const openingRows = opening?.filter((row2) => state.order.includes(row2.unitId)) ?? [];
-    const hasModifier = living(state).some((unit) => aggregateModifiers(state, unit.id).stats.initiativeFlat);
-    const lastChange = state.logs.findLast((log) => log.type === "initiative_order");
-    if (openingRows.length && (hasModifier || lastChange?.detail.modified)) {
-      const ranked = openingRows.map((row2, index) => {
-        const unit = state.units[row2.unitId];
-        const delta2 = modStat(state, unit, "initiative", row2.flatInit, {}, true) - row2.flatInit;
-        return { id: row2.unitId, total: row2.total + delta2, index };
-      }).sort((a, b) => b.total - a.total || a.index - b.index).map((row2) => row2.id);
-      const included = new Set(ranked);
-      const order = [...ranked, ...state.order.filter((id3) => !included.has(id3))];
-      if (order.some((id3, index) => id3 !== state.order[index])) {
-        state.order = order;
-        record(state, null, "initiative_order", "\u5148\u653B\u4FEE\u6B63\u6539\u53D8\u884C\u52A8\u987A\u5E8F", { order, modified: hasModifier });
-      } else if (!hasModifier) {
-        record(state, null, "initiative_order", "\u5148\u653B\u4FEE\u6B63\u7ED3\u675F", { order, modified: false });
-      }
+    for (const unit of Object.values(state.units)) {
+      delete unit.precommittedSlots;
+      delete unit.hadPrecommitThisTurn;
+      delete unit.moveLockedThisTurn;
     }
+    refreshInitiativeOrder(state, { midRound: false });
     for (const unit of Object.values(state.units)) if (unit.surprised) delete unit.surprised;
     resetFacing(state);
     moraleCheck(state);
     if (!refreshOutcome(state)) host.hooks(state, frame, "round_start", host.event(state, { round: state.round }));
+  }
+  function remapSameRoundRuleStamps(state, prevOrder, nextOrder) {
+    const stamps = state.vm?.ruleTurns;
+    if (!stamps) return;
+    for (const stamp of Object.values(stamps)) {
+      if (!stamp || stamp.round !== state.round || !Number.isInteger(stamp.turn)) continue;
+      const unitId = prevOrder[stamp.turn];
+      if (!unitId) continue;
+      const nextIdx = nextOrder.indexOf(unitId);
+      if (nextIdx !== -1) stamp.turn = nextIdx;
+    }
+  }
+  function refreshInitiativeOrder(state, { midRound = false } = {}) {
+    if (!Array.isArray(state.order) || state.order.length <= 1) return false;
+    if (midRound && (state.vm?.activeExtraTurn || state.vm?.pendingAsk || state.outcome)) return false;
+    const opening = state.logs?.find((log) => log.type === "initiative")?.detail?.initiative;
+    if (!Array.isArray(opening) || !opening.length) return false;
+    const openingMap = new Map(opening.map((row2, index) => [row2.unitId, { ...row2, index }]));
+    const rows2 = state.order.map((id3, idx) => {
+      const unit = tableEntry(state.units, id3);
+      const row2 = openingMap.get(id3);
+      if (row2) {
+        const baseFlat2 = Number(row2.flatInit ?? 0);
+        const currentFlat2 = unit && alive5(unit) && !unit.fled ? modStat(state, unit, "initiative", Number(unit.flatInitiative ?? 0)) : baseFlat2;
+        const delta3 = currentFlat2 - baseFlat2;
+        return { id: id3, total: row2.total + delta3, delta: delta3, baseIndex: row2.index, inOpening: true };
+      }
+      const baseFlat = Number(unit?.flatInitiative ?? 0);
+      const currentFlat = unit && alive5(unit) && !unit.fled ? modStat(state, unit, "initiative", baseFlat) : baseFlat;
+      const delta2 = currentFlat - baseFlat;
+      const agiBase = unit ? effectiveStat(state, unit, "agi") + 10 : 0;
+      return { id: id3, total: agiBase + currentFlat, delta: delta2, baseIndex: opening.length + idx, inOpening: false };
+    });
+    const hasDynamicModifier = rows2.some((row2) => {
+      const unit = tableEntry(state.units, row2.id);
+      if (!unit || !alive5(unit) || unit.fled) return false;
+      if (row2.delta !== 0) return true;
+      return !row2.inOpening && Boolean(aggregateModifiers(state, unit.id).stats.initiativeFlat);
+    });
+    const hasAnyModifier = hasDynamicModifier || !midRound && living(state).some((unit) => {
+      const row2 = openingMap.get(unit.id);
+      const baseFlat = row2 ? Number(row2.flatInit ?? 0) : Number(unit.flatInitiative ?? 0);
+      return Boolean(aggregateModifiers(state, unit.id).stats.initiativeFlat) && baseFlat === Number(unit.flatInitiative ?? 0);
+    });
+    if (state.initiativeScores) {
+      for (const row2 of rows2) state.initiativeScores[row2.id] = row2.total;
+    }
+    const lastChange = state.logs.findLast((log) => log.type === "initiative_order");
+    if (!hasAnyModifier && !lastChange?.detail?.modified) return false;
+    const rowById = new Map(rows2.map((r) => [r.id, r]));
+    const rankSubset = (ids) => {
+      const crossPool = ids.some((id3) => {
+        const r = rowById.get(id3);
+        return r && (!r.inOpening ? r.delta !== 0 : r.delta < 0);
+      });
+      if (!crossPool) {
+        const openingSub = ids.filter((id3) => openingMap.has(id3)).map((id3) => rowById.get(id3)).sort((a, b) => b.total - a.total || a.baseIndex - b.baseIndex).map((r) => r.id);
+        const extraSub = ids.filter((id3) => !openingMap.has(id3));
+        return [...openingSub, ...extraSub];
+      }
+      return ids.map((id3) => rowById.get(id3)).sort((a, b) => b.total - a.total || a.baseIndex - b.baseIndex).map((r) => r.id);
+    };
+    if (!midRound) {
+      const nextOrder2 = rankSubset(state.order);
+      if (nextOrder2.some((id3, index) => id3 !== state.order[index])) {
+        state.order = nextOrder2;
+        record(state, null, "initiative_order", "\u5148\u653B\u4FEE\u6B63\u6539\u53D8\u884C\u52A8\u987A\u5E8F", { order: nextOrder2, modified: hasAnyModifier });
+        return true;
+      }
+      if (!hasAnyModifier && lastChange?.detail?.modified) {
+        record(state, null, "initiative_order", "\u5148\u653B\u4FEE\u6B63\u7ED3\u675F", { order: nextOrder2, modified: false });
+      }
+      return false;
+    }
+    const prevOrder = state.order;
+    const shared = state.vm?.sharedTurn;
+    if (shared) {
+      const currentOwnerId = state.vm.activePhaseId ?? prevOrder[state.turn];
+      const beforeShared = prevOrder.slice(0, shared.start);
+      const windowSlice = prevOrder.slice(shared.start, shared.end + 1);
+      const startedIds = windowSlice.filter((id3) => shared.started.includes(id3));
+      const unactedIds2 = [
+        ...windowSlice.filter((id3) => !shared.started.includes(id3)),
+        ...prevOrder.slice(shared.end + 1)
+      ];
+      if (!unactedIds2.length) return false;
+      const sortedUnacted2 = rankSubset(unactedIds2);
+      const nextOrder2 = [...beforeShared, ...startedIds, ...sortedUnacted2];
+      const changed = nextOrder2.some((id3, index) => id3 !== prevOrder[index]);
+      let nextSharedEnd = Math.max(shared.start, shared.start + startedIds.length - 1);
+      for (let idx = shared.start + startedIds.length; idx < nextOrder2.length; idx++) {
+        const u = tableEntry(state.units, nextOrder2[idx]);
+        if (!u || !alive5(u) || u.fled) continue;
+        if (!u.summoned && u.team === "blue" && !isAiControlled(state, u)) nextSharedEnd = idx;
+        else break;
+      }
+      if (!changed && nextSharedEnd === shared.end) return false;
+      state.order = nextOrder2;
+      shared.end = nextSharedEnd;
+      const ownerIdx = currentOwnerId ? nextOrder2.indexOf(currentOwnerId) : -1;
+      state.turn = ownerIdx >= shared.start && ownerIdx <= shared.end ? ownerIdx : Math.max(shared.start, shared.start + startedIds.length - 1);
+      if (changed) {
+        remapSameRoundRuleStamps(state, prevOrder, nextOrder2);
+        record(
+          state,
+          null,
+          "initiative_order",
+          "\u5148\u653B\u53D8\u5316\u8C03\u6574\u672C\u8F6E\u672A\u884C\u52A8\u987A\u5E8F",
+          { order: nextOrder2, modified: hasDynamicModifier, midRound: true }
+        );
+      }
+      return changed;
+    }
+    const pivot = Math.max(0, Math.min(state.turn, prevOrder.length - 1));
+    const frozenPrefix = prevOrder.slice(0, pivot + 1);
+    const unactedIds = prevOrder.slice(pivot + 1);
+    if (unactedIds.length <= 1) return false;
+    const sortedUnacted = rankSubset(unactedIds);
+    const nextOrder = [...frozenPrefix, ...sortedUnacted];
+    if (!nextOrder.some((id3, index) => id3 !== prevOrder[index])) return false;
+    state.order = nextOrder;
+    remapSameRoundRuleStamps(state, prevOrder, nextOrder);
+    record(
+      state,
+      null,
+      "initiative_order",
+      "\u5148\u653B\u53D8\u5316\u8C03\u6574\u672C\u8F6E\u672A\u884C\u52A8\u987A\u5E8F",
+      { order: nextOrder, modified: hasDynamicModifier, midRound: true }
+    );
+    return true;
   }
   function beginBattle(state, openingRolls) {
     state.logs ??= [];
@@ -7722,7 +9185,17 @@ var FatedTacticalTavern = (() => {
     state.vm.extraTurnQueue = [];
     state.vm.extraTurnCounts = {};
     state.order = initiative2.map((entry2) => entry2.unitId);
+    state.initiativeScores = Object.fromEntries(initiative2.map((entry2) => [entry2.unitId, entry2.total]));
+    delete state.pendingPreempt;
+    delete state.preemptCheckedRound;
+    if (Array.isArray(state.telegraphs)) state.telegraphs = [];
     for (const unit of values3(state.units)) {
+      delete unit.precommittedSlots;
+      delete unit.hadPrecommitThisTurn;
+      delete unit.moveLockedThisTurn;
+      delete unit.movedCellsThisTurn;
+      delete unit.usedInspectThisTurn;
+      delete unit.usedLocateThisTurn;
       unit.stance ??= loadoutStance(state, unit);
       if (unit.stance === "attunement") unit.attunementCharges ??= stanceRules("attunement").itemCharges;
       unit.ap = 0;
@@ -7774,7 +9247,7 @@ var FatedTacticalTavern = (() => {
     }).sort((a, b) => b.total - a.total || b.agility - a.agility || (a.unitId < b.unitId ? -1 : a.unitId > b.unitId ? 1 : 0));
   }
   function isUntouchedOpening(state) {
-    return state.round === 1 && state.turn === 0 && !state.tape?.length && !state.vm?.pendingAsk && state.logs[0]?.type === "initiative" && state.logs.every((log) => log.type === "initiative" || log.type === "status" && log.detail?.initial || log.type === "turn" && log.detail?.turn === 0);
+    return state.round === 1 && state.turn === 0 && !state.tape?.length && !state.vm?.pendingAsk && state.logs[0]?.type === "initiative" && state.logs.every((log) => log.type === "initiative" || log.type === "status" && log.detail?.initial || log.type === "telegraph_declared" || log.type === "turn" && log.detail?.turn === 0);
   }
   function replayOpeningBattle(state) {
     if (!isUntouchedOpening(state)) return state;
@@ -7797,6 +9270,7 @@ var FatedTacticalTavern = (() => {
     if (initiative2.every((row2, i) => row2.unitId === previous[i]?.unitId && row2.total === previous[i]?.total && row2.attackInit === previous[i]?.attackInit && row2.actionInit === previous[i]?.actionInit)) return;
     currentUnit(state).ap = 0;
     state.order = initiative2.map((row2) => row2.unitId);
+    state.initiativeScores = Object.fromEntries(initiative2.map((row2) => [row2.unitId, row2.total]));
     entry2.detail.initiative = initiative2;
     const first = currentUnit(state);
     first.ap = first.apMax = turnAP(state, first);
@@ -7823,10 +9297,12 @@ var FatedTacticalTavern = (() => {
   function equippedActiveSkills(state, unit) {
     if (!unit) return [];
     const ids = new Set([unit.mainHand, unit.weapon, unit.offHand, unit.shield, ...unit.gear ?? []].filter(Boolean));
+    const suppression = carrierSuppressionFor(state, unit.id);
     const result = /* @__PURE__ */ new Map();
     for (const id3 of ids) {
       const { instance, template } = equipmentFor(state, id3);
       if (!template || template.boundTo && template.boundTo !== unit.id) continue;
+      if (suppression.equipment && compareAuthority(authorityFor(state, { type: "item", id: id3 }, unit.id), suppression.equipment) < 0) continue;
       for (const skillId of template.skills ?? []) {
         const skill2 = tableEntry(state.skills, skillId);
         if (skill2 && !isPassiveSkill(skill2) && !result.has(skillId)) {
@@ -7857,6 +9333,27 @@ var FatedTacticalTavern = (() => {
   }
   var syncEquipmentEffects = initializeVMWorld;
   function movementBudget(state, unit, { prospectiveSprint = false } = {}) {
+    if (unit?.moveLockedThisTurn) {
+      const maxBoardSteps2 = (state.scale?.width ?? 10) + (state.scale?.height ?? 10);
+      return {
+        effectiveMoveM: 0,
+        stepPermille: 0,
+        carryInPermille: 0,
+        bonusPermille: 0,
+        spentPermille: 0,
+        grossPermille: 0,
+        remainingPermille: 0,
+        maxBoardSteps: maxBoardSteps2,
+        maxCells: 0,
+        remainingCells: 0,
+        currentCarryPermille: 0,
+        subCell: false,
+        scaleSuppressed: false,
+        canBankSubcell: false,
+        bankedProgress: null,
+        exhausted: true
+      };
+    }
     const tier = Math.max(1, Math.min(7, Math.trunc(Number(unit?.tier) || 1)));
     const cellM = Math.max(1e-9, Number(state.scale?.cellM) || 2);
     const tierM = TIER_CELL_M[tier];
@@ -7895,7 +9392,7 @@ var FatedTacticalTavern = (() => {
     };
   }
   function reachable(state, type = "move", unit = currentUnit(state), distanceLimit = void 0) {
-    if (!alive5(unit) || aggregateModifiers(state, unit.id).locks.move) return [];
+    if (!alive5(unit) || unit.moveLockedThisTurn || aggregateModifiers(state, unit.id).locks.move) return [];
     const budget2 = movementBudget(state, unit, { prospectiveSprint: type === "sprint" });
     const limit = distanceLimit ?? budget2.remainingCells;
     const routes = movementOptions(state, unit, limit, { ignoreZoc: type === "disengage" });
@@ -7947,11 +9444,19 @@ var FatedTacticalTavern = (() => {
   }
   var vitalPools = ["hp", "mp", "sp"];
   var costFields = ({ hp, mp, sp, poolCost, poolCostId }) => ({ hpCost: hp, mpCost: mp, spCost: sp, poolCost, poolCostId });
+  function programHasOp(program2, targetOp) {
+    if (!Array.isArray(program2)) return false;
+    return program2.some((step) => step && step.enabled !== false && (step.op === targetOp || programHasOp(step.then, targetOp) || programHasOp(step.else, targetOp) || programHasOp(step.body, targetOp) || programHasOp(step.onPass, targetOp) || programHasOp(step.onFail, targetOp) || programHasOp(step.onCollide, targetOp)));
+  }
   function buildActionContext(state, unit, action, { skill: skill2, weapon: weapon2, ap, slot: slot2, detonate, costs }) {
     const type = action.type;
     const usesWeapon = type === "attack" || type === "reload";
     const itemId = skill2?.itemId ?? skill2?.itemInstance?.id ?? (type === "shield_bash" ? unit.shield : type === "use_item" ? unit.offHand : type === "switch_weapon" ? action.itemId : null) ?? null;
-    const itemTemplate = usesWeapon ? weapon2.template : equipmentFor(state, itemId).template;
+    const itemEntry = usesWeapon ? weapon2 : equipmentFor(state, itemId);
+    const itemTemplate = itemEntry.template;
+    const activeCandidateRules = skill2?.rules ?? (itemTemplate ? itemRules(itemTemplate, itemEntry.instance) : []);
+    const hasHeal = Boolean(skill2?.heal != null || type === "help" || activeCandidateRules.some((r) => r.hook === "active" && r.enabled !== false && programHasOp(r.program, "heal")));
+    const hasDamage = Boolean(hasStrikeDamage(skill2 ?? (usesWeapon ? weapon2.template : null) ?? {}) || type === "shield_bash" || detonate || activeCandidateRules.some((r) => r.hook === "active" && r.enabled !== false && programHasOp(r.program, "damage")));
     const range3 = skill2?.rawRange ?? skill2?.range ?? 0;
     return {
       actionType: type,
@@ -7966,6 +9471,9 @@ var FatedTacticalTavern = (() => {
       ...costFields(costs),
       centerX: action.x ?? null,
       centerY: action.y ?? null,
+      hasHeal,
+      hasDamage,
+      redirected: false,
       damageType: skill2 ? skill2.damage?.type ?? skill2.damageType ?? null : type === "attack" ? detonate ? "energy" : weapon2.template.damage?.type ?? weapon2.template.damageType ?? "physical" : type === "shield_bash" ? "physical" : null,
       melee: type === "attack" ? isMelee(weapon2.template) && !weapon2.ammo : skill2 ? Boolean((skill2.damage || skill2.target === "enemy") && isMelee(skill2) && range3 > 0) : ["shield_bash", "grapple", "disarm", "trip", "push", "suppress"].includes(type),
       isRanged: usesWeapon ? Boolean(weapon2.ammo) || !isMelee(weapon2.template) : Boolean(skill2 && !isMelee(skill2) && range3 > 0),
@@ -8250,7 +9758,10 @@ var FatedTacticalTavern = (() => {
     const arrow = Boolean(weapon2?.ammo);
     const arc = target2 && !cover ? facingArc(target2, origin) : "front";
     const backstab = !cover && arc !== "front" && geometry.melee;
-    const intent = context.intent ?? "normal";
+    const clusterTarget = !cover && (target2?.cluster?.count ?? 1) > 1;
+    const requestedIntent = context.intent ?? "normal";
+    const intent = clusterTarget && (context.hostile ?? Boolean(weapon2)) ? "normal" : requestedIntent;
+    const intentSuppressedByCluster = Boolean(clusterTarget && (context.hostile ?? Boolean(weapon2)) && requestedIntent !== "normal");
     const saveStat = !cover && target2 ? template.save : null;
     const areaStrike = hasStrikeDamage(template) && (template.shape ?? "single") !== "single";
     const automatic = Boolean(areaStrike || !weapon2 && (!hasStrikeDamage(template) || saveStat || template.autoHit));
@@ -8280,7 +9791,7 @@ var FatedTacticalTavern = (() => {
     const guaranteeCrit = hasStrikeDamage(template) && Boolean(flags2.guaranteed_crit);
     const guaranteeHit = hasStrikeDamage(template) && Boolean(guaranteeCrit || flags2.guaranteed_hit);
     const guaranteeMiss = Boolean(targetFlags.guaranteed_miss);
-    const execution = !cover && target2?.team !== actor.team && ["shaken", "routed"].includes(target2?.moraleState) && ["kill", "concept"].includes(context.intent) && hasStrikeDamage(template);
+    const execution = !cover && !clusterTarget && target2?.team !== actor.team && ["shaken", "routed"].includes(target2?.moraleState) && ["kill", "concept"].includes(intent) && hasStrikeDamage(template);
     const rawDodge = execution || cover || !target2 ? 0 : modStat(state, target2, "dodge", 0, { ...strike, attacker: actor }) - (target2?.surprised && state.round === 1 ? 2 : 0);
     const targetLocks = target2 ? aggregateModifiers(state, target2.id, { actorId: actor.id, targetId: target2.id, checkKind: "attack" }).locks : {};
     const incapacitated = Boolean(targetLocks.attack && targetLocks.action && targetLocks.move);
@@ -8322,10 +9833,18 @@ var FatedTacticalTavern = (() => {
     const advantage = Math.sign(advantages - disadvantages);
     const saveDC = saveStat ? resolveDC(state, actor, template.saveDC ?? 12 + Math.floor(effectiveStat(state, actor, "int") / 2)) + modStat(state, actor, "dcBonus", 0, { target: target2, checkKind: "save", stat: saveStat }) : null;
     const saveContext = { attacker: actor, target: target2, checkKind: "save", stat: saveStat };
-    const saveBonus = saveStat ? effectiveStat(state, target2, saveStat) + modStat(state, target2, "resistBonus", 0, saveContext) + modStat(state, target2, "checkBonus", 0, saveContext) : 0;
+    const saveCarrier = saveStat ? weapon2?.instance ? { type: "item", id: weapon2.instance.id, ownerId: actor.id } : context.skillId ? { type: "skill", id: context.skillId, ownerId: actor.id } : { type: "unit", id: actor.id } : null;
+    const saveAuthorityRank = saveCarrier ? authorityFor(state, saveCarrier, actor.id).authorityRank : 0;
+    const saveEffectiveTier = saveCarrier ? carrierEffectiveTier2(state, saveCarrier, actor) : actor.tier ?? 1;
+    const hostileSave = Boolean(strike.hostile || target2 && actor.team && target2.team && actor.team !== target2.team);
+    const saveDeltaT = saveStat && state.ruleset === "protocol" && hostileSave && target2 && !cover && saveAuthorityRank < 8 ? Math.max(0, (target2.tier ?? 1) - saveEffectiveTier) : 0;
+    const crossTierSaveBonus = saveDeltaT > 0 ? saveDeltaT * 4 : 0;
+    const saveBonus = saveStat ? effectiveStat(state, target2, saveStat) + modStat(state, target2, "resistBonus", 0, saveContext) + modStat(state, target2, "checkBonus", 0, saveContext) + crossTierSaveBonus : 0;
     const saveChance2 = saveStat ? saveChance(saveDC, saveBonus) : 0;
+    const critThresholdShift = Math.trunc(modStat(state, actor, "critThresholdFlat", 0, strike));
+    const critNaturalThreshold = clamp4(20 - critThresholdShift, 2, 20);
     const hitChance = automatic || guaranteeHit ? 1 : saveChance(4, accuracy, advantages, disadvantages) - (accuracy + 1 >= 4 ? 1 - saveChance(2, 0, advantages, disadvantages) : 0);
-    const critChance2 = saveStat ? 0 : guaranteeCrit ? 1 : automatic ? 0 : critChance(advantages, disadvantages);
+    const critChance2 = saveStat ? 0 : guaranteeCrit ? 1 : automatic ? 0 : critChance(advantages, disadvantages, critNaturalThreshold);
     const loadout = weapon2 ?? (context.skillId && template.damage && actor.stance === "dual_wield" ? weaponInfo(state, actor) : null);
     const off = loadout?.offHand;
     const combo = template.tags?.some((tag2) => /多段|连击/.test(tag2));
@@ -8350,7 +9869,9 @@ var FatedTacticalTavern = (() => {
       const value = modStat(state, actor, stat3, Number.isFinite(base) ? base : fallback2, strike);
       return Number.isFinite(value) ? value : fallback2;
     };
-    const power = template.power != null || template.damage ? Math.max(0, resolve("power", template.damage ? 20 : 0)) : null;
+    const formationBonus = template.formation && actor.cluster ? (template.formation.bonusPower ?? 0) * Math.max(0, (actor.cluster.count ?? 0) - (template.formation.minCount ?? 0)) : 0;
+    const basePower = template.power != null || template.damage || template.formation ? Math.max(0, resolve("power", template.damage ? 20 : 0)) : null;
+    const power = basePower === null ? null : basePower + formationBonus;
     const hits = template.damage ? clamp4(Math.floor(resolve("hits", 1)), 1, 20) : 1;
     const protocolInitial = state.ruleset === "protocol" && template.damage ? (attributeBase() + power + weaponAttack) / hits : null;
     const armorPierce = resolveArmorPierce(state, actor, template, weapon2, strike);
@@ -8366,7 +9887,9 @@ var FatedTacticalTavern = (() => {
     const absorb = cover ? 0 : shieldTotal(recipient);
     const dice4 = template.damage == null ? null : diceFormula(state, template.damage, actor);
     const strikeEvent = { ...strike, damageType: damageType2 };
-    const outgoing = aggregateModifiers(state, actor.id, modifierEvent(actor, strikeEvent)).stats;
+    const actorAgg = aggregateModifiers(state, actor.id, modifierEvent(actor, strikeEvent));
+    const outgoing = actorAgg.stats;
+    const clusterStrikes = strike.actionType === "attack" && actor.cluster ? clusterAttackCount(actor, { disrupted: actorAgg.clusterDisrupted }) : 1;
     const flatDamage = applyStatMod(0, outgoing.damageFlat);
     const flatReduction = cover || damageType2 === "true" ? 0 : modStat(
       state,
@@ -8375,13 +9898,19 @@ var FatedTacticalTavern = (() => {
       0,
       { ...strikeEvent, attacker: actor, target: recipient, intercepting: recipient !== target2 }
     );
+    const areaInfo = !cover && areaStrike ? resolveClusterAreaScale(state, recipient, template) : null;
+    const shapeCoverage = areaInfo ? areaInfo.shapeCoverage : null;
+    const isColossusArea = Boolean(areaInfo && (recipient?.mc ?? 1) >= 2);
+    const colossusAreaScale = areaInfo ? areaInfo.colossusAreaScale : 1;
+    const nHit = areaInfo ? areaInfo.nHit : 1;
+    const areaTotalScale = areaInfo ? areaInfo.areaTotalScale : 1;
     const shownBeforeShield = (raw, factor = 1) => {
       const base = raw * multiplier * factor;
       const scaled = Math.floor(applyStatMod(base + (base > 0 ? flatDamage : 0), outgoing.damageMult));
       if (cover) return Math.max(0, scaled - (target2.armor ?? 0)) * hits;
       const modified = Math.max(0, Math.floor(scaled * reduction.multiplier * reduction.armorMultiplier * (1 - reduction.attributeReduction)));
       const mitigated = Math.max(0, Math.floor(modified - flatReduction)) * (1 - reduction.dr);
-      return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult)) * hits);
+      return Math.max(0, Math.floor(applyStatMod(mitigated, outgoing.finalDamageMult) * areaTotalScale * clusterStrikes) * hits);
     };
     const shown = (raw, factor = 1) => Math.max(0, shownBeforeShield(raw, factor) - absorb);
     const flat = protocolInitial !== null;
@@ -8460,7 +9989,10 @@ var FatedTacticalTavern = (() => {
       saveStat,
       saveDC,
       saveBonus,
+      ...crossTierSaveBonus > 0 && { crossTierSaveBonus },
       saveChance: saveChance2,
+      critThresholdShift,
+      critNaturalThreshold,
       multiplier,
       damageType: damageType2,
       armorPierce,
@@ -8473,6 +10005,10 @@ var FatedTacticalTavern = (() => {
       offHand: Boolean(weapon2?.offHand?.template),
       armor: reduction.armor,
       damagePipeline: reduction.armorMultiplier,
+      ...isColossusArea && { colossusAreaScale },
+      ...areaInfo && (isColossusArea || recipient?.cluster) && { shapeCoverage, nHit, areaTotalScale },
+      ...actor.cluster && strike.actionType === "attack" && { clusterStrikes, clusterDisrupted: actorAgg.clusterDisrupted },
+      ...intentSuppressedByCluster && { intentSuppressedByCluster: true },
       shield: absorb,
       expectedShieldDamage,
       preserveLife,
@@ -8517,11 +10053,13 @@ var FatedTacticalTavern = (() => {
     push: { ap: 1, slot: "attack" },
     flee: { ap: 1, slot: "action" },
     interact: { ap: 1, slot: "action" },
+    granted_action: { ap: 0, slot: null },
+    skip_preempt: { ap: 0, slot: null },
     end: { ap: 0, slot: null }
   });
   var movementNames = Object.freeze({ move: "\u79FB\u52A8", sprint: "\u75BE\u8DD1", disengage: "\u64A4\u79BB" });
   var isMovement = (type) => Object.hasOwn(movementNames, type);
-  var isTapeAction = (type) => type === "skill" || Object.hasOwn(ACTIONS, type) && type !== "end" && type !== "end_encounter";
+  var isTapeAction = (type) => type === "skill" || Object.hasOwn(ACTIONS, type) && !["end", "end_encounter", "skip_preempt"].includes(type);
   var isStrikeAction = (action, plan) => ["attack", "skill", "shield_bash"].includes(action.type) && !plan.interactiveId;
   var DIP_SOURCES = {
     fire: ["fire", "\u70C8\u7130", 4],
@@ -8590,7 +10128,7 @@ var FatedTacticalTavern = (() => {
       origin: barrel ? plan.center : origin,
       center: plan.center,
       sourceId: actor.id,
-      tier: carrierEffectiveTier(state, carrier4, actor),
+      tier: carrierEffectiveTier2(state, carrier4, actor),
       rank: authorityFor(state, carrier4, actor.id).authorityRank,
       directTargetIds: targetIds,
       ...barrel && { ambient: true }
@@ -8649,16 +10187,23 @@ var FatedTacticalTavern = (() => {
   function shapeTargets(state, actor, cells2, template, aim, origin, ammo, ignoreRange, ignoreLOS, targeting, targetId) {
     const keys = new Set(cells2.map((at3) => key4(at3.x, at3.y)));
     if (template.target === "cell") return [];
-    return living(state).filter((unit) => {
+    const shape2 = template.shape ?? "single";
+    const matched = living(state).filter((unit) => {
       if (!shapeSelectionAllows(state, template, actor, unit, targeting)) return false;
-      if ((template.shape ?? "single") === "single") return targetId ? unit.id === targetId : sameCell(unit, aim);
-      if (template.shape === "circle" || template.shape === "ring") {
+      if (shape2 === "single") return targetId ? unit.id === targetId : sameCell(unit, aim);
+      if (shape2 === "circle" || template.shape === "ring") {
         const distanceFromCenter = distance3D(state, aim, unit) + incomingDistanceOffset(state, actor, unit, { checkKind: "attack" });
-        return distanceFromCenter <= (template.radius ?? 1.5) + 1e-9 && (ignoreLOS || clearSight(state, aim, unit, actor)) && (template.shape !== "ring" || !sameCell(unit, aim) && distanceFromCenter >= (template.innerRadius ?? 0) - 1e-9);
+        return distanceFromCenter <= (template.radius ?? 1.5) + 1e-9 && (ignoreLOS || clearSight(state, aim, unit, actor)) && (shape2 !== "ring" || !sameCell(unit, aim) && distanceFromCenter >= (template.innerRadius ?? 0) - 1e-9);
       }
       const radius = template.radius ?? (template.range === 0 ? 1.5 : null);
       const geometry = reaches(state, origin, unit, template, ammo);
       return keys.has(key4(unit.x, unit.y)) && (ignoreLOS || clearSight(state, origin, unit)) && (radius == null ? ignoreRange || geometry.distance <= geometry.range + 1e-9 : geometry.distance <= radius + 1e-9);
+    });
+    if (shape2 === "single") return matched;
+    const sortOrigin = shape2 === "circle" || shape2 === "ring" ? aim : origin;
+    return matched.sort((a, b) => {
+      const diff2 = distance3D(state, sortOrigin, a) - distance3D(state, sortOrigin, b);
+      return Math.abs(diff2) > 1e-9 ? diff2 : byId3(a, b);
     });
   }
   function preview(state, action, options = {}) {
@@ -8678,15 +10223,26 @@ var FatedTacticalTavern = (() => {
     const result = resolveVMAction(state, action, { dryRun: true, actor: options.actingUnit ?? actionActor(state, action) });
     return result.canceled && !result.conditional ? { ...plan, ...fail2(result.cancelReason, { forbidden: true }) } : plan;
   }
-  function previewAction(state, action, { simulateRules = true, actionOrigin, actingUnit, ignoreRange = false, ignoreLOS = false, deferGeometry = false, limitClock = state } = {}) {
+  function previewAction(state, action, { simulateRules = true, actionOrigin, actingUnit, ignoreRange = false, ignoreLOS = false, deferGeometry = false, allowEmptyAim = false, ignoreTaunt = false, limitClock = state } = {}) {
     if (state.outcome) return fail2("\u6218\u6597\u5DF2\u7ECF\u7ED3\u675F");
     const unit = actingUnit ?? actionActor(state, action);
     if (!unit && action?.actorId != null) return fail2("\u8BE5\u5355\u4F4D\u4E0D\u80FD\u5728\u5F53\u524D\u9636\u6BB5\u884C\u52A8");
-    if (!alive5(unit) && action?.type !== "end") return fail2("\u5F53\u524D\u5355\u4F4D\u4E0D\u80FD\u884C\u52A8");
+    if (!alive5(unit) && action?.type !== "end" && action?.type !== "skip_preempt") return fail2("\u5F53\u524D\u5355\u4F4D\u4E0D\u80FD\u884C\u52A8");
     if (!action || typeof action !== "object" || Array.isArray(action)) return fail2("\u52A8\u4F5C\u683C\u5F0F\u9519\u8BEF");
     const { type, skillId } = action;
     let { x, y } = action;
-    if (!Object.keys(action).every((field2) => type === "switch_weapon" && field2 === "itemId" || ["type", "x", "y", "targetId", "skillId", "actorId", "bonusDice", "intent", "nonLethal", "maneuver", "policy"].includes(field2))) return fail2("\u52A8\u4F5C\u542B\u672A\u77E5\u5B57\u6BB5");
+    if (!Object.keys(action).every((field2) => type === "switch_weapon" && field2 === "itemId" || type === "granted_action" && (field2 === "grantedId" || field2 === "statusId") || ["type", "x", "y", "targetId", "skillId", "actorId", "bonusDice", "intent", "nonLethal", "maneuver", "policy"].includes(field2))) return fail2("\u52A8\u4F5C\u542B\u672A\u77E5\u5B57\u6BB5");
+    if (state.pendingPreempt) {
+      if (unit?.id !== state.pendingPreempt.unitId) return fail2("\u8BE5\u5355\u4F4D\u4E0D\u80FD\u5728\u5F53\u524D\u5148\u5236\u9636\u6BB5\u884C\u52A8");
+      if (type === "skip_preempt" || type === "end") return { ok: true, ap: 0, cost: 0, slot: null, hp: 0, mp: 0, sp: 0, name: "\u8DF3\u8FC7\u5148\u5236 (+40)" };
+      if (type !== "skill" || !state.pendingPreempt.skillIds.includes(skillId)) {
+        return fail2("\u5F53\u524D\u5904\u4E8E\u5148\u5236\u5BA3\u544A\u7A97\u53E3 (+40)\uFF0C\u4EC5\u53EF\u5BA3\u544A\u5148\u5236\u6280\u80FD\u6216\u8DF3\u8FC7\u5148\u5236");
+      }
+      const probeUnit = prospectivePreemptUnit(state, unit);
+      const probeState = { ...state, pendingPreempt: void 0, units: { ...state.units, [unit.id]: probeUnit } };
+      return previewAction(probeState, action, { simulateRules: false, actingUnit: probeUnit, limitClock: state });
+    }
+    if (type === "skip_preempt") return fail2("\u5F53\u524D\u4E0D\u5728\u5148\u5236\u5BA3\u544A\u7A97\u53E3");
     if (action.bonusDice !== void 0 && (!Number.isInteger(action.bonusDice) || action.bonusDice < 0 || action.bonusDice > Math.min(2, unit?.bonusDice ?? 0))) return fail2("\u5956\u52B1\u9AB0\u50A8\u5907\u4E0D\u8DB3");
     if (action.intent !== void 0 && !["normal", "function", "core", "kill", "concept"].includes(action.intent)) return fail2("\u610F\u56FE\u7C7B\u578B\u65E0\u6548");
     const equipmentSkill = type === "skill" ? new Map(equippedActiveSkills(state, unit)).get(skillId) : null;
@@ -8698,6 +10254,15 @@ var FatedTacticalTavern = (() => {
       if (!skill2.damage && !skill2.heal && !skill2.rules?.some((rule2) => rule2.hook === "active" && rule2.enabled !== false && rule2.program.length)) return fail2("\u80CC\u5305\u7269\u54C1\u5C1A\u65E0\u53EF\u6267\u884C\u6548\u679C\uFF0C\u8BF7\u5148\u6807\u51C6\u5316");
     } else if (type === "skill" && (!skill2 || !equipmentSkill && !unit.skills.includes(skillId))) return fail2("\u5355\u4F4D\u6CA1\u6709\u6B64\u6280\u80FD");
     if (isPassiveSkill(skill2)) return fail2("\u88AB\u52A8\u6280\u80FD\u4E0D\u80FD\u4E3B\u52A8\u65BD\u653E");
+    if (type === "skill" && skillId && state.telegraphs?.some((tg) => tg.actorId === unit.id && tg.skillId === skillId) && !allowEmptyAim) {
+      return fail2("\u8BE5\u6280\u80FD\u5DF2\u5728\u672C\u56DE\u5408\u5148\u5236\u9884\u8B66\u4E2D");
+    }
+    if (type === "skill" && skill2 && (skill2.formation || skill2.tags?.includes("formation"))) {
+      if (!unit?.cluster) return fail2("\u4EC5\u96C6\u7FA4\u5355\u4F4D\u53EF\u65BD\u653E\u6218\u9635\u6280\u80FD");
+      const minCount = skill2.formation?.minCount ?? 2;
+      const curCount = unit.cluster.count ?? 0;
+      if (curCount < minCount) return fail2(`\u6218\u9635\u4EBA\u6570\u4E0D\u8DB3\uFF08\u5F53\u524D ${curCount} / \u9700 ${minCount}\uFF09`);
+    }
     if (skill2?.itemId && x === void 0 && y === void 0) ({ x, y } = unit);
     const availability = skill2 ? skillAvailability(limitClock, unit, skill2, skillId) : {};
     if (availability.usesLeft === 0) return fail2("\u6280\u80FD\u6B21\u6570\u5DF2\u7528\u5C3D", availability);
@@ -8707,7 +10272,7 @@ var FatedTacticalTavern = (() => {
     if (!cost) return fail2("\u672A\u77E5\u52A8\u4F5C");
     const aimed = needsTarget(type);
     const unplaced = x === void 0 && y === void 0;
-    if (type !== "skill" && skillId !== void 0 || !unplaced && !aimed && type !== "dip" && type !== "reaction_policy") return fail2("\u52A8\u4F5C\u5E26\u6709\u4E0D\u9002\u7528\u7684\u53C2\u6570");
+    if (type !== "skill" && skillId !== void 0 || !unplaced && !aimed && type !== "dip" && type !== "reaction_policy" && type !== "granted_action") return fail2("\u52A8\u4F5C\u5E26\u6709\u4E0D\u9002\u7528\u7684\u53C2\u6570");
     if (!unplaced && (!Number.isInteger(x) || !Number.isInteger(y) || !cellAt(state, x, y))) return fail2("\u76EE\u6807\u5750\u6807\u8D85\u51FA\u68CB\u76D8");
     if (type === "interact" && unplaced) {
       const cells3 = values3(state.interactives).filter((v) => !v.spent && preview(state, { type, x: v.x, y: v.y }, { actingUnit: unit }).ok).sort(byId3).map((v) => pos(v.x, v.y));
@@ -8720,6 +10285,57 @@ var FatedTacticalTavern = (() => {
     const opening = { ok: true, ap, cost: ap, slot: slot2, ...availability };
     if (type === "end") return { ...opening, hp: 0, mp: 0, sp: 0 };
     if (type === "end_encounter") return ["spar", "arena"].includes(state.battleType) ? { ...opening, hp: 0, mp: 0, sp: 0, name: state.battleType === "spar" ? "\u53EB\u505C\u5207\u78CB\uFF08\u5E73\u5C40\uFF09" : "\u5168\u961F\u8BA4\u8F93" } : fail2("\u672C\u573A\u4E0D\u80FD\u76F4\u63A5\u53EB\u505C\u6216\u8BA4\u8F93");
+    if (type === "granted_action") {
+      if (!action.grantedId) return fail2("\u7F3A\u5C11\u72B6\u6001\u6D3E\u751F\u52A8\u4F5C ID");
+      const allEntries = grantedActionsForUnit(state, unit).filter((e) => e.grantedId === action.grantedId && (!action.statusId || e.statusKey === action.statusId || e.status.templateId === action.statusId));
+      if (!allEntries.length) return fail2("\u5F53\u524D\u6CA1\u6709\u53EF\u7528\u7684\u72B6\u6001\u4EA4\u4E92\u52A8\u4F5C");
+      const centerPt = unplaced ? null : pos(x, y);
+      const entry2 = centerPt ? allEntries.find((e) => (!action.targetId || e.holderId === action.targetId) && sameCell(state.units[e.holderId], centerPt)) : action.targetId ? allEntries.find((e) => e.holderId === action.targetId) : allEntries[0];
+      if (centerPt && !entry2) return fail2("\u76EE\u6807\u683C\u6CA1\u6709\u6301\u6709\u8BE5\u72B6\u6001\u7684\u53CB\u65B9\u5355\u4F4D");
+      if (!entry2) return fail2("\u5F53\u524D\u6CA1\u6709\u53EF\u7528\u7684\u72B6\u6001\u4EA4\u4E92\u52A8\u4F5C");
+      const controlled = unitSkipped(state, unit);
+      if (controlled && entry2.spec.allowWhileControlled !== true) return fail2("\u5F53\u524D\u5355\u4F4D\u53D7\u63A7\u5236\uFF0C\u65E0\u6CD5\u6267\u884C\u8BE5\u52A8\u4F5C");
+      const gaCostType = entry2.spec.costType ?? "action";
+      const gaAp = gaCostType === "free" ? 0 : 1;
+      const gaSlot = gaCostType === "free" ? null : gaCostType;
+      const gaBase = { hp: entry2.spec.hpCost ?? 0, mp: entry2.spec.mpCost ?? 0, sp: entry2.spec.spCost ?? 0, poolCostId: null, poolCost: 0 };
+      const holder = state.units[entry2.holderId];
+      const gaContext = buildActionContext(
+        state,
+        unit,
+        { ...action, x: holder.x, y: holder.y, targetId: holder.id },
+        { skill: null, weapon: weaponInfo(state, unit), ap: gaAp, slot: gaSlot, detonate: false, costs: gaBase }
+      );
+      const gaCosts = actorCost(state, unit, gaBase, gaContext);
+      if (entry2.spec.allowWhileControlled === true) {
+        if (gaAp > 0 && unit.ap < gaAp) return fail2(`\u9700\u8981 ${gaAp} AP`);
+        if (gaSlot && (unit.used[gaSlot] ?? 0) >= (unit.turnQuota?.[gaSlot] ?? 1)) return fail2("\u672C\u56DE\u5408\u5BF9\u5E94\u7684\u884C\u52A8\u69FD\u5DF2\u4F7F\u7528");
+        if (gaCosts.hp > 0 && gaCosts.hp >= unit.hp) return fail2(insufficientHP);
+        if (unit.mp < gaCosts.mp) return fail2("\u9B54\u529B\u4E0D\u8DB3");
+        if (unit.sp < gaCosts.sp) return fail2("\u4F53\u529B\u4E0D\u8DB3");
+      } else {
+        const err = paymentError(state, unit, gaAp, gaSlot, entry2.spec, gaCosts, false, { ...gaContext, ...costFields(gaCosts) });
+        if (err) return typeof err === "string" ? fail2(err) : { ok: false, ...err };
+      }
+      const cells3 = allEntries.map((e) => pos(state.units[e.holderId].x, state.units[e.holderId].y));
+      return {
+        ok: true,
+        ap: gaAp,
+        cost: gaAp,
+        slot: gaSlot,
+        ...gaCosts,
+        actionContext: { ...gaContext, ...costFields(gaCosts) },
+        name: entry2.spec.name,
+        grantedId: entry2.grantedId,
+        holderId: entry2.holderId,
+        targetId: entry2.holderId,
+        statusKey: entry2.statusKey,
+        statusName: entry2.status.name ?? entry2.statusKey,
+        grantedSpec: entry2.spec,
+        cells: cells3,
+        center: pos(holder.x, holder.y)
+      };
+    }
     if (unitSkipped(state, unit)) return fail2("\u5F53\u524D\u5355\u4F4D\u53D7\u63A7\u5236\uFF0C\u53EA\u80FD\u7ED3\u675F\u56DE\u5408");
     const center = unplaced ? void 0 : pos(x, y);
     const weapon2 = weaponInfo(state, unit);
@@ -8750,7 +10366,7 @@ var FatedTacticalTavern = (() => {
     }
     if (type === "stance_mode") {
       if (weapon2.stance !== "greatsword" || !["offensive", "defensive"].includes(action.maneuver) || action.maneuver === (unit.greatswordMode ?? "offensive")) return fail2("\u5F53\u524D\u4E0D\u80FD\u5207\u6362\u8BE5\u91CD\u5251\u6001\u52BF");
-      if (unit.used.attack || unit.used.action || unit.moved || unit.moveBanked) return fail2("\u53EA\u80FD\u5728\u56DE\u5408\u5F00\u59CB\u884C\u52A8\u524D\u5207\u6362\u91CD\u5251\u6001\u52BF");
+      if (unit.used.attack || unit.used.action || unit.moved || unit.moveBanked || unit.hadPrecommitThisTurn) return fail2("\u53EA\u80FD\u5728\u56DE\u5408\u5F00\u59CB\u884C\u52A8\u524D\u5207\u6362\u91CD\u5251\u6001\u52BF");
       return { ...common, name: action.maneuver === "defensive" ? "\u8F6C\u4E3A\u6C89\u52BF" : "\u8F6C\u4E3A\u653B\u52BF" };
     }
     if (type === "block") {
@@ -8786,6 +10402,7 @@ var FatedTacticalTavern = (() => {
       return source ? { ...common, name: `\u8638\u53D6${source.label}`, dip: source } : fail2("\u9644\u8FD1\u6CA1\u6709\u53EF\u8638\u53D6\u7684\u5143\u7D20\u5A92\u4ECB");
     }
     if (type === "jump") {
+      if (unit.moveLockedThisTurn) return fail2("\u672C\u56DE\u5408\u56E0\u5148\u5236\u7A7A\u95F4\u9501\u5B9A\uFF0C\u65E0\u6CD5\u4E3B\u52A8\u79FB\u52A8");
       if (aggregateModifiers(state, unit.id).locks.move) return fail2("\u5F53\u524D\u4E0D\u80FD\u7EB5\u8DC3");
       const range3 = clamp4(2 + Math.floor(Math.max(effectiveStat(state, unit, "str"), effectiveStat(state, unit, "agi")) / 6), 2, 6);
       const eligible = (to) => {
@@ -8866,6 +10483,7 @@ var FatedTacticalTavern = (() => {
       return { ...common, name: { grapple: "\u64D2\u62B1", disarm: "\u7F34\u68B0", trip: "\u7ECA\u6454", push: "\u63A8\u649E" }[type], maneuver: type, targetId: target2.id };
     }
     if (isMovement(type)) {
+      if (unit.moveLockedThisTurn) return fail2("\u672C\u56DE\u5408\u56E0\u5148\u5236\u7A7A\u95F4\u9501\u5B9A\uFF0C\u65E0\u6CD5\u4E3B\u52A8\u79FB\u52A8");
       if (aggregateModifiers(state, unit.id).locks.move) return fail2("\u5B9A\u8EAB\u65F6\u4E0D\u80FD\u79FB\u52A8");
       const cells3 = reachable(state, type, unit);
       const budget2 = movementBudget(state, unit, { prospectiveSprint: type === "sprint" });
@@ -8912,8 +10530,11 @@ var FatedTacticalTavern = (() => {
         const guard = guardFor(state, u) ?? u;
         const context = { attacker: unit, targetId: guard.id, damageType: "energy", intercepting: guard !== u };
         const formula2 = mitigation(state, guard, "energy", true, 0, context);
-        const modified = Math.floor((item.damage ?? 12) * formula2.multiplier * formula2.armorMultiplier * (1 - formula2.attributeReduction) * modStat(state, unit, "finalDamageMult", 1, { target: guard, damageType: "energy" }));
-        const damage2 = Math.max(0, Math.floor(damageAfterFlatReduction(state, guard, modified, context) * (1 - formula2.dr)) - shieldTotal(guard));
+        const barrelArea = resolveClusterAreaScale(state, guard, { shape: "circle", radius: item.radius ?? 1.5 });
+        const modified = Math.floor((item.damage ?? 12) * formula2.multiplier * formula2.armorMultiplier * (1 - formula2.attributeReduction));
+        const mitigated = damageAfterFlatReduction(state, guard, modified, context) * (1 - formula2.dr);
+        const scaled = Math.floor(modStat(state, unit, "finalDamageMult", mitigated, { target: guard, damageType: "energy" }) * barrelArea.areaTotalScale);
+        const damage2 = Math.max(0, scaled - shieldTotal(guard));
         return {
           id: u.id,
           targetId: u.id,
@@ -8921,6 +10542,7 @@ var FatedTacticalTavern = (() => {
           name: u.name,
           x: u.x,
           y: u.y,
+          ...guard.cluster || (guard.mc ?? 1) >= 2 ? { nHit: barrelArea.nHit, colossusAreaScale: barrelArea.colossusAreaScale, shapeCoverage: barrelArea.shapeCoverage, areaTotalScale: barrelArea.areaTotalScale } : {},
           damage: [damage2, damage2],
           expectedDamage: damage2,
           damageMax: damage2,
@@ -8991,13 +10613,13 @@ var FatedTacticalTavern = (() => {
     const coverTarget = Boolean(solid && template.target !== "cell" && (attack || hasStrikeDamage(template)));
     const cells2 = area2(state, origin, aim, template, ammo, { ignoreRange, ignoreLOS, deferGeometry });
     if (!cells2.length && !deferGeometry) return fail2("\u8BF7\u9009\u62E9\u4E00\u4E2A\u65B9\u5411", { ...geometry, originSensitive: true });
-    if (!aoe) {
+    if (!aoe && !allowEmptyAim) {
       if (!selectionAllows(state, template, unit, aimedUnit, targeting) && !coverTarget && template.target !== "cell") {
         return fail2("\u8BE5\u683C\u6CA1\u6709\u5408\u9002\u7684\u76EE\u6807", geometry);
       }
       if (!deferGeometry && aimedUnit && (aimedUnit.team !== unit.team || hostile && aimedUnit.id !== unit.id) && !visibleUnit(state, origin, aimedUnit)) return fail2("\u76EE\u6807\u6B63\u5728\u9690\u8EAB", { ...geometry, originSensitive: true });
     }
-    const tauntState = hostile && !deferGeometry ? resolveTauntState(state, unit, origin) : { liveVisibleTaunters: [], mandatoryTaunterIds: /* @__PURE__ */ new Set() };
+    const tauntState = hostile && !deferGeometry && !ignoreTaunt ? resolveTauntState(state, unit, origin) : { liveVisibleTaunters: [], mandatoryTaunterIds: /* @__PURE__ */ new Set() };
     const templateForHit = template;
     const targetUnits = shapeTargets(
       state,
@@ -9029,7 +10651,6 @@ var FatedTacticalTavern = (() => {
     const targets2 = targetUnits.map((t) => ({
       ...targetProfile(state, unit, t, t, templateForHit, { weapon: attack && !shieldBash ? weapon2 : null, origin, hostile, intent: resolvedIntent, skillId: action.skillId }),
       bonusDice: action.bonusDice ?? 0,
-      intent: resolvedIntent,
       nonLethal: action.nonLethal ?? unit.nonLethal ?? false
     }));
     if (template.target !== "cell" && hasStrikeDamage(template)) {
@@ -9137,9 +10758,20 @@ var FatedTacticalTavern = (() => {
       tauntBlocked: false,
       taunterIds: tauntState.liveVisibleTaunters.map((source) => source.id),
       mandatoryTaunterIds: taunterIds,
-      aoeDeltaP: 0,
-      aoeExtraMpCost: 0,
-      aoeExtraSpCost: 0,
+      ...(() => {
+        const hasColossus = targetUnits.some((u) => (u.mc ?? 1) >= 2);
+        const hasCluster = targetUnits.some((u) => (u.cluster?.count ?? 1) > 1);
+        if (!areaAttack || !targetUnits.length || targetUnits.length < 2 && !hasColossus && !hasCluster) {
+          return { aoeDeltaP: 0, aoeExtraMpCost: 0, aoeExtraSpCost: 0 };
+        }
+        const xs = targetUnits.map((u) => u.x), ys = targetUnits.map((u) => u.y);
+        const aoeDeltaP = Math.max(...xs) - Math.min(...xs) + (Math.max(...ys) - Math.min(...ys)) + (hasCluster ? 1 : 0) + (hasColossus ? 1 : 0);
+        return {
+          aoeDeltaP,
+          aoeExtraMpCost: Math.floor((resourceCosts.mp ?? 0) * aoeDeltaP / 10),
+          aoeExtraSpCost: Math.floor((resourceCosts.sp ?? 0) * aoeDeltaP / 10)
+        };
+      })(),
       statuses: unit.statuses ?? {},
       sprinting: unit.sprinting === true
     };
@@ -9156,7 +10788,8 @@ var FatedTacticalTavern = (() => {
     const attackerTotal = effectiveStat(state, actor, attackStat) + attackerSize.martial + attackerRoll + modStat(state, actor, "checkBonus", 0, { ...event, stat: attackStat });
     const defenderTotal = effectiveStat(state, target2, defenseStat) + targetSize.martial + defenderRoll + modStat(state, target2, "checkBonus", 0, { ...event, stat: defenseStat });
     const sizeDelta = attackerSize.martial - targetSize.martial;
-    const sizeBlocked = ["push", "grapple", "trip"].includes(maneuver) && sizeDelta <= -8;
+    const clusterBlocked = ["push", "grapple", "trip", "disarm"].includes(maneuver) && (target2.cluster?.count ?? 1) >= 3;
+    const sizeBlocked = clusterBlocked || ["push", "grapple", "trip"].includes(maneuver) && sizeDelta <= -8;
     const success = !sizeBlocked && attackerTotal >= defenderTotal;
     record(state, actor, "contest", `${actor.name}${success ? "\u6210\u529F" : "\u672A\u80FD"}${{ grapple: "\u64D2\u62B1", disarm: "\u7F34\u68B0", trip: "\u7ECA\u6454", push: "\u63A8\u649E" }[maneuver]}`, {
       maneuver,
@@ -9186,13 +10819,15 @@ var FatedTacticalTavern = (() => {
   }
   function paySkillEquipmentCost(state, actor, template, cost) {
     const resource3 = template?.resourceCost?.resource;
-    if (!resource3 || !cost) return;
+    if (!resource3 || !cost) return null;
     const item = resourcePool(state, actor, resource3, template.itemInstance);
     if (item) {
       changeCounter(state, actor, item.item, item.effect, resource3, item.amount - cost);
-    } else if (!template.itemInstance) {
+      return null;
+    }
+    if (!template.itemInstance) {
       const pool = getPool(state, actor.id, resource3);
-      if (!pool) return;
+      if (!pool) return null;
       const { before, after } = updatePoolCurrent(state, pool.id, "sub", cost);
       record(
         state,
@@ -9201,7 +10836,9 @@ var FatedTacticalTavern = (() => {
         `${actor.name} \xB7 ${resource3} ${before} \u2192 ${after}`,
         { targetId: actor.id, resource: resource3, amount: before - after, before, after }
       );
+      return after !== before ? { pool: resource3, previous: before, change: after - before } : null;
     }
+    return null;
   }
   function spendAmmo(state, actor, weapon2, ammo) {
     const pool = getPool(state, weapon2.instance.id, ammo.resource, "item");
@@ -9244,7 +10881,7 @@ var FatedTacticalTavern = (() => {
         actor,
         "save",
         `${profile.name}${saved ? "\u901A\u8FC7" : "\u672A\u901A\u8FC7"}\u8C41\u514D (${saveTotal}/${profile.saveDC})`,
-        { targetId: profile.id, ...cover, saveStat: profile.saveStat, saveRoll, saveBonus: profile.saveBonus, saveTotal, saveDC: profile.saveDC, saved }
+        { targetId: profile.id, ...cover, saveStat: profile.saveStat, saveRoll, saveBonus: profile.saveBonus, ...profile.crossTierSaveBonus > 0 && { crossTierSaveBonus: profile.crossTierSaveBonus }, saveTotal, saveDC: profile.saveDC, saved }
       );
       return { hit: true, critical: false, saved, roll: saveRoll, total: saveTotal };
     }
@@ -9277,12 +10914,15 @@ var FatedTacticalTavern = (() => {
       state.rng = rolled.rng;
     }
     const total2 = selected2 + profile.accuracy;
+    const critShift = profile.critThresholdShift ?? 0;
+    const critNaturalThreshold = profile.critNaturalThreshold ?? clamp4(20 - critShift, 2, 20);
+    const naturalCrit = selected2 !== 1 && selected2 >= critNaturalThreshold;
     const checkEvent = profile.incapacitated ? { ...event, minRating: higherRating(event.minRating, "\u52C9\u5F3A") } : event;
-    let rating = ratingFor(total2);
+    let rating = ratingFor(total2, critShift);
     if (selected2 !== 1 || profile.guaranteeHit || profile.incapacitated) rating = adjustedRating(rating, checkEvent);
     if (profile.guaranteeHit && (!rating.multiplier || selected2 === 1 && rating.multiplier < 1)) rating = ratingFor(11);
-    if (profile.guaranteeCrit && rating.multiplier < 1.3) rating = ratingFor(20);
-    const critical = profile.guaranteeCrit || selected2 === 20;
+    if ((profile.guaranteeCrit || naturalCrit) && rating.multiplier < 1.3) rating = ratingFor(20);
+    const critical = Boolean(profile.guaranteeCrit || naturalCrit);
     const hit = Boolean(event.forceOutcome === "hit" || event.forceOutcome === "crit" || profile.incapacitated && event.forceOutcome !== "miss" || profile.guaranteeHit || selected2 !== 1 && rating.multiplier > 0);
     if (event.forceOutcome === "miss") rating = ratingFor(1);
     if (profile.execution && hit && rating.multiplier < 1.3) rating = ratingFor(20);
@@ -9415,6 +11055,7 @@ var FatedTacticalTavern = (() => {
     if (steps > 0) {
       refreshFollowingZones(state, vmHost);
       target2.moved = steps;
+      target2.movedCellsThisTurn = (target2.movedCellsThisTurn ?? 0) + steps;
       target2.lastMoveDir = movementDirection(from, to, target2.lastMoveDir);
       dispatchVMHook(state, "after_move", {
         actorId: target2.id,
@@ -9613,6 +11254,14 @@ var FatedTacticalTavern = (() => {
       )) : baseScale;
       const stanceScale = state.ruleset === "sandbox" && profile.stance === "greatsword" ? actor.greatswordMode === "defensive" ? profile.stanceRules.defensiveDamage : profile.stanceRules.offensiveDamage : 1;
       const amount = dice4.value * profile.multiplier * meleeMultiplier(actor) * ratingScale * (intent?.success ? intent.multiplier ?? 1 : 1) * stanceScale * (saved ? 0.5 : 1) * (actionEvent?.damageScale ?? 1) * (frame.scale ?? 1);
+      const recipient = profile.kind === "cover" ? null : state.units[frame.guardId] ?? target2;
+      const areaInfo = recipient && !detail.isSingle ? resolveClusterAreaScale(state, recipient, template) : null;
+      const shapeCoverage = areaInfo ? areaInfo.shapeCoverage : null;
+      const colossusAreaScale = areaInfo ? areaInfo.colossusAreaScale : 1;
+      const nHit = areaInfo ? areaInfo.nHit : 1;
+      const areaTotalScale = areaInfo ? areaInfo.areaTotalScale : 1;
+      const actorAgg = detail.actionType === "attack" && actor.cluster ? aggregateModifiers(state, actor.id, modifierEvent(actor, { ...detail, damageType: profile.damageType })) : null;
+      const clusterStrikes = actorAgg ? clusterAttackCount(actor, { disrupted: actorAgg.clusterDisrupted }) : 1;
       const details = {
         dice: dice4,
         critical,
@@ -9621,14 +11270,16 @@ var FatedTacticalTavern = (() => {
         ratingMultiplier: ratingScale,
         intent: intent ?? { success: true, multiplier: 1 },
         attackMultiplier: profile.multiplier,
-        stanceScale
+        stanceScale,
+        ...actor.cluster && detail.actionType === "attack" && { clusterStrikes },
+        ...colossusAreaScale !== 1 && { colossusAreaScale, shapeCoverage },
+        ...recipient?.cluster && !detail.isSingle && { nHit, shapeCoverage }
       };
       if (profile.kind === "cover") {
         coverDamage(state, actor, target2, Math.floor(amount), details);
         frame.phase = "next_hit";
         return;
       }
-      const recipient = state.units[frame.guardId] ?? target2;
       delete frame.guardId;
       if (recipient !== target2) recipient.reactionAvailable = false;
       event.targetId = recipient.id;
@@ -9644,6 +11295,10 @@ var FatedTacticalTavern = (() => {
         direct: true,
         intercepted: recipient !== target2,
         armorPierce: profile.armorPierce,
+        ...shapeCoverage != null && { shapeCoverage },
+        ...nHit > 1 && { nHit },
+        ...areaTotalScale !== 1 && { areaTotalScale },
+        ...actor.cluster && detail.actionType === "attack" && { clusterStrikes },
         critical: isCritical,
         ratingMultiplier: ratingScale,
         details,
@@ -9656,20 +11311,22 @@ var FatedTacticalTavern = (() => {
       frame.phase = "heal";
       const dipped = action.type === "attack" && weapon2?.instance && actor.statuses?.dipped;
       const recipient = tableEntry(state.units, event.targetId);
-      if (dipped && alive5(recipient) && state.elementalPhysics !== "off") {
+      if (dipped && state.elementalPhysics !== "off") {
         const { dipType, dipBonus } = dipped.vars ?? {};
         removeVMStatus(state, actor, dipped, "consumed", actor);
-        if (dipType && dipBonus > 0) host.commit(state, frame, {
-          op: "damage",
-          pool: "hp",
-          targetId: recipient.id,
-          sourceId: actor.id,
-          amount: dipBonus,
-          damageType: dipType,
-          direct: false,
-          reactionChain: true,
-          label: "\u8638\u53D6\u9644\u4F24"
-        });
+        if (dipType && dipBonus > 0 && (event.dealt ?? 0) > 0 && alive5(recipient)) {
+          host.commit(state, frame, {
+            op: "damage",
+            pool: "hp",
+            targetId: recipient.id,
+            sourceId: actor.id,
+            amount: dipBonus,
+            damageType: dipType,
+            direct: false,
+            reactionChain: true,
+            label: "\u8638\u53D6\u9644\u4F24"
+          });
+        }
         return;
       }
     }
@@ -9828,6 +11485,7 @@ var FatedTacticalTavern = (() => {
     const movedCells = path2.length;
     const movedBefore = actor.moved ?? 0;
     actor.moved = movedBefore + movedCells;
+    if (movedCells > 0) actor.movedCellsThisTurn = (actor.movedCellsThisTurn ?? 0) + movedCells;
     if (movedCells || progress.from.z !== landing.z) {
       actor.lastMoveDir = movementDirection(progress.from, landing, actor.lastMoveDir);
       progress.moveEvent = {
@@ -9888,6 +11546,7 @@ var FatedTacticalTavern = (() => {
     const landing = pointAt(state, actor);
     progress.path = [landing];
     progress.jumpSteps = plan.steps;
+    if (plan.steps > 0) actor.movedCellsThisTurn = (actor.movedCellsThisTurn ?? 0) + plan.steps;
     progress.phase = "after_move";
     flushMoveSegment(state, actor, "jump", progress, { final: true });
     dispatchVMHook(state, "after_move", {
@@ -9938,7 +11597,11 @@ var FatedTacticalTavern = (() => {
       while (progress.targets.length) {
         const target2 = state.units[progress.targets.shift()];
         if (!alive5(target2)) continue;
-        damageTarget(state, target2, actor.id, item.damage ?? 12, "energy", item.name, { direct: false });
+        damageTarget(state, target2, actor.id, item.damage ?? 12, "energy", item.name, {
+          direct: false,
+          areaSpec: { shape: "circle", radius: item.radius ?? 1.5 },
+          allowIndirectArea: true
+        });
         return false;
       }
       for (const cover of values3(state.covers).filter((c) => c.hp > 0 && plan.cells.some((at3) => sameCell(at3, c))).sort(byId3)) {
@@ -9956,6 +11619,31 @@ var FatedTacticalTavern = (() => {
     return true;
   }
   function applyAction(state, action) {
+    if (state.pendingPreempt && action?.type !== "answer") {
+      const before2 = state.logs.length;
+      const preemptActor = tableEntry(state.units, state.pendingPreempt.unitId);
+      if (action?.actorId !== void 0 && action.actorId !== state.pendingPreempt.unitId) throw new Error("\u8BE5\u5355\u4F4D\u4E0D\u80FD\u5728\u5F53\u524D\u5148\u5236\u9636\u6BB5\u884C\u52A8");
+      if (action?.type === "skip_preempt" || action?.type === "end") {
+        const queue = state.pendingPreempt.queue ?? [];
+        processPreemptQueue(state, queue);
+        if (!state.pendingPreempt && !state.vm?.pendingAsk && !refreshOutcome(state)) settleTurn(state);
+        return state.logs.slice(before2);
+      }
+      if (action?.type !== "skill" || !state.pendingPreempt.skillIds.includes(action.skillId)) {
+        throw new Error("\u5F53\u524D\u5904\u4E8E\u5148\u5236\u5BA3\u544A\u7A97\u53E3 (+40)\uFF0C\u4EC5\u53EF\u5BA3\u544A\u5148\u5236\u6280\u80FD\u6216\u8DF3\u8FC7\u5148\u5236");
+      }
+      declarePreemptSkill(state, preemptActor, action);
+      if (state.vm?.pendingAsk || refreshOutcome(state)) return state.logs.slice(before2);
+      const more = usablePreemptSkills(state, preemptActor);
+      if (more.length) {
+        state.pendingPreempt = { ...state.pendingPreempt, skillIds: more.map((e) => e.skillId) };
+      } else {
+        const queue = state.pendingPreempt.queue ?? [];
+        processPreemptQueue(state, queue);
+        if (!state.pendingPreempt && !state.vm?.pendingAsk && !refreshOutcome(state)) settleTurn(state);
+      }
+      return state.logs.slice(before2);
+    }
     if (action?.type !== "answer" && action?.actorId !== void 0 && !canRouteActor(state, action.actorId)) throw new Error("\u8BE5\u5355\u4F4D\u4E0D\u80FD\u5728\u5F53\u524D\u9636\u6BB5\u884C\u52A8");
     if (action?.type !== "answer" && action?.actorId !== void 0) {
       const indices = manualSharedWindowIndices(state);
@@ -10038,6 +11726,7 @@ var FatedTacticalTavern = (() => {
     const { type, x, y } = action;
     if (!frame.nativeProgress) {
       frame.nativeProgress = {};
+      const stackTop = state.vm.stack.at(-1);
       host.payAction(state, actor, plan, event, overrides2);
       const label = plan.name ?? movementNames[type] ?? (type === "reload" ? "\u88C5\u586B" : "\u4E92\u52A8");
       record(
@@ -10056,6 +11745,7 @@ var FatedTacticalTavern = (() => {
           remainingAP: actor.ap
         }
       );
+      if (state.vm.stack.at(-1) !== stackTop) return false;
     }
     if (type === "jump") return continueJump(state, actor, plan, frame.nativeProgress, host, frame, options);
     if (isMovement(type)) {
@@ -10115,15 +11805,55 @@ var FatedTacticalTavern = (() => {
         grantStatus(state, actor, "dipped", { sourceId: actor.id, remainingTurns: 2, vars });
         break;
       }
+      case "granted_action": {
+        if (frame.nativeProgress.grantedDispatched) return true;
+        frame.nativeProgress.grantedDispatched = true;
+        const holder = tableEntry(state.units, plan.holderId);
+        const status = holder?.statuses?.[plan.statusKey];
+        const spec = plan.grantedSpec;
+        if (!holder || !status || !spec) break;
+        const onPass = normalizeGrantedProgram(spec.onSuccess ?? []);
+        const onFail = normalizeGrantedProgram(spec.onFail ?? []);
+        const program2 = spec.check ? [{
+          op: "check",
+          kind: spec.check.kind ?? "d20",
+          ...spec.check.stat && { stat: spec.check.stat },
+          ...spec.check.defenderStat && { defenderStat: spec.check.defenderStat },
+          ...spec.check.dc !== void 0 && { dc: spec.check.dc },
+          onPass,
+          ...onFail.length ? { onFail } : {}
+        }] : onPass;
+        if (program2.length) {
+          const sourceId2 = status.sourceId && tableEntry(state.units, status.sourceId) ? status.sourceId : actor.id;
+          pushFrame(state, {
+            kind: "action",
+            ownerId: actor.id,
+            sourceId: actor.id,
+            carrier: { type: "status", id: plan.statusKey, ownerId: holder.id },
+            grantedStatusKey: plan.statusKey,
+            eventRef: frame.eventRef,
+            scope: {
+              target: { type: "unit", id: holder.id },
+              status: { type: "status", id: plan.statusKey, ownerId: holder.id },
+              source: { type: "unit", id: sourceId2 }
+            },
+            program: program2
+          });
+          return false;
+        }
+        break;
+      }
       case "charge":
         grantStatus(state, actor, actionStatuses.charge, { sourceId: actor.id });
         break;
       case "lock_on":
+        actor.usedLocateThisTurn = 1;
         actor.lockedTargetId = plan.targetId;
         grantStatus(state, actor, actionStatuses.lock_on, { sourceId: actor.id, vars: { targetId: plan.targetId } });
         record(state, actor, "maneuver", `${actor.name}\u9501\u5B9A${state.units[plan.targetId].name}`, { targetId: plan.targetId });
         break;
       case "scan":
+        actor.usedInspectThisTurn = 1;
         grantStatus(state, actor, actionStatuses.scan, { sourceId: actor.id, stacks: 3 });
         break;
       case "flee": {
@@ -10225,6 +11955,7 @@ var FatedTacticalTavern = (() => {
   function finishSharedTurnEnd(state, actor) {
     if (state.vm.pendingAsk || refreshOutcome(state)) return;
     state.vm.sharedTurn.ended.push(actor.id);
+    if (!state.vm.activeExtraTurn) refreshInitiativeOrder(state, { midRound: true });
     resumeSharedTurn(state);
   }
   function resumeSharedTurn(state) {
@@ -10259,10 +11990,10 @@ var FatedTacticalTavern = (() => {
       return;
     }
     if (type === "reaction_policy") return;
+    if (!state.vm?.activeExtraTurn) refreshInitiativeOrder(state, { midRound: true });
     const shared = state.vm?.sharedTurn;
     if (shared && actor && shared.started.includes(actor.id)) {
-      const canAct = (actor2) => alive5(actor2) && !actor2.fled && !unitSkipped(state, actor2) && (actor2.ap > 0 || preview(state, { type: "move" }, { actingUnit: actor2 }).ok || preview(state, { type: "use_item" }, { actingUnit: actor2 }).ok);
-      if (type === "end" || !canAct(actor)) {
+      if (type === "end" || !canMemberStillAct(state, actor)) {
         endTurn(state, actor);
         finishSharedTurnEnd(state, actor);
       } else if (popNextExtraTurn(state, false)) settleTurn(state);
@@ -10271,15 +12002,7 @@ var FatedTacticalTavern = (() => {
     const turnOwner = currentUnit(state) ?? actor;
     if (!turnOwner) return;
     const linked = linkedTurnMembers(state, turnOwner.id).filter((member) => member.team === turnOwner.team);
-    const canStillAct = (member) => {
-      if (!alive5(member) || member.fled || unitSkipped(state, member)) return false;
-      if (member.ap > 0) return true;
-      if (preview(state, { type: "move" }, { actingUnit: member }).ok) return true;
-      if (preview(state, { type: "use_item" }, { actingUnit: member }).ok) return true;
-      const skills = [...member.skills ?? [], ...equippedActiveSkills(state, member).map(([id3]) => id3)];
-      return skills.some((skillId) => actionSkill(state, member, skillId)?.ap === 0 && preview(state, { type: "skill", skillId }, { actingUnit: member }).ok);
-    };
-    if (type === "end" || !alive5(turnOwner) || turnOwner.fled || ![turnOwner, ...linked].some(canStillAct)) {
+    if (type === "end" || !alive5(turnOwner) || turnOwner.fled || ![turnOwner, ...linked].some((member) => canMemberStillAct(state, member))) {
       if (!turnOwner.fled || linked.length) endTurn(state, turnOwner);
       if (!state.vm?.pendingAsk && !refreshOutcome(state) && advanceCursor(state)) settleTurn(state);
     }
@@ -10746,8 +12469,33 @@ var FatedTacticalTavern = (() => {
     for (const key6 of lifecycleFlags2) checkOptional(value, key6, (flag) => typeof flag === "boolean");
     if (instance) checkOptional(value, "concentrationRef", (ref2) => text2(ref2, 128));
   }
+  function validateGrantedAction(ga, state) {
+    fields(ga, ["id", "name", "costType", "onSuccess"], ["mpCost", "spCost", "hpCost", "who", "allowWhileControlled", "range", "check", "onFail"], "\u72B6\u6001\u6D3E\u751F\u52A8\u4F5C");
+    requireThat(id2(ga.id) && text2(ga.name, 64) && ["action", "attack", "free"].includes(ga.costType), "grantedAction \u57FA\u672C\u5B57\u6BB5");
+    for (const k of ["mpCost", "spCost", "hpCost"]) checkOptional(ga, k, (x) => int(x, 0, 25e3));
+    checkOptional(ga, "who", (x) => ["holder", "adjacent_ally", "both"].includes(x));
+    checkOptional(ga, "allowWhileControlled", (x) => typeof x === "boolean");
+    checkOptional(ga, "range", (x) => int(x, 0, 16));
+    if (own14(ga, "check") && ga.check !== null) {
+      fields(ga.check, [], ["kind", "stat", "defenderStat", "dc"], "grantedAction.check");
+      const kind = ga.check.kind ?? "d20";
+      requireThat(["d20", "save", "contest", "chance"].includes(kind), "grantedAction.check.kind");
+      checkOptional(ga.check, "stat", (x) => attrs2.includes(x));
+      checkOptional(ga.check, "defenderStat", (x) => attrs2.includes(x));
+      if (kind !== "contest") requireThat(own14(ga.check, "dc") && numericExpr2(ga.check.dc), "grantedAction.check.dc");
+      else checkOptional(ga.check, "dc", numericExpr2);
+    }
+    const progOpts = {
+      hook: "active",
+      statusTemplates: state?.statusTemplates,
+      customElements: state?.customElements,
+      declaredStatusTemplatesOnly: state?.declaredStatusTemplatesOnly
+    };
+    requireThat(Array.isArray(ga.onSuccess) && validVmProgram(normalizeGrantedProgram(ga.onSuccess), progOpts), "grantedAction.onSuccess");
+    if (own14(ga, "onFail")) requireThat(Array.isArray(ga.onFail) && validVmProgram(normalizeGrantedProgram(ga.onFail), progOpts), "grantedAction.onFail");
+  }
   function statusTemplate(value, key6 = value?.id, state) {
-    fields(value, ["id", "name"], ["icon", "category", "description", "remainingTurns", "durationType", "stackMode", "maxStacks", "expireOn", "originClass", "sourceScoped", ...carrierFields, ...lifecycleFlags2]);
+    fields(value, ["id", "name"], ["icon", "category", "description", "remainingTurns", "durationType", "stackMode", "maxStacks", "expireOn", "originClass", "sourceScoped", "grantedAction", ...carrierFields, ...lifecycleFlags2]);
     validateLifecycle(value);
     requireThat(!own14(value, "unitPools"), "\u72B6\u6001\u6A21\u677F\u4E0D\u80FD\u58F0\u660E\u5355\u4F4D\u6C60");
     requireThat(id2(key6) && key6 === value.id && text2(value.name), "VM \u72B6\u6001 ID/\u540D\u79F0");
@@ -10762,6 +12510,7 @@ var FatedTacticalTavern = (() => {
     checkOptional(value, "maxStacks", validStackCap);
     if (value.stackMode === "stack" && value.category !== "shield") requireThat(own14(value, "maxStacks") && validStackCap(value.maxStacks), "\u53E0\u5C42\u72B6\u6001\u5FC5\u987B\u58F0\u660E maxStacks");
     checkOptional(value, "expireOn", validVmExpiry);
+    if (own14(value, "grantedAction") && value.grantedAction !== null) validateGrantedAction(value.grantedAction, state);
     carrierFieldsValue(value, state);
   }
   function statusTemplateTable(v, options = {}) {
@@ -10821,8 +12570,64 @@ var FatedTacticalTavern = (() => {
     carrierFieldsValue(v, state);
     if (own14(v, "pools")) poolDefinitions(v.pools);
   }
+  function hasForbiddenPreemptOp(program2, state) {
+    if (!Array.isArray(program2)) return false;
+    for (const step of program2) {
+      if (!step || step.enabled === false) continue;
+      if (step.op === "damage") return true;
+      if (step.op === "resource" && ["sub", "sub_max"].includes(step.mode) && step.target !== "self") return true;
+      if (step.op === "perform" && step.actionKind === "attack") return true;
+      if (step.op === "apply_status" && step.target !== "self") {
+        const tpl = getStatusTemplate(state, step.statusId);
+        if (["debuff", "control", "dot"].includes(tpl?.category)) return true;
+      }
+      for (const branch2 of ["then", "else", "body", "onPass", "onFail", "onCollide"]) {
+        if (hasForbiddenPreemptOp(step[branch2], state)) return true;
+      }
+    }
+    return false;
+  }
+  function validateSkillTiming(v, state) {
+    const t = v.timing;
+    fields(t, ["mode"], ["preemptOffset", "resolveOffset", "lockSpatial", "grantShieldFormula", "interruptOn", "fallbackAction", "linkedStatusId"], "\u6280\u80FD\u65F6\u5E8F");
+    requireThat(["normal", "preempt_stance", "telegraph_delayed"].includes(t.mode), "timing.mode");
+    checkOptional(t, "preemptOffset", (x) => int(x, -200, 200));
+    checkOptional(t, "resolveOffset", (x) => int(x, -200, 200));
+    checkOptional(t, "lockSpatial", (x) => typeof x === "boolean");
+    checkOptional(t, "grantShieldFormula", (x) => x === null || numericExpr2(x));
+    checkOptional(t, "linkedStatusId", (x) => x === null || id2(x));
+    if (own14(t, "interruptOn") && t.interruptOn !== null) {
+      fields(t.interruptOn, [], ["shieldBreak", "hardControl", "damageThresholdFormula"], "\u9884\u8B66\u6253\u65AD\u6761\u4EF6");
+      checkOptional(t.interruptOn, "shieldBreak", (x) => typeof x === "boolean");
+      checkOptional(t.interruptOn, "hardControl", (x) => typeof x === "boolean");
+      checkOptional(t.interruptOn, "damageThresholdFormula", (x) => x === null || numericExpr2(x));
+    }
+    if (own14(t, "fallbackAction") && t.fallbackAction !== null) {
+      const fb = t.fallbackAction;
+      fields(fb, [], ["actionKind", "type", "skillId", "range", "statusId", "overrides"], "\u540E\u5236\u4FDD\u5E95\u52A8\u4F5C");
+      const kind = fb.actionKind ?? fb.type ?? "attack";
+      requireThat(["attack", "skill"].includes(kind), "fallbackAction.actionKind");
+      if (kind === "skill") requireThat(id2(fb.skillId), "fallbackAction.skillId");
+      else checkOptional(fb, "skillId", (x) => x === null || x === void 0);
+      checkOptional(fb, "range", (x) => int(x, 1, 64));
+      checkOptional(fb, "statusId", id2);
+      checkOptional(fb, "overrides", plain);
+    }
+    if (t.mode === "preempt_stance") {
+      requireThat(!own14(v, "damage") && v.target !== "enemy", "preempt_stance \u5148\u5236\u59FF\u6001\u4E25\u7981\u76F4\u4F24\u6216\u76F4\u63A5\u6307\u5411\u654C\u65B9\uFF08C1 \u7981\u4EE4\uFF09");
+      for (const rule2 of v.rules ?? []) {
+        if (rule2?.hook === "active" && rule2.enabled !== false) {
+          requireThat(!hasForbiddenPreemptOp(rule2.program, state), "preempt_stance \u5148\u5236\u59FF\u6001 active \u89C4\u5219\u4E25\u7981\u654C\u5BF9\u76F4\u4F24\u6216\u51CF\u76CA\uFF08C1 \u7981\u4EE4\uFF09");
+        }
+      }
+    }
+  }
   function skillTemplate(v, state) {
-    fields(v, ["name", "ap", "slot", "range", "shape", "target"], ["quality", "power", "hits", "mp", "sp", "radius", "innerRadius", "width", "angle", "accuracy", "save", "saveDC", "damage", "heal", "resourceCost", "school", "damageType", "backpackItem", "initiativeBonus", "passive", "usesPerBattle", ...rawDistanceFields, ...carrierFields, "pools", ...lifecycleFlags2]);
+    fields(v, ["name", "ap", "slot", "range", "shape", "target"], ["quality", "power", "hits", "mp", "sp", "radius", "innerRadius", "width", "angle", "accuracy", "save", "saveDC", "damage", "heal", "resourceCost", "school", "damageType", "backpackItem", "initiativeBonus", "passive", "usesPerBattle", "formation", "timing", ...rawDistanceFields, ...carrierFields, "pools", ...lifecycleFlags2]);
+    if (own14(v, "formation")) {
+      fields(v.formation, ["minCount", "bonusPower"], [], "\u6218\u9635");
+      requireThat(int(v.formation.minCount, 2, 1e3) && num(v.formation.bonusPower, 0, 1e9), "\u6218\u9635");
+    }
     validateLifecycle(v);
     carrierFieldsValue(v, state);
     if (own14(v, "pools")) poolDefinitions(v.pools);
@@ -10843,12 +12648,13 @@ var FatedTacticalTavern = (() => {
     checkOptional(v, "saveDC", (dc) => validSaveDC(dc) || typeof dc === "string" && validExpr(dc));
     requireThat(own14(v, "save") === own14(v, "saveDC"), "save/saveDC");
     for (const k of ["damage", "heal"]) if (own14(v, k)) dice3(v[k], state);
+    if (own14(v, "timing") && v.timing !== null) validateSkillTiming(v, state);
   }
   var turnSerial = (value) => int(value, 0, Number.MAX_SAFE_INTEGER);
   function statusValue(v, key6, state, ownerId) {
     checkOptional(v, "appliedTurnSerial", turnSerial);
     if (own14(v ?? {}, "templateId")) {
-      fields(v, ["id", "name", "templateId", "ownerId", "sourceId", "stacks", "remainingTurns", "durationType", "stackMode"], ["maxStacks", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "pools", "appliedRound", "appliedTurn", "appliedTurnSerial", "concentrationRef", "originClass", "vars", "icon", "category", "description", "expireOn", "flags", "tags", "tier", "mods", "rules", "bindToSource", "concentration", "sourceScoped"]);
+      fields(v, ["id", "name", "templateId", "ownerId", "sourceId", "stacks", "remainingTurns", "durationType", "stackMode"], ["maxStacks", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "pools", "appliedRound", "appliedTurn", "appliedTurnSerial", "concentrationRef", "originClass", "vars", "icon", "category", "description", "expireOn", "grantedAction", "flags", "tags", "tier", "mods", "rules", "bindToSource", "concentration", "sourceScoped"]);
       const { templateId, ownerId: owner, sourceId: sourceId2, sourceCarrier, authorityRank, sourceTier, effectiveTier, stacks, pools, appliedRound, appliedTurn, appliedTurnSerial, concentrationRef, originClass, ...rest } = v;
       validateLifecycle(v, true);
       const template = getStatusTemplate(state, templateId);
@@ -10873,10 +12679,11 @@ var FatedTacticalTavern = (() => {
     }
     const t = getStatusTemplate(state, key6);
     requireThat(id2(key6) && t, "\u72B6\u6001 ID");
-    fields(v, ["id", "templateId", "ownerId", "name", "remainingTurns", "durationType", "stackMode", "maxStacks", "stacks"], ["icon", "category", "description", "sourceId", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "appliedRound", "appliedTurn", "appliedTurnSerial", "expireOn", ...carrierFields, ...lifecycleInstanceFields]);
+    fields(v, ["id", "templateId", "ownerId", "name", "remainingTurns", "durationType", "stackMode", "maxStacks", "stacks"], ["icon", "category", "description", "sourceId", "sourceCarrier", "authorityRank", "sourceTier", "effectiveTier", "appliedRound", "appliedTurn", "appliedTurnSerial", "expireOn", "grantedAction", ...carrierFields, ...lifecycleInstanceFields]);
     validateLifecycle(v, true);
     carrierFieldsValue(v, state, true);
     checkOptional(v, "expireOn", (x) => x === null || validVmExpiry(x));
+    if (own14(v, "grantedAction") && v.grantedAction !== null) validateGrantedAction(v.grantedAction, state);
     checkOptional(v, "authorityRank", (x) => num(x, 1, 8));
     checkOptional(v, "sourceTier", (x) => int(x, 1, 7));
     requireThat(v.id === key6 && v.templateId === key6 && v.name === t.name && int(v.maxStacks, 1, stackCapLimit(t)) && int(v.stacks, 1, v.maxStacks) && int(v.remainingTurns, 1, 100) && statusDurations.includes(v.durationType) && stackModes2.includes(v.stackMode) && id2(v.ownerId) && (ownerId === void 0 || v.ownerId === ownerId) && (v.sourceId === null || v.sourceId === void 0 || id2(v.sourceId)), "VM \u72B6\u6001\u5B9E\u4F8B");
@@ -10898,12 +12705,13 @@ var FatedTacticalTavern = (() => {
     }
     checkOptional(v, "apMax", (x) => int(x, 0, 1e9));
     requireThat(int(v.ap, 0, v.apMax ?? 2), "ap");
-    for (const key6 of ["moved", "moveSpentPermille", "moveBonusPermille"]) checkOptional(v, key6, (x) => int(x, 0, 1e9));
+    for (const key6 of ["moved", "movedCellsThisTurn", "moveSpentPermille", "moveBonusPermille"]) checkOptional(v, key6, (x) => int(x, 0, 1e9));
+    for (const key6 of ["usedInspectThisTurn", "usedLocateThisTurn"]) checkOptional(v, key6, (x) => x === 0 || x === 1 || typeof x === "boolean");
     checkOptional(v, "moveCarryInPermille", (x) => int(x, 0, 999));
-    for (const key6 of ["moveBanked", "followupUsed", "reactionAvailable"]) checkOptional(v, key6, (x) => typeof x === "boolean");
+    for (const key6 of ["moveBanked", "moveLockedThisTurn", "hadPrecommitThisTurn", "followupUsed", "reactionAvailable"]) checkOptional(v, key6, (x) => typeof x === "boolean");
   }
   function unitValue(v, key6, state) {
-    fields(v, unitKeys, ["initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "turnQuota", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields.filter((field2) => field2 !== "ascensionTier"), "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
+    fields(v, unitKeys, ["cluster", "construct", "invulnerable", "noCellCost", "unattributedDamage", "removeOnOwnerHardControl", "precommittedSlots", "hadPrecommitThisTurn", "moveLockedThisTurn", "movedCellsThisTurn", "usedInspectThisTurn", "usedLocateThisTurn", "initialMaxHp", "initialMaxMp", "initialMaxSp", "apMax", "turnQuota", "moved", "rawMove", "moveM", "moveCarryPermille", "moveCarryInPermille", "moveSpentPermille", "moveBonusPermille", "moveBanked", "lastMoveDir", "remainingTurns", "reactionAvailable", ...protocolUnitKeys, "surprised", "reactionPolicy", "fled", "diedAt", "corpseOf", "corpseConsumed", "creatureType", "resources", "inventory", "bagWeapons", "altitude", ...carrierFields.filter((field2) => field2 !== "ascensionTier"), "pools", "templateId", "sourceId", "sourceSkillId", "summonGroup", "summoned", "turnMode", "turnAnchorId", "durationUnit", "durationAnchorId", ...lifecycleInstanceFields]);
     validateLifecycle(v, true);
     carrierFieldsValue(v, state, true);
     if (own14(v, "pools")) poolBindings(v.pools);
@@ -10925,7 +12733,11 @@ var FatedTacticalTavern = (() => {
     checkOptional(v, "remainingTurns", (x) => int(x, 1, 100));
     checkOptional(v, "durationUnit", (x) => v.summoned === true && v.remainingTurns !== void 0 && (x === "rounds" && v.durationAnchorId === void 0 || x === "anchor_turns" && id2(v.durationAnchorId)));
     checkOptional(v, "durationAnchorId", (x) => v.durationUnit === "anchor_turns" && id2(x));
-    for (const k of ["fled", "corpseConsumed"]) checkOptional(v, k, (x) => typeof x === "boolean");
+    for (const k of ["fled", "corpseConsumed", "construct", "invulnerable", "noCellCost", "unattributedDamage", "removeOnOwnerHardControl"]) checkOptional(v, k, (x) => typeof x === "boolean");
+    if (own14(v, "precommittedSlots")) {
+      fields(v.precommittedSlots, ["attack", "action", "lockMove"], [], "precommittedSlots");
+      for (const k of ["attack", "action", "lockMove"]) requireThat(typeof v.precommittedSlots[k] === "boolean", `precommittedSlots.${k}`);
+    }
     checkOptional(v, "corpseOf", id2);
     checkOptional(v, "diedAt", (x) => plain(x) && Object.keys(x).length === 2 && int(x.round, 1, state.round) && int(x.turn, 0, 199));
     checkOptional(v, "creatureType", creatureTypeValue);
@@ -10936,6 +12748,16 @@ var FatedTacticalTavern = (() => {
     list2(v.facing, 2, (x) => int(x, -1, 1), "\u671D\u5411");
     requireThat(v.facing.length === 2 && v.facing.some(Boolean), "\u671D\u5411");
     for (const [r, max] of [["hp", "maxHp"], ["mp", "maxMp"], ["sp", "maxSp"]]) requireThat((v.pools ? num : int)(v[max], r === "hp" ? 1 : 0, 1e9) && (v.pools ? num : int)(v[r], 0, v[max]), r);
+    if (own14(v, "cluster")) {
+      fields(v.cluster, ["count", "maxCount", "unitMaxHp"], ["unitMaxMp", "unitMaxSp"], "cluster");
+      const { count, maxCount, unitMaxHp, unitMaxMp, unitMaxSp } = v.cluster;
+      requireThat(int(maxCount, 2, 1e3) && int(count, 0, maxCount) && num(unitMaxHp, 1e-4, 1e9) && (unitMaxMp === void 0 || num(unitMaxMp, 0, 1e9)) && (unitMaxSp === void 0 || num(unitMaxSp, 0, 1e9)), "cluster");
+      if (v.hp <= 0) requireThat(count === 0, "cluster.count(hp=0)");
+      else {
+        const minAlive = Math.ceil(v.hp / unitMaxHp - 1e-9);
+        requireThat(count >= Math.max(1, minAlive) && count <= maxCount && v.hp <= count * unitMaxHp + 1e-4, "cluster.count");
+      }
+    }
     fields(v.stats, attrs2);
     requireThat(attrs2.every((k) => int(v.stats[k], -20, 50)) && int(v.armor, 0, 1e6) && int(v.size, 1, 5) && int(v.move, 0, 1e6), "\u5355\u4F4D\u6570\u503C");
     requireThat(v.weapon === null || id2(v.weapon), "weapon");
@@ -11024,8 +12846,9 @@ var FatedTacticalTavern = (() => {
       checkOptional(record3, "interactiveId", (value) => id2(value) && ["attack", "interact"].includes(record3.actionType));
       if (own14(record3, "parameters")) {
         const { parameters } = record3;
-        fields(parameters, [], ["itemId", "maneuver", "intent", "nonLethal", "bonusDice"]);
+        fields(parameters, [], ["itemId", "grantedId", "maneuver", "intent", "nonLethal", "bonusDice"]);
         checkOptional(parameters, "itemId", (value) => record3.actionType === "switch_weapon" && id2(value));
+        checkOptional(parameters, "grantedId", (value) => record3.actionType === "granted_action" && id2(value));
         checkOptional(parameters, "maneuver", (value) => typeof value === "string");
         checkOptional(parameters, "intent", (value) => ["normal", "function", "core", "kill", "concept"].includes(value));
         checkOptional(parameters, "nonLethal", (value) => typeof value === "boolean");
@@ -11112,7 +12935,10 @@ var FatedTacticalTavern = (() => {
   }
   var creatureTypeValue = (value) => text2(value) || Array.isArray(value) && value.length <= 12 && Array.from(value).every((token) => text2(token));
   function summonTemplateValue(v, state) {
-    fields(v, ["name"], [.../* @__PURE__ */ new Set([...carrierFields, ...summonTemplatePanelFields]), "creatureType", "ownerId", "level", "group", "maxActive", "stackPolicy", "turnMode", "durationUnit", "remainingTurns", ...lifecycleInstanceFields]);
+    fields(v, ["name"], [.../* @__PURE__ */ new Set([...carrierFields, ...summonTemplatePanelFields]), "creatureType", "ownerId", "level", "group", "maxActive", "stackPolicy", "turnMode", "durationUnit", "remainingTurns", "clusterCount", "summonCount", ...lifecycleInstanceFields]);
+    checkOptional(v, "clusterCount", (x) => int(x, 2, 1e3));
+    checkOptional(v, "summonCount", (x) => int(x, 1, 1e3));
+    for (const k of ["construct", "invulnerable", "noCellCost", "unattributedDamage", "removeOnOwnerHardControl"]) checkOptional(v, k, (x) => typeof x === "boolean");
     validateLifecycle(v, true);
     requireThat(text2(v.name), "\u53EC\u5524\u6A21\u677F\u540D\u79F0");
     checkOptional(v, "ownerId", (owner) => id2(owner) && has(state.units, owner));
@@ -11147,7 +12973,7 @@ var FatedTacticalTavern = (() => {
       fields(
         budget2,
         ["id", "ap", "used"],
-        ["apMax", "turnQuota", "moved", "reactionAvailable", "moveSpentPermille", "moveBonusPermille", "moveCarryInPermille", "moveBanked", "followupUsed"],
+        ["apMax", "turnQuota", "moved", "movedCellsThisTurn", "usedInspectThisTurn", "usedLocateThisTurn", "moveLockedThisTurn", "hadPrecommitThisTurn", "reactionAvailable", "moveSpentPermille", "moveBonusPermille", "moveCarryInPermille", "moveBanked", "followupUsed"],
         `${label}/savedBudgets`
       );
       turnBudget(budget2);
@@ -11193,7 +13019,7 @@ var FatedTacticalTavern = (() => {
     if (vm.suspendedSharedTurn != null) suspendedWindow(state, vm.suspendedSharedTurn);
   }
   function validateState(s) {
-    fields(s, ["scenarioId", "title", "mode", "ruleset", "round", "turn", "order", "units", "items", "equipment", "skills", "grid", "covers", "interactives", "rng", "logs", "outcome"], ["statusTemplates", "zones", "time", "summonTemplates", "spatialTerrain", "spatialSerial", "battleType", "battleConclusion", "heroicDowned", "suppressingTeam", "vm", "pools", "tape", "scale", "customElements", "elementalPhysics"]);
+    fields(s, ["scenarioId", "title", "mode", "ruleset", "round", "turn", "order", "units", "items", "equipment", "skills", "grid", "covers", "interactives", "rng", "logs", "outcome"], ["statusTemplates", "zones", "time", "summonTemplates", "spatialTerrain", "spatialSerial", "battleType", "battleConclusion", "heroicDowned", "suppressingTeam", "vm", "pools", "tape", "scale", "customElements", "elementalPhysics", "telegraphs", "telegraphsSerial", "initiativeScores", "pendingPreempt", "preemptCheckedRound"]);
     checkOptional(s, "elementalPhysics", (value) => ["off", "standard"].includes(value));
     checkOptional(s, "heroicDowned", (value) => typeof value === "boolean");
     if (own14(s, "customElements")) validateCustomElements(s.customElements);
@@ -11288,6 +13114,30 @@ var FatedTacticalTavern = (() => {
     list2(s.order, 200, (x) => has(s.units, x), "\u5148\u653B\u961F\u5217");
     requireThat(new Set(s.order).size === s.order.length && int(s.turn, 0, Math.max(0, s.order.length - 1)) && Object.values(s.units).every((u) => u.summoned && ["linked_group", "linked_each", "none"].includes(u.turnMode) ? !s.order.includes(u.id) : u.hp <= 0 || s.order.includes(u.id)), "\u5148\u653B\u7D22\u5F15");
     if (own14(s, "vm")) turnSchedule(s);
+    checkOptional(s, "telegraphsSerial", (x) => int(x, 0, Number.MAX_SAFE_INTEGER));
+    checkOptional(s, "preemptCheckedRound", (x) => int(x, 1, 1e6));
+    if (own14(s, "initiativeScores")) {
+      table2(s.initiativeScores, (score) => requireThat(Number.isFinite(score), "initiativeScores"));
+    }
+    if (own14(s, "pendingPreempt") && s.pendingPreempt !== null) {
+      fields(s.pendingPreempt, ["unitId", "skillIds", "queue"], [], "pendingPreempt");
+      requireThat(has(s.units, s.pendingPreempt.unitId), "pendingPreempt.unitId");
+      list2(s.pendingPreempt.skillIds, 64, id2, "pendingPreempt.skillIds");
+      list2(s.pendingPreempt.queue, 200, id2, "pendingPreempt.queue");
+    }
+    if (own14(s, "telegraphs")) {
+      list2(s.telegraphs, 200, (tg) => {
+        fields(
+          tg,
+          ["id", "actorId", "skillId", "createdRound", "resolveInitiative", "lockedOrigin", "lockedAim", "previewCells", "cumDamageTaken", "interruptOn", "isFallbackOnly"],
+          ["seq", "skillName", "linkedStatusId", "fallbackAction"],
+          "telegraphs"
+        );
+        requireThat(text2(tg.id, 64) && has(s.units, tg.actorId) && validVmSourceSkillId(tg.skillId) && int(tg.createdRound, 1, s.round) && Number.isFinite(tg.resolveInitiative) && plain(tg.lockedOrigin) && inGrid(s, tg.lockedOrigin.x, tg.lockedOrigin.y) && pointValue(s, tg.lockedAim) && num(tg.cumDamageTaken, 0, 1e12) && plain(tg.interruptOn) && typeof tg.isFallbackOnly === "boolean", "telegraphs entry");
+        list2(tg.previewCells, 400, (pt) => pointValue(s, pt), "telegraphs.previewCells");
+        return true;
+      }, "telegraphs");
+    }
     requireThat(Array.isArray(s.logs) && s.logs.length <= 1e5, "\u65E5\u5FD7");
     for (const log of s.logs) {
       fields(log, ["round", "actor", "type", "text", "detail"], ["positions"]);
@@ -11931,14 +13781,36 @@ var FatedTacticalTavern = (() => {
       return score + zoneOperationScore(state, zone, { ...unit, x: cell.x, y: cell.y });
     }, 0);
   }
+  function telegraphCellScore(state, unit, cell = unit) {
+    if (!Array.isArray(state.telegraphs) || !state.telegraphs.length) return 0;
+    let score = 0;
+    for (const tg of state.telegraphs) {
+      if (tg.isFallbackOnly || !tg.previewCells?.length) continue;
+      const caster = state.units?.[tg.actorId];
+      if (!caster || caster.team === unit.team) continue;
+      if (tg.previewCells.some((pt) => pt.x === cell.x && pt.y === cell.y)) score -= 28;
+    }
+    return score;
+  }
   function coverQuality(state, destination, enemies) {
     return Math.max(0, ...enemies.map((enemy) => (coverBetween(state, enemy, destination)?.cover ?? 0) * 0.35));
   }
   function chooseAction(state, actor = currentUnit(state)) {
     if (state.outcome) return null;
     if (!actor || !actor.hp) return { ...END };
+    if (state.pendingPreempt?.unitId === actor.id) return { type: "skip_preempt" };
     const plan = (action) => preview(state, action, { actingUnit: actor });
-    if (!actor.ap && !plan({ type: "move" }).ok) return { ...END };
+    if (unitSkipped(state, actor)) {
+      for (const entry2 of grantedActionsForUnit(state, actor)) {
+        if (entry2.spec.allowWhileControlled !== true) continue;
+        const holder = state.units[entry2.holderId];
+        const cmd = { type: "granted_action", grantedId: entry2.grantedId, targetId: holder.id, x: holder.x, y: holder.y };
+        if (plan(cmd).ok) return cmd;
+      }
+      return { ...END };
+    }
+    const availableGranted = grantedActionsForUnit(state, actor);
+    if (!actor.ap && !plan({ type: "move" }).ok && !availableGranted.length) return { ...END };
     const { isEnemy } = targetingPolicy(state, actor);
     const score = (action, plan2) => state.ruleset === "protocol" && plan2.kind !== "altar" ? protocolTactics(state, actor, plan2, { isEnemy }) : tactics(state, actor, action, plan2, { isEnemy });
     const enemies = Object.values(state.units).filter((u) => u.hp > 0 && !u.fled && isEnemy(u)).sort(byId4);
@@ -11998,9 +13870,31 @@ var FatedTacticalTavern = (() => {
         const coversTaunter = (choice.plan.targets ?? []).some((target2) => taunt.mandatoryTaunterIds.has(target2.recipientId ?? target2.id));
         if (coversTaunter) choice.score += 35;
       }
+      if (Array.isArray(state.telegraphs) && state.telegraphs.length && choice.plan?.targets?.length) {
+        for (const prof of choice.plan.targets) {
+          if (prof.kind === "cover") continue;
+          const tUnit = state.units[prof.recipientId ?? prof.id];
+          if (!tUnit || !isEnemy(tUnit)) continue;
+          const activeTgs = state.telegraphs.filter((tg) => tg.actorId === tUnit.id && !tg.isFallbackOnly);
+          if (!activeTgs.length) continue;
+          const tShield = shieldTotal(tUnit);
+          if (tShield > 0 && (prof.expectedShieldDamage ?? 0) >= tShield && activeTgs.some((tg) => tg.interruptOn?.shieldBreak)) {
+            choice.score += 12;
+          } else if ((prof.damageMin ?? 0) >= tUnit.hp) {
+            choice.score += 10;
+          }
+        }
+      }
       if (choice.score > best.score + 1e-8) best = choice;
     }
     for (const choice of aimedOptions(state, actor)) consider(choice);
+    for (const entry2 of availableGranted) {
+      const holder = state.units[entry2.holderId];
+      if (!holder || !["control", "debuff", "dot"].includes(entry2.status?.category)) continue;
+      const cmd = { type: "granted_action", grantedId: entry2.grantedId, targetId: holder.id, x: holder.x, y: holder.y };
+      const gaPlan = plan(cmd);
+      if (gaPlan.ok) consider({ action: cmd, plan: gaPlan, score: entry2.status?.category === "control" ? 16 : 11 });
+    }
     for (const ally of Object.values(state.units).filter((unit) => unit.id !== actor.id && unit.team === actor.team && unit.hp > 0 && unit.statuses?.downed && dist(actor, unit) <= 1).sort(byId4)) {
       const action = { type: "help", targetId: ally.id, x: ally.x, y: ally.y };
       const helpPlan = plan(action);
@@ -12050,8 +13944,12 @@ var FatedTacticalTavern = (() => {
         const high = elevation(state, cell) - z0;
         const cover = coverQuality(state, cell, objectives) - startingCover;
         const zoneDelta = zoneCellScore(state, actor, cell) - zoneCellScore(state, actor, actor);
-        let score2 = (canAttack ? projectedDepth ? 1.8 + projectedDepth * 0.55 : progress * 0.35 : 0) + high * 0.8 + cover + zoneDelta;
+        const hasTelegraphs = Array.isArray(state.telegraphs) && state.telegraphs.length > 0;
+        const telegraphHere = hasTelegraphs ? telegraphCellScore(state, actor, actor) : 0;
+        const telegraphDelta = hasTelegraphs ? telegraphCellScore(state, actor, cell) - telegraphHere : 0;
+        let score2 = (canAttack ? projectedDepth ? 1.8 + projectedDepth * 0.55 : progress * 0.35 : 0) + high * 0.8 + cover + zoneDelta + telegraphDelta;
         if (zoneCellScore(state, actor, actor) <= -14 && zoneDelta > 0) score2 += Math.min(50, 14 + zoneDelta);
+        if (telegraphHere <= -20 && telegraphDelta > 0) score2 += Math.min(50, 18 + telegraphDelta);
         if (cell.bankedProgress != null) {
           const gain = cell.bankedProgress - (actor.moveCarryPermille ?? 0);
           if (gain <= 0 || !plannedPath.length) continue;
@@ -12437,6 +14335,7 @@ var FatedTacticalTavern = (() => {
       s.units[v.id] = v;
       if (s.vm || s.pools) syncUnitPools(s, v);
       s.order.push(v.id);
+      if (s.initiativeScores) s.initiativeScores[v.id] = Number(v.stats?.agi ?? 0) + 10 + Number(v.flatInitiative ?? 0);
     },
     remove_unit(s, c) {
       fields(c, ["type", "unitId"]);
@@ -12459,6 +14358,8 @@ var FatedTacticalTavern = (() => {
           s.round++;
         }
       }
+      if (s.initiativeScores) delete s.initiativeScores[c.unitId];
+      if (Array.isArray(s.telegraphs)) s.telegraphs = s.telegraphs.filter((tg) => tg.actorId !== c.unitId);
       delete s.units[c.unitId];
     },
     equip_item(s, c) {
@@ -12743,6 +14644,29 @@ var FatedTacticalTavern = (() => {
       durationAnchorId: unit.durationAnchorId ?? null
     }));
   }
+  function summarizeClusters(originUnits, finalUnits) {
+    const rows2 = [];
+    for (const unit of Object.values(finalUnits ?? {})) {
+      if (!unit?.cluster) continue;
+      const initial = originUnits?.[unit.id]?.cluster?.count ?? unit.cluster.maxCount;
+      const count = unit.hp <= 0 ? 0 : unit.cluster.count;
+      const maxCount = unit.cluster.maxCount;
+      rows2.push({
+        id: unit.id,
+        name: unit.name,
+        team: unit.team,
+        count,
+        maxCount,
+        initial,
+        casualties: Math.max(0, initial - count),
+        hp: unit.hp,
+        maxHp: unit.maxHp,
+        fled: Boolean(unit.fled),
+        summoned: Boolean(unit.summoned)
+      });
+    }
+    return rows2;
+  }
   function summarizeConsumables(originUnits, finalUnits, skills, logs = []) {
     const spentByUnit = /* @__PURE__ */ new Map();
     for (const { type, actor, detail } of logs) {
@@ -12825,8 +14749,8 @@ var FatedTacticalTavern = (() => {
             rows2.push(`\u786E\u5B9A\u5148\u653B\u6B21\u5E8F\uFF1A${detail.initiative.map((u) => name(event, u.unitId)).join(" \u2192 ")}`);
             break;
           case "initiative_order":
-            rows2.push(text8);
-            if (detail.order?.length) rows2.push(`\u65B0\u987A\u5E8F\uFF1A${detail.order.map((id3) => name(event, id3)).join(" \u2192 ")}`);
+            add(text8);
+            if (detail.order?.length) add(`\u65B0\u987A\u5E8F\uFF1A${detail.order.map((id3) => name(event, id3)).join(" \u2192 ")}`);
             break;
           case "extra_turn_queued": {
             const timing = detail.timing === "round_end" ? "\u672C\u8F6E\u7ED3\u675F\u524D" : "\u5F53\u524D\u56DE\u5408\u7ED3\u675F\u540E";
@@ -12957,7 +14881,18 @@ var FatedTacticalTavern = (() => {
               const colossusScale = detail.colossusAreaScale ?? detail.details?.colossusAreaScale;
               const shapeCoverage = detail.shapeCoverage ?? detail.details?.shapeCoverage;
               const colossus = Number.isFinite(colossusScale) && colossusScale !== 1 ? `\uFF08\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${colossusScale}${shapeCoverage != null ? `\uFF0C\u8986\u76D6 ${shapeCoverage}` : ""}\uFF09` : "";
-              add(replaceUnitNames(event, text8) + segment + damageTypeLabel + colossus + reactive + change2("HP", detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
+              const clusterStrikes = detail.clusterStrikes ?? detail.details?.clusterStrikes;
+              const volley = Number.isFinite(clusterStrikes) && clusterStrikes > 1 ? `\uFF08\u96C6\u7FA4\u9F50\u5C04 \xD7${clusterStrikes}\uFF09` : "";
+              const nHit = detail.nHit ?? detail.details?.nHit;
+              const countBefore = detail.clusterCountBefore ?? detail.details?.clusterCountBefore;
+              const countAfter = detail.clusterCountAfter ?? detail.details?.clusterCountAfter;
+              const maxCount = detail.clusterMaxCount ?? detail.details?.clusterMaxCount;
+              const casualties = detail.casualties ?? detail.details?.casualties ?? 0;
+              const clusterParts = [];
+              if (Number.isFinite(nHit) && nHit > 1) clusterParts.push(`\u547D\u4E2D ${nHit}${Number.isFinite(countBefore) ? `/${countBefore}` : ""} \u4EBA`);
+              if (casualties > 0) clusterParts.push(`\u51CF\u5458 ${casualties} \u4EBA${Number.isFinite(countAfter) && Number.isFinite(maxCount) ? `\uFF0C\u5269\u4F59 ${countAfter}/${maxCount}` : ""}`);
+              const clusterNote = clusterParts.length ? `\uFF08${clusterParts.join("\uFF0C")}\uFF09` : "";
+              add(replaceUnitNames(event, text8) + segment + volley + damageTypeLabel + colossus + clusterNote + reactive + change2("HP", detail.hpBefore, detail.hpAfter) + origin + attributionText(detail));
             }
             break;
           case "skill_cost":
@@ -13007,6 +14942,24 @@ var FatedTacticalTavern = (() => {
         lines.push(`- ${name({}, unit.id)}${owner}\uFF0CHP ${proseNumber(unit.hp)}/${proseNumber(unit.maxHp)}\uFF0C\u62A4\u76FE ${proseNumber(unit.shield)}${passengers}\uFF0C${duration2}`);
       }
     }
+    const clusterRows = report.clusters ?? report.units.filter((u) => u.cluster).map((u) => ({
+      id: u.id,
+      name: u.name,
+      count: u.hp <= 0 ? 0 : u.cluster.count,
+      maxCount: u.cluster.maxCount,
+      casualties: Math.max(0, u.cluster.maxCount - (u.hp <= 0 ? 0 : u.cluster.count)),
+      hp: u.hp,
+      maxHp: u.maxHp,
+      fled: Boolean(u.fled)
+    }));
+    if (clusterRows.length) {
+      lines.push("", "\u96C6\u7FA4\u5175\u529B\u7ED3\u7B97\uFF1A");
+      for (const row2 of clusterRows) {
+        const identity = duplicateNames.has(row2.name) ? `\u3014${row2.id}\u3015` : "";
+        const status = row2.count <= 0 ? `0/${row2.maxCount}\uFF08\u5168\u706D\uFF09` : `\u6218\u540E\u5B58\u6D3B ${row2.count}/${row2.maxCount}\uFF08\u51CF\u5458 ${row2.casualties}\uFF0C\u5269\u4F59 HP ${proseNumber(row2.hp)}/${proseNumber(row2.maxHp)}${row2.fled ? "\uFF0C\u5DF2\u6E83\u9003" : ""}\uFF09`;
+        lines.push(`- ${row2.name}${identity}\uFF1A${status}`);
+      }
+    }
     if (!report.outcome) lines.push("", "\u6218\u6597\u5C1A\u672A\u7ED3\u675F\u3002");
     if (report.consumables?.length) {
       lines.push("", "\u6D88\u8017\u54C1\u7ED3\u7B97\uFF08\u6309\u5404\u81EA\u72EC\u7ACB\u80CC\u5305\u6263\u51CF\uFF0C\u5269\u4F59 0 \u65F6\u79FB\u9664\u6761\u76EE\uFF09\uFF1A");
@@ -13051,7 +15004,12 @@ var FatedTacticalTavern = (() => {
     return changes;
   }
   function isMissingSummonProvenance({ path: path2, before, after }) {
-    if (after !== void 0 || typeof before !== "string" || path2.at(-1) !== "sourceSkillId") return false;
+    if (after !== void 0) {
+      return false;
+    }
+    if (path2[0] === "initiativeScores" && (path2.length === 1 || path2.length === 2)) return true;
+    if (path2.length === 3 && path2[0] === "units" && ["movedCellsThisTurn", "usedInspectThisTurn", "usedLocateThisTurn"].includes(path2[2])) return true;
+    if (typeof before !== "string" || path2.at(-1) !== "sourceSkillId") return false;
     return path2.length === 3 && path2[0] === "units" || path2.length === 4 && path2[0] === "vm" && ["stack", "events"].includes(path2[1]);
   }
   function missingTurnMetadata({ path: path2, before, after }) {
@@ -13246,6 +15204,7 @@ var FatedTacticalTavern = (() => {
         const outcome = { blue: "\u84DD\u65B9\u80DC\u5229", red: "\u7EA2\u65B9\u80DC\u5229", draw: "\u5E73\u5C40" }[s.outcome] ?? "\u6218\u6597\u5C1A\u672A\u7ED3\u675F";
         const summons = summarizeSummons(s.units);
         const consumables = summarizeConsumables(origin?.units, s.units, s.skills, s.logs.slice(origin?.logs?.length ?? 0));
+        const clusters = summarizeClusters(origin?.units, s.units);
         return copy({
           version,
           scenarioId: s.scenarioId,
@@ -13255,6 +15214,7 @@ var FatedTacticalTavern = (() => {
           units: api.listUnits(),
           ...summons.length && { summons },
           ...consumables.length && { consumables },
+          ...clusters.length && { clusters },
           journal: frames.map((frame) => frame.transaction),
           summary: `${s.title} \xB7 \u7B2C ${s.round} \u8F6E \xB7 ${outcome} \xB7 ${s.logs.length} \u6761\u4E8B\u4EF6`
         });
@@ -13301,7 +15261,7 @@ var FatedTacticalTavern = (() => {
         return commitStatusCommand({ type: "patch_status", unitId, statusId: statusId3, patch }, "\u66F4\u65B0\u72B6\u6001\u53C2\u6570");
       },
       listUnits() {
-        return Object.values(current().units).map(({ id: id3, name, team: team2, x, y, hp, maxHp, ap, statuses, mainHand, offHand, shield, stance, moraleState, mc, deathrattle }) => ({
+        return Object.values(current().units).map(({ id: id3, name, team: team2, x, y, hp, maxHp, ap, statuses, mainHand, offHand, shield, stance, moraleState, mc, deathrattle, cluster }) => ({
           id: id3,
           name,
           team: team2,
@@ -13318,7 +15278,8 @@ var FatedTacticalTavern = (() => {
           moraleState: moraleState ?? "steady",
           mc: mc ?? 1,
           deathrattle: Boolean(deathrattle),
-          statuses: Object.keys(statuses)
+          statuses: Object.keys(statuses),
+          ...cluster ? { cluster: copy(cluster) } : {}
         }));
       },
       inspectWeaponSlots(unitId) {
@@ -13801,6 +15762,9 @@ var FatedTacticalTavern = (() => {
     const hitIndex = pick("hitIndex"), totalHits = pick("totalHits") ?? pick("hits");
     const hitTag = Number.isFinite(totalHits) && totalHits > 1 && Number.isFinite(hitIndex) ? `[\u7B2C ${hitIndex}/${totalHits} \u6BB5]` : null;
     const colossusScale = pick("colossusAreaScale"), shapeCov = pick("shapeCoverage");
+    const clusterStrikes = pick("clusterStrikes"), nHit = pick("nHit");
+    const casualties = pick("casualties") ?? 0;
+    const cBefore = pick("clusterCountBefore"), cAfter = pick("clusterCountAfter"), cMax = pick("clusterMaxCount");
     const isReactive = Boolean(pick("reactive") || pick("reactiveChain"));
     const ascensionTier2 = pick("ascensionTier");
     const lines = [];
@@ -13815,7 +15779,9 @@ var FatedTacticalTavern = (() => {
     if (d.attackMultiplier && d.attackMultiplier !== 1) mults.push(`\u653B\u51FB\u52A0\u6210 \xD7${num2(d.attackMultiplier)}`);
     if (d.multiplier && d.multiplier !== 1) mults.push(`\u589E\u4F24 \xD7${num2(d.multiplier)}`);
     if (d.stanceScale && d.stanceScale !== 1) mults.push(`\u67B6\u52BF \xD7${d.stanceScale}`);
+    if (Number.isFinite(clusterStrikes) && clusterStrikes > 1) mults.push(`\u96C6\u7FA4\u9F50\u5C04 \xD7${clusterStrikes}`);
     if (Number.isFinite(colossusScale) && colossusScale !== 1) mults.push(`\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${num2(colossusScale)}${shapeCov != null ? `\uFF08\u8986\u76D6 ${shapeCov}\uFF09` : ""}`);
+    if (Number.isFinite(nHit) && nHit > 1) mults.push(`\u96C6\u7FA4\u6CE2\u53CA \xD7${nHit}${Number.isFinite(cBefore) ? `\uFF08\u547D\u4E2D ${nHit}/${cBefore} \u4EBA\uFF09` : ""}`);
     if (d.shatter) mults.push(`\u788E\u51B0 +${pct(d.shatter)}`);
     if (d.vulnerability) mults.push(`\u6613\u4F24 +${pct(d.vulnerability)}`);
     if (d.reduction) mults.push(`\u51CF\u4F24 \u2212${pct(d.reduction)}`);
@@ -13832,6 +15798,7 @@ var FatedTacticalTavern = (() => {
     if (d.absorbed) lines.push(`\u62A4\u76FE\u5438\u6536 ${d.absorbed} \u70B9`);
     if (isReactive) lines.push("\u53CD\u5E94\u94FE\u4F24\u5BB3\uFF08\u7981\u6B62\u4E8C\u6B21\u94FE\u5F0F\u89E6\u53D1\uFF09");
     if (ascensionTier2 && ASCENSION_TIER_NAMES[ascensionTier2]) lines.push(`\u4F4D\u683C\uFF1A${ASCENSION_TIER_NAMES[ascensionTier2]}`);
+    if (casualties > 0) lines.push(`\u5175\u529B\u51CF\u5458 \u2212${casualties} \u4EBA${Number.isFinite(cAfter) && Number.isFinite(cMax) ? `\uFF08\u5269\u4F59 ${cAfter}/${cMax}\uFF09` : ""}`);
     if (Number.isFinite(d.hpBefore)) lines.push(`\u751F\u547D ${proseNumber(d.hpBefore)} \u2192 ${proseNumber(d.hpAfter)}`);
     const rawTitle = log.text ?? "";
     const title = hitTag && !rawTitle.includes(hitTag) ? `${hitTag} ${rawTitle}`.trim() : rawTitle;
@@ -14118,6 +16085,23 @@ var FatedTacticalTavern = (() => {
       }
       case "opportunity":
         return out({ tone: "crit", icon: "\u26A1", title: `\u501F\u673A\u653B\u51FB\uFF01${log.text}` });
+      case "telegraph_declared": {
+        const conds = [
+          d.interruptOn?.shieldBreak ? "\u7834\u76FE" : "",
+          d.interruptOn?.hardControl !== false ? "\u5F3A\u63A7" : "",
+          d.interruptOn?.damageThreshold > 0 ? `\u53D7\u51FB\u2265${d.interruptOn.damageThreshold}` : ""
+        ].filter(Boolean).join(" / ");
+        const lines = [
+          d.lockedAim && d.mode === "telegraph_delayed" ? `\u9501\u5B9A\u5750\u6807\uFF1A(${d.lockedAim.x}, ${d.lockedAim.y})` : null,
+          Number.isFinite(d.resolveInitiative) ? `\u7ED3\u7B97\u523B\u5EA6\uFF1A\u5148\u653B ${num2(d.resolveInitiative)}` : null,
+          conds ? `\u6253\u65AD\u6761\u4EF6\uFF1A${conds}` : null
+        ].filter(Boolean);
+        return out({ tone: "status", icon: "\u25C8", lines });
+      }
+      case "telegraph_interrupted":
+        return out({ tone: "hit", icon: "\u2715", lines: d.cumDamageTaken > 0 ? [`\u9884\u8B66\u671F\u95F4\u7D2F\u8BA1\u53D7\u51FB ${num2(d.cumDamageTaken)}`] : [] });
+      case "telegraph_resolved":
+        return out({ tone: d.dissipated ? "info" : "crit", icon: "\u2726" });
       case "overwatch":
         return d.targetId ? out({ tone: "crit", icon: "\u26A1", title: `\u5B88\u671B\u5C04\u51FB\uFF01${log.text}` }) : out({ tone: "status", icon: "\u2316", lines: Number.isFinite(d.watchRange) ? [`\u5B88\u671B\u5C04\u7A0B ${d.watchRange} \u683C`] : [] });
       case "counter": {
@@ -14260,6 +16244,8 @@ var FatedTacticalTavern = (() => {
     disarm: "\u7F34\u68B0",
     trip: "\u7ECA\u6454",
     push: "\u63A8\u649E",
+    granted_action: "\u72B6\u6001\u4EA4\u4E92",
+    skip_preempt: "\u8DF3\u8FC7\u5148\u5236 (+40)",
     flee: "\u9003\u8DD1",
     reload: "\u88C5\u586B",
     end: "\u7ED3\u675F\u56DE\u5408"
@@ -14288,9 +16274,21 @@ var FatedTacticalTavern = (() => {
     push: "\u5BF9\u6297\u68C0\u5B9A\uFF0C\u63A8\u5F00\u5BF9\u65B9",
     flee: "\u5C1D\u8BD5\u8131\u79BB\u6218\u6597",
     use_item: "\u4F7F\u7528\u526F\u624B\u9053\u5177",
+    granted_action: "\u6267\u884C\u72B6\u6001\u6D3E\u751F\u7684\u4EA4\u4E92\u6216\u89E3\u63A7\u52A8\u4F5C",
+    skip_preempt: "\u653E\u5F03\u5148\u5236\u9884\u652F\uFF0C\u8FDB\u5165\u5E38\u89C4\u884C\u52A8\u8F74",
     reload: "\u8865\u5145\u5F39\u836F",
     end: "\u4FDD\u7559\u5269\u4F59 AP"
   };
+  function formatTelegraphTip(state, tg) {
+    const casterName = state?.units?.[tg.actorId]?.name ?? tg.actorId;
+    const skillName = tg.skillName ?? state?.skills?.[tg.skillId]?.name ?? tg.skillId;
+    const conds = [
+      tg.interruptOn?.shieldBreak ? "\u7834\u76FE" : "",
+      tg.interruptOn?.hardControl !== false ? "\u5F3A\u63A7" : "",
+      tg.interruptOn?.damageThreshold > 0 ? `\u53D7\u51FB\u2265${tg.interruptOn.damageThreshold}` : ""
+    ].filter(Boolean).join(" / ") || "\u51FB\u6740";
+    return `[\u9884\u8B66] ${casterName} -> ${skillName} | \u7ED3\u7B97\u523B\u5EA6: \u5148\u653B ${tg.resolveInitiative} | \u6253\u65AD\u6761\u4EF6: ${conds}`;
+  }
   var sign2 = (n) => n > 0 ? `+${n}` : `${n}`;
   var pct2 = (n) => `${Math.round(n * 100)}%`;
   var interval = (pair) => pair?.length === 2 ? pair[0] === pair[1] ? `${pair[0]}` : `${pair[0]}\u2013${pair[1]}` : null;
@@ -14403,11 +16401,65 @@ var FatedTacticalTavern = (() => {
         image.src = portraits[0];
         head.prepend(image);
       }
+      if (unit.cluster) {
+        node.dataset.cluster = "true";
+        node.dataset.clusterCount = String(unit.cluster.count);
+        const strikes = clusterAttackCount(unit);
+        head.style.boxShadow = "2px -2px 0 rgba(248,250,252,0.22), 4px -4px 0 rgba(15,23,42,0.45)";
+        const cBadge = el2("span", "ft-cluster-badge", `\xD7${unit.cluster.count}`);
+        cBadge.dataset.clusterBadge = `${unit.cluster.count}/${unit.cluster.maxCount}`;
+        cBadge.title = `\u96C6\u7FA4\u5175\u529B ${unit.cluster.count}/${unit.cluster.maxCount} \xB7 \u666E\u653B\u9F50\u5C04 \xD7${strikes}`;
+        Object.assign(cBadge.style, {
+          position: "absolute",
+          left: "2px",
+          top: "2px",
+          padding: "0 4px",
+          borderRadius: "4px",
+          fontSize: "10px",
+          fontWeight: "700",
+          lineHeight: "14px",
+          background: "rgba(15,23,42,0.88)",
+          color: "#f8fafc",
+          border: "1px solid rgba(248,250,252,0.35)",
+          zIndex: "3",
+          pointerEvents: "none"
+        });
+        head.append(cBadge);
+      }
+      const unitTelegraphs = (state.telegraphs ?? []).filter((tg) => tg.actorId === unit.id);
+      if (unitTelegraphs.length) {
+        const tgTip = unitTelegraphs.map((tg) => formatTelegraphTip(state, tg)).join("\n");
+        const tBadge = el2("span", "ft-telegraph-badge", unitTelegraphs.some((tg) => !tg.isFallbackOnly) ? "! \u9884\u8B66" : "\u25C8 \u8B66\u6212");
+        tBadge.dataset.telegraphActor = "true";
+        tBadge.title = tgTip;
+        Object.assign(tBadge.style, {
+          position: "absolute",
+          right: "2px",
+          bottom: "2px",
+          padding: "0 4px",
+          borderRadius: "4px",
+          fontSize: "10px",
+          fontWeight: "700",
+          lineHeight: "14px",
+          background: "rgba(127,29,29,0.92)",
+          color: "#fef2f2",
+          border: "1px solid rgba(251,191,36,0.75)",
+          zIndex: "4"
+        });
+        node.dataset.telegraphCasting = "true";
+        head.append(tBadge);
+      }
       head.append(el2("span", "axis-facing-pip", ARROWS[unit.facing?.join(",")] ?? "\xB7"));
+      if (unit.invulnerable) node.dataset.invulnerable = "true";
       const bars = el2("span", "token-meters");
       for (const stat3 of ["hp", "mp", "sp"]) {
         const meter = el2("span", `token-meter ${stat3}`), fill = el2("i");
-        fill.style.setProperty("--resource-ratio", ratio(unit[stat3], unit[`max${stat3[0].toUpperCase()}${stat3[1]}`]));
+        if (unit.invulnerable && stat3 === "hp") {
+          meter.hidden = true;
+          fill.style.setProperty("--resource-ratio", "0");
+        } else {
+          fill.style.setProperty("--resource-ratio", ratio(unit[stat3], unit[`max${stat3[0].toUpperCase()}${stat3[1]}`]));
+        }
         meter.append(fill);
         bars.append(meter);
       }
@@ -14464,6 +16516,7 @@ var FatedTacticalTavern = (() => {
       const reactions = preview3?.ok ? preview3.surfaceImpact?.reactions ?? [] : [];
       const reactionsAt = group(reactions.flatMap(({ label, cells: cells3 }) => cells3.map((cell) => ({ ...cell, label }))));
       const mediaAt = group(values4(state.zones).filter(isMedium).flatMap((zone) => mediaCells(state, zone).map((at3) => ({ ...at3, medium: zone.medium, name: zone.name }))));
+      const telegraphsAt = group((state.telegraphs ?? []).filter((tg) => !tg.isFallbackOnly && Array.isArray(tg.previewCells)).flatMap((tg) => tg.previewCells.map((pt) => ({ x: pt.x, y: pt.y, tg, tip: formatTelegraphTip(state, tg) }))));
       const path2 = new Set((moving && preview3?.ok && preview3.path || []).map((p) => key5(p.x, p.y)));
       const risks = new Set((moving && preview3?.opportunities || []).map((o) => key5(o.from.x, o.from.y)));
       const hoverKey = hover ? key5(hover.x, hover.y) : null;
@@ -14475,6 +16528,7 @@ var FatedTacticalTavern = (() => {
         const x = Number(cell.dataset.x), y = Number(cell.dataset.y), tile = state.grid[y][x];
         const stack = unitsAt2.get(xy4) ?? [], unit = stack[0], cover = coversAt.get(xy4)?.[0], item = itemsAt.get(xy4)?.[0];
         const media = mediaAt.get(xy4) ?? [];
+        const cellTelegraphs = telegraphsAt.get(xy4) ?? [];
         const reactionNames = [...new Set((reactionsAt.get(xy4) ?? []).map((reaction) => reaction.label))];
         const chosen = stack.some((u) => selected2 === u.id || action?.targetId === u.id), isHover = hoverKey === xy4, edges = cliffs(state, x, y, tile);
         const reach = baseline.move.has(xy4);
@@ -14494,6 +16548,7 @@ var FatedTacticalTavern = (() => {
           (action?.type === "interact" ? baseline.interact : baseline.attack).has(xy4) || item && baseline.interact.has(xy4) ? "is-in-range" : "",
           reach && (tile.kind === "slope" || tile.z !== originZ) ? "is-elevated-reach" : "",
           isCovered ? "axis-covered" : "",
+          cellTelegraphs.length ? "is-telegraph-danger" : "",
           hasRequiredTaunter ? "is-taunt-required" : "",
           reactionNames.length ? "is-surface-impact" : "",
           path2.has(xy4) ? "is-path" : "",
@@ -14505,10 +16560,11 @@ var FatedTacticalTavern = (() => {
         const label = [
           `(${xy4}) ${terrainLabel(tile)}`,
           edges.length ? "\u9661\u5D16\u8FB9" : "",
-          stack.length ? stack.map((u) => `${side(u.team)}${u.name}\uFF0C\u751F\u547D ${u.hp}/${u.maxHp}`).join("\uFF1B") : "",
+          stack.length ? stack.map((u) => `${side(u.team)}${u.name}${u.cluster ? ` (${u.cluster.count}/${u.cluster.maxCount})` : ""}\uFF0C\u751F\u547D ${u.hp}/${u.maxHp}`).join("\uFF1B") : "",
           cover ? coverText(cover) : "",
           item ? interactiveText(item) : "",
           ...media.map((zone) => zone.name),
+          ...cellTelegraphs.map((t) => t.tip),
           ...reactionNames,
           reach ? "\u53EF\u4EE5\u8D70\u5230\u8FD9\u91CC" : "",
           answerable ? "\u53EF\u9009\u62E9\u6B64\u683C" : ""
@@ -14517,13 +16573,26 @@ var FatedTacticalTavern = (() => {
         const bodies = bodiesAt.get(xy4) ?? [];
         const activeExtra = state.vm?.activeExtraTurn;
         const hasExtraHost = Boolean(activeExtra && stack.some((u) => u.id === activeExtra.unitId));
-        const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0]), media.map((zone) => [zone.medium, zone.name]), className, disabled, label, answerable]);
+        const signature = JSON.stringify([tile, stack, cover, item, chosen, action?.targetId, stack.some((u) => u.id === current?.id), hasExtraHost ? [activeExtra.id, Boolean(activeExtra.solo)] : null, bodies.map((b) => b.id), stack.map((u) => [u.id, portraitFor(u.id), taunterSet?.has(u.id) ?? false, tauntStatusesOf(state, u).length > 0, u.cluster ? [u.cluster.count, u.cluster.maxCount] : null, (state.telegraphs ?? []).filter((tg) => tg.actorId === u.id).map((tg) => tg.id)]), media.map((zone) => [zone.medium, zone.name]), cellTelegraphs.map((t) => [t.tg.id, t.tip]), className, disabled, label, answerable]);
         if (slot2.signature === signature) continue;
         slot2.signature = signature;
         cell.disabled = disabled;
         cell.className = className;
         if (isCovered && isTauntBlockedAoe) cell.dataset.rangePattern = "2";
         else delete cell.dataset.rangePattern;
+        if (cellTelegraphs.length) {
+          cell.dataset.telegraph = "danger";
+          cell.title = cellTelegraphs.map((t) => t.tip).join("\n");
+          cell.style.backgroundImage = "repeating-linear-gradient(135deg, rgba(220,38,38,0.26) 0 6px, rgba(245,158,11,0.16) 6px 12px)";
+          cell.style.boxShadow = "inset 0 0 0 2px rgba(239,68,68,0.82)";
+        } else {
+          if (cell.dataset.telegraph) {
+            delete cell.dataset.telegraph;
+            cell.removeAttribute("title");
+            cell.style.backgroundImage = "";
+            cell.style.boxShadow = "";
+          }
+        }
         cell.dataset.terrainType = tile.kind;
         cell.dataset.terrainZ = tile.z;
         cell.dataset.terrainElev = tile.z < 0 ? "neg" : tile.z >= 2 ? "pos2" : "pos1";
@@ -14653,9 +16722,14 @@ var FatedTacticalTavern = (() => {
         delete chip.dataset.offOrder;
         if (offOrder) chip.dataset.offOrder = offOrder;
         chip.replaceChildren(el2("span", "chip-face", Array.from(u.name)[0]), el2("span", "", u.name.split(" \xB7 ")[0]));
+        if (u.cluster) {
+          const cPill = el2("span", "ft-linked-count ft-cluster-pill", `${u.cluster.count}/${u.cluster.maxCount}`);
+          cPill.dataset.clusterCount = String(u.cluster.count);
+          chip.append(cPill);
+        }
         const count = linkedUnitsOf(state, id3).length;
         if (count) chip.append(el2("span", "ft-linked-count", `+${count}`));
-        const titleParts = [`${side(u.team)} ${u.name}`, `\u751F\u547D ${u.hp}/${u.maxHp}`];
+        const titleParts = [`${side(u.team)} ${u.name}${u.cluster ? ` (${u.cluster.count}/${u.cluster.maxCount})` : ""}`, `\u751F\u547D ${u.hp}/${u.maxHp}`];
         const isExtraActive = Boolean(activeExtra && activeExtra.unitId === id3);
         if (isExtraActive) {
           chip.dataset.extraTurn = "active";
@@ -14756,7 +16830,7 @@ var FatedTacticalTavern = (() => {
         delete node.dataset.extraSolo;
       }
       const name = el2("div", "ft-actor-name");
-      name.append(el2("span", "", u.name), el2("small", "", `${side(u.team)} \xB7 \u7B2C ${state.round} \u56DE\u5408`));
+      name.append(el2("span", "", u.cluster ? `${u.name} (${u.cluster.count}/${u.cluster.maxCount})` : u.name), el2("small", "", `${side(u.team)} \xB7 \u7B2C ${state.round} \u56DE\u5408`));
       if (isExtraPhase) {
         const badge = el2("span", "ft-extra-badge is-active", "\u26A1 \u989D\u5916\u56DE\u5408");
         badge.dataset.extraBadge = "active";
@@ -14795,6 +16869,11 @@ var FatedTacticalTavern = (() => {
       if (attackQuota > 1 || actionQuota > 1) slotChip.dataset.quotaBoosted = "true";
       slotChip.title = `\u653B\u51FB\u69FD\u5269\u4F59 ${attackLeft}/${attackQuota} \xB7 \u52A8\u4F5C\u69FD\u5269\u4F59 ${actionLeft}/${actionQuota}`;
       meta.append(slotChip);
+      if (u.cluster) {
+        const cChip = el2("span", "ft-chip ft-cluster-chip", `\u96C6\u7FA4 ${u.cluster.count}/${u.cluster.maxCount} \xB7 \u9F50\u5C04 \xD7${clusterAttackCount(u)}`);
+        cChip.title = `\u5355\u5175\u751F\u547D\u4E0A\u9650 ${Math.round(u.cluster.unitMaxHp)}`;
+        meta.append(cChip);
+      }
       const queued = queuedExtraTurnsByUnit(state).get(u.id) ?? [];
       if (queued.length) {
         const info = formatQueuedBadge(queued);
@@ -14838,7 +16917,7 @@ var FatedTacticalTavern = (() => {
       head.dataset.faction = u.team;
       const title = el2("div");
       const tile = state.grid[u.y][u.x];
-      title.append(el2("strong", "", u.name), el2("div", "muted", `${side(u.team)} \xB7 \u6218\u610F\uFF1A${u.protagonist ? "\u81EA\u4E3B" : moraleLabels[u.moraleState ?? "steady"]} \xB7 \u4F4D\u4E8E (${u.x}, ${u.y})${tile.z ? `\uFF0C\u9AD8\u5EA6 ${tile.z}` : ""} \xB7 \u671D\u5411 ${ARROWS[u.facing?.join(",")] ?? "\xB7"}${u.hp ? "" : " \xB7 \u5DF2\u5012\u4E0B"}`));
+      title.append(el2("strong", "", u.cluster ? `${u.name} (${u.cluster.count}/${u.cluster.maxCount})` : u.name), el2("div", "muted", `${side(u.team)} \xB7 \u6218\u610F\uFF1A${u.protagonist ? "\u81EA\u4E3B" : moraleLabels[u.moraleState ?? "steady"]} \xB7 \u4F4D\u4E8E (${u.x}, ${u.y})${tile.z ? `\uFF0C\u9AD8\u5EA6 ${tile.z}` : ""} \xB7 \u671D\u5411 ${ARROWS[u.facing?.join(",")] ?? "\xB7"}${u.hp ? "" : " \xB7 \u5DF2\u5012\u4E0B"}`));
       head.append(face, title);
       const wrap = el2("div", "ft-actor");
       wrap.dataset.faction = u.team;
@@ -14869,7 +16948,15 @@ var FatedTacticalTavern = (() => {
       });
       const [creaturePrimary, ...creatureRest] = creatureUnique;
       const creatureFact = creaturePrimary ? `\u79CD\u65CF\uFF1A${creaturePrimary}${creatureRest.length ? `\uFF08${creatureRest.join(" / ")}\uFF09` : ""}` : "";
+      const clusterFact = u.cluster ? `\u96C6\u7FA4\uFF1A${u.cluster.count}/${u.cluster.maxCount} \u4EBA\uFF08\u5355\u5175 HP ${Math.round(u.cluster.unitMaxHp)} \xB7 \u666E\u653B\u9636\u68AF \xD7${clusterAttackCount(u)}\uFF09` : "";
+      const formationFacts = (u.skills ?? []).map((sid) => get3(state.skills, sid)).filter((sk) => sk?.formation).map((sk) => {
+        const cur = u.cluster?.count ?? 0, okForm = Boolean(u.cluster && cur >= sk.formation.minCount);
+        const bonus = okForm ? (sk.formation.bonusPower ?? 0) * (cur - sk.formation.minCount) : 0;
+        return okForm ? `[\u6218\u9635] ${sk.name}\uFF1A\u9700\u2265${sk.formation.minCount}\u4EBA${bonus > 0 ? `\uFF08\u5F53\u524D +${bonus} \u5A01\u529B\uFF09` : ""}` : `[\u6218\u9635] ${sk.name}\uFF1A\u9700\u2265${sk.formation.minCount}\u4EBA\uFF08\u5F53\u524D\u4E0D\u8DB3\uFF09`;
+      });
       const facts = el2("p", "muted", [
+        clusterFact,
+        ...formationFacts,
         creatureFact,
         `\u62A4\u7532 ${standing.armor}`,
         `\u95EA\u907F ${sign2(standing.dodge)}`,
@@ -15084,15 +17171,29 @@ var FatedTacticalTavern = (() => {
             }
             if (t.accuracySources) bits.push(`\u547D\u4E2D\u4E2D\u7684\u4F53\u578B\u4FEE\u6B63 ${sign2(t.accuracySources.size)}`);
           }
-          const targetUnit = get3(state.units, t.id);
+          const targetUnit = get3(state.units, t.recipientId ?? t.id) ?? get3(state.units, t.id);
           const mcVal = t.mc ?? targetUnit?.mc ?? 1;
+          let clusterAreaNote = "";
+          if (targetUnit?.cluster && Number.isFinite(t.nHit) && (t.nHit > 1 || range3?.shape && range3.shape !== "single")) {
+            const pair = t.damage ?? t.damagePreview;
+            let casNote = "";
+            if (Array.isArray(pair) && pair.length === 2 && targetUnit.cluster.unitMaxHp > 0) {
+              const calcCas = (dmg) => Math.max(0, targetUnit.cluster.count - (targetUnit.hp - dmg <= 0 ? 0 : Math.ceil((targetUnit.hp - dmg) / targetUnit.cluster.unitMaxHp - 1e-9)));
+              const cLo = calcCas(pair[0]), cHi = calcCas(pair[1]);
+              if (cHi > 0) casNote = `\uFF0C\u9884\u8BA1\u51CF\u5458 ${cLo === cHi ? cLo : `${cLo}\u2013${cHi}`} \u4EBA`;
+            }
+            clusterAreaNote = mcVal >= 2 && t.colossusAreaScale && t.colossusAreaScale !== 1 ? `\u5DE8\u517D\u96C6\u7FA4\u8303\u56F4\u627F\u4F24 \xD7${t.areaTotalScale ?? t.colossusAreaScale * t.nHit}\uFF08MC ${mcVal} \xD7 \u8986\u76D6 ${t.shapeCoverage ?? 1} \xD7 \u547D\u4E2D ${t.nHit}/${targetUnit.cluster.count}${casNote}\uFF09` : `\u96C6\u7FA4\u8303\u56F4\u547D\u4E2D \xD7${t.nHit}\uFF08\u547D\u4E2D ${t.nHit}/${targetUnit.cluster.count} \u4EBA${t.shapeCoverage != null ? ` \xB7 \u8986\u76D6 ${pct2(t.shapeCoverage)}` : ""}${casNote}\uFF09`;
+          }
+          const clusterVolleyNote = Number.isFinite(t.clusterStrikes) && actor?.cluster ? `\u96C6\u7FA4\u9F50\u5C04 \xD7${t.clusterStrikes}${t.clusterDisrupted ? "\uFF08\u9635\u578B\u53D7\u6270 \u22121\uFF09" : ""}` : "";
           const mods = [
             t.tierAdvantage > 0 && !(t.advantage > 0) ? "\u5C42\u7EA7\u4F18\u52BF\uFF082d20\u53D6\u9AD8\uFF09" : "",
             t.tierAdvantage < 0 && !(t.advantage < 0) ? "\u5C42\u7EA7\u52A3\u52BF\uFF082d20\u53D6\u4F4E\uFF09" : "",
             t.tierIgnoreDodge ? "\u5C42\u7EA7\u538B\u5236\uFF1A\u65E0\u89C6\u6B63\u95EA\u907F" : "",
             t.incapacitatedTarget || t.isIncapacitated ? "\u5931\u80FD\u76EE\u6807\uFF1A\u65E0\u89C6\u6B63\u95EA\u907F \xB7 \u4FDD\u5E95\u52C9\u5F3A(0.8\xD7)" : "",
             t.sprintingTarget ? "\u5B88\u65B9\u75BE\u8DD1\uFF1A\u8DDD\u79BB\u4FEE\u6B63 \xD71.5" : "",
-            t.colossusAreaScale != null && t.colossusAreaScale !== 1 ? `\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${t.colossusAreaScale}\uFF08MC ${mcVal} \xD7 \u8986\u76D6 ${t.shapeCoverage ?? 1}\uFF09` : "",
+            clusterVolleyNote,
+            clusterAreaNote || (t.colossusAreaScale != null && t.colossusAreaScale !== 1 ? `\u5DE8\u517D\u8303\u56F4\u627F\u4F24 \xD7${t.colossusAreaScale}\uFF08MC ${mcVal} \xD7 \u8986\u76D6 ${t.shapeCoverage ?? 1}\uFF09` : ""),
+            t.intentSuppressedByCluster ? "\u96C6\u7FA4\u65E0\u5355\u4E00\u8981\u5BB3\uFF0C\u90E8\u4F4D/\u81F4\u6B7B\u610F\u56FE\u4E0D\u751F\u6548" : "",
             t.coverId ? `\u88AB${get3(state.covers, t.coverId)?.name ?? "\u63A9\u4F53"}\u906E\u6321 \u2212${t.cover}` : "",
             t.highGround ? t.highGround > 0 ? `\u5C45\u9AD8\u4E34\u4E0B ${sign2(t.highGround)}` : `\u4EF0\u653B ${t.highGround}` : "",
             t.flanked ? "\u5939\u51FB" : "",
@@ -15197,7 +17298,7 @@ var FatedTacticalTavern = (() => {
         renderUnitCard(state, feature ? null : get3(state.units, selected2), feature);
       }
       const extraSuffix = state.vm?.activeExtraTurn ? "\u989D\u5916\u56DE\u5408" : "\u884C\u52A8";
-      $("battle-status").textContent = state.outcome ? state.outcome === "draw" ? "\u6218\u6597\u7ED3\u675F\uFF1A\u5E73\u5C40" : `\u6218\u6597\u7ED3\u675F\uFF1A${state.outcome === "blue" ? "\u6211\u65B9\u80DC\u5229" : "\u654C\u65B9\u80DC\u5229"}` : ui.askLocked || ui.waitingToStart ? "" : canAct ? "\u70B9\u51FB\u683C\u5B50\u9009\u62E9\u76EE\u6807\uFF0C\u518D\u9009\u8981\u505A\u7684\u4E8B" : current ? `${current.name} \u6B63\u5728${extraSuffix}\u2026\u2026` : "";
+      $("battle-status").textContent = state.outcome ? state.outcome === "draw" ? "\u6218\u6597\u7ED3\u675F\uFF1A\u5E73\u5C40" : `\u6218\u6597\u7ED3\u675F\uFF1A${state.outcome === "blue" ? "\u6211\u65B9\u80DC\u5229" : "\u654C\u65B9\u80DC\u5229"}` : ui.askLocked || ui.waitingToStart ? "" : state.pendingPreempt ? "\u5148\u5236\u5BA3\u544A\u7A97\u53E3 (+40)\uFF1A\u53EF\u9884\u652F\u672C\u56DE\u5408\u69FD\u4F4D\u63D0\u524D\u67B6\u8D77\u8B66\u6212/\u59FF\u6001\uFF0C\u6216\u76F4\u63A5\u8DF3\u8FC7\u5148\u5236" : canAct ? "\u70B9\u51FB\u683C\u5B50\u9009\u62E9\u76EE\u6807\uFF0C\u518D\u9009\u8981\u505A\u7684\u4E8B" : current ? `${current.name} \u6B63\u5728${extraSuffix}\u2026\u2026` : "";
       last = { state, canAct, selected: selected2, actorId: actor?.id, currentId: current?.id, autoCollaborate: ui.autoCollaborate, inspectedId: ui.inspectedId, sprint: ui.sprint, busy: ui.busy, askLocked: ui.askLocked };
     }
     function renderControls(state, waitingToStart = false) {
@@ -15208,6 +17309,7 @@ var FatedTacticalTavern = (() => {
       $("turn-order").inert = askLocked;
       for (const button of root2.querySelectorAll("[data-open-drawer]")) button.disabled = askLocked;
       const aiControlled = isAiControlled(state, current);
+      $("end-turn").textContent = state.pendingPreempt ? "\u8DF3\u8FC7\u5148\u5236 (+40)" : "\u7ED3\u675F\u56DE\u5408";
       $("end-turn").disabled = waitingToStart || askLocked || !current || !!state.outcome || aiControlled;
       $("ai-step").disabled = waitingToStart || askLocked || !!state.outcome || !aiControlled;
       $("undo-button").disabled = waitingToStart;
@@ -15620,7 +17722,10 @@ var FatedTacticalTavern = (() => {
           const hitIndex = d.hitIndex ?? d.details?.hitIndex, totalHits = d.totalHits ?? d.hits ?? d.details?.totalHits ?? d.details?.hits;
           const hitSub = totalHits > 1 && hitIndex ? `\u7B2C${hitIndex}/${totalHits}\u6BB5` : "";
           const reactiveSub = d.reactive || d.reactiveChain || d.details?.reactive ? "\u53CD\u5E94\u94FE" : "";
-          const subText = [hitSub, reactiveSub, d.damageType ? elementLabel(d.damageType, state.customElements) : "", ctx.crit ? "\u66B4\u51FB" : d.absorbed ? `\u62A4\u76FE\u5438\u6536 ${d.absorbed}` : ""].filter(Boolean).join(" \xB7 ") || void 0;
+          const casualties = d.casualties ?? d.details?.casualties ?? 0;
+          const countAfter = d.clusterCountAfter ?? d.details?.clusterCountAfter, maxCount = d.clusterMaxCount ?? d.details?.clusterMaxCount;
+          const casualtySub = casualties > 0 ? `\u51CF\u5458 \u2212${casualties}${Number.isFinite(countAfter) && Number.isFinite(maxCount) ? `\uFF08\u4F59 ${countAfter}/${maxCount}\uFF09` : ""}` : "";
+          const subText = [hitSub, reactiveSub, casualtySub, d.damageType ? elementLabel(d.damageType, state.customElements) : "", ctx.crit ? "\u66B4\u51FB" : d.absorbed ? `\u62A4\u76FE\u5438\u6536 ${d.absorbed}` : ""].filter(Boolean).join(" \xB7 ") || void 0;
           float(state, d.targetId, `\u2212${entry2.amount}`, ctx.crit ? "crit" : "", subText, d.damageType);
           await shake(d.targetId, ctx.crit);
           await wait(HIT_MS);
@@ -15804,7 +17909,8 @@ var FatedTacticalTavern = (() => {
             stats: ref2.stats ? structuredClone(ref2.stats) : { str: 1, agi: 1, con: 1, int: 1, spi: 1 },
             move: ref2.move ?? 4,
             statuses: {},
-            ...ref2.creatureType !== void 0 && { creatureType: structuredClone(ref2.creatureType) }
+            ...ref2.creatureType !== void 0 && { creatureType: structuredClone(ref2.creatureType) },
+            ...ref2.cluster !== void 0 && { cluster: structuredClone(ref2.cluster) }
           };
         } else {
           return;
@@ -15838,13 +17944,20 @@ var FatedTacticalTavern = (() => {
         if (Number.isFinite(detail.mpAfter)) target2.mp = detail.mpAfter;
         if (Number.isFinite(detail.spAfter)) target2.sp = detail.spAfter;
         if (Number.isFinite(detail.remainingHP)) target2.hp = detail.remainingHP;
+        if (target2.cluster && Number.isFinite(detail.clusterCountAfter)) target2.cluster.count = detail.clusterCountAfter;
         if (detail.fled === true) target2.fled = true;
       }
       if (detail.resource && Number.isFinite(detail.after)) {
         const owner = state.units?.[detail.targetId ?? log.actor];
         if (owner && detail.resource in owner) owner[detail.resource] = detail.after;
       }
-      if (log.type === "defeat" && target2) target2.hp = 0;
+      if (log.type === "defeat" && target2) {
+        target2.hp = 0;
+        if (target2.cluster) target2.cluster.count = 0;
+      }
+      if (log.type === "revive" && target2?.cluster && target2.hp > 0 && target2.cluster.unitMaxHp > 0) {
+        target2.cluster.count = Math.max(1, Math.min(target2.cluster.maxCount, Math.ceil(target2.hp / target2.cluster.unitMaxHp - 1e-9)));
+      }
       if (log.type === "status" && target2 && detail.statusId) {
         target2.statuses ??= {};
         const sourceId2 = detail.sourceId ?? log.actor ?? void 0;
@@ -15944,7 +18057,7 @@ var FatedTacticalTavern = (() => {
 
   // src/ui/main.js
   var THEMES = ["amethyst", "night-gold", "frost-silver"];
-  var TARGETLESS = ["end_encounter", "switch_weapon", "stance_mode", "brace", "block", "charge", "scan", "flee", "use_item", "reload", "dip", "overwatch", "end"];
+  var TARGETLESS = ["end_encounter", "switch_weapon", "stance_mode", "brace", "block", "charge", "scan", "flee", "use_item", "reload", "dip", "overwatch", "skip_preempt", "end"];
   var PATH_NAMES = { units: "\u5355\u4F4D", items: "\u7269\u54C1", grid: "\u5730\u5F62", statuses: "\u72B6\u6001", counters: "\u8BA1\u6570", statusTemplates: "\u72B6\u6001\u6A21\u677F", covers: "\u63A9\u4F53", interactives: "\u4E92\u52A8\u70B9" };
   function describeProposal(result) {
     if (!result?.ok) return `\u2716 \u65E0\u6CD5\u6267\u884C\uFF1A${result?.error ?? "\u672A\u77E5\u9519\u8BEF"}`;
@@ -16012,12 +18125,12 @@ var FatedTacticalTavern = (() => {
     }
     const active3 = (s = state) => s ? currentUnit(s) : void 0;
     const phaseChanged = (a, b) => !a || !b || Boolean(b.outcome) || activeTurnOwnerId(a) !== activeTurnOwnerId(b) || a.vm?.turnSerial !== b.vm?.turnSerial || a.vm?.activeExtraTurn?.id !== b.vm?.activeExtraTurn?.id || currentTurnSerial(a) !== currentTurnSerial(b);
-    const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && !unitSkipped(s, unit));
+    const actorEligible = (s, unit) => Boolean(unit && !unit.statuses?.downed && (!unitSkipped(s, unit) || hasExecutableWhileControlledAction(s, unit)));
     const mayActManually = (s, unit = active3(s)) => {
       const owner = active3(s);
       return Boolean(!waitingToStart() && s && !s.outcome && owner && unit && canRouteActor(s, unit.id) && actorEligible(s, unit) && !isAiControlled(s, owner) && !isAiControlled(s, unit));
     };
-    const routed = (command) => actorId && command.actorId === void 0 && !["answer", "end"].includes(command.type) ? { ...command, actorId } : command;
+    const routed = (command) => actorId && command.actorId === void 0 && !["answer", "end", "skip_preempt"].includes(command.type) ? { ...command, actorId } : command;
     const previewCached = createScopedPreviewCache((_source, command) => game.previewAction(command));
     const previewSelected = (command) => previewCached(live3, routed(command));
     const view = createRenderer(
@@ -16025,7 +18138,7 @@ var FatedTacticalTavern = (() => {
       (id3) => Object.hasOwn(portraits, id3) ? portraits[id3] : [],
       (source, command) => source === live3 ? previewSelected(command) : preview(source, command)
     );
-    const TARGETED = /* @__PURE__ */ new Set(["attack", "skill", "lock_on", "free_ally", "help", "suppress", "grapple", "disarm", "trip", "push", "shield_bash"]);
+    const TARGETED = /* @__PURE__ */ new Set(["attack", "skill", "lock_on", "free_ally", "help", "suppress", "grapple", "disarm", "trip", "push", "shield_bash", "granted_action"]);
     let snapshotSaveFailed = false;
     const error2 = (value) => {
       const node = $("action-error");
@@ -16696,7 +18809,27 @@ ${height2}\uFF0C${sight}`;
           options.push({ command, plan, label, unreachableTaunt });
         }
       };
-      if (canAct) {
+      if (canAct && state.pendingPreempt) {
+        for (const skillId of state.pendingPreempt.skillIds ?? []) {
+          const template = state.skills[skillId] ?? new Map(equippedActiveSkills(state, actor)).get(skillId);
+          if (template && (!template.itemId || self)) add("skill", skillId, void 0, `[\u5148\u5236] ${template.name}`, void 0, template);
+        }
+        if (self) add("skip_preempt", null, null, "\u8DF3\u8FC7\u5148\u5236 (+40)");
+      } else if (canAct) {
+        for (const entry2 of grantedActionsForUnit(state, actor)) {
+          const isSelfStatus = entry2.holderId === actor.id;
+          if (isSelfStatus ? !onActorCell : !(unit && unit.id === entry2.holderId)) continue;
+          const gaCmd = { type: "granted_action", grantedId: entry2.grantedId, statusId: entry2.statusKey, targetId: entry2.holderId, x: at3.x, y: at3.y };
+          const gaPlan = previewSelected(gaCmd);
+          if (gaPlan.ok || !unitSkipped(state, actor) && gaPlan.error) {
+            options.push({
+              command: gaCmd,
+              plan: gaPlan,
+              label: `\u2756 [${entry2.status.name ?? entry2.statusKey}] ${entry2.spec.name}`,
+              grantedBadge: entry2.status.name ?? entry2.statusKey
+            });
+          }
+        }
         if (onActorCell) {
           add("move");
           add("sprint");
@@ -16777,6 +18910,10 @@ ${height2}\uFF0C${sight}`;
         button.className = "game-button";
         button.dataset.action = command.type;
         if (command.skillId) button.dataset.skillId = command.skillId;
+        if (command.grantedId) {
+          button.dataset.grantedId = command.grantedId;
+          button.dataset.grantedStatus = choice.grantedBadge ?? "";
+        }
         const ap = plan.ap ?? choice.item?.ap, mp = plan.mp ?? choice.item?.mp, sp = plan.sp ?? choice.item?.sp;
         const extraMp = plan.aoeExtraMpCost ?? plan.aoeExtraMp ?? 0;
         const extraSp = plan.aoeExtraSpCost ?? plan.aoeExtraSp ?? 0;
@@ -16973,7 +19110,7 @@ ${height2}\uFF0C${sight}`;
       on("end-turn", "click", () => {
         if (pendingAsk()) return;
         playback.skip();
-        if (mayActManually(live3)) execute2({ type: "end" });
+        if (mayActManually(live3)) execute2(live3?.pendingPreempt ? { type: "skip_preempt" } : { type: "end" });
       });
       on("undo-button", "click", () => safely(() => {
         if (pendingAsk()) return;
@@ -19359,7 +21496,21 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       else if (key6 === "\u4E0A\u9650" && /^(?:[1-9]|1\d|20)$/.test(value)) summon.maxActive = Number(value);
       else if (key6 === "\u7C7B\u578B" && value.length <= 100) summon.archetypeHint = value;
       else if (key6 === "\u5F00\u573A") summon.opening = value === "\u968F\u4E3B" ? "owner" : parsePoint(value, row2, battle, true);
-      else fail4(`${row2}\u542B\u65E0\u6548\u9009\u9879\u300C${option}\u300D`);
+      else if (key6 === "\u96C6\u7FA4" || key6 === "\u4EBA\u6570") {
+        if (seen.has("\u96C6\u7FA4") && seen.has("\u4EBA\u6570")) fail4(`${row2}\u542B\u91CD\u590D\u7684\u96C6\u7FA4\u4EBA\u6570\u9009\u9879\u300C${option}\u300D`);
+        if (!/^\d+$/.test(value)) fail4(`${row2}\u7684\u96C6\u7FA4\u4EBA\u6570\u65E0\u6548\uFF1A${option}`);
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1 || n > 200) fail4(`${row2}\u7684\u96C6\u7FA4\u4EBA\u6570\u987B\u4E3A 1..200 \u7684\u6574\u6570\uFF1A${option}`);
+        if (n >= 2) summon.clusterCount = n;
+      } else if (key6 === "\u603B\u53EC\u5524\u6570") {
+        if (!/^\d+$/.test(value)) fail4(`${row2}\u7684\u603B\u53EC\u5524\u6570\u65E0\u6548\uFF1A${option}`);
+        const ns = Number(value);
+        if (!Number.isInteger(ns) || ns < 1 || ns > 1e3) fail4(`${row2}\u7684\u603B\u53EC\u5524\u6570\u987B\u4E3A 1..1000 \u7684\u6574\u6570\uFF1A${option}`);
+        summon.summonCount = ns;
+      } else fail4(`${row2}\u542B\u65E0\u6548\u9009\u9879\u300C${option}\u300D`);
+    }
+    if (summon.summonCount != null && summon.clusterCount != null && summon.summonCount < summon.clusterCount) {
+      fail4(`${row2}\u7684\u603B\u53EC\u5524\u6570\uFF08${summon.summonCount}\uFF09\u4E0D\u80FD\u5C0F\u4E8E\u96C6\u7FA4\u4EBA\u6570\uFF08${summon.clusterCount}\uFF09`);
     }
     return summon;
   }
@@ -19397,7 +21548,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         claimId(id3, label);
         effects.push(parseEffect(parts, label, battle));
       } else if (kind === "unit") {
-        if (parts.length < 6 || parts.length > 8) fail4(`${row2}\u9700\u8981 6 \u6BB5\u5B57\u6BB5\uFF08\u53EF\u9009\u53D7\u60CA\u3001\u79CD\u65CF\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
+        if (parts.length < 6 || parts.length > 9) fail4(`${row2}\u9700\u8981 6 \u6BB5\u5B57\u6BB5\uFF08\u53EF\u9009\u53D7\u60CA\u3001\u79CD\u65CF\u3001\u96C6\u7FA4\uFF0C\u5F53\u524D\u4E3A ${parts.length} \u6BB5\uFF09`);
         claimId(id3, row2);
         const [, , team2, source, name, point4, ...tails] = parts;
         if (!["blue", "red"].includes(team2)) fail4(`${row2}\u7684\u9635\u8425\u300C${team2}\u300D\u65E0\u6548\uFF0C\u5FC5\u987B\u4E3A blue \u6216 red`);
@@ -19405,7 +21556,8 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         if (!name || name.length > 100) fail4(`${row2}\u7684\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\u4E14\u4E0D\u8D85\u8FC7 100 \u5B57`);
         const position = parsePoint(point4, row2, battle, true);
         claimPosition(position, row2, true);
-        let surprised = false, creatureType;
+        const isProtagonistSource = /^mvu:(?:主角|player|protagonist)(?:\/|$)/iu.test(source);
+        let surprised = false, creatureType, clusterSpec;
         for (const tail of tails) {
           if (tail === "\u53D7\u60CA" && !surprised) {
             surprised = true;
@@ -19416,9 +21568,21 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
             creatureType = species;
             continue;
           }
+          const clusterRaw = tail.match(/^(?:集群|人数)\s*=\s*(.+)$/u)?.[1]?.trim();
+          if (clusterRaw !== void 0 && clusterSpec === void 0) {
+            if (isProtagonistSource) fail4(`${row2}\u7684\u4E3B\u89D2\u4E0D\u80FD\u58F0\u660E\u4E3A\u96C6\u7FA4`);
+            const cm = clusterRaw.match(/^(\d+)(?:\s*[/／]\s*(\d+))?$/);
+            if (!cm) fail4(`${row2}\u7684\u96C6\u7FA4\u6807\u8BB0\u683C\u5F0F\u65E0\u6548\uFF1A${tail}`);
+            const aliveNum = Number(cm[1]), maxNum = cm[2] == null ? aliveNum : Number(cm[2]);
+            if (!Number.isInteger(maxNum) || maxNum < 1 || maxNum > 1e3 || !Number.isInteger(aliveNum) || aliveNum < 1 || aliveNum > maxNum) {
+              fail4(`${row2}\u7684\u96C6\u7FA4\u4EBA\u6570\u987B\u5728 1..1000 \u4E14\u5B58\u6D3B\u6570 \u2264 \u521D\u59CB\u6570\uFF1A${tail}`);
+            }
+            clusterSpec = maxNum >= 2 ? { count: aliveNum, maxCount: maxNum, explicitAlive: cm[2] != null } : null;
+            continue;
+          }
           fail4(`${row2}\u7684\u5C3E\u90E8\u6807\u8BB0\u65E0\u6548\u6216\u91CD\u590D\uFF1A${tail}`);
         }
-        units.push({ id: id3, team: team2, source, name, ...position, ...surprised && { surprised: true }, ...creatureType && { creatureType } });
+        units.push({ id: id3, team: team2, source, name, ...position, ...surprised && { surprised: true }, ...creatureType && { creatureType }, ...clusterSpec && { clusterSpec } });
       } else if (kind === "summon") {
         if (parts.length < 5) fail4(`${row2}\u9700\u8981 summon|ID|\u5F52\u5C5E\u5355\u4F4DID|\u6765\u6E90|\u663E\u793A\u540D`);
         if (summons.length >= 24) fail4("\u6700\u591A 24 \u6761 summon \u8BB0\u5F55");
@@ -21001,6 +23165,45 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (x !== boundedX || y !== boundedY) warnings.push(`\u5750\u6807 (${x},${y}) \u8D8A\u754C\uFF0C\u8C03\u6574\u4E3A (${boundedX},${boundedY})`, { kind: "auto_adjusted" });
     return { x: boundedX, y: boundedY, z: integer3(xyz[2]) };
   }
+  var FORMATION_DEFAULT_MIN = Object.freeze({ \u666E\u901A: 12, \u4F18\u826F: 10, \u7A00\u6709: 8, \u53F2\u8BD7: 7, \u4F20\u8BF4: 6, \u795E\u8BDD: 3, \u552F\u4E00: 3 });
+  var FORMATION_CLAUSE_RE = /(?:^|[，,；;。.\s])*(?:\[[^\]]*战阵[^\]]*\]\s*)?(?:战阵需求\s*[:：]?\s*至少\s*\d+\s*(?:名成员|人)|每(?:多\s*1\s*(?:名成员|人)|人)额外威力(?:为)?\s*[:：]?\s*\d+(?:\.\d+)?)[，,；;。.\s]*/gu;
+  function stripFormationEffectValue(rawEffects) {
+    const stripText = (value) => text3(value).replace(FORMATION_CLAUSE_RE, " ").replace(/^[，,；;。.\s]+|[，,；;。.\s]+$/gu, "").trim();
+    if (typeof rawEffects === "string") {
+      const next = stripText(rawEffects);
+      return next || null;
+    }
+    if (Array.isArray(rawEffects)) {
+      const next = rawEffects.flatMap((item) => {
+        if (typeof item === "string") {
+          const s = stripText(item);
+          return s ? [s] : [];
+        }
+        if (object3(item) && !validVmRule(item)) {
+          const key6 = ["\u6548\u679C", "effect", "\u63CF\u8FF0", "description"].find((k) => typeof item[k] === "string");
+          if (key6) {
+            const s = stripText(item[key6]);
+            return s ? [{ ...item, [key6]: s }] : [];
+          }
+        }
+        return [item];
+      });
+      return next.length ? next : null;
+    }
+    if (object3(rawEffects)) {
+      const entries3 = Object.entries(rawEffects).flatMap(([k, v]) => {
+        if (typeof v === "string") {
+          const s = stripText(v);
+          return s ? [[k, s]] : [];
+        }
+        return [[k, v]];
+      });
+      return entries3.length ? Object.fromEntries(entries3) : null;
+    }
+    return rawEffects;
+  }
+  var isBossOrEliteRecord = (record3) => /boss|首领|精英|头目|领主|指挥官/iu.test(text3(record3?.\u89D2\u8272\u5B9A\u4F4D ?? record3?.\u5B9A\u4F4D ?? record3?.role ?? ""));
+  var normalizeMergeBaseName = (value) => text3(value).replace(/[-\s·#]*(?:\d+|[一二三四五六七八九十]+|[A-Za-z]|[甲乙丙丁戊己庚辛])$/u, "").trim() || text3(value);
   function importBackpack(bagEntries, owner, skills, sink, entrySources, inventoryPaths, customElements) {
     const inventory = {};
     for (const { name, item, itemPath, countKey } of bagEntries) {
@@ -21065,6 +23268,53 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     const size = sizeClassFor(bodyLengthM);
     const mc = Math.max(1, Math.min(64, integer3(findValue(record3, ["mc", "MC", "massClass"], bodyLengthM >= 10 ? 2 : 1), 1)));
     const resources = { hp: safeResource(resource(record3, "hp", Math.max(1, stats.con * 100), resourcesSink), "hp", resourcesSink), mp: safeResource(resource(record3, "mp", Math.max(0, (stats.int + stats.spi) * 10), resourcesSink), "mp", resourcesSink), sp: safeResource(resource(record3, "sp", Math.max(0, (stats.str + stats.agi) * 10), resourcesSink), "sp", resourcesSink) };
+    let cluster = null;
+    const rawClusterSpec = p.clusterSpec ?? (object3(p.cluster) && Number(p.cluster.maxCount ?? p.cluster.count) >= 2 ? { count: bound(p.cluster.count ?? p.cluster.maxCount, 1, 1e3, 2), maxCount: bound(p.cluster.maxCount ?? p.cluster.count, 2, 1e3, 2), explicitAlive: p.cluster.count != null } : null);
+    if (rawClusterSpec && isProtagonist) {
+      sink("state").push("\u4E3B\u89D2\u4E0D\u652F\u6301\u4F5C\u4E3A\u96C6\u7FA4\u53C2\u6218\uFF0C\u5DF2\u6309\u5355\u4F53\u5904\u7406");
+    } else if (rawClusterSpec && rawClusterSpec.maxCount >= 2) {
+      const maxCount = bound(rawClusterSpec.maxCount, 2, 1e3, 2);
+      const requestedAlive = bound(rawClusterSpec.count ?? maxCount, 1, maxCount, maxCount);
+      const explicitAlive = Boolean(rawClusterSpec.explicitAlive);
+      const singleTheory = calculatePrebattleResources({ stats, tier, bodyLengthM, mc }).resources;
+      const hasExplicitHp = resourceValue(record3, "hp").value !== void 0;
+      const preMultiplied = hasExplicitHp && mc < 2 && resources.hp.max >= singleTheory.hp.max * maxCount * 0.75;
+      if (preMultiplied) {
+        resourcesSink.push(`\u68C0\u6D4B\u5230\u96C6\u7FA4\u300C${name}\u300D\u9762\u677F\u751F\u547D\u503C ${resources.hp.max} \u5DF2\u63A5\u8FD1 ${maxCount} \u4EBA\u603B\u548C\uFF0C\u5DF2\u6309\u9884\u4E58\u603B\u9762\u677F\u53CD\u63A8\u5355\u5175\u57FA\u51C6`, { kind: "auto_adjusted" });
+        const totalMaxHp = Math.max(maxCount, resources.hp.max);
+        const unitMaxHp = totalMaxHp / maxCount;
+        const mpPre = resourceValue(record3, "mp").value !== void 0 && singleTheory.mp.max > 0 && resources.mp.max >= singleTheory.mp.max * maxCount * 0.75;
+        const spPre = resourceValue(record3, "sp").value !== void 0 && singleTheory.sp.max > 0 && resources.sp.max >= singleTheory.sp.max * maxCount * 0.75;
+        const totalMaxMp = mpPre ? resources.mp.max : resources.mp.max * maxCount;
+        const totalMaxSp = spPre ? resources.sp.max : resources.sp.max * maxCount;
+        const unitMaxMp = totalMaxMp / maxCount, unitMaxSp = totalMaxSp / maxCount;
+        const panelRatio = resources.hp.max > 0 ? resources.hp.current / resources.hp.max : 1;
+        const aliveRatio = explicitAlive && requestedAlive < maxCount ? requestedAlive / maxCount : 1;
+        const curHp = explicitAlive && requestedAlive < maxCount && panelRatio === 1 ? Math.max(1, Math.round(totalMaxHp * aliveRatio)) : Math.max(1, Math.min(Math.floor(requestedAlive * unitMaxHp + 1e-6), Math.round(totalMaxHp * panelRatio)));
+        const minNeeded = Math.max(1, Math.min(maxCount, Math.ceil(curHp / unitMaxHp - 1e-9)));
+        const finalCount = explicitAlive ? Math.max(minNeeded, requestedAlive) : minNeeded;
+        const mpRatio = resources.mp.max > 0 ? resources.mp.current / resources.mp.max : 1;
+        const spRatio = resources.sp.max > 0 ? resources.sp.current / resources.sp.max : 1;
+        resources.hp = { current: curHp, max: totalMaxHp };
+        resources.mp = { current: Math.round(totalMaxMp * mpRatio * aliveRatio), max: totalMaxMp };
+        resources.sp = { current: Math.round(totalMaxSp * spRatio * aliveRatio), max: totalMaxSp };
+        cluster = { count: finalCount, maxCount, unitMaxHp, unitMaxMp, unitMaxSp };
+      } else {
+        const unitMaxHp = resources.hp.max, unitMaxMp = resources.mp.max, unitMaxSp = resources.sp.max;
+        const totalMaxHp = unitMaxHp * maxCount, totalMaxMp = unitMaxMp * maxCount, totalMaxSp = unitMaxSp * maxCount;
+        const hpRatio2 = unitMaxHp > 0 ? resources.hp.current / unitMaxHp : 1;
+        const mpRatio = unitMaxMp > 0 ? resources.mp.current / unitMaxMp : 1;
+        const spRatio = unitMaxSp > 0 ? resources.sp.current / unitMaxSp : 1;
+        const aliveCap = requestedAlive * unitMaxHp;
+        const curHp = Math.max(1, Math.min(aliveCap, Math.round(aliveCap * hpRatio2)));
+        const minNeeded = Math.max(1, Math.min(maxCount, Math.ceil(curHp / unitMaxHp - 1e-9)));
+        const finalCount = explicitAlive ? Math.max(minNeeded, requestedAlive) : minNeeded;
+        resources.hp = { current: curHp, max: totalMaxHp };
+        resources.mp = { current: Math.round(requestedAlive * unitMaxMp * mpRatio), max: totalMaxMp };
+        resources.sp = { current: Math.round(requestedAlive * unitMaxSp * spRatio), max: totalMaxSp };
+        cluster = { count: finalCount, maxCount, unitMaxHp, unitMaxMp, unitMaxSp };
+      }
+    }
     const sourcePath = Array.isArray(record3.__sourcePath) ? record3.__sourcePath : null;
     const equipmentKey = ["equipment", "equipments", "items", "\u88C5\u5907"].find((key6) => record3[key6] != null);
     const equipmentPath = sourcePath && sourceRecord[equipmentKey] != null ? [...sourcePath, equipmentKey] : null;
@@ -21210,7 +23460,27 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
       const ascensionTier2 = ASCENSION_TIERS.has(r.ascensionTier) ? r.ascensionTier : null;
       const parsed = readCombatTags(r, passive ? "passive" : "active", skillName, notes2, { customElements });
       const tag2 = (typeof r.\u4F24\u5BB3 === "string" ? r.\u4F24\u5BB3 : null) ?? parsed.entries.map((label) => label.replace(/^[\[【]\s*|\s*[\]】]$/gu, "").match(/^伤害\s*[:：]\s*(.+)$/)?.[1]?.trim()).find(Boolean) ?? parsed.damageType ?? parsed.powerType;
-      const rawEffects = r.effects ?? r.\u6548\u679C;
+      const rawEffectsOrig = r.effects ?? r.\u6548\u679C;
+      const isFormationSkill = object3(r.formation) || r.\u7C7B\u578B === "\u6218\u9635" || parsed.entries.some((label) => label.replace(/^[\[【]\s*|\s*[\]】]$/gu, "").trim() === "\u6218\u9635");
+      let formation = null;
+      if (isFormationSkill) {
+        const defaultMin = FORMATION_DEFAULT_MIN[qualityOf(r)] ?? 12;
+        if (object3(r.formation)) {
+          formation = {
+            minCount: bound(r.formation.minCount, 2, 1e3, defaultMin),
+            bonusPower: Math.max(0, Number(r.formation.bonusPower) || 0)
+          };
+        } else {
+          const corpus = [text3(r.description ?? r.\u63CF\u8FF0), ...parsed.entries, ...narrativeEntries(rawEffectsOrig).map(([, v]) => describe(v))].join("\uFF1B");
+          const reqMatch = corpus.match(/战阵需求\s*[:：]?\s*至少\s*(\d+)\s*(?:名成员|人)/u);
+          const bonusMatch = corpus.match(/每(?:多\s*1\s*(?:名成员|人)|人)额外威力(?:为)?\s*[:：]?\s*(\d+(?:\.\d+)?)/u);
+          formation = {
+            minCount: reqMatch ? bound(reqMatch[1], 2, 1e3, defaultMin) : defaultMin,
+            bonusPower: bonusMatch ? Math.max(0, Number(bonusMatch[1])) : 0
+          };
+        }
+      }
+      const rawEffects = formation ? stripFormationEffectValue(rawEffectsOrig) : rawEffectsOrig;
       const descriptionPower = text3(r.description ?? r.\u63CF\u8FF0).match(/(?:^|[\s，。；【\[])威力\s*[:：]\s*(\d+)(?=$|[\s，。；：、】\]]|物理|能量|精神|真实)/u)?.[1];
       const power = r.power ?? r.\u5A01\u529B ?? (passive ? void 0 : parsed.fields.power ?? descriptionPower);
       const initiative2 = r.initiativeBonus ?? (passive ? void 0 : r.\u5148\u624B ?? parsed.fields.initiativeBonus ?? narrativeEntries(rawEffects).map(([, v]) => typeof v === "string" && v.match(/^(?:\[[^\]]+\]\s*)*本技能先手\s*([+-]\d+)(?=[，。；、\s]|$)/)?.[1]).find(Boolean));
@@ -21257,12 +23527,14 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         notes2.push(message + mainNote + parsed.suffix, metadata);
       }
       const damageType2 = explicitDamageType ?? resolveDamageType(r.damage?.type, customElements) ?? singleTaggedType ?? (types2.length === 1 ? types2[0] : void 0);
-      const tags2 = elementTags(r, singleTaggedType);
-      skillInfo[sid] = { description: text3(r.description ?? r.\u63CF\u8FF0), damageType: damageType2, hp: costs.hp };
+      const baseTags = elementTags(r, singleTaggedType);
+      const tags2 = formation && !baseTags.includes("formation") ? [...baseTags.slice(0, 31), "formation"] : baseTags;
+      skillInfo[sid] = { description: text3(r.description ?? r.\u63CF\u8FF0), damageType: damageType2, hp: costs.hp, ...formation && { formation } };
       skills[sid] = {
         name: skillName,
         ...qualityOf(r) ? { quality: qualityOf(r) } : {},
         ...tags2.length ? { tags: tags2 } : {},
+        ...formation && { formation },
         rawRange: area3.range ?? 1,
         ...passive ? { passive: true } : r.passive === false ? { passive: false } : {},
         ap: passive ? 0 : bound(r.ap ?? (ascensionTier2 && (ascensionTier2.endsWith("_authority") || ascensionTier2.endsWith("_law")) && r.cost == null && r.\u6D88\u8017 == null && !/消耗\s*[:：]?/u.test(text3(rawEffects)) ? 2 : costs.ap), 0, 2),
@@ -21335,7 +23607,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     if (facing.length !== 2 || !facing.some(Boolean)) facing.splice(0, 2, team2 === "blue" ? 1 : -1, 0);
     const rawMove = number2(findValue(record3, ["move", "movement", "\u79FB\u52A8"], null), NaN);
     const defaultMove = defaultMoveFromAgi(stats.agi, tier);
-    const unit = { rawMove: Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove, id: id3, name, team: team2, x: pos2.x, y: pos2.y, facing, ...Number.isInteger(p.altitude) && p.altitude > 0 ? { altitude: p.altitude } : {}, hp: resources.hp.current, maxHp: resources.hp.max, mp: resources.mp.current, maxMp: resources.mp.max, sp: resources.sp.current, maxSp: resources.sp.max, ...Object.keys(unitPools2).length ? { unitPools: unitPools2 } : {}, ap: 0, used: { action: 0, attack: 0 }, stats, armor: Math.max(0, Math.min(1e6, integer3(findValue(record3, ["armor", "defense", "\u62A4\u7532"], 0), 0))), size, move: Math.round(Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove), weapon: mainId, mainHand: mainId, offHand: offId, shield: shieldId, gear: gear.slice(0, 12).map((item) => item.id), skills: normalizedSkills, statuses, level, tier, bodyLengthM, mc, stance, ...p.surprised && { surprised: true }, greatswordMode: "offensive", attunementCharges: stanceRules("attunement").itemCharges, bonusDice: 0, penaltyDice: 0, intent: "normal", nonLethal: p.nonLethal === true, moraleType: moraleTypeFor(p.moraleType) ?? "standard", ...isProtagonist && { protagonist: true } };
+    const unit = { rawMove: Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove, id: id3, name, team: team2, x: pos2.x, y: pos2.y, facing, ...Number.isInteger(p.altitude) && p.altitude > 0 ? { altitude: p.altitude } : {}, ...cluster && { cluster }, hp: resources.hp.current, maxHp: resources.hp.max, mp: resources.mp.current, maxMp: resources.mp.max, sp: resources.sp.current, maxSp: resources.sp.max, ...Object.keys(unitPools2).length ? { unitPools: unitPools2 } : {}, ap: 0, used: { action: 0, attack: 0 }, stats, armor: Math.max(0, Math.min(1e6, integer3(findValue(record3, ["armor", "defense", "\u62A4\u7532"], 0), 0))), size, move: Math.round(Number.isFinite(rawMove) ? Math.max(0, rawMove) : defaultMove), weapon: mainId, mainHand: mainId, offHand: offId, shield: shieldId, gear: gear.slice(0, 12).map((item) => item.id), skills: normalizedSkills, statuses, level, tier, bodyLengthM, mc, stance, ...p.surprised && { surprised: true }, greatswordMode: "offensive", attunementCharges: stanceRules("attunement").itemCharges, bonusDice: 0, penaltyDice: 0, intent: "normal", nonLethal: p.nonLethal === true, moraleType: moraleTypeFor(p.moraleType) ?? "standard", ...isProtagonist && { protagonist: true } };
     if (p.moraleType && !moraleTypeFor(p.moraleType)) sink("state").push(`\u672A\u77E5\u6218\u6597\u7C7B\u578B\u300C${p.moraleType}\u300D\uFF0C\u6309\u6807\u51C6\u5904\u7406`);
     if (isFriendlyCharacter) {
       const bagWeapons = [];
@@ -21645,6 +23917,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
     addOwnedSummonRows(summonRows, chars, participants, resolved, (ownerId, name) => {
       sink(ownerId, "char_info", "state").push(`\u5DF2\u6309\u5F52\u5C5E\u8865\u5F55\u53EC\u5524\u7269\u300C${name}\u300D`, { kind: "auto_adjusted" });
     });
+    const pendingRoster = [];
     for (const [i, participant] of participants.entries()) {
       const record3 = resolved[i];
       const summon = summonRows.find((row2) => row2.ownerId !== participant.id && row2.name === participant.name);
@@ -21655,10 +23928,59 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         sink(null, "battle_init", "state").push(`\u5DF2\u5FFD\u7565\u8BEF\u5199\u4E3A unit \u7684\u53EC\u5524\u7269\u300C${participant.name}\u300D\uFF0C\u8BF7\u4F7F\u7528 summon| \u884C`, { kind: "auto_adjusted" });
         continue;
       }
-      const count = record3?.__sourceKind === "char_info" ? bound(record3.\u6570\u91CF ?? record3.count, 1, 100, 1) : 1;
-      for (let copy2 = 0; copy2 < count; copy2++) {
-        const placement = copy2 ? { ...participant, id: `${participant.id ?? participant.uid ?? participant.name}-${copy2 + 1}` } : participant;
-        add(placement, record3 ?? { __sourceKind: "battle_init" }, i * count + copy2);
+      pendingRoster.push({ i, participant, record: record3 });
+    }
+    const mergeGroups = /* @__PURE__ */ new Map();
+    for (const entry2 of pendingRoster) {
+      const { participant, record: record3 } = entry2;
+      if (!record3 || record3.__sourceKind !== "char_info" || record3 === protagonist || participant.clusterSpec || object3(participant.cluster) || isBossOrEliteRecord(record3)) continue;
+      const declaredQty = bound(record3.\u6570\u91CF ?? record3.count, 1, 1e3, 1);
+      if (declaredQty > 1) continue;
+      const pt = xyzOf(participant.xyz ?? participant, battle, { push() {
+      } });
+      const alt = Number.isInteger(participant.altitude) ? participant.altitude : 0;
+      const team2 = teamOf(participant.faction ?? participant.team, "red");
+      const { \u6570\u91CF: _q, count: _c, __sourceKind: _sk, __sourceKey: _skey, __sourcePath: _sp, ...def2 } = record3;
+      const tplName = text3(sourceName(record3));
+      const baseName = normalizeMergeBaseName(participant.name || tplName);
+      if (tplName && baseName !== tplName && normalizeMergeBaseName(tplName) !== baseName) continue;
+      const sig = JSON.stringify([team2, pt.x, pt.y, pt.z, alt, Boolean(participant.surprised), text3(participant.creatureType), baseName, def2]);
+      if (!mergeGroups.has(sig)) mergeGroups.set(sig, []);
+      mergeGroups.get(sig).push(entry2);
+    }
+    const skippedMerged = /* @__PURE__ */ new Set();
+    const mergedOverrides = /* @__PURE__ */ new Map();
+    for (const group of mergeGroups.values()) {
+      if (group.length < 3) continue;
+      const primary = group[0];
+      const canonicalName = text3(sourceName(primary.record)) || normalizeMergeBaseName(primary.participant.name) || primary.participant.name;
+      mergedOverrides.set(primary, {
+        ...primary.participant,
+        name: canonicalName,
+        clusterSpec: { count: group.length, maxCount: group.length, explicitAlive: false }
+      });
+      for (const extra of group.slice(1)) skippedMerged.add(extra);
+      const pt = xyzOf(primary.participant.xyz ?? primary.participant, battle, { push() {
+      } });
+      sink(primary.participant.id ?? null, "battle_init", "state").push(
+        `\u5DF2\u5C06\u540C\u683C (${pt.x},${pt.y}) \u7684 ${group.length} \u540D\u540C\u7C7B\u5355\u4F4D\u300C${canonicalName}\u300D\u81EA\u52A8\u5408\u5E76\u4E3A\u96C6\u7FA4`,
+        { kind: "auto_adjusted" }
+      );
+    }
+    for (const entry2 of pendingRoster) {
+      if (skippedMerged.has(entry2)) continue;
+      const { i, record: record3 } = entry2;
+      const participant = mergedOverrides.get(entry2) ?? entry2.participant;
+      const count = record3?.__sourceKind === "char_info" ? bound(record3.\u6570\u91CF ?? record3.count, 1, 1e3, 1) : 1;
+      if (participant.clusterSpec || object3(participant.cluster)) {
+        add(participant, record3 ?? { __sourceKind: "battle_init" }, i);
+      } else if (record3?.__sourceKind === "char_info" && count >= 3 && record3 !== protagonist && !isBossOrEliteRecord(record3)) {
+        add({ ...participant, clusterSpec: { count, maxCount: count, explicitAlive: false } }, record3, i);
+      } else {
+        for (let copy2 = 0; copy2 < count; copy2++) {
+          const placement = copy2 ? { ...participant, id: `${participant.id ?? participant.uid ?? participant.name}-${copy2 + 1}` } : participant;
+          add(placement, record3 ?? { __sourceKind: "battle_init" }, i * count + copy2);
+        }
       }
     }
     if (!participants.length) {
@@ -21745,6 +24067,7 @@ ${tacticalUI}`.replace(/(^|\})\s*:root(?:\[data-dlc-theme="([^"]+)"\])?/g, (_, l
         group,
         ...turnMode && { turnMode },
         ...maxActive && { maxActive },
+        ...row2.clusterCount >= 2 && { clusterCount: row2.clusterCount, ...row2.summonCount && { summonCount: row2.summonCount } },
         ...row2.stackPolicy && { stackPolicy: row2.stackPolicy },
         ...turns && { remainingTurns: turns, durationUnit: amount?.[2].endsWith("\u8F6E") ? "rounds" : "anchor_turns" }
       };
@@ -23909,7 +26232,7 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
     }
     if (schema.oneOf || schema.anyOf) return (schema.oneOf ?? schema.anyOf).map(describe2).join(" \u6216 ");
     if (Object.hasOwn(schema, "const")) return JSON.stringify(schema.const);
-    if (schema.enum) return schema.enum.join(" / ");
+    if (schema.enum) return schema.enum.includes("divine_kingdom") ? "\u767B\u795E\u4F4D\u683C\u679A\u4E3E" : schema.enum.join(" / ");
     if (schema.type === "array") return `\u6570\u7EC4<${describe2(schema.items)}>${schema.minItems > 0 ? `\uFF08\u81F3\u5C11 ${schema.minItems} \u9879\uFF09` : ""}`;
     if (schema.properties) return `{${fields2(schema)}}`;
     if (schema.type === "object" && schema.propertyNames) return `ID \u2192 ${describe2(schema.additionalProperties)} \u7684\u5BF9\u8C61`;
@@ -23922,7 +26245,7 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
     return [schema.type, range(schema)].filter(Boolean).join(" ");
   }
   function fields2(schema, omit = []) {
-    return Object.entries(schema.properties).filter(([key6]) => !omit.includes(key6)).map(([key6, value]) => `${key6}${schema.required?.includes(key6) ? "" : "?"}: ${describe2(value)}`).join("\uFF0C");
+    return Object.entries(schema.properties).filter(([key6]) => !omit.includes(key6)).map(([key6, value]) => `${key6}${schema.required?.includes(key6) ? "" : "?"}: ${key6 === "controlPolicy" ? "controlPolicy\u5BF9\u8C61" : key6 === "unitPools" ? "unitPools\u8868" : key6 === "spawnPanel" ? "spawnPanel\u84DD\u56FE" : describe2(value)}`).join("\uFF0C");
   }
   var instructions2 = defs2.opcode.oneOf.map((schema) => {
     const op = schema.properties.op.const;
@@ -23933,14 +26256,14 @@ details.fated-battle-entry button.fated-battle-enter { width:100%; min-height:36
   var VM_EFFECT_PROTOCOL = `\u3010\u6218\u672F VM \u6548\u679C\u534F\u8BAE\u3011
 rules \u662F\u89C4\u5219\u6570\u7EC4\u3002\u89C4\u5219\uFF1A{${fields2(defs2.rule, ["hook"])}\uFF0Chook: \u4EE5\u4E0B\u679A\u4E3E}\u3002
 \u5141\u8BB8 hook \u679A\u4E3E\uFF1A${vmHooks.join(" / ")}\u3002
-\u6807\u8BC6\u7B26\u683C\u5F0F\uFF1A\u89C4\u5219\uFF0F\u6A21\u677F\uFF0F\u53D8\u91CF ID \u5339\u914D ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$\uFF1Btag \u5339\u914D ^[a-z0-9][a-z0-9_-]{0,31}$\uFF1B\u72B6\u6001\u4E0E\u8F7D\u4F53\u9876\u5C42 flags \u679A\u4E3E\u4E3A ${statusFlags.join(" / ")}\u3002\u4F24\u5BB3\u7C7B\u578B\u5171 14 \u9879\uFF1Aphysical(\u7269\u7406)\u3001energy(\u80FD\u91CF)\u3001mental(\u7CBE\u795E)\u3001true(\u771F\u5B9E)\u3001fire(\u706B\u7130)\u3001cold(\u51B0\u971C)\u3001lightning(\u96F7\u7535)\u3001thunder(\u96F7\u9E23)\u3001acid(\u9178\u8680)\u3001poison(\u6BD2\u7D20)\u3001necrotic(\u6697\u8680)\u3001radiant(\u5149\u8000)\u3001force(\u529B\u573A)\u3001psychic(\u5FC3\u7075)\uFF0C\u6216\u4F7F\u7528\u5DF2\u767B\u8BB0 customElements ID\u3002\u5143\u7D20\u7269\u7406\u7279\u8D28\u5171 8 \u9879\uFF1Aheat(\u9AD8\u6E29)\u3001ignite(\u5F15\u71C3)\u3001cold(\u5BD2\u971C)\u3001wet(\u6D78\u6DA6)\u3001shock(\u5BFC\u7535)\u3001corrode(\u8680\u89E3)\u3001flammable(\u53EF\u71C3)\u3001gust(\u6C14\u6D6A)\u3002\u5F15\u64CE\u5185\u7F6E\u7269\u7406\u5A92\u4ECB\u4E0E\u9644\u7740\u76F8\u53D8\uFF08fire \u9ED8\u8BA4 heat+ignite\u3001cold \u9ED8\u8BA4 cold\u3001lightning \u9ED8\u8BA4 shock\u3001thunder \u9ED8\u8BA4 gust\u3001acid \u9ED8\u8BA4 corrode\uFF1B\u8F7D\u4F53 tags \u53EF\u9644\u5E26\u4E0A\u8FF0\u7279\u8D28\u540D\uFF1BcustomElements \u53EF\u9009\u58F0\u660E 1\u20264 \u9879 traits\uFF09\uFF1A\u5E38\u89C4\u6C34/\u706B/\u51B0/\u96F7/\u98CE/\u9178\u6280\u80FD\u53EA\u9700\u7167\u5E38\u586B\u5199 damageType \u6216\u5143\u7D20 tags\uFF0C\u843D\u70B9\u4F1A\u81EA\u52A8\u7ED3\u7B97\u6C34\u4F53\u5BFC\u7535\u3001\u878D\u51B0\u5316\u6C7D\u3001\u5F15\u71C3\u6CB9\u6C61\u6BD2\u7634\u3001\u5439\u79FB\u4E91\u96FE\u53CA\u7206\u6876\u63A9\u4F53\u8054\u52A8\uFF0C\u5207\u52FF\u5728\u6BCF\u4E2A\u6280\u80FD\u91CC\u624B\u5199\u5197\u957F\u7684\u73AF\u5883\u68C0\u6D4B\u6307\u4EE4\uFF01
+\u6807\u8BC6\u7B26\u683C\u5F0F\uFF1A\u89C4\u5219\uFF0F\u6A21\u677F\uFF0F\u53D8\u91CF ID \u5339\u914D ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$\uFF1Btag \u5339\u914D ^[a-z0-9][a-z0-9_-]{0,31}$\uFF1B\u8F7D\u4F53\u9876\u5C42 flags \u679A\u4E3E\u4E3A ${statusFlags.join(" / ")}\u3002\u4F24\u5BB3\u7C7B\u578B\u652F\u6301 14 \u79CD\u5185\u7F6E\u5143\u7D20\u6216\u5DF2\u767B\u8BB0 customElements ID\uFF1B8 \u79CD\u7269\u7406\u7279\u8D28\uFF08heat/ignite/cold/wet/shock/corrode/flammable/gust\uFF09\u4E0E\u5A92\u4ECB/\u9644\u7740\u76F8\u53D8\u7531\u5F15\u64CE\u5728\u843D\u70B9\u81EA\u52A8\u7ED3\u7B97\uFF0C\u5E38\u89C4\u5143\u7D20\u6280\u80FD\u7167\u5E38\u586B damageType \u6216 tags\uFF0C\u5207\u52FF\u5728\u6BCF\u4E2A\u6280\u80FD\u91CC\u624B\u5199\u5197\u957F\u7684\u73AF\u5883\u68C0\u6D4B\u6307\u4EE4\uFF01
 
 \u3010\u5168\u5C40\u4E8B\u4EF6\u7BA1\u7EBF\u4E0E\u8F7D\u4F53\u4F5C\u7528\u57DF\u3011
-\u2022 \u5355\u6B21\u884C\u52A8\u7ED3\u7B97\u5E8F\uFF1A[\u51C6\u5165\u4E0E\u8BA1\u8D39\u9884\u68C0\uFF1Amods \u4F9D\u6B21\u7ED3\u7B97\u5404\u6C60 costFlat/costMult \u7F29\u653E\u3001costRedirect \u8DE8\u6C60\u4EE3\u4ED8\u53CA forbidAction \u52A8\u4F5C\u51C6\u5165\u95E8\u7981] \u2192 before_action\uFF08\u8986\u76D6\u5168\u90E8\u7ED3\u7B97\u52A8\u4F5C\uFF1A\u6263\u8D39\u500D\u7387\u7F29\u653E\u3001\u53D6\u6D88\u884C\u52A8\u3001\u6539\u5199\u751F\u6548\u8D77\u70B9 origin \u4E0E\u65E0\u89C6\u89C6\u7EBF ignoreLOS\uFF1B\u671F\u95F4\u82E5\u6539\u53D8\u6301\u6709\u8005 controlPolicy.intentLock \u4F1A\u81EA\u52A8\u91CD\u89C4\u5212\u5E76\u5237\u65B0 event.intent\uFF09\u2192 before_target\uFF08\u53D6\u6D88\u6307\u5411\u3001redirectTarget \u8986\u5199\u4E3A\u5355\u4E00\u76EE\u6807\u6216 replaceTarget:{from,to} \u5355\u70B9\u66FF\u8EAB\u627F\u4F24\u5E76\u4FDD\u7559\u5176\u4F59\u8303\u56F4\u76EE\u6807\u3001\u4F24\u5BB3\u500D\u7387\u7F29\u653E\uFF1B\u53EF\u8BFB event.backX/event.backY \u83B7\u53D6\u4E3B\u76EE\u6807\u80CC\u540E\u4E00\u683C\u5750\u6807\uFF09\u2192 hook:"active"\uFF08\u5148\u6267\u884C\u89C4\u5219\u53CA\u5176\u5B50\u7ED3\u7B97\uFF0C\u518D\u9010\u76EE\u6807\u5237\u65B0\u6A21\u677F\u4E3B\u51FB\uFF09\u2192 before_check\uFF08\u6539 DC/\u52A0\u503C/\u4F18\u52A3\u52BF\u3001\u65E0\u89C6\u95EA\u907F\u3001\u4FDD\u5E95\u8BC4\u7EA7\u3001\u5F3A\u5236\u5224\u5B9A\u7ED3\u679C\uFF0C\u53EF\u8BFB event.stat \u533A\u5206 str/agi/con/int/spi\uFF09\u2192 after_natural_roll\uFF08\u81EA\u7136 d20 \u51FA\u9AB0\u540E\u8BFB event.naturalRoll \u5E76\u53EF\u7528 replaceNaturalRoll \u6539\u9AB0\uFF09\u2192 after_check\uFF08\u53EF\u8BFB event.passed/hit/saved/rating/critical/naturalRoll \u5904\u7406\u95EA\u907F\u53CD\u51FB\u6216\u7EDD\u95EA\u5C42\u6570\u6D88\u8017\uFF09\u2192 [\u6A21\u677F\u4E3B\u51FB/\u6CBB\u7597] \u2192 before_commit\uFF08\u5728 damage/heal/resource \u843D\u76D8\u524D\u7EDF\u4E00\u62E6\u622A\uFF0C\u6309 event.commitKind \u533A\u5206\u7C7B\u578B\uFF0C\u53EF\u8BFB event.targetId/pool/finalAmount/sourceRuleId/weaponId/critical/ratingMultiplier\uFF0C\u652F\u6301 ask \u4EA4\u4E92\u622A\u53D6\u5E76\u6539\u5199 cancel/finalAmount/damageType[\u652F\u630114\u79CD\u5185\u7F6E\u4E0E\u5DF2\u767B\u8BB0 customElements]/preserveLife\uFF09\u2192 [HP \u5F52\u96F6\u65F6\uFF1A\u5148\u8DD1 on_lethal_p1 \u5904\u7406\u9057\u8A00\u3001\u6CBB\u7597\u6216\u6362\u6C60 \u2192 \u4ECD \u22640 \u518D\u8DD1 on_lethal_p2 \u5904\u7406 heal \u6216 preventDeath \u514D\u6B7B\u9501\u8840\uFF08\u4E24\u9636\u6BB5\u5747\u53EF\u8BFB event.rawAmount/finalAmount/dealt/absorbed/overkill \u83B7\u53D6\u672C\u6B21\u81F4\u6B7B\u4F24\u5BB3\u91CF\uFF09\u2192 \u4ECD \u22640 \u624D\u7ED3\u7B97 on_death / on_ally_death\uFF08\u9ED8\u8BA4\u901A\u77E5\u5B58\u6D3B\u53CB\u519B\uFF0C\u53EF\u8BFB event.deadId/killerId\uFF09/ on_kill] \u2192 after_damage / after_heal\uFF08\u53EF\u8BFB event.healing/rawAmount/finalAmount/pool\uFF0C\u6309 target.id == self.id \u6216 attacker.id == self.id \u533A\u5206\u53D7\u7597\u4E0E\u65BD\u7597\uFF09\u2192 after_hit \u2192 after_action\uFF08\u6574\u6B21\u52A8\u4F5C\u53CA\u51B2\u91CF\u5168\u90E8\u7ED3\u7B97\u5B8C\u6BD5\u4E14\u884C\u52A8\u8005\u5B58\u6D3B\u65F6\u89E6\u53D1 1 \u6B21\uFF09\u3002
-\u2022 event.intent \u5355\u5B57\u6BB5\u6536\u655B\u4E0E\u5B89\u5168\u8FB9\u754C\uFF1A\u4EC5\u654C\u5BF9\u6253\u51FB\u94FE\u6302\u8F7D\u5B57\u7B26\u4E32\u679A\u4E3E event.intent\uFF08normal / function / core / kill / concept\uFF1B\u8303\u56F4\u4E0E\u975E\u654C\u5BF9\u884C\u52A8\u5F52\u5E76\u4E3A 'normal'\uFF09\u3002\u68C0\u5B9A\u524D\u53CA\u68C0\u5B9A\u4E2D\uFF08before_action / before_target / before_check / after_natural_roll / intentBonus \u4E0E intentDifficulty \u6C42\u503C\uFF09\u4E3A\u58F0\u660E\u610F\u56FE\uFF1B\u4E00\u65E6\u610F\u56FE\u68C0\u5B9A\u5931\u8D25\uFF08\u542B\u4F4E\u76EE\u6807\u4E24\u9636\u5F3A\u5236\u5931\u8D25\u3001concept_immune \u4F4D\u683C\u62E6\u622A\u6216\u5BF9\u6297\u672A\u8FC7\uFF09\uFF0C\u8BE5\u53D7\u51FB\u5206\u652F\u5728 after_check / prepareDamage / before_commit / after_damage / on_lethal_* / on_death / on_kill / after_hit \u4E2D\u81EA\u52A8\u56DE\u9000\u4E3A 'normal'\uFF08\u5199 when:"event.intent != 'normal'" \u6216 event.intent == 'core' \u5728\u68C0\u5B9A\u540E\u5929\u7136\u4EC5\u5728\u610F\u56FE\u5B9E\u9645\u6210\u7ACB\u65F6\u751F\u6548\uFF09\u3002\u4F4D\u79FB\u3001\u56DE\u5408\u9996\u5C3E\u3001\u7EAF\u72B6\u6001\u53CA\u72EC\u7ACB\u5468\u671F\u7ED3\u7B97\u4E0D\u6302\u8F7D intent\uFF08undefined\uFF0C\u4E09\u503C\u903B\u8F91\u4E0B != 'normal' \u4E0E == 'normal' \u5747\u8FD4\u56DE null \u4E0D\u8BEF\u5224\uFF0C\u5224\u65E0\u610F\u56FE\u7528 event.intent == null\uFF09\uFF1B\u540C\u4E3B\u8BED\u900F\u4F20\u4FDD\u8BC1\u4EC5\u884C\u52A8\u53D1\u8D77\u8005\u81EA\u8EAB\u7684\u8FFD\u4F24\u7EE7\u627F\u751F\u6548 intent\uFF0C\u53D7\u51FB\u65B9\u53CD\u4F24\u4E0D\u7EE7\u627F\u653B\u65B9\u610F\u56FE\u3002
+\u2022 \u5355\u6B21\u884C\u52A8\u7ED3\u7B97\u5E8F\uFF1A[\u51C6\u5165\u4E0E\u8BA1\u8D39\u9884\u68C0\uFF1Amods \u4F9D\u6B21\u7ED3\u7B97\u5404\u6C60 costFlat/costMult \u7F29\u653E\u3001costRedirect \u8DE8\u6C60\u4EE3\u4ED8\u53CA forbidAction \u52A8\u4F5C\u51C6\u5165\u95E8\u7981] \u2192 before_action\uFF08\u8986\u76D6\u5168\u90E8\u7ED3\u7B97\u52A8\u4F5C\uFF1A\u6263\u8D39\u500D\u7387\u7F29\u653E\u3001\u53D6\u6D88\u884C\u52A8\u3001\u6539\u5199\u751F\u6548\u8D77\u70B9 origin \u4E0E\u65E0\u89C6\u89C6\u7EBF ignoreLOS\uFF1B\u671F\u95F4\u82E5\u6539\u53D8\u6301\u6709\u8005 controlPolicy.intentLock \u4F1A\u81EA\u52A8\u91CD\u89C4\u5212\u5E76\u5237\u65B0 event.intent\uFF09\u2192 before_target\uFF08\u53D6\u6D88\u6307\u5411\u3001redirectTarget \u8986\u5199\u4E3A\u5355\u4E00\u76EE\u6807\u6216 replaceTarget:{from,to} \u5355\u70B9\u66FF\u8EAB\u627F\u4F24\u5E76\u4FDD\u7559\u5176\u4F59\u8303\u56F4\u76EE\u6807\u3001\u4F24\u5BB3\u500D\u7387\u7F29\u653E\uFF1B\u53EF\u8BFB event.backX/event.backY \u83B7\u53D6\u4E3B\u76EE\u6807\u80CC\u540E\u4E00\u683C\u5750\u6807\uFF09\u2192 hook:"active"\uFF08\u5148\u6267\u884C\u89C4\u5219\u53CA\u5176\u5B50\u7ED3\u7B97\uFF0C\u518D\u9010\u76EE\u6807\u5237\u65B0\u6A21\u677F\u4E3B\u51FB\uFF09\u2192 before_check\uFF08\u6539 DC/\u52A0\u503C/\u4F18\u52A3\u52BF\u3001\u65E0\u89C6\u95EA\u907F\u3001\u4FDD\u5E95\u8BC4\u7EA7\u3001\u5F3A\u5236\u5224\u5B9A\u7ED3\u679C\uFF0C\u53EF\u8BFB event.stat \u533A\u5206 str/agi/con/int/spi\uFF09\u2192 after_natural_roll\uFF08\u81EA\u7136 d20 \u51FA\u9AB0\u540E\u8BFB event.naturalRoll \u5E76\u53EF\u7528 replaceNaturalRoll \u6539\u9AB0\uFF09\u2192 after_check\uFF08\u53EF\u8BFB event.passed/hit/saved/rating/critical/naturalRoll \u5904\u7406\u95EA\u907F\u53CD\u51FB\u6216\u7EDD\u95EA\u5C42\u6570\u6D88\u8017\uFF09\u2192 [\u6A21\u677F\u4E3B\u51FB/\u6CBB\u7597] \u2192 before_commit\uFF08\u5728 damage/heal/resource \u843D\u76D8\u524D\u7EDF\u4E00\u62E6\u622A\uFF0C\u6309 event.commitKind \u533A\u5206\u7C7B\u578B\uFF0C\u53EF\u8BFB event.targetId/pool/finalAmount/sourceRuleId/weaponId/critical/ratingMultiplier\uFF0C\u652F\u6301 ask \u4EA4\u4E92\u622A\u53D6\u5E76\u6539\u5199 cancel/finalAmount/damageType[\u652F\u630114\u79CD\u5185\u7F6E\u4E0E\u5DF2\u767B\u8BB0 customElements]/preserveLife\uFF09\u2192 [HP \u5F52\u96F6\u65F6\uFF1A\u5148\u8DD1 on_lethal_p1 \u5904\u7406\u9057\u8A00\u3001\u6CBB\u7597\u6216\u6362\u6C60 \u2192 \u4ECD \u22640 \u518D\u8DD1 on_lethal_p2 \u5904\u7406 heal \u6216 preventDeath \u514D\u6B7B\u9501\u8840\uFF08\u4E24\u9636\u6BB5\u5747\u53EF\u8BFB event.rawAmount/finalAmount/dealt/absorbed/overkill \u83B7\u53D6\u672C\u6B21\u81F4\u6B7B\u4F24\u5BB3\u91CF\uFF09\u2192 \u4ECD \u22640 \u624D\u7ED3\u7B97 on_death / on_ally_death\uFF08\u9ED8\u8BA4\u901A\u77E5\u5B58\u6D3B\u53CB\u519B\uFF0C\u53EF\u8BFB event.deadId/killerId\uFF09/ on_kill] \u2192 after_damage / after_heal / after_resource\uFF08\u53EF\u8BFB event.healing/rawAmount/finalAmount/shieldAbsorbed/shieldBroken/pool/previous/change\uFF09\u2192 after_hit \u2192 after_action\uFF08\u6574\u6B21\u52A8\u4F5C\u53CA\u51B2\u91CF\u5168\u90E8\u7ED3\u7B97\u5B8C\u6BD5\u4E14\u884C\u52A8\u8005\u5B58\u6D3B\u65F6\u89E6\u53D1 1 \u6B21\uFF09\u3002
+\u2022 event.intent \u6536\u655B\uFF1A\u4EC5\u654C\u5BF9\u6253\u51FB\u94FE\u6302\u8F7D event.intent\uFF08normal / function / core / kill / concept\uFF1B\u8303\u56F4\u4E0E\u975E\u654C\u5BF9\u5F52\u5E76\u4E3A 'normal'\uFF09\u3002\u68C0\u5B9A\u524D/\u68C0\u5B9A\u4E2D\u4E3A\u58F0\u660E\u610F\u56FE\uFF1B\u610F\u56FE\u68C0\u5B9A\u5931\u8D25\u540E\u5728 after_check / before_commit / after_damage / after_hit / on_lethal_* \u7B49\u5206\u652F\u81EA\u52A8\u56DE\u9000\u4E3A 'normal'\uFF08\u5199 when:"event.intent != 'normal'" \u6216 event.intent == 'core' \u5728\u68C0\u5B9A\u540E\u4EC5\u610F\u56FE\u6210\u7ACB\u65F6\u751F\u6548\uFF09\u3002\u975E\u6253\u51FB\u4E8B\u4EF6\u4E0D\u6302\u8F7D intent\uFF08\u5224\u65E0\u610F\u56FE\u7528 event.intent == null\uFF09\uFF1B\u4EC5\u540C\u4E3B\u8BED\u8FFD\u4F24\u7EE7\u627F\u751F\u6548 intent\u3002
 \u2022 \u72EC\u7ACB\u751F\u547D\u5468\u671F\u94A9\u5B50\uFF1Aafter_move\uFF08\u5B9E\u9645\u4F4D\u79FB\u6216\u9AD8\u5EA6\u53D8\u5316\u540E\u89E6\u53D1\uFF0Cattacker/target \u6307\u79FB\u52A8\u5355\u4F4D\uFF0C\u53EF\u8BFB event.fromX/fromY/toX/toY\uFF09\uFF1Bbefore_status / after_status_applied\uFF08\u72B6\u6001\u843D\u76D8\u540E\u8BFB event.statusId/category/tier\uFF09/ after_status_removed / on_status_immunized\uFF08\u72B6\u6001\u88AB\u514D\u75AB\u6216\u62E6\u622A\u65F6\u8BFB event.statusId/immunityOwnerId\uFF1B\u72B6\u6001\u89C4\u5219\u5185 status.* \u6307\u5411\u672C\u5BBF\u4E3B\u72B6\u6001\u81EA\u8EAB\u800C\u975E\u5F85\u65BD\u52A0\u72B6\u6001\uFF09\uFF1Bon_summon_evict\uFF08\u540C\u6E90\u65E7\u53EC\u5524\u7269\u88AB\u9876\u66FF\u6216\u5230\u671F\u6D88\u6563\u524D\u89E6\u53D1\uFF0Ctarget \u4E3A\u65E7\u53EC\u5524\u7269\uFF0Csource \u4E0E attacker \u4E3A\u53EC\u5524\u8005\uFF0Cevent.sourceSkillId \u4E3A\u539F\u53EC\u5524\u6280\u80FD ID\u2014\u2014\u88AB\u52A8\u76D1\u542C\u5DF1\u65B9\u53EC\u5524\u7269\u6D88\u6563\u68C0 source.id == self.id \u6216 target.summoned && target.sourceId == self.id\uFF0C\u5207\u52FF\u4E0E\u88AB\u52A8\u6280\u80FD\u81EA\u8EAB skill.id \u6BD4\u8F83\uFF09\uFF1Bturn_start / turn_end\uFF08\u5355\u4F4D\u56DE\u5408\u9996\u5C3E\uFF09\uFF1Bround_start / round_end\uFF08\u5927\u8F6E\u9996\u5C3E\u5168\u573A\u5B58\u6D3B\u5355\u4F4D\u89E6\u53D1\uFF0C\u53EF\u8BFB round\uFF09\u3002\u4EFB\u610F\u94A9\u5B50\u5747\u53EF\u4F7F\u7528 ask \u6302\u8D77\u7B49\u5F85\u9009\u62E9\u3002
-\u2022 \u76D1\u542C\u8303\u56F4\u4E0E\u7B2C\u4E09\u65B9\u53CD\u5E94\uFF08listenScope\uFF09\uFF1Amods \u4EC5\u5BF9\u8F7D\u4F53\u5F53\u524D\u53D7\u4F17\u751F\u6548\uFF0C\u4ECE\u4E0D\u5168\u5C40\u5E7F\u64AD\uFF1B\u975E active \u89C4\u5219\u9ED8\u8BA4 listenScope:"participants"\uFF0C\u4EC5\u6D3E\u53D1\u7ED9\u4E8B\u4EF6\u53C2\u4E0E\u8005\uFF08\u653B\u9632/\u68C0\u5B9A/\u4F24\u7597/\u72B6\u6001\u94A9\u5B50\u901A\u77E5\u53D1\u8D77\u65B9\u4E0E\u76EE\u6807\u53CC\u65B9\uFF0Con_lethal_p1/p2 \u4E0E on_death \u4EC5\u901A\u77E5\u6FD2\u6B7B/\u9635\u4EA1\u8005\u53CA\u540C\u547D\u6C60\u6210\u5458\uFF0Cafter_move \u4E0E round_start/end \u9ED8\u8BA4\u5168\u573A\u5B58\u6D3B\u5355\u4F4D\uFF0Con_ally_death \u9ED8\u8BA4\u5B58\u6D3B\u53CB\u519B\uFF09\u3002\u7F16\u5199\u7B2C\u4E09\u65B9\u65C1\u89C2\u53CD\u5E94\u2014\u2014\u5982\u6CD5\u672F\u53CD\u5236\uFF08\u76D1\u542C\u654C\u65B9 before_action \u65BD\u6CD5\u5E76 cancel:true\uFF09\u3001\u65C1\u89C2\u66FF\u4F24/\u63F4\u62A4\uFF08\u76D1\u542C\u53CB\u519B before_target \u7528 replaceTarget \u6216 before_commit \u5206\u4F24\uFF09\u3001\u6216\u8DE8\u5355\u4F4D\u76D1\u542C\u4ED6\u4EBA on_death\uFF08\u5982\u53EC\u5524\u8005\u76D1\u542C target.summoned && target.sourceId == self.id\uFF09\u2014\u2014\u5FC5\u987B\u663E\u5F0F\u8BBE listenScope:"board"\uFF08\u4EC5\u5B58\u6D3B\u6301\u6709\u8005\u54CD\u5E94\uFF09\uFF1B\u6D88\u8017\u53CD\u5E94\u69FD\u65F6\u914D usesPerRound:1 \u5E76\u6267\u884C {"op":"resource","target":"self","pool":"reaction","mode":"sub","amount":1,"requireFull":true}\uFF08filter \u53EF\u5148\u68C0 self.resource.reaction >= 1\uFF1BrequireFull:true \u6263\u51CF\u5931\u8D25\u65F6\u81EA\u52A8\u4E2D\u6B62\u672C\u89C4\u5219\u540E\u7EED\u6307\u4EE4\uFF09\u3002
-\u2022 \u751F\u547D\u7ED1\u5B9A\u4E0E\u4E13\u6CE8\uFF08bindToSource / concentration\uFF09\uFF1A/skills/<id>\u3001/statusTemplates/<id>\u3001/summonTemplates/<id> \u9876\u5C42\u53CA apply_status\u3001spawn(unit/zone)\uFF08\u4E0D\u542B terrain/cover/item \u4E0E\u521D\u59CB /zones/<id>\uFF09\u53EF\u8BBE bindToSource:true \u6216 concentration:true\u3002\u4E3B\u52A8\u6280\u80FD\u9876\u5C42\u8BBE\u4E3A true \u65F6\uFF0C\u5176 hook:"active" \u672C\u6B21\u65BD\u653E\u4EA7\u51FA\u7684\u72B6\u6001\u3001\u533A\u57DF\u4E0E\u53EC\u5524\u7269\u4E00\u952E\u81EA\u52A8\u7EE7\u627F\uFF08\u4F18\u5148\u5E8F\uFF1A\u6307\u4EE4\u663E\u5F0F\u503C > \u4E3B\u52A8\u6280\u80FD\u9876\u5C42 > \u72B6\u6001/\u53EC\u5524\u6A21\u677F\uFF1B\u6307\u4EE4\u663E\u5F0F\u5199 false \u53EF\u5355\u72EC\u8C41\u514D\uFF09\u3002bindToSource \u4F7F\u4EA7\u7269\u5728\u6765\u6E90\u79BB\u573A\uFF08\u9635\u4EA1/\u9003\u79BB/\u6D88\u6563\uFF09\u65F6\u81EA\u52A8\u6E05\u7406\uFF1Bconcentration \u542B\u79BB\u573A\u6E05\u7406\uFF0C\u4E14\u6765\u6E90\u5F00\u542F\u65B0\u4E13\u6CE8\u65F6\u81EA\u52A8\u89E3\u9664\u65E7\u4E13\u6CE8\uFF08\u540C\u6B21\u65BD\u6CD5\u7684\u591A\u4EA7\u7269\u5171\u4EAB concentrationRef \u4E0D\u4E92\u9876\uFF09\uFF0C\u9677\u5165\u5168\u884C\u52A8\u5C01\u9501\u5931\u80FD\u6216\u53D7\u521B\u4E13\u6CE8\u8C41\u514D\uFF08con/spi \u53D6\u9AD8\uFF0CDC = min(30, 10 + floor(dealt / maxHp * 20))\uFF09\u5931\u8D25\u65F6\u7ACB\u5373\u4E2D\u65AD\u3002
+\u2022 \u76D1\u542C\u8303\u56F4\u4E0E\u7B2C\u4E09\u65B9\u53CD\u5E94\uFF08listenScope\uFF09\uFF1Amods \u4EC5\u5BF9\u8F7D\u4F53\u5F53\u524D\u53D7\u4F17\u751F\u6548\uFF0C\u4ECE\u4E0D\u5168\u5C40\u5E7F\u64AD\uFF1B\u975E active \u89C4\u5219\u9ED8\u8BA4 listenScope:"participants"\uFF0C\u4EC5\u6D3E\u53D1\u7ED9\u4E8B\u4EF6\u53C2\u4E0E\u8005\uFF08\u653B\u9632/\u68C0\u5B9A/\u4F24\u7597/\u72B6\u6001\u94A9\u5B50\u901A\u77E5\u53D1\u8D77\u65B9\u4E0E\u76EE\u6807\u53CC\u65B9\uFF0Con_lethal_p1/p2 \u4E0E on_death \u4EC5\u901A\u77E5\u6FD2\u6B7B/\u9635\u4EA1\u8005\u53CA\u540C\u547D\u6C60\u6210\u5458\uFF0Cafter_move \u4E0E round_start/end \u9ED8\u8BA4\u5168\u573A\u5B58\u6D3B\u5355\u4F4D\uFF0Con_ally_death \u9ED8\u8BA4\u5B58\u6D3B\u53CB\u519B\uFF09\u3002\u7F16\u5199\u7B2C\u4E09\u65B9\u65C1\u89C2\u53CD\u5E94\uFF08\u6CD5\u672F\u53CD\u5236 before_action cancel:true\u3001\u65C1\u89C2\u66FF\u4F24/\u5206\u4F24\u3001\u8DE8\u5355\u4F4D\u76D1\u542C target.summoned && target.sourceId == self.id \u7684 on_death\uFF09\u5FC5\u8BBE listenScope:"board"\uFF1B\u6D88\u8017\u53CD\u5E94\u69FD\u914D usesPerRound:1 \u4E0E {"op":"resource","target":"self","pool":"reaction","mode":"sub","amount":1,"requireFull":true}\uFF08\u6263\u51CF\u5931\u8D25\u81EA\u52A8\u4E2D\u6B62\u5F53\u524D\u89C4\u5219\uFF09\u3002
+\u2022 \u751F\u547D\u7ED1\u5B9A\u4E0E\u4E13\u6CE8\uFF08bindToSource / concentration\uFF09\uFF1Askills\u3001statusTemplates\u3001summonTemplates \u9876\u5C42\u53CA apply_status\u3001spawn(unit/zone) \u53EF\u8BBE bindToSource:true \u6216 concentration:true\uFF08\u4E3B\u52A8\u6280\u80FD\u9876\u5C42 true \u81EA\u52A8\u7EE7\u627F\u7ED9\u672C\u6B21 hook:"active" \u4EA7\u51FA\uFF0C\u6307\u4EE4\u5199 false \u53EF\u8C41\u514D\uFF09\u3002bindToSource \u968F\u6765\u6E90\u79BB\u573A\u6E05\u7406\uFF1Bconcentration \u53E6\u5728\u5F00\u542F\u65B0\u4E13\u6CE8\u3001\u5168\u9501\u5931\u80FD\u6216\u53D7\u521B\u8C41\u514D\uFF08con/spi \u53D6\u9AD8\uFF0CDC = min(30, 10 + floor(dealt / maxHp * 20))\uFF09\u5931\u8D25\u65F6\u4E2D\u65AD\u3002
 \u2022 \u56DB\u7C7B\u8F7D\u4F53\u4F5C\u7528\u57DF\u77E9\u9635\uFF1A
   1. unit / item\uFF1Aself \u4E3A\u6301\u6709\u8005\uFF08\u88C5\u5907\u89C4\u5219\u4E0E\u4FEE\u9970\u5185 item.id / item.templateId \u6307\u5411\u672C\u88C5\u5907\u5B9E\u4F8B\u4E0E\u6A21\u677F\uFF09\uFF0C\u6301\u6709\u671F\u95F4\uFF08\u542B\u4E3B\u526F\u624B\u3001\u9632\u5177\u9970\u54C1\u53CA\u80CC\u5305\u5907\u7528\u6B66\u5668 bagWeapons\uFF09mods \u4E0E\u975E active \u89C4\u5219\u5E38\u9A7B\u3002\u2460 \u94A9\u5B50\u4E3B\u8BED\u9694\u79BB\uFF1A\u56E0\u653B\u9632\u4E8B\u4EF6\u540C\u65F6\u901A\u77E5\u653B\u5B88\u53CC\u65B9\u3001\u540C\u547D\u6C60\u5171\u4EAB\u6FD2\u6B7B\u4E8B\u4EF6\uFF0C\u8FDB\u653B/\u547D\u4E2D/\u51FB\u6740\u94A9\u5B50\uFF08before_check / after_hit / after_damage / on_kill \u7B49\uFF09\u201C\u6301\u6709\u8005\u53D1\u8D77\u201D\u5FC5\u5199 attacker.id == self.id\uFF1B\u53D7\u51FB\u3001\u7ED3\u7B97\u62E6\u622A\u3001\u72B6\u6001\u62E6\u622A\u53CA\u6FD2\u6B7B/\u6B7B\u4EA1\u94A9\u5B50\uFF08before_check / before_commit / before_status / after_damage / on_lethal_p1 / on_lethal_p2 / on_death\uFF09\u201C\u6301\u6709\u8005\u81EA\u8EAB\u53D7\u51FB/\u6FD2\u6B7B/\u9635\u4EA1\u201D\u5FC5\u5199 filter:"target.id == self.id"\uFF1B\u2461 \u6B66\u5668\u4E0E\u88C5\u5907\u5B9E\u4F8B\u5F52\u5C5E\u9694\u79BB\uFF1A\u4EC5\u6B66\u5668\u8F7D\u4F53\uFF08kind:"weapon"\uFF09\u9650\u5B9A\u201C\u4F7F\u7528\u672C\u628A\u6B66\u5668\u666E\u653B\uFF0F\u547D\u4E2D\uFF0F\u9020\u6210\u4F24\u5BB3\u201D\u65F6\uFF0C\u5168\u4E8B\u4EF6\u7BA1\u7EBF\u4E0E mods\uFF08\u9664\u81F4\u6B7B\u5E27\u5916\uFF0C\u542B mods.when\u3001before_action\u3001before_check\u3001before_commit\u3001after_damage\u3001after_hit\uFF1B\u4E3B\u624B\u666E\u653B\u53D6\u4E3B\u624B\u5B9E\u4F8B\u3001\u526F\u624B\u8FFD\u51FB\u53D6\u526F\u624B\u5B9E\u4F8B\u3001\u5207\u6B66\u5668\u540E\u53D6\u65B0\u4E3B\u624B\u5B9E\u4F8B\uFF09\u7EDF\u4E00\u4F18\u5148\u5199\u5B9E\u4F8B\u7EA7 event.weaponId == item.id\uFF08\u9632\u540C\u6A21\u677F\u53CC\u6301\u4E32\u5473\uFF09\uFF1B\u4EC5\u660E\u786E\u8DE8\u540C\u5236\u5F0F\u6B66\u5668\u5171\u4EAB\u6216\u65E0\u5B9E\u4F8B\u5F52\u5C5E\u7684\u6A21\u677F\u6D3E\u751F\u6253\u51FB\u5199\u6A21\u677F\u7EA7 event.weaponTemplateId == item.templateId\uFF1B\u6D88\u8017\u54C1\u6216\u88C5\u5907\u4E3B\u52A8\u4EA4\u4E92\u5173\u8054\u5B9E\u4F8B\u5199 event.itemId == item.id\uFF08\u9632\u5177\u3001\u9970\u54C1\u3001\u76FE\u724C\u7B49\u975E\u6B66\u5668\u88C5\u5907\u4E25\u7981\u52A0\u6B66\u5668 ID \u8FC7\u6EE4\uFF09\uFF1B\u2462 \u81F4\u6B7B\u5E27\uFF08on_lethal_p1/p2\u3001on_death\u3001on_kill\u3001on_ally_death\uFF09\u4E2D event.weaponId\u3001event.weaponTemplateId \u4E0E event.skillId \u6052\u4E3A null\uFF1A\u89D2\u8272\u5168\u5C40\u51FB\u6740\u7528 on_kill\uFF0C\u9650\u5B9A\u7279\u5B9A\u6B66\u5668\u6216\u6280\u80FD\u51FB\u6740\u987B\u5728 after_damage \u5199 attacker.id == self.id && !target.alive && event.dealt > 0 \u5E76\u914D\u6765\u6E90\u8FC7\u6EE4\uFF08\u6B66\u5668\u542B\u65A9\u6740\u8865\u5200\u5199 (event.weaponId == item.id || event.sourceRuleId == '<\u65A9\u6740\u89C4\u5219ID>')\uFF0C\u6280\u80FD\u5199 event.skillId == skill.id\uFF09\uFF1B\u2463 \u9650\u5B9A\u8FDC\u7A0B\u653B\u51FB\u751F\u6548\u5199 !event.melee \u6216 event.isRanged\uFF08\u65E0 weapon.ranged \u5B57\u6BB5\uFF09\u3002
   2. skill\uFF1Aself \u4E3A\u6301\u6709\u8005\uFF0Cskill.id \u4E3A\u672C\u6280\u80FD\u81EA\u8EAB ID\u3002hook:"active" \u4EC5\u5728\u4E3B\u52A8\u65BD\u653E\u672C\u6280\u80FD\u65F6\u6309\u5E8F\u6267\u884C\uFF1B\u5176\u4F59\u975E active \u94A9\u5B50\u4E0E mods \u5728\u6301\u6709\u671F\u95F4\u5E38\u9A7B\uFF08\u9ED8\u8BA4\u4EC5\u76D1\u542C\u4E8B\u4EF6\u53C2\u4E0E\u8005\uFF09\u3002\u4EC5\u5728\u65BD\u653E\u672C\u6280\u80FD\u65F6\u751F\u6548\u7684\u975E active \u89C4\u5219\uFF0Cfilter \u5FC5\u542B event.skillId == skill.id\uFF08\u52FF\u6DF7\u7528\u4EC5\u5C5E\u53EC\u5524\u9876\u66FF\u4E8B\u4EF6\u7684 event.sourceSkillId\uFF09\u3002\u5355\u6B21\u4E3B\u52A8\u65BD\u653E\u5185\u7684\u987A\u5E8F\u56E0\u679C\u94FE\uFF08\u5982\u4F24\u5BB3\u540E\u6309\u5B9E\u6263\u91CF\u56DE\u8840/\u56DE\u80FD/\u4E8C\u6BB5\u5224\u5B9A\uFF09\u76F4\u63A5\u5199\u5728 hook:"active" \u5185\u7528 out \u53D8\u91CF\u4E32\u8054\u3002
@@ -23957,21 +26280,21 @@ ${instructions2.join("\n")}
 \u2022 \u672C\u56DE\u5408\u91CD\u7F6E\u6216\u989D\u5916\u83B7\u5F97 1[\u653B\u51FB]/[\u52A8\u4F5C] \u2192 resource(target:"self", pool:"attack"\u6216"action", mode:"add", amount:1)\uFF0C\u53EF\u9884\u5B58\uFF0C\u52FF\u4EC5\u52A0 apMax\u3002
 \u2022 \u7ACB\u5373\u8FFD\u52A0\u6307\u5B9A\u6280\u80FD\uFF0F\u666E\u653B\u6216\u6309\u539F\u987A\u5E8F\u91CD\u653E\u884C\u52A8 \u2192 perform(actor:"self", actionKind:"skill"\u6216"attack"\u6216"replay")\uFF0C\u65E0\u6D88\u8017\u8FFD\u52A0\u914D overrides:{free:true,ignoreSlots:true}\u3002\u540E\u4E8C\u7C7B\u5747\u4E0D\u5F00\u65B0\u56DE\u5408\u3002
 ask \u7684 kind \u4E0E aiPolicy \u5BF9\u5E94\u5173\u7CFB\uFF1A${Object.entries(askPolicies).map(([kind, policies]) => `${kind} \u2192 ${policies.join(" / ")}`).join("\uFF1B")}\u3002
-check\uFF1Akind \u4E3A chance \u65F6\u7528 dc \u4E0E d100 \u6BD4\u8F83\uFF08\u5982 dc:25 \u4E3A 25%\uFF09\uFF1B\u8C41\u514D\u672A\u901A\u8FC7\u8FDB\u5165 onFail\uFF1B\u72B6\u6001\u8C41\u514D\u5199 kind:"save" \u4E0E statusId:"\u5DF2\u58F0\u660E\u72B6\u6001ID"\uFF08\u68C0\u5B9A\u94A9\u5B50\u4E0E mods \u53EF\u8BFB event.statusId\uFF1B\u6CE8\u610F check(kind:"save") \u9ED8\u8BA4\u7531\u5F53\u524D\u5E27 target \u63B7\u9AB0\uFF0C\u82E5\u5728\u53D7\u51FB\u65B9\u94A9\u5B50\u5185\u8981\u6C42\u8FDB\u653B\u65B9\u8C41\u514D\uFF0C\u5148\u7528\u7701\u7565 bind \u7684 for_each(select:{from:"attacker"}) \u5C06\u5B50\u5E27 target \u5207\u81F3\u8FDB\u653B\u65B9\uFF09\uFF1B\u5C5E\u6027\u5BF9\u6297\u5199 kind:"contest" \u914D stat \u4E0E defenderStat\uFF08\u591A\u5C5E\u6027\u53EF\u4F20\u6570\u7EC4\u5982 stat:["str","agi"], mode:"any"|"all"\uFF09\uFF0C\u56FA\u5B9A\u96BE\u5EA6\u6216\u547D\u4E2D\u68C0\u5B9A\u53EF\u7528 kind:"d20"|"attack"\uFF08rawNatural:true \u4EC5\u770B\u88F8\u9AB0\u4E0D\u8BA1\u52A0\u503C\uFF09\u3002ask\uFF1Akind \u4E3A cell/entity \u65F6\u5FC5\u586B select\uFF0Coption \u5FC5\u586B options\uFF0Cnumber \u5FC5\u586B min/max\uFF1B\u5FC5\u586B aiPolicy \u4F9B AI \u4E0E\u9884\u89C8\u81EA\u52A8\u51B3\u7B56\u3002damage / heal / resource / check / ask / spawn \u5747\u652F\u6301 out:"\u88F8\u53D8\u91CF\u540D"\uFF08remove_status \u7528 outCount:"\u88F8\u53D8\u91CF\u540D"\uFF09\u5C06\u672C\u6B21\u5B9E\u9645\u7ED3\u7B97\u503C\u6216\u5B9E\u4F53\u5F15\u7528\u5199\u5165\u5F53\u524D\u5E27\uFF0C\u540E\u7EED\u6307\u4EE4\u901A\u8FC7 vars.<\u53D8\u91CF\u540D> \u8BFB\u53D6\uFF08spawn \u5728 count > 1 \u65F6 out \u4EC5\u5B58\u9996\u4E2A\u5B9E\u4F53 ID\uFF0C\u540C\u6279\u5168\u4F53\u65B0\u53EC\u5524\u7269\u7528 from:"units" \u914D candidate.summoned && candidate.sourceId == self.id \u904D\u5386\uFF09\uFF1Bdamage \u53EF\u9009 ignoreArmor:true\uFF08\u65E0\u89C6\u62A4\u7532\u4ECD\u8BA1\u5C5E\u6027\u4E0E\u6BD4\u4F8B\u51CF\u4F24\uFF09\u3001lethal:false\uFF08\u975E\u81F4\u547D\u4FDD\u7559 1 HP\uFF09\u3001direct:false\uFF08\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF09\u3002perform\uFF1AactionKind \u4E3A skill \u65F6\u53EA\u914D skillId\uFF0Creplay \u65F6\u53EA\u914D tapeRecord\uFF08\u914D\u5408 from:"tape" \u7B5B\u9009\u672C\u56DE\u5408\u6216\u6307\u5B9A\u5355\u4F4D\u5DF2\u6267\u884C\u8BB0\u5F55\uFF0C\u78C1\u5E26\u91CD\u653E\u9ED8\u8BA4\u514D\u69FD\u514D\u8017\u5E76\u8DF3\u8FC7\u5DF2\u5931\u6548\u76EE\u6807\uFF0C\u5B50\u884C\u52A8\u4E0D\u518D\u5165\u5E26\uFF09\uFF1Boverrides \u652F\u6301 free / ignoreSlots / ignoreRange / ignoreLOS / intent / scale / origin\uFF08overrides.intent \u53EF\u5F3A\u5236\u6307\u5B9A attack / skill / shield_bash \u5B50\u6253\u51FB\u6216\u78C1\u5E26\u91CD\u653E\u7684\u610F\u56FE\uFF0C\u4F18\u5148\u7EA7\u4F4E\u4E8E\u8303\u56F4\uFF0F\u975E\u654C\u5BF9\u5F52\u96F6\u4E0E controlPolicy.intentLock\uFF0C\u9AD8\u4E8E\u78C1\u5E26\u539F\u610F\u56FE\u4E0E\u5355\u4F4D\u9ED8\u8BA4\u610F\u56FE\uFF1B\u65E0\u84C4\u529B\u76F4\u53D1\u8986\u76D6\u5B57\u6BB5\uFF0C\u7ACB\u5373\u91CA\u653E\u9AD8\u500D\u7387\u6280\u80FD\u7528 scale \u6216\u524D\u7F6E\u72B6\u6001\u8868\u8FBE\uFF09\u3002resource\uFF1Aadd/sub/set \u9700 amount\uFF0Csub \u914D minRemain:N \u4FDD\u5E95\u4FDD\u7559 N \u70B9\uFF0Cswap \u4E92\u6362\u4E24\u6C60\u5F53\u524D\u503C\u5E76\u6309\u5404\u81EA\u4E0A\u9650\u5939\u7D27\u3002link_pool\uFF1A\u5982 {"op":"link_pool","units":{"from":"vars.clone"},"pools":["hp"],"mode":"link"} \u5C06\u76EE\u6807\u4E0E self \u5408\u4E3A\u540C\u547D\u5171\u4EAB\u6C60\uFF08\u5BB9\u91CF\u4E0E\u5F53\u524D\u503C\u6C42\u548C\uFF0Cmode:"unlink" \u6309\u539F\u4E0A\u9650\u6BD4\u4F8B\u62C6\u56DE\uFF1B\u5171\u4EAB HP \u6C60\u6210\u5458\u672A\u5168\u706D\u524D\u4E0D\u53EF\u5355\u72EC revive\uFF09\u3002revive\uFF1A\u590D\u6D3B\u5012\u5730\u5355\u4F4D\uFF08hpFlat \u4F18\u5148\u4E8E hpPercent\uFF0C\u53D7 blockRevive \u6807\u5FD7\u62E6\u622A\uFF09\u3002move\uFF1Amode \u4E3A step/teleport \u65F6\u7528 to\uFF0Capproach\uFF08\u914D to \u4E0E distance \u5411\u76EE\u6807\u903C\u8FD1\uFF09\u4E0E push/pull \u7528 distance\uFF08\u4EC5\u63A8\u62C9\u53EF\u914D\u78B0\u649E\u5B57\u6BB5\uFF1BcollisionDamage \u9ED8\u8BA4 3\uFF0C\u540C\u65F6\u6253\u88AB\u79FB\u52A8\u8005\u53CA\u649E\u5230\u7684\u5355\u4F4D\u6216\u63A9\u4F53\uFF1BonCollide \u7684 target \u662F\u88AB\u79FB\u52A8\u8005\uFF09\uFF0Caltitude \u7528 deltaZ \u6216 land:true\uFF08\u4E24\u8005\u5747\u7701\u9ED8\u8BA4\u5347\u7A7A +3\uFF09\u3002mods:[{locks:["fly","teleport"]}] \u7981\u6B62\u5347\u7A7A\u4E0E\u77AC\u79FB\uFF08\u5DF2\u5728\u7A7A\u4E2D\u9700\u53E6\u7528 land:true \u5F3A\u5236\u964D\u843D\uFF09\u3002\u4E0D\u53EF\u9A71\u6563\u5199\u5728\u72B6\u6001\u6A21\u677F\u9876\u5C42 flags:["undispellable"]\u3002expireOn \u63A5\u53D7\u5355\u4E2A\u6761\u4EF6\u6216\u975E\u7A7A\u6761\u4EF6\u6570\u7EC4\uFF0C\u4EFB\u4E00\u6761\u4EF6\u6EE1\u8DB3\u5373\u53EF\u8FC7\u671F\u3002despawn\uFF1AentityKind:"unit" \u7528\u4E8E\u79FB\u9664\u53EC\u5524\u7269\u4E14\u4E0D\u8BA1\u51FB\u6740\u3002
+check\uFF1Akind \u4E3A chance \u65F6\u7528 dc \u4E0E d100 \u6BD4\u8F83\uFF08\u5982 dc:25 \u4E3A 25%\uFF09\uFF1B\u8C41\u514D\u672A\u901A\u8FC7\u8FDB\u5165 onFail\uFF1B\u72B6\u6001\u8C41\u514D\u5199 kind:"save" \u4E0E statusId:"\u5DF2\u58F0\u660E\u72B6\u6001ID"\uFF08\u68C0\u5B9A\u94A9\u5B50\u4E0E mods \u53EF\u8BFB event.statusId\uFF1B\u6CE8\u610F check(kind:"save") \u9ED8\u8BA4\u7531\u5F53\u524D\u5E27 target \u63B7\u9AB0\uFF0C\u82E5\u5728\u53D7\u51FB\u65B9\u94A9\u5B50\u5185\u8981\u6C42\u8FDB\u653B\u65B9\u8C41\u514D\uFF0C\u5148\u7528\u7701\u7565 bind \u7684 for_each(select:{from:"attacker"}) \u5C06\u5B50\u5E27 target \u5207\u81F3\u8FDB\u653B\u65B9\uFF09\uFF1B\u5C5E\u6027\u5BF9\u6297\u5199 kind:"contest" \u914D stat \u4E0E defenderStat\uFF08\u591A\u5C5E\u6027\u53EF\u4F20\u6570\u7EC4\u5982 stat:["str","agi"], mode:"any"|"all"\uFF09\uFF0C\u56FA\u5B9A\u96BE\u5EA6\u6216\u547D\u4E2D\u68C0\u5B9A\u53EF\u7528 kind:"d20"|"attack"\uFF08rawNatural:true \u4EC5\u770B\u88F8\u9AB0\u4E0D\u8BA1\u52A0\u503C\uFF09\u3002ask\uFF1Akind \u4E3A cell/entity \u65F6\u5FC5\u586B select\uFF0Coption \u5FC5\u586B options\uFF0Cnumber \u5FC5\u586B min/max\uFF1B\u5FC5\u586B aiPolicy \u4F9B AI \u4E0E\u9884\u89C8\u81EA\u52A8\u51B3\u7B56\u3002damage / heal / resource / check / ask / spawn \u5747\u652F\u6301 out:"\u88F8\u53D8\u91CF\u540D"\uFF08remove_status \u7528 outCount:"\u88F8\u53D8\u91CF\u540D"\uFF09\u5C06\u672C\u6B21\u5B9E\u9645\u7ED3\u7B97\u503C\u6216\u5B9E\u4F53\u5F15\u7528\u5199\u5165\u5F53\u524D\u5E27\uFF0C\u540E\u7EED\u6307\u4EE4\u901A\u8FC7 vars.<\u53D8\u91CF\u540D> \u8BFB\u53D6\uFF08spawn \u5728 count > 1 \u65F6 out \u4EC5\u5B58\u9996\u4E2A\u5B9E\u4F53 ID\uFF0C\u540C\u6279\u5168\u4F53\u65B0\u53EC\u5524\u7269\u7528 from:"units" \u914D candidate.summoned && candidate.sourceId == self.id \u904D\u5386\uFF09\uFF1Bdamage \u53EF\u9009 ignoreArmor:true\uFF08\u65E0\u89C6\u62A4\u7532\u4ECD\u8BA1\u5C5E\u6027\u4E0E\u6BD4\u4F8B\u51CF\u4F24\uFF09\u3001lethal:false\uFF08\u975E\u81F4\u547D\u4FDD\u7559 1 HP\uFF09\u3001direct:false\uFF08\u6301\u7EED/\u73AF\u5883\u51CF\u514D\u652F\u7EBF\uFF09\u3001noReaction:true\uFF08\u4E0D\u89E6\u53D1\u53CD\u4F24\u4E0E\u53D7\u51FB\u53CD\u51FB\uFF09\u3002perform\uFF1AactionKind \u4E3A skill \u65F6\u53EA\u914D skillId\uFF0Creplay \u65F6\u53EA\u914D tapeRecord\uFF08\u914D\u5408 from:"tape" \u7B5B\u9009\u672C\u56DE\u5408\u6216\u6307\u5B9A\u5355\u4F4D\u5DF2\u6267\u884C\u8BB0\u5F55\uFF0C\u78C1\u5E26\u91CD\u653E\u9ED8\u8BA4\u514D\u69FD\u514D\u8017\u5E76\u8DF3\u8FC7\u5DF2\u5931\u6548\u76EE\u6807\uFF0C\u5B50\u884C\u52A8\u4E0D\u518D\u5165\u5E26\uFF09\uFF1Boverrides \u652F\u6301 free / ignoreSlots / ignoreRange / ignoreLOS / intent / scale / origin\uFF08overrides.intent \u53EF\u5F3A\u5236\u6307\u5B9A attack / skill / shield_bash \u5B50\u6253\u51FB\u6216\u78C1\u5E26\u91CD\u653E\u7684\u610F\u56FE\uFF0C\u4F18\u5148\u7EA7\u4F4E\u4E8E\u8303\u56F4\uFF0F\u975E\u654C\u5BF9\u5F52\u96F6\u4E0E controlPolicy.intentLock\uFF0C\u9AD8\u4E8E\u78C1\u5E26\u539F\u610F\u56FE\u4E0E\u5355\u4F4D\u9ED8\u8BA4\u610F\u56FE\uFF1B\u65E0\u84C4\u529B\u76F4\u53D1\u8986\u76D6\u5B57\u6BB5\uFF0C\u7ACB\u5373\u91CA\u653E\u9AD8\u500D\u7387\u6280\u80FD\u7528 scale \u6216\u524D\u7F6E\u72B6\u6001\u8868\u8FBE\uFF09\u3002resource\uFF1Aadd/sub/set \u9700 amount\uFF0Csub \u914D minRemain:N \u4FDD\u5E95\u4FDD\u7559 N \u70B9\uFF0Cswap \u4E92\u6362\u4E24\u6C60\u5F53\u524D\u503C\u5E76\u6309\u5404\u81EA\u4E0A\u9650\u5939\u7D27\u3002link_pool\uFF1A\u5982 {"op":"link_pool","units":{"from":"vars.clone"},"pools":["hp"],"mode":"link"} \u5C06\u76EE\u6807\u4E0E self \u5408\u4E3A\u540C\u547D\u5171\u4EAB\u6C60\uFF08\u5BB9\u91CF\u4E0E\u5F53\u524D\u503C\u6C42\u548C\uFF0Cmode:"unlink" \u6309\u539F\u4E0A\u9650\u6BD4\u4F8B\u62C6\u56DE\uFF1B\u5171\u4EAB HP \u6C60\u6210\u5458\u672A\u5168\u706D\u524D\u4E0D\u53EF\u5355\u72EC revive\uFF09\u3002revive\uFF1A\u590D\u6D3B\u5012\u5730\u5355\u4F4D\uFF08hpFlat \u4F18\u5148\u4E8E hpPercent\uFF0C\u53D7 blockRevive \u6807\u5FD7\u62E6\u622A\uFF09\u3002move\uFF1Astep/teleport \u7528 to\uFF0Capproach\uFF08\u914D to \u4E0E distance\uFF09\u4E0E push/pull \u7528 distance\uFF08\u4EC5\u63A8\u62C9\u53EF\u914D collisionDamage \u4E0E onCollide\uFF1BonCollide \u5185 target \u4E3A\u88AB\u63A8\u62C9\u8005\uFF0C\u53EF\u8BFB event.requestedSteps/movedSteps/blockedSteps/collisionKind \u4E0E collidedUnit\uFF09\uFF0Caltitude \u7528 deltaZ \u6216 land:true\uFF08\u5747\u7701\u9ED8\u8BA4\u5347\u7A7A +3\uFF09\u3002mods:[{locks:["fly","teleport"]}] \u7981\u6B62\u5347\u7A7A\u4E0E\u77AC\u79FB\uFF08\u5DF2\u5728\u7A7A\u4E2D\u9700\u53E6\u7528 land:true \u5F3A\u5236\u964D\u843D\uFF09\u3002\u4E0D\u53EF\u9A71\u6563\u5199\u5728\u72B6\u6001\u6A21\u677F\u9876\u5C42 flags:["undispellable"]\u3002expireOn \u63A5\u53D7\u5355\u4E2A\u6761\u4EF6\u6216\u975E\u7A7A\u6761\u4EF6\u6570\u7EC4\uFF0C\u4EFB\u4E00\u6761\u4EF6\u6EE1\u8DB3\u5373\u53EF\u8FC7\u671F\u3002despawn\uFF1AentityKind:"unit" \u7528\u4E8E\u79FB\u9664\u53EC\u5524\u7269\u4E14\u4E0D\u8BA1\u51FB\u6740\u3002
 \u539F\u751F\u653B\u51FB\u5728 before_check \u53EF\u5199 ratingDelta\uFF08\u6574\u6570\u6863\u6570\uFF0C\u53EF\u7528\u516C\u5F0F\uFF0C\u6B63\u5347\u8D1F\u964D\uFF09\uFF1A\u5148\u4ECE\u57FA\u7840\u8BC4\u7EA7\u79FB\u52A8\u5E76\u5728\u8868\u4E24\u7AEF\u5C01\u9876\uFF0C\u518D\u6309 minRating \u4FDD\u5E95\u3002\u7CBE\u51C6\u7C7B\u8FDC\u7A0B\u653B\u51FB\u5728\u672C\u89C4\u5219\u7684\u8FDC\u7A0B\u8FC7\u6EE4\u6761\u4EF6\u4E0B\u5199 {"op":"mutate_event","patch":{"ratingDelta":1,"minRating":"\u6709\u6548","forceOutcome":"hit"}}\uFF1B\u6700\u540E\u4E00\u9879\u7528\u4E8E\u539F\u6587\u660E\u8BF4\u5FC5\u4E2D\u3001\u8FDE\u5929\u71361\u4E5F\u4E0D\u80FD\u5931\u624B\u7684\u60C5\u5F62\uFF0C\u4E0D\u8981\u6C42\u5FC5\u4E2D\u5219\u7701\u7565\u3002after_hit \u5728\u4E3B\u51FB\u6263\u8840\u540E\u89E6\u53D1\uFF1A\u751F\u547D\u9608\u503C\u65A9\u6740\u5728 after_hit\uFF08\u9650\u5B9A attacker.id == self.id \u53CA\u6765\u6E90\u4E14 target.alive && target.hpRatio < \u9608\u503C\uFF09\u8C03\u7528 damage \u5E76\u8BBE instantDeath:true\uFF08\u7ED5\u8FC7\u62A4\u7532\u76F4\u63A5\u81F4\u6B7B\uFF1B\u82E5\u65A9\u6740\u4F34\u968F\u8BE5\u6B66\u5668\u7684\u51FB\u6740\u6536\u5272\u53E0\u5C42\uFF0C\u5C06\u53E0\u5C42\u5199\u5728 after_damage \u4E2D\u5339\u914D !target.alive && event.dealt > 0 \u4E14\u9650\u5B9A event.weaponId == item.id \u6216 event.sourceRuleId == '<\u65A9\u6740\u89C4\u5219ID>'\uFF0C\u5207\u52FF\u5728\u65E0\u6B66\u5668\u5B57\u6BB5\u7684 on_kill \u4E2D\u5199 event.weaponId\uFF09\uFF1B\u9759\u6001\u6216\u6761\u4EF6\u7981\u62DB\uFF08\u5982\u7981\u8017\u84DD\u3001\u7981\u8FDC\u7A0B\u3001\u7981\u67D0\u6807\u7B7E\u52A8\u4F5C\u3001\u7981\u79FB\u52A8\u6216\u524D\u7F6E\u5C42\u6570\u672A\u6EE1\uFF09\u4E00\u5F8B\u4F18\u5148\u5199 mods \u7684 forbidAction:true\uFF08\u914D forbidReason \u4E0E when\uFF09\uFF0CUI \u76F4\u63A5\u7070\u663E\u4E14 AI \u81EA\u52A8\u907F\u5F00\uFF0C\u4EC5\u9700\u5728\u53D1\u8D77\u77AC\u95F4\u5148\u8DD1\u52A8\u6001\u4EA4\u4E92\u518D\u53D6\u6D88\u65F6\u624D\u7528 before_action \u7684 mutate_event:{cancel:true}\uFF1B\u5168\u9762\u7981\u56DE\u8840\u56DE\u80FD\u7528 mods.flags:["blockResourceRestore"]\uFF0C\u4EC5\u5C01\u9501\u7279\u5B9A\u5355\u6C60\u6062\u590D\u624D\u5728 before_commit \u6309 event.pool \u6267\u884C mutate_event:{cancel:true}\u3002
 mutate_event \u7684 patch \u81F3\u5C11\u542B\u4E00\u4E2A\u5B57\u6BB5\uFF0C\u4EC5\u9650\u4E0B\u5217\u53EF\u5199 hook\uFF08before_check.minRating \u53D6\u503C\u679A\u4E3E\uFF1A\u8D85\u66B4\u51FB / \u5F3A\u66B4\u51FB / \u5E73\u66B4\u51FB / \u6709\u6548 / \u52C9\u5F3A / \u64E6\u4F24 / \u5931\u624B\uFF09\uFF1A
 ${eventPatches.join("\n")}
 before_target.redirectTarget \u5C06\u6574\u4E2A\u76EE\u6807\u5217\u8868\u8986\u5199\u4E3A\u5355\u4E00\u5B9E\u4F53\uFF0C\u8303\u56F4\u884C\u52A8\u4E2D\u4EC5\u66FF\u5355\u540D\u53D7\u51FB\u8005\u8F6C\u79FB\u627F\u4F24\u7528 replaceTarget:{from,to}\uFF1B\u62A4\u76FE\u7528 category:"shield" \u7684\u72B6\u6001\uFF0C\u5B9E\u9645\u5269\u4F59\u76FE\u503C\u5B58\u4E8E vars.shieldAmount\uFF08apply_status \u65BD\u52A0\u65F6\u987B\u5728 vars \u4E2D\u663E\u5F0F\u4F20\u5165\u521D\u59CB\u6216\u53E0\u52A0\u540E\u7684 shieldAmount\uFF09\u3002
 \u6E05\u9664\u654C\u65B9\u533A\u57DF\u65F6 where \u53EF\u5199 "zone.team != null && zone.team != self.team"\uFF08zone.team / candidate.team \u8BFB\u521B\u5EFA\u9635\u8425\uFF0Czone.sourceId / candidate.sourceId \u8BFB\u521B\u5EFA\u8005 ID\uFF09\u3002spawn \u7684 spec \u7531 entityKind \u51B3\u5B9A\uFF1Bunit \u7684 templateId \u53EF\u642D\u914D spawnPanel \u8986\u5199\u84DD\u56FE\uFF0CcopyOf \u4E0E\u4E24\u8005\u4E92\u65A5\uFF0C\u5747\u7701\u7565\u65F6\u6309\u65BD\u672F\u8005\u9884\u7B97\u81EA\u52A8\u751F\u6210\u9762\u677F\uFF1Btier\u3001count\u3001remainingTurns\u3001area.radius \u652F\u6301\u6570\u503C\u8868\u8FBE\u5F0F\uFF1Bterrain \u6539\u5199\u683C\u70B9\u5730\u5F62 kind \u6216\u9AD8\u7A0B height\uFF08\u81F3\u5C11\u542B\u5176\u4E00\uFF0C\u586B mode:"set"|"raise"|"lower" \u65F6\u5FC5\u586B height\uFF09\uFF0Ccover \u5728\u7A7A\u5730\u751F\u6210\u53EF\u7834\u574F\u63A9\u4F53\uFF08\u914D hp/cover/material\uFF09\uFF0Citem \u5411\u76EE\u6807\u5355\u4F4D\u53D1\u653E\u9053\u5177\u5B9E\u4F8B\uFF08\u914D templateId/count\uFF09\uFF1A
 ${spawnSpecs2.join("\n")}
-\u53EC\u5524\u84DD\u56FE\u4F18\u5148\u590D\u7528 state.summonTemplates \u4E2D\u5DF2\u6709 templateId\u3002spawn(entityKind:"unit") \u7684 group\u3001stackPolicy\u3001maxActive\u3001turnMode\u3001turnAnchor\u3001durationUnit\u3001durationAnchor \u5171\u540C\u8868\u8FBE\u540C\u7EC4\u7D2F\u79EF\u3001\u9644\u968F\u884C\u52A8\u4E0E\u951A\u70B9\u5230\u671F\u3002\u968F\u53EC\u5524\u8005\u884C\u52A8\u3001\u65E0\u72EC\u7ACB\u9636\u6BB5\u6216\u591A\u4F53\u96C6\u7FA4\u7528 linked_group\uFF08\u6BCF\u53EA\u72EC\u7ACB\u8D70\u4F4D\uFF0C\u5171\u4EAB\u653B\u69FD\u3001\u52A8\u69FD\uFF09\uFF0C\u7CBE\u9510\u72EC\u7ACB\u53CC\u5BA0\u7528 linked_each\uFF0C\u7EAF\u89E6\u53D1\u5355\u4F4D\u7528 none\uFF0C\u72EC\u7ACB\u56DE\u5408\u7528 independent\u3002\u5F00\u573A\u6548\u679C\u7528 round_start \u4E14 filter:"round == 1"\u3002\u89C4\u5219\u7275\u5F15\u53EF\u5199 move.ignoreLocks:true\uFF0C\u5206\u4F24\u5728 before_commit \u4E2D\u540C\u65F6\u5199 shareTo\u3001shareRatio\uFF0C\u5E76\u7528 !event.shared \u6392\u9664\u6D3E\u751F\u4F24\u5BB3\u3002\u7701\u7565 maxHp/maxMp/maxSp \u65F6\u7531\u5F15\u64CE\u6309 count \u5207\u5206\u6279\u6B21\u603B\u91CF\uFF0C\u5E76\u5BF9\u6BCF\u4E2A\u5B9E\u4F8B\u72EC\u7ACB\u56DB\u820D\u4E94\u5165\u3002\u6709\u6548\u5C42\u7EA7 T=min(\u65BD\u672F\u8005 tier, spec.tier ?? 7)\uFF0C\u5173\u8054\u5C5E\u6027 A \u7531 attribute \u6307\u5B9A\uFF0C\u7F3A\u7701 max(int,spi)\u3002\u5355\u9879 cap=min(A,[8,10,12,14,16,18,20][T-1])\uFF0C\u603B\u548C sum=max(T*5,A*5-30)\u3002\u6279\u6B21 HP=con*100*[1,2,4,10,20,40,100][T-1]*(mc ?? 1)+\u4E94\u7EF4\u548C\uFF0CMP=(int+spi)*50*[1,2.5,6,15,35,80,160][T-1]\uFF0CSP=(str+agi)*50*\u540C\u500D\u7387\u3002\u53EA\u5728\u539F\u6587\u660E\u786E\u56FA\u5B9A\u6216\u6309\u6BD4\u4F8B\u89C4\u5B9A\u8D44\u6E90\u65F6\u586B\u6BCF\u5B9E\u4F8B maxHp/maxMp/maxSp\u3002
+\u53EC\u5524\u84DD\u56FE\u4F18\u5148\u590D\u7528 state.summonTemplates \u4E2D\u5DF2\u6709 templateId\u3002spawn(entityKind:"unit") \u7684 group\u3001stackPolicy\u3001maxActive\u3001turnMode\u3001turnAnchor\u3001durationUnit\u3001durationAnchor \u5171\u540C\u8868\u8FBE\u540C\u7EC4\u7D2F\u79EF\u3001\u9644\u968F\u884C\u52A8\u4E0E\u951A\u70B9\u5230\u671F\u3002\u968F\u53EC\u5524\u8005\u884C\u52A8\u3001\u65E0\u72EC\u7ACB\u9636\u6BB5\u6216\u591A\u4F53\u96C6\u7FA4\u7528 linked_group\uFF08\u6BCF\u53EA\u72EC\u7ACB\u8D70\u4F4D\uFF0C\u5171\u4EAB\u653B\u69FD\u3001\u52A8\u69FD\uFF09\uFF0C\u7CBE\u9510\u72EC\u7ACB\u53CC\u5BA0\u7528 linked_each\uFF0C\u7EAF\u89E6\u53D1\u5355\u4F4D\u7528 none\uFF0C\u72EC\u7ACB\u56DE\u5408\u7528 independent\u3002\u5F00\u573A\u6548\u679C\u7528 round_start \u4E14 filter:"round == 1"\u3002\u89C4\u5219\u7275\u5F15\u53EF\u5199 move.ignoreLocks:true\uFF0C\u5206\u4F24\u5728 before_commit \u4E2D\u540C\u65F6\u5199 shareTo\u3001shareRatio\uFF0C\u5E76\u7528 !event.shared \u6392\u9664\u6D3E\u751F\u4F24\u5BB3\u3002\u7701\u7565 maxHp/maxMp/maxSp \u65F6\u5F15\u64CE\u6309\u6709\u6548\u5C42\u7EA7 T=min(\u65BD\u672F\u8005 tier, spec.tier ?? 7)\u3001\u5173\u8054\u5C5E\u6027 attribute\uFF08\u7F3A\u7701 max(int,spi)\uFF09\u3001mc \u4E0E count \u81EA\u52A8\u5207\u5206\u6279\u6B21\u9762\u677F\uFF1B\u4EC5\u539F\u6587\u660E\u5B9A\u56FA\u5B9A\u6216\u6309\u6BD4\u4F8B\u8D44\u6E90\u65F6\u624D\u663E\u5F0F\u586B\u5199\u6BCF\u5B9E\u4F8B maxHp/maxMp/maxSp\u3002
 zoneArea\uFF08\u89C1\u4E0A\u65B9 zone \u7684 area\uFF09\uFF1Asingle \u4EC5\u4E2D\u5FC3\u683C\uFF1Bcircle/ring \u5FC5\u586B radius\uFF1Brect \u5FC5\u586B rect \u5BF9\u8C61\uFF1Bcells \u5FC5\u586B cells \u6570\u7EC4\uFF1Bz1/z2 \u53EF\u9009\u9650\u5B9A\u4E09\u7EF4\u6D77\u62D4\u95ED\u533A\u95F4\uFF08\u5730\u9762z + \u79BB\u5730altitude\uFF0Cself.z \u4EA6\u53EF\u8BFB\u5355\u4F4D\u6D77\u62D4\uFF09\u3002
 
 \u3010\u8868\u8FBE\u5F0F\u4E0E\u9009\u62E9\u5668\u3011
 Expr \u4E3A JSON \u6570\u5B57\u3001\u5E03\u5C14\u503C\u6216\u5B89\u5168\u8868\u8FBE\u5F0F\u5B57\u7B26\u4E32\u3002\u5B57\u7B26\u4E32\u5B57\u9762\u91CF\u652F\u6301\u5355\u53CC\u5F15\u53F7\uFF0C\u7A7A\u503C\u7528 null\uFF0C\u652F\u6301 + - !\u3001\u7B97\u672F\u3001\u6BD4\u8F83\u3001&&\u3001||\u3001?: \u4E09\u5143\u4E0E\u62EC\u53F7\u3002\u4E25\u683C\u4F7F\u7528\u6CE8\u518C\u53D8\u91CF\u4E0E\u51FD\u6570\u7B7E\u540D\uFF0C\u65E0\u6570\u7EC4\u5B57\u9762\u91CF\u6216\u4EFB\u610F\u5C5E\u6027\u8DEF\u5F84\u3002
 let.name\u3001bind\u3001out\u3001outCount \u5B9A\u4E49\u65F6\u5199\u88F8\u540D\u79F0\uFF0C\u8BFB\u53D6\u65F6\u4E00\u5F8B\u52A0 vars. \u524D\u7F00\uFF08scope:"owner" \u6309\u5F53\u524D\u89C4\u5219\u6240\u5C5E\u8F7D\u4F53\u5199\u5165\uFF1A\u88C5\u5907\u8BFB item.vars.<\u540D>\u3001\u6280\u80FD\u8BFB skill.vars.<\u540D>\u3001\u72B6\u6001\u8BFB status.vars.<\u540D>\u3001\u533A\u57DF\u8BFB zone.vars.<\u540D>\u3001\u4EC5\u5355\u4F4D\u81EA\u8EAB\u89C4\u5219\u8BFB self.vars.<\u540D>\uFF1B\u672A\u5199\u5165\u524D\u4E3A null\uFF0C\u7A7A\u503C\u515C\u5E95\u7528\u4E09\u5143\u8868\u8FBE\u5F0F (x == null ? 0 : x)\uFF0C\u4E25\u7981\u8C03\u7528\u672A\u6CE8\u518C\u7684 coalesce \u51FD\u6570\uFF01\uFF09\u3002\u5B9E\u4F53\u5F15\u7528\u53EF\u76F4\u63A5\u4F5C target:"vars.<\u540D>"\u3001\u8BFB\u5B57\u6BB5 vars.<\u540D>.hp \u6216\u4F20\u5165\u67E5\u8BE2\u51FD\u6570\u3002
 \u2022 \u6BCF\u7B2C3\u6B21\u653B\u51FB\u547D\u4E2D\u68C0\u5B9A+10\uFF0C\u6280\u80FD\u521D\u59CB vars:{n:0}\uFF0Cmods:[{stat:"checkBonus",checkKind:"attack",flat:10,when:"skill.vars.n % 3 == 2"}] \u53EF\u9884\u89C8\u3002after_check \u4EE5 attacker.id == self.id && event.checkKind == 'attack' && !event.automatic \u8FC7\u6EE4\uFF0C\u7528 let(scope:"owner") \u5C06 n \u52A01\uFF0C\u5931\u624B\u4E5F\u8BA1\u3002\u6BCF\u81EA\u5DF1\u56DE\u5408\u9996\u6B21\u6539\u5224 n==0\uFF0Cturn_start \u6E05\u96F6\uFF0C\u4FEE\u9970\u548C\u8BA1\u6570\u5747\u52A0 self.inTurn\uFF08\u542B\u968F\u4E3B\u4E0E\u5171\u4EAB\u6210\u5458\uFF0C\u72EC\u7ACB\u4E8EAP\uFF09\u3002\u539F\u751F\u6253\u51FB\u53EA\u8BFB event.automatic \u514D\u547D\u4E2D\u9AB0\u3001event.followup \u526F\u624B\u8FFD\u51FB\u3001event.hostile \u654C\u5BF9\u884C\u52A8\u3002\u65E0\u4F24\u65E0\u8C41\u514D\u6280\u80FD\u53CA\u65E0\u8C41\u514D\u8303\u56F4\u4E3B\u51FB\u8DF3\u8FC7\u68C0\u5B9A\uFF0C\u591A\u6BB5\u6BCF\u76EE\u6807\u68C0\u5B9A\u4E00\u6B21\u3002
-\u2022 \u5BF9\u79F0\u53EA\u8BFB\u9762\u4E0E\u6807\u7B7E\u67E5\u8BE2\uFF1Ahas_tag(entity, '<tag>') \u652F\u6301 self / attacker / target / source / opponent / candidate / status / zone / skill / item / event \u53CA vars.<\u540D> \u5168\u4F5C\u7528\u57DF\uFF08\u52A8\u4F5C\u9636\u6BB5\u2014\u2014\u542B mods \u51C6\u5165/forbidAction\u3001before_action\u3001after_action\u2014\u2014event \u81EA\u52A8\u5408\u5E76\u5F53\u524D\u52A8\u4F5C\u6280\u80FD\u4E0E\u5173\u8054\u6B66\u5668/\u9053\u5177\u6807\u7B7E\uFF0C\u6253\u51FB\u4E0E\u63D0\u4EA4\u9636\u6BB5\u8BF7\u67E5 event.damageType\u3001event.skillId \u6216\u8F7D\u4F53 has_tag(skill/item, ...)\uFF1B\u67E5\u6807\u7B7E\u4E00\u5F8B\u8C03 has_tag(...)\uFF0C\u4E25\u7981\u76F4\u63A5\u8BFB .tags \u5C5E\u6027\uFF09\u3002\`has_creature_type(opponent,'\u9B54\u7269')\` \u67E5\u8BE2\u672C\u6B21\u4EA4\u6218\u5BF9\u624B\u7684\u79CD\u65CF\u3002\u8FDB\u653B\u65F6\u5BF9\u624B\u4E3A\u53D7\u65B9\uFF0C\u9632\u5B88\u65F6\u4E3A\u5B9E\u9645\u653B\u65B9\uFF0C\u65E0\u4EA4\u6218\u5BF9\u624B\u65F6\u4E0D\u547D\u4E2D\u3002\u2018\u5BF9\u9B54\u7269\u5168\u5C5E\u6027\u68C0\u5B9A\u503C+3\u2019\u5199 \`{"stat":"checkBonus","flat":3,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'checkBonus',flat:3,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u9650\u5B9A \`checkKind\`\uFF0C\u4E5F\u9002\u7528\u4E8E\u666E\u901A\u653B\u51FB\uFF1B\u2018\u53D7\u9B54\u7269\u4F24\u5BB3\u51CF\u5C1115%\u2019\u5199 \`{"stat":"damageReduction","flat":0.15,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'damageReduction',flat:0.15,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u6539\u4E94\u7EF4\u6216 incomingDamageMult\u3002\u975E\u654C\u5BF9\u9B54\u7269\u4E0D\u4E3B\u52A8\u53D1\u8D77\u6218\u6597\u5C5E\u4E8E\u5C40\u5916\u3002\u4E8B\u4EF6\u53EF\u8BFB event.actionType\u3001event.apCost/hpCost/mpCost/spCost/poolCost/poolCostId\uFF08\u7F29\u653E\u53CA\u4EE3\u4ED8\u540E\u5B9E\u4ED8\u503C\uFF09\u3001event.isRanged/melee/infiniteAmmo\u3001event.skillId/itemId/weaponId/weaponTemplateId\uFF1B\u4E8B\u4EF6\u6B66\u5668\u53EF\u8BFB weapon.attack/weapon.range\uFF1B\u5168\u4F53\u5355\u4F4D\u4F5C\u7528\u57DF\uFF08self/attacker/target/source/opponent/candidate/vars.<\u540D>\uFF09\u5BF9\u79F0\u53EF\u8BFB .altitude\uFF08\u79BB\u5730\u9AD8\u5EA6\uFF0C\u5730\u9762\u4E3A 0\uFF09/.sourceId/.summonGroup/.sourceSkillId\uFF08\u542B\u88C5\u5907\u865A\u62DF\u6280\u80FD equip:<\u5B9E\u4F8BID>:<\u89C4\u5219ID>\uFF09/.level/.reactionAvailable\u3002
+\u2022 \u5BF9\u79F0\u53EA\u8BFB\u9762\u4E0E\u6807\u7B7E\u67E5\u8BE2\uFF1Ahas_tag(entity, '<tag>') \u652F\u6301 self / attacker / target / source / opponent / candidate / status / zone / skill / item / event \u53CA vars.<\u540D> \u5168\u4F5C\u7528\u57DF\uFF08\u52A8\u4F5C\u9636\u6BB5\u2014\u2014\u542B mods \u51C6\u5165/forbidAction\u3001before_action\u3001after_action\u2014\u2014event \u81EA\u52A8\u5408\u5E76\u5F53\u524D\u52A8\u4F5C\u6280\u80FD\u4E0E\u5173\u8054\u6B66\u5668/\u9053\u5177\u6807\u7B7E\uFF0C\u6253\u51FB\u4E0E\u63D0\u4EA4\u9636\u6BB5\u8BF7\u67E5 event.damageType\u3001event.skillId \u6216\u8F7D\u4F53 has_tag(skill/item, ...)\uFF1B\u67E5\u6807\u7B7E\u4E00\u5F8B\u8C03 has_tag(...)\uFF0C\u4E25\u7981\u76F4\u63A5\u8BFB .tags \u5C5E\u6027\uFF09\u3002\`has_creature_type(opponent,'\u9B54\u7269')\` \u67E5\u8BE2\u672C\u6B21\u4EA4\u6218\u5BF9\u624B\u7684\u79CD\u65CF\u3002\u8FDB\u653B\u65F6\u5BF9\u624B\u4E3A\u53D7\u65B9\uFF0C\u9632\u5B88\u65F6\u4E3A\u5B9E\u9645\u653B\u65B9\uFF0C\u65E0\u4EA4\u6218\u5BF9\u624B\u65F6\u4E0D\u547D\u4E2D\u3002\u2018\u5BF9\u9B54\u7269\u5168\u5C5E\u6027\u68C0\u5B9A\u503C+3\u2019\u5199 \`{"stat":"checkBonus","flat":3,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'checkBonus',flat:3,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u9650\u5B9A \`checkKind\`\uFF0C\u4E5F\u9002\u7528\u4E8E\u666E\u901A\u653B\u51FB\uFF1B\u2018\u53D7\u9B54\u7269\u4F24\u5BB3\u51CF\u5C1115%\u2019\u5199 \`{"stat":"damageReduction","flat":0.15,"when":"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF08\`{stat:'damageReduction',flat:0.15,when:"has_creature_type(opponent,'\u9B54\u7269')"}\`\uFF09\uFF0C\u4E0D\u6539\u4E94\u7EF4\u6216 incomingDamageMult\u3002\u975E\u654C\u5BF9\u9B54\u7269\u4E0D\u4E3B\u52A8\u53D1\u8D77\u6218\u6597\u5C5E\u4E8E\u5C40\u5916\u3002\u4E8B\u4EF6\u53EF\u8BFB event.actionType\u3001event.apCost/hpCost/mpCost/spCost/poolCost/poolCostId\uFF08\u7F29\u653E\u53CA\u4EE3\u4ED8\u540E\u5B9E\u4ED8\u503C\uFF09\u3001event.isRanged/melee/infiniteAmmo\u3001event.skillId/itemId/weaponId/weaponTemplateId\uFF1B\u4E8B\u4EF6\u6B66\u5668\u53EF\u8BFB weapon.attack/weapon.range\uFF1B\u5168\u4F53\u5355\u4F4D\u4F5C\u7528\u57DF\uFF08self/attacker/target/source/opponent/candidate/collidedUnit/vars.<\u540D>\uFF09\u5BF9\u79F0\u53EF\u8BFB .altitude/.sourceId/.summonGroup/.sourceSkillId/.level/.reactionAvailable/.construct/.movedCellsThisTurn/.usedInspectThisTurn/.usedLocateThisTurn\u3002
 \u2022 \u9876\u5C42\u73AF\u5883\u6807\u91CF\u4E0E\u6218\u573A\u65F6\u6BB5\uFF08timeOfDay\uFF09\uFF1A\u9876\u5C42\u88F8\u53D8\u91CF timeOfDay \u8BFB\u53D6\u5F53\u524D\u6218\u573A\u65F6\u6BB5\uFF08\u5BBF\u4E3B\u6309\u697C\u5C42 <tp> \u65F6\u95F4\u4F18\u5148\u3001MVU \u4E16\u754C.\u65F6\u95F4\u56DE\u9000\u81EA\u52A8\u6CE8\u5165 state.time\uFF09\uFF0C\u95ED\u5408\u679A\u4E3E\u4E0E\u4E2D\u6587\u8BCD\u6761\u6620\u5C04\u56FA\u5B9A\u4E3A 4 \u6863\uFF1A'dawn'\uFF0805:00\u201307:59\uFF1A\u6E05\u6668\uFF0F\u9ECE\u660E\uFF0F\u62C2\u6653\uFF09\u3001'day'\uFF0808:00\u201316:59\uFF1A\u767D\u5929\uFF0F\u767D\u663C\uFF0F\u6B63\u5348\uFF09\u3001'dusk'\uFF0817:00\u201319:29\uFF1A\u508D\u665A\uFF0F\u9EC4\u660F\uFF0F\u65E5\u66AE\uFF09\u3001'night'\uFF0819:30\u201304:59\uFF1A\u591C\u665A\uFF0F\u591C\u95F4\uFF0F\u6DF1\u591C\uFF0F\u5348\u591C\uFF0F\u51CC\u6668\uFF09\u3002\u5E38\u9A7B\u4FEE\u9970\u5199 mods.when\uFF08\u5982\u591C\u95F4\u4F7F\u7528\u672C\u628A\u6B66\u5668\u589E\u4F24 50%\uFF1A{"stat":"damageMult","mult":1.5,"when":"timeOfDay == 'night' && event.weaponId == item.id"}\uFF09\uFF0C\u89E6\u53D1\u6216\u5206\u652F\u5199 rule.filter \u6216 {"op":"if","cond":"timeOfDay == 'night'","then":[{"op":"heal","target":"self","amount":20}]}\u3002\u65E0 state.time \u65F6\u672A\u77E5\u65F6\u6BB5\u4E0D\u89E6\u53D1\u65F6\u6BB5\u8BCD\u6761\uFF08timeOfDay \u4E3A undefined\uFF0C\u4E09\u503C\u903B\u8F91\u4E0B == 'night' \u4E0E != 'night' \u5747\u4E3A null \u4E0D\u6210\u7ACB\uFF1B\u201C\u767D\u663C\uFF0F\u975E\u591C\u95F4\u751F\u6548\u201D\u7EDF\u4E00\u5199\u6B63\u5411\u679A\u4E3E\u5982 "timeOfDay == 'day'" \u6216 "timeOfDay != null && timeOfDay != 'night'"\uFF0C\u5224\u65E0\u65F6\u95F4\u7528 timeOfDay == null\uFF09\u3002\u4E25\u7981\u5199\u6210 event.timeOfDay\u3001time.timeOfDay\u3001time.hour\u3001state.time.timeOfDay \u6216 self.timeOfDay\uFF08\u5747\u6821\u9A8C\u5931\u8D25\uFF1B\u5F15\u64CE\u4E0D\u5B58\u5728 actor.* / state.* / battle.* / time.* \u4F2A\u547D\u540D\u7A7A\u95F4\uFF0C\u4E5F\u4E0D\u5F00\u653E\u7CBE\u786E\u949F\u70B9\u5B57\u6BB5\uFF09\uFF01\u5176\u4F59\u9876\u5C42\u6807\u91CF\uFF1Around\uFF08\u5F53\u524D\u5927\u8F6E \u22651\uFF09\u3001turn\uFF08\u4ECE 0 \u8D77\u7684\u5E38\u89C4\u5148\u653B\u6E38\u6807\uFF0C\u989D\u5916\u56DE\u5408\u53EF\u590D\u7528\uFF0C\u975E\u4E2A\u4EBA\u56DE\u5408\u6570\uFF09\u3001distance / distanceM\uFF08self \u5230 target \u4E09\u7EF4\u683C\u8DDD\uFF0F\u7C73\u8DDD\uFF0C\u65E0 target \u65F6\u4E3A null\uFF09\u3001cellM / boardW / boardH\uFF08\u683C\u5BBD\u7C73\u6570\u4E0E\u68CB\u76D8\u5217\u884C\u6570\uFF09\u3001pool\uFF08\u4EC5\u8D44\u6E90\u63D0\u4EA4\u5185\u90E8\u5E27\u5F53\u524D\u6C60\u952E\uFF0C\u94A9\u5B50\u5185\u8BFB event.pool\uFF09\uFF1Bskill.* \u65E0 skill.power\uFF08\u6280\u80FD\u5A01\u529B\u8BFB event.power\uFF09\u3002
 \u2022 \u8D44\u6E90\u6C60\u4E0E\u8DE8\u8F7D\u4F53\u81EA\u5B9A\u4E49\u6C60\uFF1Aself.resource.<\u6C60> \u4E0E resource(self, '<\u6C60>') \u8BFB\u53D6\u5355\u4F4D\u7EA7\u6C60\uFF08\u5185\u7F6E hp / mp / sp\u3001\u4F2A\u6C60 attack / action / move / reaction \u53CA unitPools \u58F0\u660E\u7684\u547D\u540D\u6C60\uFF09\uFF1B\u88C5\u5907\u89C4\u5219\u4F5C\u7528\u57DF\u7528 item.resource.<\u6C60> \u8BFB\u53D6\u5F53\u524D\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF0C\u7F3A\u7701\u4E3A 0\uFF0C\u4E0D\u5F97\u518D\u8BFB\u53D6 event.souls \u7B49\u4E1A\u52A1\u7279\u5224\u5B57\u6BB5\u3002equipment / skill / unit / summonTemplates \u6A21\u677F\u53EF\u58F0\u660E unitPools:{"<\u6C60ID>":{name?:\u6587\u672C,cap:\u6570\u503C\u6216 Expr,initial?:\u6570\u503C\u6216 Expr}}\uFF1B\u521D\u59CB\u5316\u65F6\u540C\u4E00\u5355\u4F4D\u7684\u540C\u540D\u58F0\u660E\u5408\u5E76\u4E3A\u4E00\u4E2A\u5355\u4F4D\u6C60\uFF0Ccurrent \u9ED8\u8BA4 initial ?? 0\uFF08\u672A\u586B initial \u65F6\u4E3A 0\uFF09\uFF0C\u8DE8\u8F7D\u4F53\u6280\u80FD\u76F4\u63A5\u590D\u7528\u540C\u4E00 poolId\u3002resource \u7684 local:true \u4EC5\u8BFB\u5199\u88C5\u5907\u5B9E\u4F8B\u6C60\uFF1B\u666E\u901A resource \u5148\u67E5\u5355\u4F4D\u6C60\uFF0C\u6280\u80FD resourceCost:{resource:"<\u6C60ID>",amount:N} \u540C\u6837\u6309\u88C5\u5907\u5B9E\u4F8B\u6C60\u3001\u5355\u4F4D\u6C60\u987A\u5E8F\u6263\u8D39\u3002\u88C5\u5907 pools \u4ECD\u7528\u4E8E\u672C\u88C5\u5907 ammo \u7B49\u5B9E\u4F8B\u6C60\uFF0C\u4E0D\u8981\u7528\u5B83\u66FF\u4EE3 unitPools\u3002\u8DE8\u6279\u6807\u51C6\u5316\u5FC5\u987B\u590D\u7528 roster \u672B\u5C3E <role_readonly_index> \u7684 sharedPoolLedger \u4E2D\u65E2\u6709 poolId\uFF0C\u4E0D\u5F97\u4E3A\u540C\u4E00\u5171\u4EAB\u6C60\u53E6\u8D77\u8FD1\u4E49 ID\u3002
 \u53D8\u91CF\uFF1A${formulaReference}\u3002
@@ -23994,7 +26317,7 @@ mods \u6570\u7EC4\u6BCF\u9879\uFF1A${describe2(defs2.statMod)}\u3002\u81F3\u5C11
 \u2022 \u72B6\u6001\u6269\u5C55\u4E0E\u884C\u4E3A\u6807\u5FD7\uFF1AincomingAccuracy\uFF08\u6302\u53D7\u51FB\u76EE\u6807\u4E0A\u7684\u88AB\u547D\u4E2D\u4FEE\u6B63\uFF0C\u6B63\u6570\u66F4\u6613\u88AB\u547D\u4E2D\u3001\u8D1F\u6570\u66F4\u96BE\u88AB\u547D\u4E2D\uFF09\u3001advantage\uFF08\u68C0\u5B9A\u4F18\u52A3\u52BF\uFF0C\u6B63\u6570 2d20 \u53D6\u9AD8\u3001\u8D1F\u6570 2d20 \u53D6\u4F4E\uFF0C\u6B63\u8D1F\u62B5\u6D88\uFF09\u3001intentBonus\uFF08\u653B\u65B9\u610F\u56FE\u68C0\u5B9A\u52A0\u503C\uFF0Cflat-only\uFF1A\u6B63\u6570\u5229\u653B\u7B49\u4EF7\u4E8E\u610F\u56FE DC -N\uFF0C\u8D1F\u6570\u635F\u653B\u5982\u201C\u653B\u51FB\u65F6\u610F\u56FE DC +8\u201D\u5199 flat:-8 \u6216 "-1 * status.stacks"\uFF1B\u5168\u610F\u56FE\u7701\u7565\u610F\u56FE\u6761\u4EF6\uFF0C\u5355\u610F\u56FE\u5982\u201C\u547D\u4E2D\u6838\u5FC3\u5224\u5B9A +5\u201D\u5199 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}\uFF0C\u9650\u672C\u628A\u6B66\u5668\u518D\u5E76\u5165 event.weaponId == item.id\uFF1B\u52FF\u6DF7\u5165 checkBonus\uFF0C\u4E0D\u7A81\u7834\u4F4E\u4E24\u9636\u5F3A\u5236\u5931\u8D25\uFF09\u3001intentDifficulty\uFF08\u5B88\u65B9\u53D7\u51FB\u610F\u56FE\u96BE\u5EA6\u4FEE\u6B63\uFF0Cflat-only\uFF1A\u6B63\u6570\u589E\u96BE\u5229\u5B88\uFF0C\u8D1F\u6570\u964D\u96BE\uFF0Cwhen \u53EF\u8BFB event.intent / !event.melee \u7B49\uFF09\u3001shatter\uFF08\u6302\u53D7\u51FB\u76EE\u6807\u4E0A\u7684\u788E\u88C2\u6613\u4F24\u6BD4\u4F8B\uFF0Cflat:-1..1\uFF09\u5747\u7528 stat flat\uFF1Bmods.flags \u5B9E\u88C5\u751F\u6548\u9879\u4E3A guaranteed_hit\uFF08\u653B\u51FB\u5FC5\u4E2D\u4E14\u514D\u5929\u7136 1 \u5931\u624B\uFF09\u3001guaranteed_crit\uFF08\u653B\u51FB\u5FC5\u66B4\u51FB\uFF09\u3001guaranteed_miss\uFF08\u53D7\u51FB\u5F3A\u5236\u95EA\u907F\u5931\u624B\uFF0C\u5931\u80FD\u671F\u95F4\u4E0D\u751F\u6548\uFF0C\u4E0E guaranteed_hit \u76F8\u9047\u6309\u8F7D\u4F53\u4F4D\u683C\u88C1\u5B9A\uFF1B\u201C\u6BCF\u62181\u6B21\u7EDD\u5BF9\u95EA\u907F\u201D\u914D persistent \u72B6\u6001\u4E0E after_check \u8FC7\u671F\uFF09\u3001preserveLife\uFF08\u53D7\u51FB\u81F4\u6B7B\u4FDD\u7559 1 HP\uFF09\u3001blockRevive\uFF08\u7981\u7EDD\u590D\u6D3B\uFF09\u3001untargetableSingle\uFF08\u4E0D\u53EF\u88AB\u654C\u65B9\u5355\u4F53\u6307\u5411\u9009\u4E2D\uFF09\u3001harmless\uFF08\u9020\u6210\u7684\u4F24\u7597\u5F52\u96F6\uFF09\u3001hidden\uFF08\u9690\u8EAB\uFF09\u3001trueSight\uFF08\u771F\u89C6\uFF1A\u65E0\u89C6\u76EE\u6807\u9690\u8EAB\u5E76\u770B\u7A7F blocksLOS \u4E91\u96FE\u906E\u853D\uFF0Cwhen \u53EF\u6309 target \u8FC7\u6EE4\uFF09\u3001blockResourceRestore\uFF08\u7981\u56DE\u8840\u53CA\u5355\u4F4D\u7EA7\u6C60\u6062\u590D\uFF0C\u62E6\u622A heal\u3001mp/sp/\u81EA\u5B9A\u4E49\u6C60\u6B63\u5411\u6062\u590D\u4E0E\u573A\u666F\u6062\u590D\u70B9\uFF0C\u4E0D\u5F71\u54CD\u6263\u51CF\u3001\u4E0A\u9650\u53D8\u66F4\u3001\u88C5\u5907 local \u6C60\u4E0E\u884C\u52A8\u4F2A\u6C60\uFF09\u3001intercept\uFF08\u53EF\u63F4\u62A4\u62E6\u622A\uFF09\u3001taunted\uFF08\u88AB\u5632\u8BBD\uFF1A\u4E00\u7B49\u63A7\u5236\u6807\u5FD7\uFF0C\u987B\u7531\u654C\u5BF9\u6765\u6E90\u65BD\u52A0\uFF0C\u5F3A\u5236\u53D7\u5632\u8BBD\u8005\u5355\u4F53\u654C\u5BF9\u884C\u52A8\u6307\u5B9A\u53EF\u8FBE\u5632\u8BBD\u6E90\u3001\u8303\u56F4\u654C\u5BF9\u884C\u52A8\u8986\u76D6\u81F3\u5C11\u4E00\u540D\u53EF\u8FBE\u5632\u8BBD\u6E90\uFF0C\u4E14\u7981\u6B62\u5728\u6709\u8FDC\u7A0B\u624B\u6BB5\u53EF\u8FBE\u5632\u8BBD\u6E90\u65F6\u5207\u77ED\u624B\u6B66\u5668\u8F6C\u706B\u4ED6\u4EBA\uFF09\u3001infiniteAmmo\uFF08\u5F39\u836F\u4E0D\u9650\uFF09\u3002
 \u2022 \u68C0\u5B9A\u4E0E\u5C5E\u6027\uFF1AcheckBonus / dodge / initiativeFlat \u5728\u534F\u8BAE\u6A21\u5F0F\u4E0B\u591A\u6765\u6E90\u6B63\u503C\u9ED8\u8BA4\u53D6\u6700\u9AD8\u4E00\u9879\uFF08\u8D1F\u503C\u53D6\u6700\u4F4E\u4E00\u9879\u76F8\u52A0\uFF09\uFF0C\u4EC5\u539F\u6587\u660E\u5199\u201C\u72EC\u7ACB\u547D\u4E2D/\u95EA\u907F\u4FEE\u6B63\u3001\u53EF\u4E0E\u5E38\u89C4\u52A0\u503C\u53E0\u52A0\u201D\uFF08\u5982\u5B9A\u4F4D\uFF09\u65F6\u9644\u52A0 independent:true\uFF1BdcBonus \u4E0E resistBonus \u6309\u65E0 statusId \u901A\u7528\u6C60\u6700\u9AD8 + \u6307\u5B9A statusId \u7279\u5B9A\u6C60\u6700\u9AD8\u5F52\u5E76\uFF08\u5404\u6C60\u8D1F\u503C\u540C\u6837\u53EA\u53D6\u6700\u8D1F\u4E00\u9879\uFF09\u3002
 
-controlPolicy\uFF1A${describe2(defs2.controlPolicy)}\u3002\u5FC3\u667A\u63A7\u573A\u5199 {controlPolicy:{mindControl:"berserk"}}\uFF08\u72C2\u4E71\uFF1AAI \u63A5\u7BA1\u65E0\u5DEE\u522B\u653B\u51FB\u654C\u6211\uFF09\u6216 {controlPolicy:{mindControl:"charm"}}\uFF08\u9B45\u60D1\uFF1AAI \u63A5\u7BA1\u5E76\u4E34\u65F6\u5012\u5411\u65BD\u52A0\u8005\u9635\u8425\uFF0C\u81EA\u52A8\u7981\u6253\u65BD\u52A0\u8005\uFF0C\u4E0D\u6539\u6301\u4E45 team\uFF09\uFF1B{controlPolicy:{forbidTargetSource:true}} \u7981\u6B62\u5355\u4F53\u6216\u8303\u56F4\u654C\u5BF9\u884C\u52A8\u5C06\u65BD\u52A0\u8005\uFF08sourceId\uFF09\u7EB3\u5165\u76EE\u6807\uFF08\u9B45\u60D1\u5DF2\u81EA\u5E26\uFF0C\u5A01\u6151/\u4E0D\u53EF\u4FB5\u72AF\u72B6\u6001\u53EF\u5355\u914D\uFF09\uFF1B\u6218\u610F\u3001\u53CB\u4F24\u4E0E\u610F\u56FE\u9501\u5B9A\u5199 {controlPolicy:{moraleLock:"steady"}}\u3001{controlPolicy:{allowFriendlyTarget:true}} \u6216 {controlPolicy:{intentLock:"kill"}}\uFF08\u539F\u751F\u6253\u51FB\u6309\u6761\u4EF6\u5982\u201C\u76EE\u6807 HP\u226420% \u89C6\u4E3A\u62B9\u6740\u201D\u4E34\u65F6\u5347\u7EA7\u610F\u56FE\u65F6\uFF0C\u5728 before_action \u5BF9 self \u65BD\u52A0 expireOn:{hook:"after_action"} \u4E14\u5E26 controlPolicy:{intentLock:"kill"} \u7684\u77AC\u65F6\u72B6\u6001\u89E6\u53D1\u91CD\u89C4\u5212\uFF09\u3002\u4EE5\u4E0A\u5B57\u6BB5\u5747\u5C5E\u4E8E controlPolicy \u5BF9\u8C61\uFF0C\u4E25\u7981\u5199\u6210 stat:"moraleLock" \u7B49\uFF01
+controlPolicy\uFF1A${describe2(defs2.controlPolicy)}\u3002\u5FC3\u667A\u63A7\u573A\u5199 mindControl:"berserk"|"charm"\uFF08\u9B45\u60D1\u81EA\u52A8\u7981\u6253\u65BD\u52A0\u8005\uFF09\uFF1B\u7981\u6253\u6765\u6E90\u5199 forbidTargetSource:true\uFF1B\u6218\u610F/\u53CB\u4F24/\u610F\u56FE\u9501\u5199 moraleLock:"steady"\u3001allowFriendlyTarget:true\u3001controlPolicy:{intentLock:"kill"}\uFF08\u6761\u4EF6\u5347\u7EA7\u610F\u56FE\u53EF\u5728 before_action \u6302 expireOn:{hook:"after_action"} \u77AC\u65F6\u72B6\u6001\uFF09\uFF1B\u8F7D\u4F53\u6279\u91CF\u9759\u9ED8\u5199 suppressEquipment:true / suppressPassives:true\uFF08\u6309\u6291\u5236\u6E90\u4F4D\u683C\u81EA\u52A8\u9759\u9ED8\u66F4\u4F4E\u4F4D\u683C\u7684\u88C5\u5907\u4E0E\u88AB\u52A8\u6280\u80FD\uFF0C\u6CD5\u5219\u22657\u4E0E\u552F\u4E00=8\u8C41\u514D\u4F4E\u9636\u7ED3\u754C\uFF09\u3002\u5747\u5C5E controlPolicy\uFF0C\u7981\u5199\u6210 stat\uFF01
 
 \u3010\u5E38\u89C1\u8BEF\u5199\u3011
 \u2022 resolves \u4EC5\u5C5E\u4E8E\u9876\u5C42 patch[i] \u64CD\u4F5C\u5BF9\u8C61\uFF08{op, path, value, resolves}\uFF09\uFF0C\u4E25\u7981\u5199\u8FDB rules[i] \u89C4\u5219\u5BF9\u8C61\u6216 mods[i] \u4FEE\u9970\u5BF9\u8C61\u5185\u90E8\uFF01
@@ -24005,7 +26328,7 @@ controlPolicy\uFF1A${describe2(defs2.controlPolicy)}\u3002\u5FC3\u667A\u63A7\u57
 
   // src/tavern/engine-summary.js
   var PROTOCOL_RULES = `\u3010\u6218\u6597\u534F\u8BAE\uFF5C\u6A21\u677F\u4E0E\u89C4\u5219\u7684\u5206\u5DE5\u3011
-\u2022 \u6BCF\u56DE\u5408\u6709 1 \u52A8\u4F5C\u69FD\u548C 1 \u653B\u51FB\u69FD\u3002ap:1 \u5360\u5BF9\u5E94 slot\uFF0Cap:2 \u5360\u53CC\u69FD\uFF0Cap:0 \u4E0D\u5360\u69FD\u3002initiativeBonus \u6309 slot \u8BA1\u5165\u5F00\u573A attackInit \u6216 actionInit\uFF0C\u6BCF\u69FD\u53D6\u6700\u9AD8\u975E\u8D1F\u503C\u3002\u5F00\u573A\u5148\u653B\u9ED8\u8BA4\u5DF2\u5168\u989D\u8BA1\u5165\u5355\u4F4D\u9762\u677F agi\uFF1B\u534F\u8BAE\u6A21\u5F0F\u4E0B\u547D\u4E2D\u3001\u95EA\u907F\u4E0E\u5F00\u573A\u56FA\u5B9A\u5148\u624B\u4FEE\u6B63\u5747\u6309\u300C\u6B63\u503C\u53D6\u6700\u9AD8\u4E00\u9879 + \u8D1F\u503C\u53D6\u6700\u4F4E\u4E00\u9879 + independent:true \u72EC\u7ACB\u9879\u300D\u5F52\u5E76\uFF08\u4E0D\u81EA\u52A8\u8BA1\u5165\u4E94\u7EF4\uFF09\uFF0C\u72B6\u6001\u65BD\u52A0/\u62B5\u6297\u4FEE\u6B63\u6309\u300C\u901A\u7528\u6700\u9AD8 + \u7279\u5B9A\u72B6\u6001\u6700\u9AD8\u300D\u5F52\u5E76\u3002\u751F\u547D\u5C42\u7EA7\u5DEE\u81EA\u52A8\u7ED3\u7B97 2d20 \u5C42\u7EA7\u4F18\u52BF/\u52A3\u52BF\uFF08\u9AD8\u5BF9\u4F4E\u53D6\u9AD8\u3001\u4F4E\u5BF9\u9AD8\u53D6\u4F4E\uFF09\uFF0C\u653B\u65B9\u5C42\u7EA7\u9AD8\u4E8E\u76EE\u6807\u81F3\u5C11 2 \u5C42\u65F6\u76EE\u6807\u6B63\u95EA\u907F\u65E0\u6548\uFF1B\u5168\u884C\u52A8\u5C01\u9501\u5931\u80FD\u76EE\u6807\uFF08\u5982\u7729\u6655/\u51BB\u7ED3\uFF09\u6B63\u95EA\u907F\u65E0\u6548\u4E14\u53D7\u51FB\u8BC4\u7EA7\u4FDD\u5E95\u52C9\u5F3A(0.8\xD7)\uFF1B\u75BE\u8DD1(sprint)\u540E\u76F4\u81F3\u81EA\u8EAB\u4E0B\u56DE\u5408\u521D\u53D7\u51FB\u8DDD\u79BB\u547D\u4E2D\u4FEE\u6B63 \xD71.5\uFF1B\u53CD\u4F24\u3001\u5206\u644A\u4E0E\u53D7\u51FB\u88AB\u52A8\u53CD\u51FB\u7531\u5F15\u64CE\u81EA\u52A8\u963B\u65AD\u94FE\u5F0F\u4E52\u4E53\u89E6\u53D1\uFF08\u65E0\u9700\u4E14\u7981\u6B62\u5728\u8868\u8FBE\u5F0F\u4E2D\u624B\u5199\u672A\u6CE8\u518C\u5B57\u6BB5\uFF09\u3002
+\u2022 \u6BCF\u56DE\u5408\u6709 1 \u52A8\u4F5C\u69FD\u548C 1 \u653B\u51FB\u69FD\u3002ap:1 \u5360\u5BF9\u5E94 slot\uFF0Cap:2 \u5360\u53CC\u69FD\uFF0Cap:0 \u4E0D\u5360\u69FD\u3002initiativeBonus \u6309 slot \u8BA1\u5165\u5F00\u573A attackInit \u6216 actionInit\uFF0C\u6BCF\u69FD\u53D6\u6700\u9AD8\u975E\u8D1F\u503C\u3002\u5F00\u573A\u5148\u653B\u9ED8\u8BA4\u5DF2\u5168\u989D\u8BA1\u5165\u5355\u4F4D\u9762\u677F agi\uFF1B\u534F\u8BAE\u6A21\u5F0F\u4E0B\u547D\u4E2D\u3001\u95EA\u907F\u4E0E\u5F00\u573A\u56FA\u5B9A\u5148\u624B\u4FEE\u6B63\u5747\u6309\u300C\u6B63\u503C\u53D6\u6700\u9AD8\u4E00\u9879 + \u8D1F\u503C\u53D6\u6700\u4F4E\u4E00\u9879 + independent:true \u72EC\u7ACB\u9879\u300D\u5F52\u5E76\uFF08\u4E0D\u81EA\u52A8\u8BA1\u5165\u4E94\u7EF4\uFF09\uFF0C\u72B6\u6001\u65BD\u52A0/\u62B5\u6297\u4FEE\u6B63\u6309\u300C\u901A\u7528\u6700\u9AD8 + \u7279\u5B9A\u72B6\u6001\u6700\u9AD8\u300D\u5F52\u5E76\u3002\u751F\u547D\u5C42\u7EA7\u5DEE\u81EA\u52A8\u7ED3\u7B97 2d20 \u5C42\u7EA7\u4F18\u52BF/\u52A3\u52BF\uFF08\u9AD8\u5BF9\u4F4E\u53D6\u9AD8\u3001\u4F4E\u5BF9\u9AD8\u53D6\u4F4E\uFF09\uFF0C\u653B\u65B9\u5C42\u7EA7\u9AD8\u4E8E\u76EE\u6807\u81F3\u5C11 2 \u5C42\u65F6\u76EE\u6807\u6B63\u95EA\u907F\u65E0\u6548\uFF0C\u975E\u552F\u4E00\u8F7D\u4F53\u5BF9\u9AD8\u5C42\u7EA7\u76EE\u6807\u7684\u654C\u5BF9\u8C41\u514D\u81EA\u52A8\u8D4B\u4E88\u5B88\u65B9 +\u0394T\xD74 \u6297\u6027\u4E14 \u0394T\u22652 \u65F6\u76EE\u6807\u81EA\u52A8\u514D\u75AB\u5F3A\u63A7\u4E0E\u5BBD\u5F31\u63A7\uFF1B\u5168\u884C\u52A8\u5C01\u9501\u5931\u80FD\u76EE\u6807\uFF08\u5982\u7729\u6655/\u51BB\u7ED3\uFF09\u6B63\u95EA\u907F\u65E0\u6548\u4E14\u53D7\u51FB\u8BC4\u7EA7\u4FDD\u5E95\u52C9\u5F3A(0.8\xD7)\uFF1B\u75BE\u8DD1(sprint)\u540E\u76F4\u81F3\u81EA\u8EAB\u4E0B\u56DE\u5408\u521D\u53D7\u51FB\u8DDD\u79BB\u547D\u4E2D\u4FEE\u6B63 \xD71.5\uFF1B\u53CD\u4F24\u3001\u5206\u644A\u4E0E\u53D7\u51FB\u88AB\u52A8\u53CD\u51FB\u7531\u5F15\u64CE\u81EA\u52A8\u963B\u65AD\u94FE\u5F0F\u4E52\u4E53\u89E6\u53D1\uFF08\u65E0\u9700\u4E14\u7981\u6B62\u5728\u8868\u8FBE\u5F0F\u4E2D\u624B\u5199\u672A\u6CE8\u518C\u5B57\u6BB5\uFF09\u3002
 \u2022 \u5E38\u89C4\u4E3B\u51FB\u5199\u6280\u80FD\u6A21\u677F\u7684 power \u548C damage\uFF08\u591A\u6BB5/\u8FDE\u51FB\u6280\u80FD\u5199 hits:N\uFF0C\u5F15\u64CE\u5C06\u6574\u7B14\u534F\u8BAE\u521D\u59CB\u4F24\u5BB3\u9664\u4EE5 hits \u540E\u6309\u4E00\u6B21\u68C0\u5B9A\u9010\u6BB5\u7ED3\u7B97\u51CF\u514D\uFF1B\u8303\u56F4\u6280\u80FD\u6309\u6CE2\u53CA\u76EE\u6807\u8DE8\u5EA6 \u0394P \u81EA\u52A8\u9644\u52A0\u989D\u5916 MP/SP \u6D88\u8017\u4E14\u4F59\u989D\u4E0D\u8DB3\u6263\u81F3 0 \u4ECD\u53EF\u91CA\u653E\uFF1B\u8303\u56F4\u4E3B\u51FB\u547D\u4E2D MC\u22652 \u5DE8\u517D\u65F6\u81EA\u52A8\u4E58 MC\xD7\u5F62\u72B6\u8986\u76D6\u7CFB\u6570\uFF09\u3002damageType \u4F7F\u7528 physical / energy / mental / true / fire / cold / lightning / thunder / acid / poison / necrotic / radiant / force / psychic\uFF0C\u6216\u5DF2\u767B\u8BB0 customElements ID\uFF08true \u771F\u5B9E\u4F24\u5BB3\u65E0\u89C6\u62A4\u7532\u3001\u5C5E\u6027\u51CF\u514D\u4E0E\u56FA\u5B9A\u51CF\u4F24\uFF0C\u4ECD\u8BA1\u767E\u5206\u6BD4\u589E\u51CF\u4F24\u4E0E DR\uFF09\uFF1B\u5143\u7D20\u7269\u7406\u7279\u8D28\uFF08heat / ignite / cold / wet / shock / corrode / flammable / gust\uFF09\u4E0E\u5730\u9762/\u4E91\u96FE\u5A92\u4ECB\u53CA wet / oiled / burning / chilled \u56DB\u9879\u9644\u7740\u6001\u7684\u76F8\u53D8\u8054\u52A8\u7531\u5F15\u64CE\u6309\u843D\u70B9\u81EA\u52A8\u7ED3\u7B97\uFF0C\u5E38\u89C4\u5143\u7D20\u6280\u80FD\u65E0\u9700\u624B\u5199\u73AF\u5883\u68C0\u6D4B\u89C4\u5219\u3002\u6CBB\u7597\u5199 heal\u3002\u5F15\u64CE\u7ED3\u7B97\u547D\u4E2D\u8BC4\u7EA7\u3001\u4F53\u578B\u3001\u9AD8\u5DEE\u3001\u62A4\u7532\u3001\u66B4\u51FB\u3001\u610F\u56FE\uFF08normal / function / core[\u6838\u5FC3\u8981\u5BB3\uFF0C\u5373\u201C\u547D\u4E2D\u6838\u5FC3\u201D] / kill / concept\uFF1B\u8303\u56F4\u4E0E\u975E\u654C\u5BF9\u884C\u52A8\u5F3A\u5236 normal\uFF0C\u4F4E\u76EE\u6807\u4E24\u9636\u53CA\u4EE5\u4E0A\u610F\u56FE\u68C0\u5B9A\u5F3A\u5236\u5931\u8D25\uFF1B\u653B\u65B9\u610F\u56FE\u52A0\u503C\u7528 intentBonus\uFF0C\u5B88\u65B9\u96BE\u5EA6\u4FEE\u6B63\u7528 intentDifficulty\uFF1B\u4EC5\u5BF9\u6838\u5FC3\u751F\u6548\u52A0 when:"event.intent == 'core'"\uFF0C\u4E0D\u5199\u8FDB\u5E38\u89C4\u653B\u51FB checkBonus\uFF1B\u4E14\u65E0\u4E13\u95E8\u6F5C\u884C\u68C0\u5B9A\u7EF4\u5EA6\uFF09\u548C\u58EB\u6C14\u3002\u8303\u56F4\u4E3B\u51FB\u81EA\u52A8\u547D\u4E2D\u3002\u9644\u5E26\u6548\u679C\u82E5\u9700\u62B5\u6297\uFF0C\u5728 DSL \u4E2D\u5199\u72EC\u7ACB\u68C0\u5B9A\u3002power \u5355\u72EC\u586B\u5199\u4E0D\u4F1A\u5F00\u542F\u4E3B\u51FB\uFF0C\u987B\u914D\u5408 damage \u9AB0\u5B50\u5BF9\u8C61\u3002\u4F24\u5BB3\u62C6\u5206\u6216\u989D\u5916\u6548\u679C\u624D\u5199 rules\uFF0C\u907F\u514D\u91CD\u590D\u6253\u51FA\u4E3B\u51FB\u3002
 \u2022 \u627F\u4F24\u51CF\u514D\u901A\u9053\uFF1A\u53D7\u51FB\u56FA\u5B9A\u51CF\u4F24\u7528 damageReductionFlat\uFF08\u6700\u9AD8\u4E09\u9879\uFF09\uFF0C\u6BD4\u4F8B\u51CF\u4F24\u7528\u56FA\u51CF\u524D\u7684 damageReduction\uFF08\u6700\u9AD8\u4E09\u9879\uFF09\u4E0E\u56FA\u51CF\u540E\u7684 dr\uFF08\u6700\u9AD8\u4E00\u9879\uFF09\uFF0C\u72EC\u7ACB\u627F\u4F24\u4E58\u533A\u7528 incomingDamageMult\uFF08\u8BE6\u89C1\u4E0B\u6587 mods \u534F\u8BAE\uFF09\u3002
 \u2022 range \u662F\u65BD\u653E\u5C04\u7A0B\uFF08\u4E0A\u9650 64 \u683C\uFF09\uFF0Cradius \u662F\u8986\u76D6\u534A\u5F84\uFF08radius\u3001innerRadius\u3001width \u4E0A\u9650\u4E3A 30 \u683C\uFF09\u3002
@@ -24016,7 +26339,7 @@ controlPolicy\uFF1A${describe2(defs2.controlPolicy)}\u3002\u5FC3\u667A\u63A7\u57
   // src/tavern/status-catalog.js
   var STATUS_CATALOG = `\u3010VM \u72B6\u6001\u3011
 apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\u6001\uFF1Asuppressed \u662F\u538B\u5236\u6218\u7CFB\u7EDF\u4FDD\u7559\u72B6\u6001\uFF1B\u73AF\u5883\u7269\u7406\u76F8\u53D8\u81EA\u52A8\u7EF4\u62A4 wet(\u6F6E\u6E7F) / oiled(\u8986\u6CB9) / burning(\u707C\u70E7) / chilled(\u971C\u6EDE) \u56DB\u9879\u9644\u7740\u6001\uFF0C\u539F\u751F\u6218\u672F\u52A8\u4F5C\u81EA\u52A8\u7EF4\u62A4 dipped(\u8638\u53D6) / overwatch(\u5B88\u671B) / downed(\u91CD\u4F24\u5012\u5730) / wounded(\u91CD\u4F24\u865A\u5F31) \u56DB\u9879\u6218\u672F\u6001\uFF08\u5747\u53EF\u67E5\u8BE2\u6216\u6309\u9700\u5728 /statusTemplates/<id> \u540C\u540D\u8986\u5199\uFF09\uFF1B\u9664\u6B64\u4E4B\u5916\uFF0C\u89D2\u8272\u8BCD\u6761\u81EA\u8EAB\u7684\u707C\u70E7\u3001\u6D41\u8840\u3001\u4E2D\u6BD2\u3001\u62A4\u76FE\u3001\u63A7\u5236\u3001\u5632\u8BBD\u3001\u9690\u8EAB\u4EE5\u53CA\u4EFB\u4F55\u4E13\u5C5E\u589E\u76CA/\u51CF\u76CA\u72B6\u6001\uFF0C\u53EA\u8981\u5F53\u524D\u5FEB\u7167\u7684 sharedStatusLedger \u672A\u767B\u8BB0\uFF0C\u5C31\u5FC5\u987B\u6309\u539F\u6587\u9762\u677F\u6570\u503C\u3001\u516C\u5F0F\u3001\u6301\u7EED\u56DE\u5408\u4E0E\u53E0\u5C42\u89C4\u5219\u5148 add /statusTemplates/<id> \u58F0\u660E\uFF0C\u518D\u5F15\u7528\uFF0C\u7981\u6B62\u9759\u9ED8\u590D\u7528\u6216\u60AC\u7A7A\u5047\u5B9A\u672A\u58F0\u660E\u72B6\u6001\u3002\u7729\u6655/\u5B9A\u8EAB\u7B49\u786C\u63A7\u7528 mods.locks\uFF0C\u7F04\u9ED8/\u7981\u9B54/\u7981\u8FDC\u7A0B/\u7981\u7279\u5B9A\u6807\u7B7E\u7B49\u51C6\u5165\u9650\u5236\u7528 mods \u7684 forbidAction:true\uFF08\u914D forbidReason \u4E0E when\uFF09\uFF0C\u72C2\u4E71/\u9B45\u60D1\u4E0E\u7981\u6253\u65BD\u672F\u8005\u7528 mods.controlPolicy\uFF08mindControl:"berserk"/"charm"\u3001forbidTargetSource:true\uFF09\uFF0C\u5632\u8BBD/\u63F4\u62A4/\u9690\u8EAB/\u53CD\u9690/\u7981\u56DE\u8840\u56DE\u80FD/\u65E0\u9650\u5F39\u836F\u7528 mods.flags\uFF08taunted/intercept/hidden/trueSight/blockResourceRestore/infiniteAmmo\uFF09\uFF0C\u62A4\u76FE\u7528 category:"shield" \u5E76\u5728\u6BCF\u6B21\u65BD\u52A0\u65F6\u663E\u5F0F\u4F20\u5165 vars.shieldAmount\uFF1B\u4E25\u7981\u8DE8\u6279\u60AC\u7A7A\u5F15\u7528\u5F53\u524D\u5FEB\u7167\u4E0E\u672C\u6279\u5747\u672A\u6CE8\u518C\u7684\u72B6\u6001 ID\uFF01
-\u6A21\u677F\u5FC5\u586B id\u3001name\u3002\u53EF\u9009 icon\uFF08\u226424 \u5B57\u7B26\uFF09\u3001category\uFF08\u63A8\u8350\u679A\u4E3E\uFF1Abuff / debuff / control / dot / hot / shield\uFF1B\u62A4\u76FE\u5438\u6536\u673A\u5236\u5FC5\u987B\u5199 category:"shield" \u5E76\u5C06\u62A4\u76FE\u91CF\u5B58\u4E8E vars.shieldAmount\uFF09\u3001originClass\uFF08\u6765\u6E90\u516D\u5206\u7C7B\u679A\u4E3E\uFF1Aphysical / magic / mental / environment / mechanism / other\uFF1B\u9A71\u6563\u6309 status.originClass \u5339\u914D\u5BF9\u5E94\u51C0\u5316\u624B\u6BB5\uFF0Cmechanism \u673A\u5236\u7C7B\u4E0D\u53D7\u4ED6\u4EBA\u672A\u5E26 force:true \u7684\u5E38\u89C4\u9A71\u6563\u5F71\u54CD\uFF09\u3001sourceScoped\uFF08boolean\uFF1B\u8BBE\u4E3A true \u65F6\u5F02\u6E90\u65BD\u52A0\u5404\u81EA\u72EC\u7ACB\u8BA1\u65F6\u5E76\u5B58\u3001\u540C\u6E90\u65BD\u52A0\u5237\u65B0\u53E0\u5C42\uFF0C\u5E26 taunted / charm / forbidTargetSource \u7684\u72B6\u6001\u9ED8\u8BA4\u81EA\u52A8\u4E3A true\uFF09\u3001ascensionTier\uFF08\u767B\u795E\u4F4D\u683C\u679A\u4E3E\uFF1Afaint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom\uFF09\u3001description\uFF08\u2264300 \u5B57\u7B26\uFF09\u3001remainingTurns\uFF08\u6574\u6570 1\u2026100\uFF09\u3001durationType\uFF08\u679A\u4E3E\uFF1Abattle_turns / until_removed / persistent\uFF1B\u539F\u6587\u660E\u5199\u201C\u76F4\u81F3\u6218\u6597\u7ED3\u675F\u201D\u4E00\u5F8B\u6620\u5C04\u4E3A until_removed\uFF09\u3001stackMode\uFF08\u679A\u4E3E\uFF1Arefresh / stack / replace / extend\uFF09\u3001maxStacks\uFF08\u6574\u6570 1\u2026999999 \u6216\u6570\u503C\u8868\u8FBE\u5F0F\uFF1B\u5F53 stackMode \u4E3A "stack" \u65F6\u5FC5\u586B maxStacks\uFF0C\u4E14\u4EC5\u9650\u6218\u6597\u7684\u4E34\u65F6\u53E0\u5C42\u987B\u7528 battle_turns / until_removed \u6216\u914D expireOn \u6E05\u7A7A\u6761\u4EF6\uFF09\u3001expireOn\uFF08{hook, filter?}\uFF0Chook \u53D6\u5141\u8BB8\u94A9\u5B50\u679A\u4E3E\uFF0Cfilter \u4E3A\u5E03\u5C14\u8868\u8FBE\u5F0F\uFF09\u3001flags\uFF08\u679A\u4E3E\u6570\u7EC4\uFF1Aundispellable / concept_immune\uFF09\u3001tags\uFF08\u5C0F\u5199\u6807\u7B7E\u6570\u7EC4\uFF09\u3001tier\uFF08\u6574\u6570 1\u20267\uFF1B\u72B6\u6001\u65E0 quality \u5B57\u6BB5\uFF0C\u7981\u586B 8 \u6216\u4E2D\u6587\u54C1\u7EA7\uFF0C\u767B\u795E\u4F4D\u683C\u7528 ascensionTier\uFF09\u3001vars\u3001mods\u3001rules\u3001bindToSource / concentration\uFF08boolean\uFF1B\u7ED1\u5B9A\u72B6\u6001\u968F\u6765\u6E90\u79BB\u573A\u6E05\u7406\uFF0C\u4E13\u6CE8\u72B6\u6001\u8FD8\u5728\u6765\u6E90\u5F00\u542F\u65B0\u4E13\u6CE8\u3001\u5168\u9501\u5931\u80FD\u6216\u53D7\u521B\u8C41\u514D\u5931\u8D25\u65F6\u4E2D\u65AD\uFF0C\u7531\u8BBE\u4E86\u540C\u5B57\u6BB5\u7684\u4E3B\u52A8\u6280\u80FD\u65BD\u653E\u65F6\u81EA\u52A8\u7EE7\u627F\uFF0CconcentrationRef \u7531\u8FD0\u884C\u65F6\u7EF4\u62A4\uFF09\u3002\u6CE8\u610F\uFF1A/statusTemplates/<id> \u72B6\u6001\u6A21\u677F\u5B9A\u4E49\u4E25\u7981\u5199\u8FD0\u884C\u65F6\u5F53\u524D\u5C42\u6570 stacks\uFF08\u6A21\u677F\u53EA\u6709 stackMode \u4E0E maxStacks\uFF0C\u521D\u59CB\u6216\u65BD\u52A0\u5C42\u6570 stacks \u4EC5\u5728 apply_status \u6307\u4EE4\u6216 /units/<id>/statuses/<id> \u5B9E\u4F8B\u4E2D\u586B\u5199\uFF09\uFF01\u7701\u7565\u671F\u9650\u548C\u53E0\u5C42\u5B57\u6BB5\u65F6\u9ED8\u8BA4\u4E3A battle_turns\u30011 \u56DE\u5408\u3001refresh\u30011 \u5C42\u3002
+\u6A21\u677F\u5FC5\u586B id\u3001name\u3002\u53EF\u9009 icon\uFF08\u226424 \u5B57\u7B26\uFF09\u3001category\uFF08\u63A8\u8350\u679A\u4E3E\uFF1Abuff / debuff / control / dot / hot / shield\uFF1B\u62A4\u76FE\u5438\u6536\u673A\u5236\u5FC5\u987B\u5199 category:"shield" \u5E76\u5C06\u62A4\u76FE\u91CF\u5B58\u4E8E vars.shieldAmount\uFF09\u3001originClass\uFF08\u6765\u6E90\u516D\u5206\u7C7B\u679A\u4E3E\uFF1Aphysical / magic / mental / environment / mechanism / other\uFF1B\u9A71\u6563\u6309 status.originClass \u5339\u914D\u5BF9\u5E94\u51C0\u5316\u624B\u6BB5\uFF0Cmechanism \u673A\u5236\u7C7B\u4E0D\u53D7\u4ED6\u4EBA\u672A\u5E26 force:true \u7684\u5E38\u89C4\u9A71\u6563\u5F71\u54CD\uFF09\u3001sourceScoped\uFF08boolean\uFF1B\u8BBE\u4E3A true \u65F6\u5F02\u6E90\u65BD\u52A0\u5404\u81EA\u72EC\u7ACB\u8BA1\u65F6\u5E76\u5B58\u3001\u540C\u6E90\u65BD\u52A0\u5237\u65B0\u53E0\u5C42\uFF0C\u5E26 taunted / charm / forbidTargetSource \u7684\u72B6\u6001\u9ED8\u8BA4\u81EA\u52A8\u4E3A true\uFF09\u3001ascensionTier\uFF08\u767B\u795E\u4F4D\u683C\u679A\u4E3E\uFF1Afaint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom\uFF09\u3001description\uFF08\u2264300 \u5B57\u7B26\uFF09\u3001remainingTurns\uFF08\u6574\u6570 1\u2026100\uFF09\u3001durationType\uFF08\u679A\u4E3E\uFF1Abattle_turns / until_removed / persistent\uFF1B\u539F\u6587\u660E\u5199\u201C\u76F4\u81F3\u6218\u6597\u7ED3\u675F\u201D\u4E00\u5F8B\u6620\u5C04\u4E3A until_removed\uFF09\u3001stackMode\uFF08\u679A\u4E3E\uFF1Arefresh / stack / replace / extend\uFF09\u3001maxStacks\uFF08\u6574\u6570 1\u2026999999 \u6216\u6570\u503C\u8868\u8FBE\u5F0F\uFF1B\u5F53 stackMode \u4E3A "stack" \u65F6\u5FC5\u586B maxStacks\uFF0C\u4E14\u4EC5\u9650\u6218\u6597\u7684\u4E34\u65F6\u53E0\u5C42\u987B\u7528 battle_turns / until_removed \u6216\u914D expireOn \u6E05\u7A7A\u6761\u4EF6\uFF09\u3001expireOn\uFF08{hook, filter?}\uFF0Chook \u53D6\u5141\u8BB8\u94A9\u5B50\u679A\u4E3E\uFF0Cfilter \u4E3A\u5E03\u5C14\u8868\u8FBE\u5F0F\uFF09\u3001flags\uFF08\u679A\u4E3E\u6570\u7EC4\uFF1Aundispellable / concept_immune\uFF09\u3001tags\uFF08\u5C0F\u5199\u6807\u7B7E\u6570\u7EC4\uFF09\u3001tier\uFF08\u6574\u6570 1\u20267\uFF1B\u72B6\u6001\u65E0 quality \u5B57\u6BB5\uFF0C\u7981\u586B 8 \u6216\u4E2D\u6587\u54C1\u7EA7\uFF0C\u767B\u795E\u4F4D\u683C\u7528 ascensionTier\uFF09\u3001vars\u3001mods\u3001rules\u3001grantedAction\uFF08\u5BF9\u8C61\uFF1A{id, name, costType:"action"|"attack"|"free", who?:"holder"|"adjacent_ally"|"both", allowWhileControlled?:boolean, range?:0..16, mpCost?, spCost?, hpCost?, check?:{kind?,stat?,defenderStat?,dc}, onSuccess:program, onFail?:program}\uFF1B\u8868\u8FBE\u201C\u6D88\u8017[\u52A8\u4F5C]\u68C0\u5B9A\u6323\u8131/\u8D34\u8EAB\u53CB\u519B\u62D4\u9664\u201D\u4E34\u65F6\u4EA4\u4E92\u52A8\u4F5C\uFF0C\u5F3A\u63A7\u6323\u8131\u7F6E allowWhileControlled:true\uFF0C\u4E0D\u6C61\u67D3\u6C38\u4E45\u6280\u80FD\u680F\uFF09\u3001bindToSource / concentration\uFF08boolean\uFF1B\u7ED1\u5B9A\u968F\u6765\u6E90\u79BB\u573A\u6E05\u7406\uFF0C\u4E13\u6CE8\u53E6\u5728\u5F00\u542F\u65B0\u4E13\u6CE8\u3001\u5931\u80FD\u6216\u53D7\u521B\u8C41\u514D\u5931\u8D25\u65F6\u4E2D\u65AD\uFF0C\u4E3B\u52A8\u6280\u80FD\u540C\u540D\u5B57\u6BB5\u81EA\u52A8\u7EE7\u627F\uFF09\u3002\u6CE8\u610F\uFF1A/statusTemplates/<id> \u72B6\u6001\u6A21\u677F\u5B9A\u4E49\u4E25\u7981\u5199\u8FD0\u884C\u65F6\u5F53\u524D\u5C42\u6570 stacks\uFF08\u6A21\u677F\u53EA\u6709 stackMode \u4E0E maxStacks\uFF0C\u521D\u59CB\u6216\u65BD\u52A0\u5C42\u6570 stacks \u4EC5\u5728 apply_status \u6307\u4EE4\u6216 /units/<id>/statuses/<id> \u5B9E\u4F8B\u4E2D\u586B\u5199\uFF09\uFF01\u7701\u7565\u671F\u9650\u548C\u53E0\u5C42\u5B57\u6BB5\u65F6\u9ED8\u8BA4\u4E3A battle_turns\u30011 \u56DE\u5408\u3001refresh\u30011 \u5C42\u3002
 \u5632\u8BBD\u8BCD\u6761\u6807\u51C6\u5316\u89C4\u8303\uFF1A\u786C\u5632\u8BBD\u58F0\u660E category:"control" \u72B6\u6001\u6A21\u677F\u5E76\u6302 mods:[{flags:["taunted"]}]\uFF08\u901A\u5E38\u914D bindToSource:true\uFF0C\u65BD\u52A0\u8005\u9635\u4EA1\u81EA\u52A8\u89E3\u9664\uFF1B\u4EC5\u7531\u654C\u5BF9\u5355\u4F4D\u65BD\u52A0\uFF0C\u7FA4\u5632\u5728 for_each \u5185\u5FC5\u68C0 candidate.team != self.team\uFF09\uFF1B\u4F34\u968F\u201C\u5411\u65BD\u6CD5\u8005\u8D70\u8FD1 N \u683C\u201D\u914D move(mode:"approach", to:"self", distance:N)\uFF1B\u9012\u51CF\u5C42\u6570\u5632\u8BBD\u914D stackMode:"stack", maxStacks:N \u5E76\u5728\u72B6\u6001 after_action \u89C4\u5219\u5185\u5148\u6267\u884C {"op":"let","name":"ownStatusId","value":"status.id"} \u6682\u5B58\u672C\u72B6\u6001\u5B9E\u4F8B ID\uFF0C\u518D\u8C03 {"op":"remove_status","target":"self","where":"status.id == vars.ownStatusId","stacks":1,"force":true}\uFF08\u5207\u52FF\u5199\u6052\u771F\u6BD4\u8F83\uFF0C\u56E0 remove_status.where \u5185 status \u4F1A\u88AB\u91CD\u7ED1\u5B9A\u4E3A\u5F85\u7B5B\u67E5\u7684\u5019\u9009\u72B6\u6001\uFF0C\u8BEF\u5265\u81EA\u8EAB\u5176\u4ED6\u5168\u90E8\u72B6\u6001\uFF09\uFF1B\u4E0D\u5F3A\u5236\u9501\u76EE\u6807\u3001\u4EC5\u60E9\u7F5A\u8F6C\u706B\u7684\u8F6F\u5632\u8BBD\u52FF\u6302 taunted\uFF0C\u6539\u7528 mods\uFF08when:"target.id != null && target.team != self.team && target.id != source.id"\uFF09\u4E0E after_action \u89C4\u5219\u8868\u8FBE\u3002
 \u5468\u671F\u4F24\u5BB3\u548C\u6CBB\u7597\u7528 turn_start \u6216 turn_end \u89C4\u5219\uFF0C\u72B6\u6001\u81EA\u7136\u5230\u671F\u89E6\u53D1\u7684\u540E\u7F6E\u6548\u679C\uFF0F\u53CD\u566C\u76F4\u63A5\u5199\u5728\u8BE5\u72B6\u6001\u6A21\u677F\u81EA\u8EAB\u7684 after_status_removed \u89C4\u5219\uFF08filter:"event.statusId == status.id && event.reason == 'expired'"\uFF09\uFF0C\u6301\u7EED\u9650\u5236\u7528 mods.locks\uFF0C\u6570\u503C\u4FEE\u9970\u7528 mods\uFF0C\u62A4\u76FE\u7528 category:"shield"\uFF0C\u62A4\u76FE\u91CF\u5B58\u4E8E vars.shieldAmount\u3002\u51E1\u6A21\u677F\u5185\u90E8\u8BFB\u53D6 status.vars.<\u540D>\uFF08\u542B\u62A4\u76FE vars.shieldAmount\uFF09\uFF0C\u6BCF\u6B21 apply_status \u65BD\u52A0\u65F6\u5747\u987B\u5728 vars \u4E2D\u663E\u5F0F\u4F20\u5165\u672C\u6B21\u6C42\u503C\u53C2\u6570\uFF1B\u82E5\u539F\u8BCD\u6761\u533A\u5206\u9996\u6B21\u65BD\u52A0\u4E0E\u5DF2\u6301\u6709\u7EED\u671F\uFF08\u5982\u201C\u6301\u7EED M \u56DE\u5408\uFF0C\u5DF2\u5904\u4E8E\u8BE5\u72B6\u6001\u5219\u56DE\u5408 +N\u201D\uFF09\uFF0C\u7528 if(has_status(target,'<id>')) \u5206\u652F\u5206\u522B\u8C03\u7528 stackMode:"extend", extendTurns:N \u4E0E\u5E38\u89C4 turns:M\u3002\u72B6\u6001\u6A21\u677F\u81EA\u8EAB\u89C4\u5219\u5185 status.* \u59CB\u7EC8\u6307\u5411\u672C\u72B6\u6001\u8F7D\u4F53\u81EA\u8EAB\uFF08\u5207\u52FF\u5728\u589E\u76CA\u72B6\u6001\u7684 before_status \u94A9\u5B50\u5185\u5199 status.category == 'control' \u4F01\u56FE\u62E6\u622A\u5916\u90E8\u63A7\u5236\uFF0C\u5916\u90E8\u5F85\u65BD\u52A0\u72B6\u6001\u4EC5\u66B4\u9732 event.statusId\uFF1B\u4EC5 remove_status \u7684 where \u5185 status.* \u6307\u5411\u88AB\u7B5B\u67E5\u7684\u76EE\u6807\u72B6\u6001\uFF0C\u53EF\u8BFB\u53D6 status.id\u3001status.category \u7B49\u6CE8\u518C\u5B57\u6BB5\uFF09\u3002
 \u9700\u8981\u76F4\u63A5\u6DFB\u52A0\u521D\u59CB\u72B6\u6001\u65F6\uFF0C\u5728 /units/<unitId>/statuses/<statusId> \u5199\u5165\u95ED\u5408\u5B9E\u4F8B\uFF0C\u5FC5\u586B id\u3001templateId\uFF08\u5747\u7B49\u4E8E\u72B6\u6001 ID\uFF09\u3001ownerId\uFF08\u7B49\u4E8E\u5355\u4F4D ID\uFF09\u3001name\uFF08\u987B\u4E0E\u72B6\u6001\u6A21\u677F name \u5B8C\u5168\u4E00\u81F4\uFF09\u3001remainingTurns\uFF08\u6574\u6570 1\u2026100\uFF0Cpersistent \u4E5F\u5FC5\u586B\u6B63\u6574\u6570\u5982 1\uFF09\u3001durationType\u3001stackMode\u3001maxStacks\uFF08\u6B63\u6574\u6570\uFF09\u3001stacks\uFF08\u6574\u6570 1\u2026maxStacks\uFF09\uFF0C\u53EF\u9009 sourceId\uFF08\u5355\u4F4D ID \u6216 null\uFF09\u7B49\u6A21\u677F\u5B57\u6BB5\uFF1B\u5B9E\u4F8B vars \u5199\u5DF2\u6C42\u503C\u7684 JSON \u503C\u3002`;
@@ -24090,16 +26413,23 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
    • 面板去重与单次恢复：HP/MP/SP 是资源池，sp、maxSp 等不是 mods.stat；已计入快照面板的成长加成严禁二次叠加；heal 已直接回血，勿再写 resource(pool:"hp") 双倍恢复。
 3. 载体定性、宿主直挂与量词保真不变式（Carrier Polarity, Host Reachability & Quantifier Fidelity）：
    • 载体定性与宿主直挂：纯被动载体（passive:true、ap:0）严禁含 damage 骰子对象或 hook:"active"；兼具常驻生效与主动施放的双态载体须同时实现常驻钩子与 hook:"active"。被动首次触发逻辑（如濒死 on_lethal_p1/p2、回合初、受击响应）必须直接挂在角色已持有的宿主技能或装备 rules 上，严禁只写进尚未施加的衍生状态模板里。装备无目标 0 AP 开关写装备 hook:"active"（配 label）；需选目标/落点或有射程耗能的装备主动能力，先 add /skills/<id> 再并入装备 skills 数组（勿写缺 to 的裸 teleport）。
-   • 常驻监听与旁观边界：单位持有的所有装备（含主副手、防具饰品及备用武器 bagWeapons）与技能的 mods（仅对持有者生效）及非 active 规则常驻；规则默认 listenScope:"participants" 只监听事件参与者，唯第三方旁观反应（法术反制、旁观替伤/援护、跨单位监听他人 on_death）才显式写 listenScope:"board"（消耗反应槽配 usesPerRound:1 与 resource(pool:"reaction", mode:"sub", amount:1, requireFull:true)）。① 钩子主语绑定：进攻/命中/击杀钩子（before_check / after_hit / after_damage / on_kill）“我方发起”必写 attacker.id == self.id；受击、防御预判、结算拦截、状态拦截及自身濒死/阵亡钩子（before_check / before_commit / before_status / after_damage / on_lethal_p1 / on_lethal_p2 / on_death）必显式写 filter:"target.id == self.id"（防御敌方攻击配 target.id == self.id && attacker.team != self.team；受击方钩子内令进攻方掷 check(kind:"save") 须先用省略 bind 的 for_each(select:{from:"attacker"}) 切换子帧 target）；② 武器与非武器隔离：仅 kind:"weapon" 武器载体限定本把武器攻击/命中/伤害时优先写实例级 event.weaponId == item.id（仅跨同制式武器共享写模板级 event.weaponTemplateId == item.templateId，消耗品/装备主动交互实例写 event.itemId == item.id），防具/饰品/盾牌严禁写武器 ID 过滤；③ 远程、技能来源、召唤与标签只读：远程限定写 !event.melee 或 event.isRanged；仅施放本技能触发的非 active 规则必写 event.skillId == skill.id；监听己方旧召唤物顶替或到期消散用 on_summon_evict 配 filter:"source.id == self.id"（单位全作用域 self/attacker/target/source/candidate 均对称可读 .sourceId、.summonGroup、.sourceSkillId；查单位/技能/装备/状态/区域/动作标签一律调 has_tag(entity, '<tag>')，严禁直接读 .tags 属性！）；④ 单次主动施放内的顺序因果链全部按序写在同一个 hook:"active" 内用 out / outCount 串联。
+   • 常驻监听与旁观边界：持有装备（含 bagWeapons）与技能的 mods 及非 active 规则常驻；默认 listenScope:"participants"，第三方旁观反应显式写 listenScope:"board"（耗反应配 usesPerRound:1 与 reaction 伪池 requireFull:true）。① 主语绑定：我方发起写 attacker.id == self.id；自身受击/拦截/濒死/阵亡写 filter:"target.id == self.id"（令攻方豁免先用无 bind 的 for_each(select:{from:"attacker"}) 切 target）；② 武器隔离：仅 kind:"weapon" 限定本把武器时写 event.weaponId == item.id（同制式共享写 event.weaponTemplateId == item.templateId，消耗品交互写 event.itemId == item.id），防具/饰品/盾牌禁加武器过滤；③ 来源与标签：远程写 !event.melee 或 event.isRanged，本技能附效写 event.skillId == skill.id，旧召唤消散用 on_summon_evict 检 source.id == self.id，查标签一律调 has_tag(entity, '<tag>')（禁读 .tags）；④ 同次主动施放因果链按序写在单个 hook:"active" 内用 out / outCount 串联。
    • 空间边界与计次量词保真：select.from == "units" 含全场存活者、尸体、友军与自身，选敌必写 where:"candidate.alive && candidate.team != self.team"，无差别排己写 where:"candidate.alive && candidate.id != self.id"，选友军写 where:"candidate.alive && candidate.team == self.team"，复活友军写 !candidate.alive && candidate.team == self.team；限定范围时必配 from:"action_targets" 或 area 几何半径，严禁无界全场遍历或 || true 恒真过滤。区分存在布尔（任一满足 → ||）与基数累加（“每存在一种状态/每层/每命中目标”按 (condA ? 1 : 0) + (condB ? 1 : 0) 或乘层数逐项相加，勿坍缩为 > 0）。相对档位距离在模板写 rawRange / rawRadius、在公式写 scale_cells(n)；[位移: X] 写 distance:X 与 distanceUnit:"position"。
 4. 符号对称、参数闭环与正交原语穷尽不变式（Sign Symmetry, Closure & Primitive Exhaustion）：
    • 增益为正、减益为负与参数闭环：正面收益与受击减免（增伤、穿甲、自身闪避、检定加值及受击减伤 damageReduction / dr / damageReductionFlat）填正数（受击减伤 30% 写 flat:0.3）；挂在减益/控制状态上削弱目标闪避、检定、移动或五维的 flat 必填负数（令目标闪避 -10 写 stat:"dodge", flat:-10）。状态模板读取 vars.*（含护盾 vars.shieldAmount）时，每次 apply_status 须显式传入 vars；限制瞬移/飞行须在 locks 中并入 "teleport" / "fly"。
-   • 先尝试用正交原语拆解组合，再考虑放弃：动用 engine_limit 前必须穷尽协议已披露原语——① 动作准入门禁与缄默立场直接写 mods 的 {forbidAction:true, forbidReason:"...", when:"..."}（如 event.mpCost > 0 禁耗魔、event.isRanged 禁远程、has_tag(event, 'fire') 禁火系、event.actionType == 'move' 禁移动，不必再用 before_action cancel 凑合）；分池费率缩放写 mods 的 pool + costFlat/costMult，血祭施法等跨池代付写 costRedirect:{from:"mp", to:"hp", ratio:1}（自动保底 1 HP）；② 第三方反应（法术反制/旁观替伤）写 rule 的 listenScope:"board" + usesPerRound:1 + resource(pool:"reaction", mode:"sub", amount:1, requireFull:true)；生命绑定与专注在技能/状态/召唤模板顶层或 apply_status/spawn(unit/zone) 设 bindToSource:true / concentration:true（技能顶层一键继承给本次主动产出的状态/区域/召唤物）；③ 状态施加／抵抗加值用 mods 的 dcBonus / resistBonus（配 statusId 或 checkKind:"save"），按五维属性拆分的检定／豁免修饰配 when:"event.stat == 'spi'"（str/agi/con/int/spi），逃跑检定配 checkKind:"flee"；④ 攻方意图检定加减值写 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}（全意图省去过滤，减益填负 flat 如 -8，守方难度修正用 intentDifficulty，意图成立附效检 event.intent != 'normal' 或 == '<意图>'，指定子打击意图用 perform.overrides.intent）；暴击倍率加成写 {stat:"critDamageBonus", flat:0.3}，对免疫某状态目标增伤检 is_immune(target, '<状态ID>')，视线通畅检 has_los(observer, point)，背身朝向检 facing_arc(observer, point) == 'back' 及 before_target 的 event.backX/backY；⑤ 开启额外回合用 grant_turn（仅自己可动设 solo:true），本回合加攻击／动作槽用 resource，指定追击或重放用 perform，均可完整实现，勿报 engine_limit。按原序重放用 for_each(select:{from:"tape", where:...}) + perform(actor:"self", actionKind:"replay", tapeRecord:"vars.x")，仅原文每战一次才配 usesPerBattle:1；施法起点投射用 before_action 的 mutate_event:{patch:{origin:...}}；范围单点替伤用 before_target 的 replaceTarget:{from, to}（全改指用 redirectTarget）；⑥ 同命分身用 spawn(unit) + link_pool(pools:["hp","mp","sp"]) + shareRulesTo，濒死帧（on_lethal_p1/p2）可读 event.finalAmount/dealt/overkill 获取致死伤害量，换池用 resource(mode:"swap")，定量截伤用 ask(kind:"number") + before_commit.finalAmount；⑦ 心智控场、禁打施术者、反隐、禁恢复、战意与意图锁定分别用 controlPolicy（mindControl:"berserk"/"charm", forbidTargetSource:true, moraleLock:"steady", intentLock:"kill", allowFriendlyTarget:true；条件升级原生打击意图可在 before_action 挂 expireOn:{hook:"after_action"} 的瞬时状态）与 mods.flags（"trueSight", "blockResourceRestore"）；⑧ 跨载体计数与“每目标限一次”（挂 persistent 隐藏标记状态并检 !has_status(target, '<标记ID>')）用状态模板实现，到期后置效果挂该状态 after_status_removed（filter:"event.statusId == status.id && event.reason == 'expired'"）；昼夜／时段条件直接用顶层裸变量 timeOfDay（'dawn' / 'day' / 'dusk' / 'night'，如夜间单把武器增伤写 when:"timeOfDay == 'night' && event.weaponId == item.id"，白昼／非夜间写正向枚举如 "timeOfDay == 'day'" 或 "timeOfDay != null && timeOfDay != 'night'"，禁写 event.timeOfDay 或 time.hour）。
-   • 真实边界诚实披露：唯有确属引擎未开放维度（如暴击阈值档位平移、拦截外部任意未知 ID 控制类别的泛化条件、无蓄力直发覆盖、跨战长延时或永久篡改剥夺敌方技能／装备表等），在将可实现部分落地后，仍无法表达的部分列入 unresolved 并附清晰中文 reason，严禁把局部细分加值硬塞进无条件全局 checkBonus！
+   • 先尝试用正交原语拆解组合，再考虑放弃：动用 engine_limit 前必须穷尽协议已披露原语——① 动作准入门禁与缄默立场直接写 mods 的 {forbidAction:true, forbidReason:"...", when:"..."}（如 event.mpCost > 0 禁耗魔、event.isRanged 禁远程、has_tag(event, 'fire') 禁火系、event.actionType == 'move' 禁移动，不必再用 before_action cancel 凑合）；分池费率缩放写 mods 的 pool + costFlat/costMult，血祭施法等跨池代付写 costRedirect:{from:"mp", to:"hp", ratio:1}（自动保底 1 HP）；② 第三方反应（法术反制/旁观替伤）写 rule 的 listenScope:"board" + usesPerRound:1 + resource(pool:"reaction", mode:"sub", amount:1, requireFull:true)；生命绑定与专注在技能/状态/召唤模板顶层或 apply_status/spawn(unit/zone) 设 bindToSource:true / concentration:true（技能顶层一键继承给本次主动产出的状态/区域/召唤物）；③ 状态施加／抵抗加值用 mods 的 dcBonus / resistBonus（配 statusId 或 checkKind:"save"），按五维属性拆分的检定／豁免修饰配 when:"event.stat == 'spi'"（str/agi/con/int/spi），逃跑检定配 checkKind:"flee"；④ 攻方意图检定加减值写 {stat:"intentBonus", flat:5, when:"event.intent == 'core'"}（全意图省去过滤，减益填负 flat 如 -8，守方难度修正用 intentDifficulty，意图成立附效检 event.intent != 'normal' 或 == '<意图>'，指定子打击意图用 perform.overrides.intent）；暴击倍率加成写 {"stat":"critDamageBonus","flat":0.3}，暴击阈值下调写 {"stat":"critThresholdFlat","flat":2}（独立叠加附 independent:true），对免疫某状态目标增伤检 is_immune(target, '<状态ID>')，视线通畅检 has_los(observer, point)，背身朝向检 facing_arc(observer, point) == 'back' 及 before_target 的 event.backX/backY；⑤ 开启额外回合用 grant_turn（仅自己可动设 solo:true），本回合加攻击／动作槽用 resource，指定追击或重放用 perform，均可完整实现，勿报 engine_limit。按原序重放用 for_each(select:{from:"tape", where:...}) + perform(actor:"self", actionKind:"replay", tapeRecord:"vars.x")，仅原文每战一次才配 usesPerBattle:1；施法起点投射用 before_action 的 mutate_event:{patch:{origin:...}}；范围单点替伤用 before_target 的 replaceTarget:{from, to}（全改指用 redirectTarget）；⑥ 同命分身用 spawn(unit) + link_pool(pools:["hp","mp","sp"]) + shareRulesTo，濒死帧（on_lethal_p1/p2）可读 event.finalAmount/dealt/overkill 获取致死伤害量，换池用 resource(mode:"swap")，定量截伤用 ask(kind:"number") + before_commit.finalAmount；⑦ 心智控场、禁打施术者、反隐、禁恢复、战意与意图锁定分别用 controlPolicy（mindControl:"berserk"/"charm", forbidTargetSource:true, moraleLock:"steady", intentLock:"kill", allowFriendlyTarget:true；条件升级原生打击意图可在 before_action 挂 expireOn:{hook:"after_action"} 的瞬时状态）与 mods.flags（"trueSight", "blockResourceRestore"）；⑧ 跨载体计数与“每目标限一次”（挂 persistent 隐藏标记状态并检 !has_status(target, '<标记ID>')）用状态模板实现，到期后置效果挂该状态 after_status_removed（filter:"event.statusId == status.id && event.reason == 'expired'"）；昼夜／时段条件直接用顶层裸变量 timeOfDay（'dawn' / 'day' / 'dusk' / 'night'，如夜间单把武器增伤写 when:"timeOfDay == 'night' && event.weaponId == item.id"，白昼／非夜间写正向枚举如 "timeOfDay == 'day'" 或 "timeOfDay != null && timeOfDay != 'night'"，禁写 event.timeOfDay 或 time.hour）。
+   • 真实边界诚实披露：唯有确属引擎未开放维度（如拦截外部任意未知 ID 控制类别的泛化条件、无蓄力直发覆盖、跨战长延时或永久篡改剥夺敌方技能／装备表等），在将可实现部分落地后，仍无法表达的部分列入 unresolved 并附清晰中文 reason，严禁把局部细分加值硬塞进无条件全局 checkBonus！
 5. 批内自足、只读索引复用、RFC 6902 数组类型与闭合 Schema 不变式：
    • <role_readonly_index> 只读账本复用与边界：① sharedStatusLedger 或当前 statusTemplates 已登记的同名/同机制状态直接复用其 statusId，禁重复 add；suppressed 是压制战唯一系统保留状态，其余未登记状态须在 patch 数组最前部 add 完整 /statusTemplates/<id> 定义（禁空对象 {}），同模板 rules 内 id 唯一；② sharedPoolLedger 已登记的 unitPools 直接复用既有 poolId 读写 self.resource.<poolId>，勿另起 ID 或写成 equipment pools；③ siblingCarriersIndex（同角色其他载体）与 sharedZoneLedger（其他战场区域，供 in_zone(self, '<zoneId>') 查询）均为只读参考，严禁对非本批 warnings 载体或区域输出 patch 或收据。
    • RFC 6902 数组 [...] vs 追加 /-：① path 指向数组本身（不带 /-，如 /skills/<id>/rules、/equipment/<id>/mods、/zones/<id>/rules、/equipment/<id>/skills）时，value 必须是 JSON 数组 [...]（哪怕仅 1 项也写 [{...}] 或 ["skill_x"]，禁传单对象或裸字符串），且同批同数组路径最多写一次（多条规则合并进同一数组）；② 逐条追加元素时 path 必以 /- 结尾（如 /skills/<id>/rules/-），value 为单对象 {...}（装备初始无 skills 键，挂主动技能一律写 /equipment/<id>/skills 传数组）。
    • 闭合 Schema 与括号配平：宿主模板、rule、statMod 与 opcode 均为闭合 Schema（/statusTemplates/<id> 仅写 stackMode 与 maxStacks，禁写 stacks；costMult / damageMult / finalDamageMult / healingMult 基值为 1，禁用 flat）；rule/mod 内部严禁写 resolves 或 comment，写 /rules 数组时 program 的 ] 后须先写 }] 闭合 rule 与 value 数组，再写顶层 ,"resolves":[...]；多召唤、召唤阵亡反噬或多分支拆为宿主 rules 下并列独立 rule（如召唤者监听召唤物阵亡并列写 hook:"on_death", listenScope:"board", filter:"target.summoned && target.sourceId == self.id"，勿在 spawn 内深层嵌套导致括号失配）。
+   • 六类高频新机制标准食谱（严禁报 engine_limit）：
+     ① 同轮推拉条/立即插队 vs 额外再动：影响本轮未动顺位（如“未出手目标先攻 -40”或“令未动队友立即提至下一顺位”）写状态 mods 的 {"stat":"initiativeFlat","flat":-40} 或 {"stat":"initiativeFlat","flat":999}（大轮内实时重排未动区，不白嫖二动）；“不论是否已动额外获得新回合”才用 grant_turn。
+     ② 抢包与效果链劫持：旁观抢夺敌方治疗/增益/单体目标用 listenScope:"board" + before_target（可读 event.hasHeal / event.hasDamage 整招改指）或 before_commit / before_status 的 {"op":"mutate_event","patch":{"redirectTarget":"self"}}（落盘级劫持自奶/药水/Buff，耗反应配 reaction 伪池 requireFull:true）；受击伤害转治疗写 before_commit 的 {"op":"mutate_event","patch":{"convertToHealRatio":0.5}}（自动剥离暴击倍率防爆奶）；技能扣费或抽能阈值监听用 hook:"after_resource"（读 event.pool / event.previous / event.change）。
+     ③ 暴击阈值下调：直接映射为 {"stat":"critThresholdFlat","flat":2}（正数 N 表自然暴击线降至 20-N 且同步平移暴击评级档位）。
+     ④ 先制(+40)与后制(-40)时序包络（skill.timing，严禁编译为永久 initiativeFlat:40！）：起手宣称+延迟落点编译为技能顶层 timing:{"mode":"telegraph_delayed","preemptOffset":40,"resolveOffset":-40,"lockSpatial":true}（回合初+40预支槽位锁定预警区，当轮先攻-40精确结算；含“蓄势护盾+破盾中止”配 grantShieldFormula 与 interruptOn:{"shieldBreak":true}）；警戒应对/预置姿态(先制+40)编译为 timing:{"mode":"preempt_stance","preemptOffset":40}（禁带主击 damage 或敌对直伤，active 挂1回合 listenScope:"board" 姿态状态；含“直到-40未触发则挑目标发动”配 linkedStatusId 与 fallbackAction:{"actionKind":"attack","range":6}）。
+     ⑤ 状态挣脱/拔除、推拉撞击、破盾与无实体造物爆破：“消耗[动作]挣脱/贴身消耗[动作]拔除”写状态模板 grantedAction（强控挣脱置 allowWhileControlled:true）；强制位移撞墙/撞人追加效果写 move(mode:"push"|"pull") 的 onCollide（读 event.blockedSteps / event.collisionKind / collidedUnit）；破盾触发在 after_damage 检 event.shieldBroken == 1（仅原盾>0且本次击穿归零为1）；无实体造物（黑洞/剑阵）用 spawn(entityKind:"unit") 配 turnMode:"none", construct:true, invulnerable:true, noCellCost:true, unattributedDamage:true, removeOnOwnerHardControl:true（引爆用 for_each 选 candidate.construct && candidate.sourceId == self.id 调 damage 附 noReaction:true 后 despawn，随动幻影用 concentration:true 自身状态）；本回合位移与探察/定位遥测读 self.movedCellsThisTurn / self.usedInspectThisTurn / self.usedLocateThisTurn。
+     ⑥ 同钩子 priority 三档防冲突惯例：打断/免疫（cancel:true）设 priority:50 → 目标重定向/转治疗设 priority:0 → 终值封顶/超额归零（finalAmount:"min(event.finalAmount, 100)"）设 priority:-50。
 </compilation_invariants>
 
 【宿主模板闭合字段与枚举全表】
@@ -24111,13 +26441,13 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
 • 通用载体字段（装备、技能、状态模板、战场区域 zones 均支持）：tags（小写标签数组 ^[a-z0-9][a-z0-9_-]{0,31}$）、tier（整数 1…7，表示载体空间/位格层级；严禁填 8 或中文品级！中文品级「唯一 / 普通…神话」仅填在 skills 与 equipment 的 quality 字段）、vars（ID → Expr）、flags（枚举数组：undispellable / concept_immune）、mods（statMod 数组）、rules（rule 数组）。
 • 技能模板 /skills/<id>：
   - 必填：name（非空文本）、ap（整数 0 / 1 / 2，0 不占槽）、slot（枚举：attack / action）、range（整数 0…64）、shape（枚举：single / circle / ring / fan / cone / line）、target（枚举：enemy / ally / self / any / corpse / cell）。
-  - 可选：quality（枚举：唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、power（整数 0…1000000000）、mp（整数 0…25000）、sp（整数 0…25000）、resourceCost、damage（dice 对象）、heal（dice 对象）、hits（1…20 整数或数值 Expr）、usesPerBattle（整数 1…100）、ascensionTier、damageType（见伤害类型表）、accuracy（整数 -20…30）、initiativeBonus（整数 -100…100，按 slot 计入开场先手）、passive（boolean）、bindToSource / concentration（boolean；设为 true 时本技能 hook:"active" 产出的状态、区域与召唤物一键自动继承，指令可显式写 false 豁免）、backpackItem（仅背包消耗品为 true，须配 ap:1、slot:"action"，保留库存且不加入单位 skills）、school（文本）、save（枚举：str / agi / con / int / spi，须与 saveDC 成对出现）、saveDC（整数 1…50、缩放对象或 Expr 字符串）、radius / innerRadius / width（数值 0…30）、angle（整数 1…360）、rawRange / rawRadius / rawInnerRadius / rawWidth / rawMoveDistance（非负数）。
+  - 可选：quality（枚举：唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、power（整数 0…1000000000）、mp（整数 0…25000）、sp（整数 0…25000）、resourceCost、damage（dice 对象）、heal（dice 对象）、hits（1…20 整数或数值 Expr）、usesPerBattle（整数 1…100）、ascensionTier、damageType（见伤害类型表）、accuracy（整数 -20…30）、initiativeBonus（整数 -100…100，按 slot 计入开场先手）、passive（boolean）、bindToSource / concentration（boolean；设为 true 时本技能 hook:"active" 产出的状态、区域与召唤物一键自动继承，指令可显式写 false 豁免）、backpackItem（仅背包消耗品为 true，须配 ap:1、slot:"action"，保留库存且不加入单位 skills）、school（文本）、save（枚举：str / agi / con / int / spi，须与 saveDC 成对出现）、saveDC（整数 1…50、缩放对象或 Expr 字符串）、radius / innerRadius / width（数值 0…30）、angle（整数 1…360）、rawRange / rawRadius / rawInnerRadius / rawWidth / rawMoveDistance（非负数）、timing（{mode:"normal"|"preempt_stance"|"telegraph_delayed", preemptOffset?:-200..200, resolveOffset?:-200..200, lockSpatial?:boolean, grantShieldFormula?:Expr, linkedStatusId?:状态ID, interruptOn?:{shieldBreak?:boolean,hardControl?:boolean,damageThresholdFormula?:Expr}, fallbackAction?:{actionKind:"attack"|"skill",skillId?,range?}}）、formation（集群战阵对象）。
 • 装备模板 /equipment/<id>：
-  - 可选 ascensionTier（faint_element / full_element / faint_authority / full_authority / faint_law / full_law / divine_seat / divine_kingdom）。必填：name。武器若声明 range（整数 0…64）则必须同时声明 damage（dice 对象），二者成对出现；武器斜杠分段距离第一项归模板普攻，后续项依次归挂载的装备主动技能。
+  - 可选 ascensionTier（同登神位格枚举）。必填：name。武器若声明 range（整数 0…64）则必须同时声明 damage（dice 对象），二者成对出现；武器斜杠分段距离第一项归模板普攻，后续项依次归挂载的装备主动技能。
   - 可选枚举：quality（唯一 / 普通 / 优良 / 稀有 / 史诗 / 传说 / 神话）、kind（weapon / shield / armor / accessory / consumable）、weaponClass（light_blade / ranged / greatsword / staff / shield / auxiliary）、hand（one_handed / two_handed / off_hand）、rangeType（melee / ranged）、shape（single / circle / ring / fan / cone / line）、target（enemy / ally / self / any / cell）。
-  - 可选数值与布尔：attack（整数 0…1000000000）、accuracy（整数 -20…30）、armor（整数 0…1000000）、defense（整数 0…1000000）、ranged / closeQuarters / heavy / twoHanded / shield（boolean）、boundTo（单位 ID）、weaponType（文本）、skills（技能 ID 数组，去重）、radius / innerRadius / width / angle / raw* 距离字段及通用载体字段。装备可用 unitPools 声明挂在持有者身上的共享池，pools 仅声明本装备实例池。流派联动：双手占槽设 twoHanded:true，重型设 heavy:true（近战主手任一激活重剑：攻势 1.5×、沉势 1.2× 且减免 15% 非真伤，无内置弹反结算，招架反击须写受击规则）；纯远程主手单持激活射击姿态（中远距衰减缓和 2，封顶 0；同格默认 -4 命中，贴身免罚设 closeQuarters:true）；双持普攻触发副手追击要求副手武器 hand:"off_hand" 且带 damage；有主手无盾且副手为 kind:"consumable" 时激活同调（0 AP 不占槽对 self 执行副手 hook:"active"，每战共 2 次）；持盾激活剑盾格挡与盾击。
+  - 可选数值与布尔：attack（整数 0…1000000000）、accuracy（整数 -20…30）、armor（整数 0…1000000）、defense（整数 0…1000000）、ranged / closeQuarters / heavy / twoHanded / shield（boolean）、boundTo（单位 ID）、weaponType（文本）、skills（技能 ID 数组，去重）、radius / innerRadius / width / angle / raw* 距离字段及通用载体字段。unitPools 声明持有者共享池，pools 仅声明本装备实例池；流派激活条件（twoHanded/heavy 重剑、单持远程 closeQuarters、双持 hand:"off_hand"、副手 consumable 同调、持盾）遵循前文战斗协议。
 
-• 召唤模板 /summonTemplates/<id>：优先复用 sharedSummonLedger 中既有蓝图；新增时必填 name，可选 creatureType、stats、mc、skills、mainHand/offHand/shield、gear、unitPools、turnMode 及 bindToSource / concentration（boolean），由 spawn(entityKind:"unit") 的 templateId 引用。绑定实体随来源离场清理，专注实体还受专注互斥、全锁失能与受创豁免约束。
+• 召唤模板 /summonTemplates/<id>：优先复用 sharedSummonLedger 中既有蓝图；新增时必填 name，可选 creatureType、stats、mc、skills、mainHand/offHand/shield、gear、unitPools、turnMode、bindToSource / concentration、construct / invulnerable / noCellCost / unattributedDamage / removeOnOwnerHardControl（boolean），由 spawn(entityKind:"unit") 的 templateId 引用。
 • 种族与类别补标：${"\u8BFB\u53D6\u4E3B\u89D2\u4E0E\u5173\u7CFB\u5217\u8868\u7684 `\u79CD\u65CF`\u3001char_info \u7684\u79CD\u65CF\u539F\u6587\u3001\u53EC\u5524\u6A21\u677F\u53CA battle_init \u663E\u5F0F\u79CD\u65CF\u3002`creatureType` \u63A5\u53D7\u6587\u672C\u6216\u6700\u591A 12 \u4E2A\u6587\u672C\uFF0C\u9996\u9879\u4FDD\u7559\u539F\u4E32\uFF1B\u4EC5\u5BF9\u6709\u6765\u6E90\u652F\u6301\u7684\u7C7B\u522B\u5411 `/units/<id>/creatureType` \u8865\u6807\u3002\u4E0D\u8981\u6539\u5199 ASCII `tags`\uFF0C\u4E0D\u8981\u628A\u9B54\u65CF\u3001\u6076\u9B54\u3001\u90AA\u9B54\u9ED8\u8BA4\u5F52\u5165\u9B54\u7269\u3002"}例如「对魔物战斗时全属性检定值+3，受魔物伤害减少15%，非敌对魔物不主动袭击」：前两项用 ${"`has_creature_type(opponent,'\u9B54\u7269')`"} 在宿主 mods 完整实现并写 resolves，末句“非敌对魔物不主动发起战斗”属战外行为，无需入 unresolved。
 • 战场环境区域 /zones/<id>（对应 unitId:null、originPath:"/zones/<id>" 的战场效果警告；浅水洼/冰面/油污/火海/强酸池/蒸汽云/浓烟/可燃毒雾等无附加规则的全体标准环境已由转换器自动实例化，不会进警告）：
   - 身份与几何字段（id / name / area / follow / sourceId / team）只读锁定，禁整块 replace /zones/<id> 或改写 area/id/name/pools/description，仅写子路径 /zones/<id>/(rules|mods|tags|vars|flags|tier|shareRulesTo|persistent|remainingTurns|layer|medium|blocksLOS|moveCost|sourceScoped|ascensionTier)。默认 persistent:true, remainingTurns:1；仅原文明写持续 N 轮时同时 replace persistent:false 与 remainingTurns:N（1…100）；带自定义机制的元素地形可补 layer（surface / cloud）、对应 medium、blocksLOS（boolean）或 moveCost（1…4）。
@@ -24128,7 +26458,7 @@ apply_status \u987B\u5F15\u7528\u5DF2\u58F0\u660E\u53EF\u6267\u884C\u7684\u72B6\
 生成 JSON 前先在 <std_audit>...</std_audit> 内按五步做极简逐行审校（每条警告一行，勿写长篇推导）：
 Step 0 [警告盘点]：按原序编号列出 W1..Wn（单位ID | originPath | 效果标题），核对总数。
 Step 1 [边界与快照增量裁定]：消耗 fp / FP 词条一律定性 NARRATIVE；核查快照既有字段（先手/范围/威力/被动 vs 双态）与原语可表达性，定性 FULL_PATCH / PARTIAL_PATCH / EXISTING / UNRESOLVED / NARRATIVE（禁将主击入 narrative 或初始面板入 existing）。
-Step 2 [作用域、量词与符号核对]：被动首次触发挂已持有宿主 rules；进攻检 attacker.id == self.id，受击/before_commit/before_status/自身 on_lethal_p1/p2/on_death 写 filter:"target.id == self.id"；法术反制/旁观替伤/跨单位 on_death 设 listenScope:"board"（反应配 reaction 伪池 requireFull:true）；on_summon_evict 检 source.id == self.id，查标签用 has_tag(entity, '<tag>')；持续绑定/专注设 bindToSource / concentration，静态禁招写 mods.forbidAction；仅单把武器检 event.weaponId == item.id（同制式共享检 weaponTemplateId），限定武器/技能击杀用 after_damage 检 !target.alive && event.dealt > 0，远程检 !event.melee 或 event.isRanged，本技附效检 event.skillId == skill.id；选人必检存活、阵营与范围，初始 /zones/<id> 禁写 source.team，迫使攻方豁免用无 bind 的 for_each(from:"attacker")；核对正负号（增益/减伤/利攻 intentBonus 为正，减益扣属性/损攻 intentBonus 为负，利守 intentDifficulty 为正）、vars 传参闭环、逐项累加量词及 persistent 状态 remove_status 必带 force:true。
+Step 2 [作用域、量词与符号核对]：被动挂已持有宿主 rules；进攻检 attacker.id == self.id，受击/拦截/自身致死写 filter:"target.id == self.id"，旁观反应设 listenScope:"board"；单把武器检 event.weaponId == item.id，本技附效检 event.skillId == skill.id，查标签调 has_tag(entity, '<tag>')；先制+40/后制-40用 skill.timing（禁写永久 initiativeFlat:40），受控挣脱用 status.grantedAction；选人必检存活、阵营与范围，初始 /zones/<id> 禁写 source.team；核对正负号、vars 传参闭环与 force:true。
 Step 3 [拓扑序、账本复用、数组类型与收据绑定]：复用 sharedStatusLedger / sharedPoolLedger / sharedSummonLedger 与当前快照既有 ID（suppressed 为保留状态），勿碰非本批 siblingCarriersIndex / sharedZoneLedger；按「新建基础状态 → 复合状态 → 派生技能 → 宿主载体」排序；不带 /- 的 .../rules、.../mods、.../skills 其 value 必为 [...] 数组且同路径同批最多写一次；操作 /damage 前核实存在且 remove 后禁写 /damage/type；宿主操作顶层挂 resolves（返修轮并入同宿主补丁或用带下标 existing 如 /skills/<id>/rules/0 核销，勿发 no-op），UNRESOLVED/NARRATIVE 填独立中文 reason；核对白名单：${normalizationPath}（禁写运行时 pools/HP/坐标/队列，若 /items/<id> 已带 rules/mods 需同步）。
 Step 4 [闭合 Schema 与括号配平门控]：检查 hook 枚举、op 闭合字段、目标引用、池名称、状态 ID 与数值范围（不带 /- 的数组必为 [...]；critDamageBonus 用 flat 小数；additivePercent 用小数制；顶层 flags 仅 undispellable / concept_immune；forbidReason 配 forbidAction:true，costRedirect 满足 from !== to，mindControl / forbidTargetSource 入 controlPolicy；ask 配齐必填键与 aiPolicy；mutate_event 匹配当前 hook）；核查 rules 闭合序列为 program 的 ] 后紧跟 }] 再写 ,"resolves":[...]；确认 W1..Wn 100% 互斥覆盖，写出 Coverage: PASS | Schema: PASS。
 </std_audit_workflow>
@@ -26126,7 +28456,14 @@ ${variables2.warnings()}` : "");
       return true;
     });
     const [creaturePrimary, ...creatureRest] = creatureUnique;
-    for (const text8 of [TEAMS[unit.team], unit.tier ? `\u7B2C ${unit.tier} \u5C42\u7EA7` : null, `\u4F53\u578B ${bodySizeLabel(unit)}`, unit.source ?? "AI \u7F16\u8F91"]) if (text8) tags.append(line("span", "fated-char-tag", text8));
+    const clusterObj = state?.units?.[unit.id]?.cluster ?? unit.cluster;
+    const clusterUnit = state?.units?.[unit.id] ?? unit;
+    const clusterTags = clusterObj ? [
+      `\u96C6\u7FA4 ${clusterObj.count}/${clusterObj.maxCount} \u4EBA`,
+      `\u5355\u5175 HP ${Math.round(clusterObj.unitMaxHp)}`,
+      `\u666E\u653B\u9636\u68AF \xD7${clusterAttackCount(clusterUnit)}`
+    ] : [];
+    for (const text8 of [TEAMS[unit.team], ...clusterTags, unit.tier ? `\u7B2C ${unit.tier} \u5C42\u7EA7` : null, `\u4F53\u578B ${bodySizeLabel(unit)}`, unit.source ?? "AI \u7F16\u8F91"]) if (text8) tags.append(line("span", "fated-char-tag", text8));
     if (creaturePrimary) {
       const creatureTag = make("span", { class: "fated-char-tag", "data-creature-type": creaturePrimary, ...creatureRest.length ? { title: `\u79CD\u65CF\uFF1A${creatureUnique.join(" \xB7 ")}`, "data-creature-subtypes": creatureRest.join(" / ") } : {} }, creaturePrimary);
       tags.append(creatureTag);
@@ -26226,7 +28563,15 @@ ${variables2.warnings()}` : "");
       const info = unit.skillInfo?.[id3];
       const display = skillDisplay(t, info, state?.customElements);
       const cost = display.costs.join(" / ");
-      return { label: t?.name ?? id3, path: innate.has(id3) || state?.skills?.[id3] ? `/skills/${id3}` : null, meta: [...carrierQualityChips(t, info), !innate.has(id3) ? "\u88C5\u5907\u9644\u5E26" : null, t?.passive && !t.rules?.some((rule2) => rule2.hook === "active") ? "\u88AB\u52A8" : null, t?.usesPerBattle != null ? `\u9650 ${t.usesPerBattle} \u6B21/\u6218` : null, cost ? `\u6D88\u8017 ${cost}` : "\u65E0\u8D44\u6E90\u6D88\u8017", t?.power != null ? `\u5A01\u529B ${t.power}` : null, t?.hits != null ? `\u6253\u51FB\u6BB5\u6570 ${t.hits}` : null, display.damage || "\u65E0\u4F24\u5BB3\u7C7B\u578B", `\u5C04\u7A0B ${display.range}`, `\u8303\u56F4 ${display.area}`].filter(Boolean), template: t };
+      const form = t?.formation ?? info?.formation;
+      let formChip = null;
+      if (form) {
+        const cur = clusterObj?.count ?? 0;
+        const okForm = Boolean(clusterObj && cur >= form.minCount);
+        const bonus = okForm ? (form.bonusPower ?? 0) * (cur - form.minCount) : 0;
+        formChip = okForm ? `\u6218\u9635 \xB7 \u9700\u2265${form.minCount}\u4EBA${bonus > 0 ? ` | \u5F53\u524D +${bonus} \u5A01\u529B` : ""}` : `\u6218\u9635 \xB7 \u9700\u2265${form.minCount}\u4EBA\uFF08\u5F53\u524D\u4E0D\u8DB3\uFF09`;
+      }
+      return { label: t?.name ?? id3, path: innate.has(id3) || state?.skills?.[id3] ? `/skills/${id3}` : null, meta: [...carrierQualityChips(t, info), formChip, !innate.has(id3) ? "\u88C5\u5907\u9644\u5E26" : null, t?.passive && !t.rules?.some((rule2) => rule2.hook === "active") ? "\u88AB\u52A8" : null, t?.usesPerBattle != null ? `\u9650 ${t.usesPerBattle} \u6B21/\u6218` : null, cost ? `\u6D88\u8017 ${cost}` : "\u65E0\u8D44\u6E90\u6D88\u8017", t?.power != null ? `\u5A01\u529B ${t.power}` : null, t?.hits != null ? `\u6253\u51FB\u6BB5\u6570 ${t.hits}` : null, display.damage || "\u65E0\u4F24\u5BB3\u7C7B\u578B", `\u5C04\u7A0B ${display.range}`, `\u8303\u56F4 ${display.area}`].filter(Boolean), template: t };
     });
     section("\u6280\u80FD", skills);
     const liveUnit = state?.units?.[unit.id];
@@ -27198,7 +29543,7 @@ ${snippet}`;
     const paths = operations2.map((op) => decode(op.path));
     const written = (...keys) => paths.some((path2) => path2.length <= keys.length && path2.every((key6, index) => key6 === keys[index]));
     const direct = (...keys) => paths.some((path2) => path2.length === keys.length && path2.every((key6, index) => key6 === keys[index]));
-    if (paths.some(([table4]) => !table4 || ["vm", "rng", "logs", "tape", "order", "turn"].includes(table4))) reject("/", "\u4E0D\u5141\u8BB8\u7F16\u8F91\u8FD0\u884C\u65F6\u8D26\u672C");
+    if (paths.some(([table4]) => !table4 || ["vm", "rng", "logs", "tape", "order", "turn", "telegraphs", "telegraphsSerial", "initiativeScores", "pendingPreempt", "preemptCheckedRound"].includes(table4))) reject("/", "\u4E0D\u5141\u8BB8\u7F16\u8F91\u8FD0\u884C\u65F6\u8D26\u672C");
     if (!equal2(before.vm, next.vm) || !equal2(before.logs, next.logs) || !equal2(before.tape, next.tape) || before.rng !== next.rng) reject("/vm", "\u8FD0\u884C\u65F6\u8BB0\u5F55\u4E0D\u53EF\u4FEE\u6539");
     const intents = /* @__PURE__ */ new Map(), removedBindings = /* @__PURE__ */ new Set();
     const intent = (id3) => {
@@ -27230,8 +29575,37 @@ ${snippet}`;
       const uPath = `/units/${esc(id3)}`;
       if (unit.id !== id3 || previous && ["summoned", "templateId", "turnMode", "turnAnchorId", "sourceId"].some((key6) => previous[key6] !== unit[key6])) reject(uPath, "\u4E0D\u80FD\u53D8\u66F4\u5355\u4F4D\u8EAB\u4EFD");
       if (!equal2(previous?.pools, unit.pools)) reject(`${uPath}/pools`, "\u4E0D\u5141\u8BB8\u6539\u8D44\u6E90\u6C60\u7ED1\u5B9A");
-      if (next.vm?.pendingAsk && (!previous || ["hp", "x", "y", "altitude", "team", "weapon", "mainHand", "offHand", "shield", "statuses", "skills"].some((key6) => !equal2(unit[key6], previous[key6])))) {
+      if (next.vm?.pendingAsk && (!previous || ["hp", "cluster", "x", "y", "altitude", "team", "weapon", "mainHand", "offHand", "shield", "statuses", "skills"].some((key6) => !equal2(unit[key6], previous[key6])))) {
         reject(uPath, "\u6302\u8D77\u5904\u7406\u671F\u95F4\u4E0D\u80FD\u6539\u53D8\u5355\u4F4D\u7684\u53C2\u4E0E\u72B6\u6001");
+      }
+      if (paths.some((path2) => ["units", id3, "cluster"].every((key6, index) => index >= path2.length || path2[index] === key6))) {
+        if (!unit.cluster || typeof unit.cluster !== "object" || Array.isArray(unit.cluster)) {
+          if (previous?.cluster) reject(`${uPath}/cluster`, "\u4E0D\u80FD\u79FB\u9664\u5DF2\u6709\u96C6\u7FA4\u7ED3\u6784");
+        } else {
+          const { count, maxCount } = unit.cluster;
+          if (!Number.isInteger(maxCount) || maxCount < 2 || maxCount > 1e3 || !Number.isInteger(count) || count < 0 || count > maxCount) {
+            reject(`${uPath}/cluster`, "\u975E\u6CD5\u96C6\u7FA4\u4EBA\u6570\u8303\u56F4");
+          }
+          const hpPool = getPool(next, id3, "hp");
+          const prevMaxCount = previous?.cluster?.maxCount ?? maxCount;
+          const baseUnitMaxHp = Number.isFinite(unit.cluster.unitMaxHp) && unit.cluster.unitMaxHp > 0 && direct("units", id3, "cluster", "unitMaxHp") ? unit.cluster.unitMaxHp : previous?.cluster?.unitMaxHp ?? (previous?.maxHp ?? unit.maxHp) / prevMaxCount;
+          unit.cluster.unitMaxHp = baseUnitMaxHp;
+          if (hpPool) {
+            if ((written("units", id3, "cluster", "maxCount") || direct("units", id3, "cluster")) && !written("units", id3, "maxHp") && !written("pools", hpPool.id, "max")) {
+              specify(hpPool.id, "max", Math.max(1, Math.round(baseUnitMaxHp * maxCount)), `${uPath}/cluster/maxCount`);
+            }
+            if ((written("units", id3, "cluster", "count") || direct("units", id3, "cluster")) && !written("units", id3, "hp") && !written("pools", hpPool.id, "current")) {
+              const oldCount = previous?.cluster?.count ?? maxCount;
+              const effMax = intent(hpPool.id).max?.value ?? hpPool.max;
+              const effUnitHp = effMax / maxCount;
+              let targetHp = hpPool.current;
+              if (count === 0) targetHp = 0;
+              else if (count > oldCount) targetHp = Math.min(Math.round(count * effUnitHp), Math.max(1, Math.round(hpPool.current + (count - oldCount) * effUnitHp)));
+              else targetHp = Math.min(hpPool.current, Math.max(1, Math.floor(count * effUnitHp + 1e-6)));
+              specify(hpPool.id, "current", targetHp, `${uPath}/cluster/count`);
+            }
+          }
+        }
       }
       for (const [kind, [current, maximum, initial]] of Object.entries(fields3)) {
         const pool = getPool(next, id3, kind);
@@ -27316,6 +29690,16 @@ ${snippet}`;
         const path2 = change2.initialMax?.path ?? `/pools/${esc(id3)}/initialMax`;
         const shares = old.kind === "custom" ? [initial] : fixedShares(old, initial, change2.initialShares, path2);
         setPoolInitialShares(next, id3, initial, shares);
+      }
+    }
+    for (const [id3, unit] of Object.entries(next.units)) {
+      if (!unit.cluster) continue;
+      unit.cluster.unitMaxHp = unit.maxHp / unit.cluster.maxCount;
+      const countExplicit = written("units", id3, "cluster", "count") || direct("units", id3, "cluster");
+      if (!countExplicit) {
+        syncClusterCount(next, unit, "reinforce");
+      } else if (unit.hp <= 0 ? unit.cluster.count !== 0 : unit.cluster.count < Math.ceil(unit.hp / unit.cluster.unitMaxHp - 1e-9) || unit.hp > unit.cluster.count * unit.cluster.unitMaxHp + 1e-4) {
+        reject(`/units/${esc(id3)}/cluster/count`, "\u96C6\u7FA4\u5B58\u6D3B\u4EBA\u6570\u4E0E\u5F53\u524D\u751F\u547D\u503C\u51B2\u7A81");
       }
     }
     for (const unit of Object.values(next.units)) {
@@ -28098,7 +30482,7 @@ ${snippet}`;
       return fallback2;
     }
   }
-  var TAVERN_VERSION = "0.6.9";
+  var TAVERN_VERSION = "0.6.10";
   var LARGE_CONFIG_KEYS = ["charSnapshots", "normalizationBatches", "narrativeExemptions", "unresolvedNotes"];
   var separateConfigKey = (key6, field2) => `${key6}/${field2}`;
   var DEFAULT_CONFIG = {
