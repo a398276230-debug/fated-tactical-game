@@ -1,6 +1,6 @@
 # VM 状态系统
 
-核对基线：v0.6.10（2026-12-17）
+核对基线：v0.6.10（2026-12-18）
 
 战局的 `state.statusTemplates` 定义角色状态。`src/api/validation.js` 校验模板，`src/core/vm-carriers.js` 聚合运行时效果。除战局模板外，还有 9 个基础动作状态、4 个物理状态（`wet`、`oiled`、`burning`、`chilled`）和 4 个战术状态（`dipped`、`overwatch`、`downed`、`wounded`）可供查找；只有 `suppressed` 禁止战局重定义。
 
@@ -48,7 +48,7 @@
 - `mods.locks` 进入七个行动槽的布尔表。
 - `mods.flags` 进入 flags 集合。
 - `mods.controlPolicy` 使用字段首次声明值并保留默认策略；其中 `suppressEquipment` 与 `suppressPassives` 先从单位、状态、区域三类底座提取最高抑制源位格，再静默位格严格更低的装备与常驻被动技能。
-- 协议模式下非 `唯一`（`authorityRank < 8`）敌对状态施加遇到目标层级高出施放有效层级至少 2 层（`ΔT >= 2`）时，自动免疫强控与宽弱控（锁 `action`/`cast` 或无条件 `forbidAction`）；`count >= 3` 的集群受到单体全锁强控时自动折算为阵型受扰（本回合普攻齐射次数 −1 保底 1 次、移动力减半）而不跳过整群回合；`invulnerable: true` 无血条免伤实体自动免疫 `wet`、`oiled`、`burning`、`chilled` 四项物理附着态。
+- 协议模式下非 `唯一`（`authorityRank < 8`）敌对状态施加遇到目标层级高出施放有效层级至少 2 层（`ΔT >= 2`）时，自动免疫强控与宽弱控（锁 `action`/`cast` 或无条件 `forbidAction`）；`count >= 3` 的集群受到单体强控（锁齐 `attack/action/move` 或无条件 `forbidAction`）时自动折算为阵型受扰（本回合普攻齐射次数 −1 保底 1 次、移动力减半）而不跳过整群回合；锁齐 `attack/action/move` 三核心槽或无条件 `forbidAction` 还会消散持有者的 `removeOnOwnerHardControl: true` 造物并打断其延迟预警（仅锁齐含 `cast` 在内的四槽或无条件 `forbidAction` 才跳过回合与打断专注）；`invulnerable: true` 无血条免伤实体自动免疫 `wet`、`oiled`、`burning`、`chilled` 四项物理附着态。
 - `when`、`damageType`、`checkKind`、`statusId`、`pool` 和事件上下文决定某条 modifier 是否适用。
 
 伤害顺序由 combat 与 VM runtime 统一处理：先算伤害及减免，VM 提交时处理 `before_commit` 和分摊，再以最终待扣值按实例键排序逐盾吸收，盾耗尽即移除，余量才扣资源池；`shatter` 是独立比例 stat，`incomingAccuracy` 不等同自身 dodge，避免 `ignoreDodge` 时错误清除受击暴露修正。

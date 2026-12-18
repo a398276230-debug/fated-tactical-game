@@ -367,3 +367,36 @@ test('P2 运行时回归：夜间武器实例 timeOfDay 与 event.weaponId == it
     assert.equal(state.units[enemyId].statuses?.night_mark, undefined, '白昼或无 state.time 时夜间规则不得触发');
   }
 });
+
+test('v0.6.10 Wave 1-5 核心新机制与 P2 边界在标准化(validate)与辅助聊天(chat)提示词中双轨完整覆盖', () => {
+  const validateAssembled = assembleMessages(DEFAULT_SLOTS, emptyContext('validate'))
+    .map(m => m.content)
+    .join('\n\n');
+  const chatAssembled = assembleMessages(DEFAULT_SLOTS, emptyContext('chat'))
+    .map(m => m.content)
+    .join('\n\n');
+
+  const requiredBoth = [
+    'grantedAction', 'allowWhileControlled', 'onCollide', 'collidedUnit',
+    'shieldBroken', 'after_resource', 'convertToHealRatio', 'critThresholdFlat',
+    'suppressEquipment', 'suppressPassives', 'unattributedDamage', 'removeOnOwnerHardControl',
+    'construct', 'invulnerable', 'noCellCost',
+    'movedCellsThisTurn', 'usedInspectThisTurn', 'usedLocateThisTurn',
+    'unit.cluster', 'formation', 'minCount', 'bonusPower',
+    'preempt_stance', 'telegraph_delayed', 'tags:["reflection"]',
+    '["attack","action","move","cast"]',
+  ];
+  for (const token of requiredBoth) {
+    assert.ok(validateAssembled.includes(token), `validate 提示词缺少 v0.6.10 关键契约：${token}`);
+    assert.ok(chatAssembled.includes(token), `chat 提示词缺少 v0.6.10 关键契约：${token}`);
+  }
+
+  for (const chatToken of [
+    'skill.timing', 'grantedAction', 'onCollide', 'convertToHealRatio',
+    'critThresholdFlat', 'suppressEquipment', 'unattributedDamage', 'cluster.count', 'formation',
+  ]) {
+    assert.ok(CHAT_TASK_RULES.includes(chatToken), `CHAT_TASK_RULES 任务槽漏同步关键约束：${chatToken}`);
+  }
+  assert.ok(PATCH_RULES.includes('accuracy（整数 -100…100）'), 'PATCH_RULES 技能/装备 accuracy 范围须对齐 validation.js (-100..100)');
+  assert.equal(PATCH_RULES.includes('accuracy（整数 -20…30）'), false, 'PATCH_RULES 不得残留过时的 accuracy -20..30 描述');
+});
