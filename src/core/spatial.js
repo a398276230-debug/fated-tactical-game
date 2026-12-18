@@ -11,10 +11,7 @@ const table = collection => Object.values(collection ?? {});
 export const MAX_CELL_CAPACITY = 4;
 export function unitCellCost(state, unit = {}) {
   if (unit?.noCellCost) return 0;
-  const baseLength = Number(unit.bodyLengthM) || 1.7;
-  const clusterCount = unit.cluster ? Math.max(1, Number(unit.cluster.count) || 1) : 1;
-  const effectiveLength = unit.cluster ? baseLength * Math.sqrt(clusterCount) : baseLength;
-  const ratio = effectiveLength / Math.max(1, Number(state.scale?.cellM) || 2);
+  const ratio = (Number(unit.bodyLengthM) || 1.7) / Math.max(1, Number(state.scale?.cellM) || 2);
   return ratio > 0.5 ? ratio <= 1 ? 2 : 4 : 1;
 }
 export function unitsAt(state, x, y, exceptId) {

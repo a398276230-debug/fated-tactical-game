@@ -1,4 +1,4 @@
-import { bodySizeLabel, clusterAttackCount, INTENTS } from '../core/combat_protocol.js';
+import { bodySizeLabel, INTENTS } from '../core/combat_protocol.js';
 import { equippedActiveSkills, getStatusTemplate } from '../core/combat.js';
 import { elementLabel } from '../core/elements.js';
 const attributes = {str:'力量',agi:'敏捷',con:'体质',int:'智力',spi:'精神'};
@@ -161,14 +161,7 @@ export function fillInstance(box,make,unit,state,raw,select,{collapsed=false,onT
   const creatureSeen=new Set();
   const creatureUnique=creatureRaw.filter(v=>{const k=v.toLowerCase();if(creatureSeen.has(k))return false;creatureSeen.add(k);return true;});
   const [creaturePrimary,...creatureRest]=creatureUnique;
-  const clusterObj = state?.units?.[unit.id]?.cluster ?? unit.cluster;
-  const clusterUnit = state?.units?.[unit.id] ?? unit;
-  const clusterTags = clusterObj ? [
-    `集群 ${clusterObj.count}/${clusterObj.maxCount} 人`,
-    `单兵 HP ${Math.round(clusterObj.unitMaxHp)}`,
-    `普攻阶梯 ×${clusterAttackCount(clusterUnit)}`,
-  ] : [];
-  for(const text of [TEAMS[unit.team],...clusterTags,unit.tier?`第 ${unit.tier} 层级`:null,`体型 ${bodySizeLabel(unit)}`,unit.source??'AI 编辑']) if(text) tags.append(line('span','fated-char-tag',text));
+  for(const text of [TEAMS[unit.team],unit.tier?`第 ${unit.tier} 层级`:null,`体型 ${bodySizeLabel(unit)}`,unit.source??'AI 编辑']) if(text) tags.append(line('span','fated-char-tag',text));
   if(creaturePrimary){
     const creatureTag=make('span',{class:'fated-char-tag','data-creature-type':creaturePrimary,...(creatureRest.length?{title:`种族：${creatureUnique.join(' · ')}`,'data-creature-subtypes':creatureRest.join(' / ')}:{})},creaturePrimary);
     tags.append(creatureTag);
@@ -250,17 +243,7 @@ export function fillInstance(box,make,unit,state,raw,select,{collapsed=false,onT
     const info=unit.skillInfo?.[id];
     const display=skillDisplay(t,info,state?.customElements);
     const cost=display.costs.join(' / ');
-    const form = t?.formation ?? info?.formation;
-    let formChip = null;
-    if (form) {
-      const cur = clusterObj?.count ?? 0;
-      const okForm = Boolean(clusterObj && cur >= form.minCount);
-      const bonus = okForm ? (form.bonusPower ?? 0) * (cur - form.minCount) : 0;
-      formChip = okForm
-        ? `战阵 · 需≥${form.minCount}人${bonus > 0 ? ` | 当前 +${bonus} 威力` : ''}`
-        : `战阵 · 需≥${form.minCount}人（当前不足）`;
-    }
-    return {label:t?.name??id,path:innate.has(id)||state?.skills?.[id]?`/skills/${id}`:null,meta:[...carrierQualityChips(t,info),formChip,!innate.has(id)?'装备附带':null,t?.passive&&!t.rules?.some(rule=>rule.hook==='active')?'被动':null,t?.usesPerBattle!=null?`限 ${t.usesPerBattle} 次/战`:null,cost?`消耗 ${cost}`:'无资源消耗',t?.power!=null?`威力 ${t.power}`:null,t?.hits!=null?`打击段数 ${t.hits}`:null,display.damage||'无伤害类型',`射程 ${display.range}`,`范围 ${display.area}`].filter(Boolean),template:t};
+    return {label:t?.name??id,path:innate.has(id)||state?.skills?.[id]?`/skills/${id}`:null,meta:[...carrierQualityChips(t,info),!innate.has(id)?'装备附带':null,t?.passive&&!t.rules?.some(rule=>rule.hook==='active')?'被动':null,t?.usesPerBattle!=null?`限 ${t.usesPerBattle} 次/战`:null,cost?`消耗 ${cost}`:'无资源消耗',t?.power!=null?`威力 ${t.power}`:null,t?.hits!=null?`打击段数 ${t.hits}`:null,display.damage||'无伤害类型',`射程 ${display.range}`,`范围 ${display.area}`].filter(Boolean),template:t};
   });
   section('技能',skills);
   const liveUnit = state?.units?.[unit.id];

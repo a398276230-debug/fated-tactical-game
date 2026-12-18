@@ -9,9 +9,6 @@ export const PROTOCOL_RULES = `【战斗协议｜模板与规则的分工】
   - 常规主击须同时具备模板 power 与 damage 骰子对象（多段写 hits:N，总初始伤害均分逐段减免；范围技能按目标跨度 ΔP 自动附加 MP/SP 消耗，扣至 0 仍可释放；范围主击对 MC≥2 巨兽自动乘 MC×形状覆盖系数）。治疗写 heal；拆分伤害或附加机制才写 rules，勿重复打主击。
   - damageType 取 physical / energy / mental / true / fire / cold / lightning / thunder / acid / poison / necrotic / radiant / force / psychic 或 customElements ID（true 真实伤害无视护甲、属性减免与固定减伤，仍计比例减伤与 DR）；8 种物理特质（heat / ignite / cold / wet / shock / corrode / flammable / gust）与媒介及 wet / oiled / burning / chilled 附着相变由引擎按落点自动结算，常规技能无需手写环境检测。
   - 引擎自动结算评级、体型、高差、护甲、暴击、士气与意图（normal / function / core[核心要害] / kill / concept；范围与非敌对强制 normal，低目标 ≥2 层强制失败；攻方用 intentBonus、守方用 intentDifficulty，限核心加 when:"event.intent == 'core'"，勿混入 checkBonus，无潜行检定维度）。范围主击必中，附带效果抵抗在 DSL 写独立 check(kind:"save")。
-• 同质集群（unit.cluster）与战阵（skill.formation）：
-  - 集群以 ceil(hp / unitMaxHp) 单向减员棘轮同步存活数 count（普通 heal 不复活已阵亡单兵，revive/add_max 才复员扩容；禁对集群执行 link_pool(hp) 或濒死 heroicDowned）。
-  - 集群普攻按兵力比执行 3/2/1 次税后尾乘（仅派发 1 次 after_hit），范围受击按覆盖系数算 N_hit（公开 event.nHit / event.casualties），单体 instantDeath 封顶扣 1*unitMaxHp；count≥3 受单体强控自动折算为阵型受扰（齐射-1保底1、移速×0.5）；集群禁用单兵战技，专属战阵技配 formation:{minCount,bonusPower}。
 • 承伤通道、尺度与载体总表：
   - 受击固减用 damageReductionFlat（正值取前三），固减前比例减伤用 damageReduction（正值取前三），固减后终乘用 dr（正值取最高），独立承伤倍率用 incomingDamageMult。range 射程上限 64 格；radius / innerRadius / width 上限 30 格。
   - 装备模板 equipment 与实例 items 由 templateId 关联；单位技能与穿戴装备 skills 均对持有者生效；状态在 statusTemplates，召唤蓝图在 summonTemplates，战场区域在 zones（支持 layer:"surface"|"cloud"、medium、blocksLOS、moveCost）；持续效果可设 bindToSource 或 concentration。装备实例池读 item.resource.<池ID>，跨载体单位池在 equipment / skill / unit / summonTemplates 声明 unitPools 并以 self.resource.<池ID> 读写（复用 sharedPoolLedger，禁读 event.souls）。

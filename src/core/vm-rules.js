@@ -3,7 +3,7 @@ import { rollDie } from './rng.js';
 import { newEvent, pushFrame, scheduleHooks } from './tactical-vm.js';
 import { validVmOpcode } from './vm-schema.js';
 import { resolvePoint } from './vm-select.js';
-import { deleteOwnedPools, getPool, syncClusterCount, updatePoolCurrent } from './vm-pools.js';
+import { deleteOwnedPools, getPool, updatePoolCurrent } from './vm-pools.js';
 import { authorityContest, authorityFor, compareAuthority, authorityProse } from './vm-authority.js';
 import { PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 import { isTierSuppressedControlTemplate } from './vm-immunity.js';
@@ -76,7 +76,6 @@ export const ruleOps = {
       });
       if (values.some(({ flat }) => !Number.isFinite(flat))) continue;
       for (const { pool, flat } of values) updatePoolCurrent(state, pool.id, 'set', bounded(flat, pool.kind === 'hp' ? 1 : 0, pool.max));
-      if (target.cluster) syncClusterCount(state, target, 'reinforce');
       delete target.diedAt;
       if (!state.order.includes(target.id)) state.order.push(target.id);
       host.log(state, context.self, 'revive', `${target.name}复活，恢复至${target.hp}点生命`, { targetId: target.id });
@@ -355,19 +354,9 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     const lifecycle = effectLifecycle(state, frame, context.event, op, template);
     const sourceId = Object.hasOwn(frame, 'statusSourceId') ? frame.statusSourceId
       : lifecycle.bindToSource || lifecycle.concentration ? frame.ownerId : context.self?.id;
-    const activeSkill = context.event?.skillId ? own(state.skills, context.event.skillId) : null;
-    const inAreaLoop = state.vm.stack.some(entry => entry.kind === 'loop' && (
-      (entry.select?.area?.shape && entry.select.area.shape !== 'single')
-      || (entry.select?.from === 'action_targets' && activeSkill && (activeSkill.shape ?? 'single') !== 'single')
-    ));
-    const isAreaStatus = Boolean(context.event?.isArea === true
-      || frame.carrier?.type === 'zone'
-      || (activeSkill && (activeSkill.shape ?? 'single') !== 'single')
-      || inAreaLoop);
     const result = resolveStatusApplication(state, target, op.statusId, {
       ...op, ...lifecycle, vars: evaluatedVars, contextVars: context.vars, sourceId: sourceId ?? null, sourceCarrier: frame.carrier ?? null,
       effectiveTier: context.effectiveTier,
-      ...(target.cluster && { isArea: isAreaStatus }),
     }, { strict: false });
     if (!result || !canPlaceBoundEffect(state, result.nextStatus)) return;
     if (result.replacePrevious) removeStatus(state, target, result.previous, 'replaced', context.self, host, frame);

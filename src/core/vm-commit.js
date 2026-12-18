@@ -1,5 +1,4 @@
-import { getPool, linkPools, swapPoolCurrents, syncClusterCount, unlinkPools, updatePoolCurrent, updatePoolMax } from './vm-pools.js';
-import { resolveClusterAreaScale } from './combat_protocol.js';
+import { getPool, linkPools, swapPoolCurrents, unlinkPools, updatePoolCurrent, updatePoolMax } from './vm-pools.js';
 import { newEvent, pushFrame, scheduleHooks } from './tactical-vm.js';
 import { evaluateExpr } from './formula.js';
 import { removeStatus } from './vm-rules.js';
@@ -93,25 +92,8 @@ function commitOp(env) {
       const label = op.label ?? context.status?.name ?? context.zone?.name
         ?? (frame.carrier?.type === 'skill' ? entry(state.skills, frame.carrier.id)?.name : undefined)
         ?? entry(state.equipment, item?.templateId)?.name ?? entry(state.skills, action?.skillId)?.name;
-      let areaSpec = null;
-      let allowIndirectArea = false;
-      if (op.op === 'damage' && !(frame.reactiveChain === true || frame.reactivePerform === true)) {
-        if (frame.carrier?.type === 'zone') {
-          const zone = entry(state.zones, frame.carrier.id);
-          if (zone?.area && zone.area.shape !== 'single') {
-            areaSpec = zone.area;
-            allowIndirectArea = true;
-          }
-        } else if (op.direct !== false) {
-          const loopWithArea = [...(state.vm?.stack ?? [])].reverse().find(entryFrame => entryFrame.kind === 'loop' && entryFrame.select?.area?.shape && entryFrame.select.area.shape !== 'single');
-          const skill = action?.skillId ? entry(state.skills, action.skillId) : null;
-          if (loopWithArea) areaSpec = loopWithArea.select.area;
-          else if (skill && (skill.shape ?? 'single') !== 'single') areaSpec = skill;
-        }
-      }
       scheduleCommit(state, frame, { ...op, ...(emitNoReaction && { noReaction: true }), sourceId, targetId: target.id, pool, amount, minRemain,
         ...(op.mode === 'swap' && { otherPool }),
-        ...(areaSpec && { areaSpec, isArea: true, isSingle: false, ...(allowIndirectArea && { allowIndirectArea: true }) }),
         ...(label && { label }), actionType: action?.actionType ?? null, skillId: action?.skillId ?? null,
         ...(sourceId === action?.actorId && typeof action?.intent === 'string' ? { intent: action.intent } : {}),
         ...(frame.carrier?.type === 'item' ? { carrierId: frame.carrier.id } : {}) });
@@ -159,19 +141,9 @@ function commitGrantTurn({ state, frame, context, op, options, select, host }) {
 export const commitOps = {
   damage: commitOp, heal: commitOp, resource: commitOp, grant_turn: commitGrantTurn,
   link_pool({ state, context, select, op, host }) {
-    const selectedUnits = select(op.units).filter(unit => entry(state.units, unit.id) === unit);
-    const ids = selectedUnits.map(unit => unit.id);
+    const ids = select(op.units).filter(unit => entry(state.units, unit.id) === unit).map(unit => unit.id);
     if (ids.length < (op.mode === 'link' ? 2 : 1)) return;
-    let pools = op.pools;
-    if (op.mode === 'link' && pools.includes('hp')) {
-      const touchesCluster = selectedUnits.some(unit => unit.cluster || (getPool(state, unit.id, 'hp')?.contributors ?? []).some(c => entry(state.units, c.ownerId)?.cluster));
-      if (touchesCluster) {
-        host.log(state, context.self, 'warning', '集群单位不支持共享生命池，已跳过 HP 合池');
-        pools = pools.filter(kind => kind !== 'hp');
-        if (!pools.length) return;
-      }
-    }
-    (op.mode === 'link' ? linkPools : unlinkPools)(state, ids, pools);
+    (op.mode === 'link' ? linkPools : unlinkPools)(state, ids, op.pools);
     host.log(state, context.self, 'pool_link', `${context.self.name}${op.mode === 'link' ? '连接' : '拆分'}了资源池`);
   },
 };
@@ -227,26 +199,10 @@ export function continueCommit({ state, frame, host, options }) {
   if (frame.pc === 0) {
     const dying = state.vm.stack.some(parent => parent.native === 'lethal' && parent.data.poolId === target.pools?.hp);
     if (!alive(target) && !((op === 'resource' || op === 'heal') && dying && !target.fled)) { state.vm.stack.pop(); return; }
-    const areaMetrics = op === 'damage' && !data.redirected && data.areaSpec
-      ? resolveClusterAreaScale(state, target, data.areaSpec)
-      : null;
-    const resolvedNhit = Number.isFinite(data.nHit) && !data.redirected ? data.nHit : (areaMetrics?.nHit ?? 1);
-    const effectiveData = areaMetrics && !Number.isFinite(data.areaTotalScale)
-      ? { ...data, shapeCoverage: areaMetrics.shapeCoverage, colossusAreaScale: areaMetrics.colossusAreaScale, nHit: areaMetrics.nHit, areaTotalScale: areaMetrics.areaTotalScale }
-      : data;
-    let amount;
-    if (Number.isFinite(data.lockedFinalAmount)) {
-      amount = data.lockedFinalAmount;
-    } else if (op === 'damage' && data.instantDeath === true) {
-      amount = (target.cluster?.count ?? 1) > 1
-        ? Math.min(pool.current, Math.ceil(resolvedNhit * target.cluster.unitMaxHp))
-        : pool.current;
-    } else {
-      amount = op === 'damage' ? host.prepareDamage?.(state, source, target, effectiveData) ?? data.amount
-        : op === 'heal' ? host.prepareHeal?.(state, source, target, effectiveData) ?? data.amount : data.amount;
-    }
-    frame.areaMetrics = areaMetrics;
-    frame.resolvedNhit = resolvedNhit;
+    const amount = Number.isFinite(data.lockedFinalAmount) ? data.lockedFinalAmount
+      : op === 'damage' && data.instantDeath === true ? pool.current
+      : op === 'damage' ? host.prepareDamage?.(state, source, target, data) ?? data.amount
+      : op === 'heal' ? host.prepareHeal?.(state, source, target, data) ?? data.amount : data.amount;
     const authority = authorityFor(state, frame.carrier, data.sourceId);
     const ratingName = typeof data.details?.rating === 'string' ? data.details.rating
       : typeof data.rating === 'string' ? data.rating : null;
@@ -254,7 +210,6 @@ export function continueCommit({ state, frame, host, options }) {
     frame.eventRef = newEvent(state, { commitKind: op, actorId: data.sourceId, targetId: target.id, pool: key,
       authorityRank: authority.authorityRank, sourceTier: authority.unitTier, redirected: Boolean(data.redirected),
       ...(isNoReaction && { noReaction: true, unattributed: true }),
-      ...(op === 'damage' && { nHit: resolvedNhit, casualties: 0 }),
       ...(data.instantDeath === true && { instantDeath: true }), poolId: pool.id, damageType: data.damageType ?? null, rawAmount: data.amount, finalAmount: amount,
       ...(op === 'damage' && { shared: data.shared === true, sharedFromId: data.sharedFromId ?? null }),
       ...(frame.reactiveChain && { reactive: true }),
@@ -334,21 +289,14 @@ export function continueCommit({ state, frame, host, options }) {
       event.absorbed = 0;
       event.shieldAbsorbed = 0;
       event.shieldBroken = 0;
-      event.casualties = 0;
       const baseForHeal = event.finalAmountLocked
         ? Math.max(0, event.finalAmount)
         : Math.max(0, (Number(data.amount) || 0) / Math.max(1, Number(data.ratingMultiplier) || 1));
       const rawConverted = baseForHeal * convertRatio;
       const scaledHeal = blockRestore ? 0 : (host.prepareConvertedHeal?.(state, source, target, rawConverted, data) ?? rawConverted);
       event.finalAmount = blockRestore ? 0 : Math.max(0, Math.floor(scaledHeal));
-      const clusterCountBefore = target.cluster ? target.cluster.count : null;
       if (!blockRestore && event.finalAmount > 0) {
-        let healAdd = event.finalAmount;
-        if (target.cluster) {
-          const aliveCap = Math.min(pool.max, target.cluster.count * target.cluster.unitMaxHp);
-          healAdd = Math.min(healAdd, Math.max(0, Math.floor(aliveCap - before + 1e-6)));
-        }
-        updatePoolCurrent(state, pool.id, 'add', healAdd);
+        updatePoolCurrent(state, pool.id, 'add', event.finalAmount);
       }
       event.healing = target.hp - before;
       if (event.healing > 0 && target.statuses?.downed) {
@@ -358,7 +306,6 @@ export function continueCommit({ state, frame, host, options }) {
       host.log(state, source, 'heal', `${target.name}${data.label ? `将${data.label}转化为治疗，` : ''}恢复${event.healing}点生命`, {
         ...data.details,
         convertedFromDamage: true,
-        ...(target.cluster ? { clusterCountBefore, clusterCountAfter: target.cluster.count, clusterMaxCount: target.cluster.maxCount } : {}),
         targetId: target.id, amount: event.healing, hpBefore: before, hpAfter: target.hp,
       });
     } else if (op === 'damage' && target.invulnerable) {
@@ -366,22 +313,16 @@ export function continueCommit({ state, frame, host, options }) {
       event.absorbed = 0;
       event.shieldAbsorbed = 0;
       event.shieldBroken = 0;
-      event.casualties = 0;
       host.log(state, source, 'damage', `${target.name}受到0点${data.label ?? ''}伤害`, {
         ...data.details,
         invulnerable: true,
         targetId: target.id, damageType: event.damageType, amount: 0, absorbed: 0, hpBefore: before, hpAfter: target.hp,
       });
     } else if (op === 'damage') {
-      if (event.instantDeath === true && (target.cluster?.count ?? 1) > 1) {
-        const cap = Math.ceil((frame.resolvedNhit ?? 1) * target.cluster.unitMaxHp);
-        event.finalAmount = Math.min(event.finalAmount, cap);
-      }
       const totalShieldOf = unit => Object.values(unit.statuses ?? {}).reduce((sum, st) => sum + (st?.category === 'shield' && st.vars?.shieldAmount > 0 ? st.vars.shieldAmount : 0), 0);
       const shieldBefore = totalShieldOf(target);
       let pending = Math.max(0, Math.floor(event.finalAmount));
-      const bypassShield = event.instantDeath === true && !((target.cluster?.count ?? 1) > 1);
-      if (!bypassShield) {
+      if (event.instantDeath !== true) {
         for (const statusKey of Object.keys(target.statuses ?? {}).sort()) {
           const status = target.statuses[statusKey];
           const shield = status.category === 'shield' ? status.vars?.shieldAmount : 0;
@@ -397,36 +338,18 @@ export function continueCommit({ state, frame, host, options }) {
       const shieldAfter = totalShieldOf(target);
       const shieldAbsorbed = Math.max(0, shieldBefore - shieldAfter);
       const shieldBroken = shieldBefore > 0 && shieldAfter === 0 ? 1 : 0;
-      const clusterCountBefore = target.cluster ? target.cluster.count : null;
       updatePoolCurrent(state, pool.id, 'sub', pending, { minRemain: event.preserveLife ? 1 : 0 });
-      const casualties = target.cluster ? syncClusterCount(state, target, 'damage', before) : 0;
-      const clusterCountAfter = target.cluster ? target.cluster.count : null;
       event.dealt = before - getPool(state, target.id, key).current;
       event.absorbed = absorbed;
       event.shieldAbsorbed = shieldAbsorbed;
       event.shieldBroken = shieldBroken;
-      event.casualties = casualties;
-      const nHitVal = frame.resolvedNhit ?? data.nHit ?? 1;
-      const areaColossus = frame.areaMetrics?.colossusAreaScale ?? data.details?.colossusAreaScale;
-      const areaCov = frame.areaMetrics?.shapeCoverage ?? data.details?.shapeCoverage;
       host.log(state, source, 'damage', `${target.name}受到${event.dealt}点${data.label ?? ''}伤害`, {
         ...data.details,
-        ...(areaColossus && areaColossus !== 1 ? { colossusAreaScale: areaColossus, shapeCoverage: areaCov } : {}),
-        ...(target.cluster ? { clusterCountBefore, clusterCountAfter, clusterMaxCount: target.cluster.maxCount, casualties, ...(nHitVal > 1 || data.isArea ? { nHit: nHitVal } : {}) } : {}),
         targetId: target.id, damageType: event.damageType, amount: event.dealt, absorbed, hpBefore: before, hpAfter: target.hp,
       });
     } else if (op === 'heal') {
-      const clusterCountBefore = target.cluster ? target.cluster.count : null;
-      if (blockRestore) {
-        event.finalAmount = 0;
-      } else {
-        let healAdd = Math.max(0, Math.floor(event.finalAmount));
-        if (target.cluster) {
-          const aliveCap = Math.min(pool.max, target.cluster.count * target.cluster.unitMaxHp);
-          healAdd = Math.min(healAdd, Math.max(0, Math.floor(aliveCap - before + 1e-6)));
-        }
-        updatePoolCurrent(state, pool.id, 'add', healAdd);
-      }
+      if (blockRestore) event.finalAmount = 0;
+      else updatePoolCurrent(state, pool.id, 'add', Math.max(0, Math.floor(event.finalAmount)));
       event.healing = target.hp - before;
       if (event.healing > 0 && target.statuses?.downed) {
         removeStatus(state, target, target.statuses.downed, 'healed', source, host, frame);
@@ -434,7 +357,6 @@ export function continueCommit({ state, frame, host, options }) {
       }
       host.log(state, source, 'heal', `${target.name}${data.label ? `因${data.label}` : ''}恢复${event.healing}点生命`, {
         ...data.details,
-        ...(target.cluster ? { clusterCountBefore, clusterCountAfter: target.cluster.count, clusterMaxCount: target.cluster.maxCount } : {}),
         targetId: target.id, amount: event.healing, hpBefore: before, hpAfter: target.hp,
       });
     } else {
@@ -486,10 +408,6 @@ export function continueCommit({ state, frame, host, options }) {
         }
         state.vm.stack.pop();
         return;
-      }
-      if (!pseudo && !localOwner && key === 'hp') {
-        if (target.cluster) syncClusterCount(state, target, 'reinforce', before);
-        if (other && data.mode === 'swap' && data.otherPool === 'hp' && target.cluster) syncClusterCount(state, target, 'reinforce', otherBefore);
       }
       const after = pseudo ? pseudoState(state, target, key).current : entry(state.pools, pool.id).current;
       const maxChange = data.mode.endsWith('_max');
@@ -572,7 +490,7 @@ export function continueLethal({ state, frame, host }) {
     const event = state.vm.events[frame.eventRef];
     if (pool.current > 0) return;
     if (event.preventDeath) { updatePoolCurrent(state, pool.id, 'set', 1); return; }
-    const downed = event.units.map(id => entry(state.units, id)).find(unit => unit && !unit.cluster && state.heroicDowned
+    const downed = event.units.map(id => entry(state.units, id)).find(unit => unit && state.heroicDowned
       && unit.team === 'blue' && !unit.summoned && !unit.statuses?.downed && !unit.statuses?.wounded
       && !['spar', 'arena', 'suppress'].includes(state.battleType)
       && Object.values(state.units).some(other => other.id !== unit.id && other.team === 'blue' && alive(other) && !other.fled && !other.statuses?.downed));

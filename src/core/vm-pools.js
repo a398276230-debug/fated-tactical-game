@@ -45,40 +45,8 @@ function syncMirrors(state, pool) {
         const contributor = pool.contributors.find(row => row.ownerKind === 'unit' && row.ownerId === ownerId);
         unit[initialField] = contributor?.initialMaxBase ?? pool.initialMax ?? unit[initialField] ?? pool.max;
       }
-      if (pool.kind === 'hp' && unit.cluster && unit.cluster.maxCount > 0 && pool.max > 0) {
-        unit.cluster.unitMaxHp = pool.max / unit.cluster.maxCount;
-      }
     }
   }
-}
-
-export function syncClusterCount(state, unit, mode = 'damage', hpBefore = unit?.hp) {
-  if (!unit?.cluster) return 0;
-  const cluster = unit.cluster;
-  const before = cluster.count ?? 0;
-  if (unit.maxHp > 0 && cluster.maxCount > 0) cluster.unitMaxHp = unit.maxHp / cluster.maxCount;
-  if (!(unit.hp > 0)) {
-    cluster.count = 0;
-    return Math.max(0, before);
-  }
-  const unitMaxHp = cluster.unitMaxHp;
-  const needed = Math.max(1, Math.min(cluster.maxCount, Math.ceil(unit.hp / unitMaxHp - 1e-9)));
-  if (mode === 'reinforce') {
-    cluster.count = needed;
-  } else if (mode === 'heal') {
-    cluster.count = Math.max(needed, Math.min(cluster.maxCount, before || 1));
-  } else {
-    const priorNeeded = Number.isFinite(hpBefore) && hpBefore > 0
-      ? Math.max(1, Math.min(cluster.maxCount, Math.ceil(hpBefore / unitMaxHp - 1e-9)))
-      : before;
-    if (before <= priorNeeded) {
-      cluster.count = Math.min(before || needed, needed);
-    } else {
-      const lost = Math.max(0, Math.floor(((hpBefore ?? unit.hp) - unit.hp + 1e-9) / unitMaxHp));
-      cluster.count = Math.max(needed, Math.min(cluster.maxCount, before - lost));
-    }
-  }
-  return Math.max(0, before - cluster.count);
 }
 
 // All resolution, validation and calculations happen before publishing a plan.
@@ -228,9 +196,6 @@ export function linkPools(state, unitIds, kinds, { effectiveMax } = {}) {
     if (sources.length < 2) return;
     const kind = sources[0].kind;
     const members = sources.flatMap(pool => unitBindings(state, pool));
-    if (kind === 'hp' && members.some(({ owner }) => owner?.cluster)) {
-      throw new RangeError('集群单位不支持共享生命池');
-    }
     members.sort((a, b) => a.contributor.ownerId < b.contributor.ownerId ? -1 :
       a.contributor.ownerId > b.contributor.ownerId ? 1 : 0);
     const contributors = members.map(member => member.contributor);
@@ -315,14 +280,7 @@ export function updatePoolMax(state, poolId, mode, amount, { minRemain = 0 } = {
     remaining -= share;
     return { ...c, initialMaxBase: c.initialMaxBase ?? c.maxBase, maxBase: share };
   });
-  let cap = max;
-  if (pool.kind === 'hp' && members.length === 1 && members[0].ownerKind === 'unit') {
-    const owner = own(state.units, members[0].ownerId);
-    if (owner?.cluster && owner.cluster.maxCount > 0 && owner.cluster.count < owner.cluster.maxCount) {
-      cap = Math.min(max, (max / owner.cluster.maxCount) * owner.cluster.count);
-    }
-  }
-  const next = { ...pool, initialMax: pool.initialMax ?? before, contributors: nextBase, max, current: clamp(pool.current, 0, cap) };
+  const next = { ...pool, initialMax: pool.initialMax ?? before, contributors: nextBase, max, current: clamp(pool.current, 0, max) };
   publish(state, [next]);
   return { ...change(next, pool.current), beforeMax: before, afterMax: max };
 }

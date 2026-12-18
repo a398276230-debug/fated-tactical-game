@@ -55,11 +55,6 @@ export function resolveStatusApplication(state, target, statusId, input = {}, { 
     if (value !== null && value !== undefined) vars[key] = value;
   }
   for (const [key, value] of Object.entries(input.vars ?? {})) if (value !== null) vars[key] = structuredClone(value);
-  if (target.cluster) {
-    if (input.isArea === true) delete vars.clusterSingleControl;
-    else if (input.isArea === false) vars.clusterSingleControl = true;
-    else if (!replace && previous?.vars?.clusterSingleControl) vars.clusterSingleControl = true;
-  }
   const sourceCarrier = replace ? input.sourceCarrier ?? null : input.sourceCarrier ?? previous?.sourceCarrier ?? null;
   const authority = authorityFor(state, sourceCarrier, effectiveSourceId ?? target.id);
   const { bindToSource, concentration, ...definition } = structuredClone(template);

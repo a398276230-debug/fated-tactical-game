@@ -131,9 +131,6 @@ function damageEntry(state, log) {
   const hitIndex = pick('hitIndex'), totalHits = pick('totalHits') ?? pick('hits');
   const hitTag = Number.isFinite(totalHits) && totalHits > 1 && Number.isFinite(hitIndex) ? `[第 ${hitIndex}/${totalHits} 段]` : null;
   const colossusScale = pick('colossusAreaScale'), shapeCov = pick('shapeCoverage');
-  const clusterStrikes = pick('clusterStrikes'), nHit = pick('nHit');
-  const casualties = pick('casualties') ?? 0;
-  const cBefore = pick('clusterCountBefore'), cAfter = pick('clusterCountAfter'), cMax = pick('clusterMaxCount');
   const isReactive = Boolean(pick('reactive') || pick('reactiveChain'));
   const ascensionTier = pick('ascensionTier');
   const lines = [];
@@ -148,9 +145,7 @@ function damageEntry(state, log) {
   if (d.attackMultiplier && d.attackMultiplier !== 1) mults.push(`攻击加成 ×${num(d.attackMultiplier)}`);
   if (d.multiplier && d.multiplier !== 1) mults.push(`增伤 ×${num(d.multiplier)}`);
   if (d.stanceScale && d.stanceScale !== 1) mults.push(`架势 ×${d.stanceScale}`);
-  if (Number.isFinite(clusterStrikes) && clusterStrikes > 1) mults.push(`集群齐射 ×${clusterStrikes}`);
   if (Number.isFinite(colossusScale) && colossusScale !== 1) mults.push(`巨兽范围承伤 ×${num(colossusScale)}${shapeCov != null ? `（覆盖 ${shapeCov}）` : ''}`);
-  if (Number.isFinite(nHit) && nHit > 1) mults.push(`集群波及 ×${nHit}${Number.isFinite(cBefore) ? `（命中 ${nHit}/${cBefore} 人）` : ''}`);
   if (d.shatter) mults.push(`碎冰 +${pct(d.shatter)}`);
   if (d.vulnerability) mults.push(`易伤 +${pct(d.vulnerability)}`);
   if (d.reduction) mults.push(`减伤 −${pct(d.reduction)}`);
@@ -167,7 +162,6 @@ function damageEntry(state, log) {
   if (d.absorbed) lines.push(`护盾吸收 ${d.absorbed} 点`);
   if (isReactive) lines.push('反应链伤害（禁止二次链式触发）');
   if (ascensionTier && ASCENSION_TIER_NAMES[ascensionTier]) lines.push(`位格：${ASCENSION_TIER_NAMES[ascensionTier]}`);
-  if (casualties > 0) lines.push(`兵力减员 −${casualties} 人${Number.isFinite(cAfter) && Number.isFinite(cMax) ? `（剩余 ${cAfter}/${cMax}）` : ''}`);
   if (Number.isFinite(d.hpBefore)) lines.push(`生命 ${proseNumber(d.hpBefore)} → ${proseNumber(d.hpAfter)}`);
   const rawTitle = log.text ?? '';
   const title = hitTag && !rawTitle.includes(hitTag) ? `${hitTag} ${rawTitle}`.trim() : rawTitle;

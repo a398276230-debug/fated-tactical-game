@@ -642,6 +642,38 @@ test('char_info 数量与重复卡只产生一组标准化诊断，不合并战�
   assert.equal(new Set(roster.filter(unit => unit.source === 'char_info').map(unit => unit.archetypeId)).size, 2);
 });
 
+test('battle_init 下 char_info 数量>=3 与同格同源多行均展开为独立参战单位，不生成 unit.cluster 且拒绝 |集群= 描述符', () => {
+  const player = { 主角: { name: '玩家', hp: 500 } };
+  const squad = hydrateFromSources({
+    mvu: player,
+    charInfo: [{ name: '卫兵', hp: 120, 体长: '1.7m', 数量: 4, 技能: [{ 名称: '突刺', 效果: '刺中后引发特殊效果' }] }],
+    battleInit: 'battle|1|b_multi|多单位独立参战|flat\nunit|p1|blue|mvu:主角|玩家|1,1\nunit|w1|red|char_info|卫兵|6,2',
+  }, { throwOnValidation: true });
+  const guards = ['w1', 'w1-2', 'w1-3', 'w1-4'].map(id => squad.state.units[id]);
+  assert.equal(guards.every(Boolean), true, '数量=4 应展开为 w1..w1-4 四个独立单位');
+  assert.equal(guards.every(u => u.cluster === undefined && u.maxHp === 120 && u.hp === 120), true);
+  assert.equal(squad.warnings.filter(w => w.scope === 'effect').length, 1, '同源展开实例仅产出 1 组原型标准化诊断');
+
+  const sameCell = hydrateFromSources({
+    mvu: player,
+    charInfo: [{ name: '小妖', hp: 60, 体长: '0.8m' }],
+    battleInit: [
+      'battle|1|b_same_cell|同格多单位|flat',
+      'unit|p1|blue|mvu:主角|玩家|1,1',
+      'unit|g1|red|char_info|小妖|5,2',
+      'unit|g2|red|char_info|小妖|5,2',
+      'unit|g3|red|char_info|小妖|5,2',
+    ].join('\n'),
+  }, { throwOnValidation: true });
+  const imps = ['g1', 'g2', 'g3'].map(id => sameCell.state.units[id]);
+  assert.equal(imps.every(u => u && u.x === 5 && u.y === 2 && u.cluster === undefined), true, '同格容量允许时 3 名同源小体型单位独立同格站位且不合并为集群');
+
+  assert.throws(() => parseBattleInit('battle|1|b_err1|测试|flat\nunit|e1|red|char_info|灰狼|4,2|集群=6'), /不支持的参战参数|集群/);
+  assert.throws(() => parseBattleInit('battle|1|b_err2|测试|flat\nunit|e1|red|char_info|亡灵师|4,2\nsummon|s1|e1|char_info|骷髅|集群=6'), /不支持的召唤字段|集群/);
+  const linked = parseBattleInit('battle|1|b_sum|测试|flat\nunit|e1|red|char_info|亡灵师|4,2\nsummon|s1|e1|char_info|骷髅|模式=集群|上限=4');
+  assert.equal(linked.summons[0].turnMode, 'linked_group', 'summon| 的 模式=集群 随动语义保持不变');
+});
+
 test('面积标签解析角度、环形和敌友，范围伤害允许友伤', () => {
   const damage = {count:1,sides:4,type:'physical',bonus:10};
   const {state}=hydrateFromSources({

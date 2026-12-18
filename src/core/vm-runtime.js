@@ -6,8 +6,7 @@ import { authorityFor } from './vm-authority.js';
 import { commitOps, continueCommit, continueLethal, scheduleCommit } from './vm-commit.js';
 import { continueApplyStatus, continueCheck, continueRemoveStatus, continueEnvironmentalSave, removeStatus, ruleOps } from './vm-rules.js';
 import { continueAction, perform, queueVMAction } from './vm-action.js';
-import { createPool, getPool, initializeUnitPools, poolNumber, syncClusterCount, syncUnitPools, updatePoolCurrent } from './vm-pools.js';
-import { clusterAttackCount, resolveClusterAreaScale } from './combat_protocol.js';
+import { createPool, getPool, initializeUnitPools, poolNumber, syncUnitPools, updatePoolCurrent } from './vm-pools.js';
 import { spatialOps, spatialContinuations, refreshFollowingZones, expireSpatialEffects } from './vm-spatial-ops.js';
 import { elevation } from './spatial.js';
 import { evaluateExpr } from './formula.js';
@@ -274,23 +273,14 @@ export const vmHost = {
       percent: source ? mod(state, event, source.id, 'armorPiercePercent', 0) : 0 };
     const context = { ...event, attacker: source, intercepting: data.intercepted, ignoreArmor: data.ignoreArmor };
     const reduction = mitigation(state, target, damageType, data.direct !== false, pierce, context);
-    let areaScale = 1;
-    if (Number.isFinite(data.areaTotalScale) && !data.redirected) {
-      areaScale = data.areaTotalScale;
-    } else if (data.areaSpec && (data.direct !== false || data.allowIndirectArea)) {
-      areaScale = resolveClusterAreaScale(state, target, data.areaSpec).areaTotalScale;
-    } else if (data.isArea && data.direct !== false && (target.mc ?? 1) >= 2) {
-      areaScale = Math.round(target.mc * (data.shapeCoverage ?? 1) * 1000) / 1000;
-    }
-    const clusterStrikes = Number.isFinite(data.clusterStrikes)
-      ? data.clusterStrikes
-      : (data.actionType === 'attack' && data.direct !== false && source?.cluster
-        ? clusterAttackCount(source, { disrupted: aggregateModifiers(state, source.id, event).clusterDisrupted })
+    const areaScale = Number.isFinite(data.areaTotalScale) && !data.redirected
+      ? data.areaTotalScale
+      : (data.isArea && data.direct !== false && (target.mc ?? 1) >= 2
+        ? Math.round(target.mc * (data.shapeCoverage ?? 1) * 1000) / 1000
         : 1);
-    const postDrScale = areaScale * clusterStrikes;
     if (damageType === 'true' && state.ruleset !== 'protocol') {
       amount = mod(state, event, target.id, 'incomingDamageMult', amount);
-      return Math.max(0, (source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount) * postDrScale);
+      return Math.max(0, (source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount) * areaScale);
     }
     if (data.direct === false) {
       const reduced = Math.floor(amount * reduction.multiplier * (1 - reduction.attributeReduction));
@@ -301,7 +291,7 @@ export const vmHost = {
     }
     amount = damageAfterFlatReduction(state, target, amount, context);
     amount *= 1 - reduction.dr;
-    return Math.max(0, (source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount) * postDrScale);
+    return Math.max(0, (source ? mod(state, event, source.id, 'finalDamageMult', amount) : amount) * areaScale);
   },
   preserveLife: encounterNonlethal,
   rejectAction(state, actor, action, error) {
@@ -339,11 +329,7 @@ export const vmHost = {
     if (overrides.interactiveId && planned.interactiveId !== overrides.interactiveId) return { ok: false, error: '原互动点已不可用' };
     const primary = planned.targets?.find(row => row.id === planned.targetId) ?? planned.targets?.[0];
     const basePower = evaluateExpr(skill?.power, { state, self: actor, source: actor, attacker: actor, units: state.units });
-    const formationBonus = skill?.formation && actor.cluster
-      ? (skill.formation.bonusPower ?? 0) * Math.max(0, (actor.cluster.count ?? 0) - (skill.formation.minCount ?? 0))
-      : 0;
-    const power = skill?.power == null && !skill?.formation ? 0
-      : primary?.power ?? ((Number.isFinite(basePower) ? basePower : 0) + formationBonus);
+    const power = skill?.power == null ? 0 : primary?.power ?? (Number.isFinite(basePower) ? basePower : 0);
     return { ...planned, center: planned.center ?? { x: action.x ?? actor.x, y: action.y ?? actor.y }, targetIds: planned.corpseId ? [planned.corpseId] : (planned.targets ?? []).filter(row => row.kind !== 'cover').map(row => row.id),
       costTemplate: skill ?? (planned.poolCostId ? { resourceCost: { resource: planned.poolCostId } } : null),
       power, initiativeBonus: skill?.initiativeBonus ?? 0, isSingle: planned.shape == null || planned.shape === 'single',
@@ -378,7 +364,6 @@ export const vmHost = {
       if (!cost) continue;
       const pool = getPool(state, actor.id, key);
       const { before, after } = updatePoolCurrent(state, pool.id, 'sub', cost, { minRemain: key === 'hp' ? 1 : 0 });
-      if (key === 'hp' && actor.cluster) syncClusterCount(state, actor, 'damage', before);
       recordVM(state, actor, 'resource', `${actor.name}因${plan.name}消耗${before - after}点 ${key.toUpperCase()}`,
         { targetId: actor.id, resource: key, amount: before - after, before, after,
           ...(extra > 0 && { aoeDeltaP: plan.aoeDeltaP, aoeExtraCost: Math.floor(extra * (event.costScale ?? 1)) }) });

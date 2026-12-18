@@ -35,7 +35,7 @@
 
 #### 先攻与额外回合
 
-`state.order` 保持单位 ID 唯一（同类聚合集群以单单位 `unit.cluster` 承载兵力棘轮与 3/2/1 齐射；`skill.timing` 三段式先制/后制包络通过回合初先制宣告窗/`pendingPreempt`、`state.initiativeScores` + `state.telegraphs` 在 `-40` 等精确先攻刻度的 `flushDueTelegraphs` 插播及 `unit.precommittedSlots` 槽位守恒实现，绝不向 `state.order` 塞入虚拟技能节点），`state.turn` 留在常规先攻下标。大轮内 `initiativeFlat` 发生增减时，`refreshInitiativeOrder(state, { midRound: true })` 仅重排本轮尚未完成常规回合的尾段（及 `sharedTurn` 窗口内未结束成员），冻结已行动前缀不白嫖二动。`turn-routing.js` 的 `activeTurnOwnerId(state)` 优先读取 `state.vm.activeExtraTurn.unitId`，`currentUnit(state)`、预览、API、战术 AI 和 Battle AI 都按该宿主路由。`linkedTurnMembers(state, ownerId)` 返回本阶段可连携的成员。`solo:true` 时返回空数组。外部 AI 收到 `turnUnitId`、`turnSerial`、`extraTurn`、`solo`，单位视图含 `ap`、`apMax`、`used`、`turnQuota`。
+`state.order` 保持单位 ID 唯一（`skill.timing` 三段式先制/后制包络通过回合初先制宣告窗/`pendingPreempt`、`state.initiativeScores` + `state.telegraphs` 在 `-40` 等精确先攻刻度的 `flushDueTelegraphs` 插播及 `unit.precommittedSlots` 槽位守恒实现，绝不向 `state.order` 塞入虚拟技能节点），`state.turn` 留在常规先攻下标。大轮内 `initiativeFlat` 发生增减时，`refreshInitiativeOrder(state, { midRound: true })` 仅重排本轮尚未完成常规回合的尾段（及 `sharedTurn` 窗口内未结束成员），冻结已行动前缀不白嫖二动。`turn-routing.js` 的 `activeTurnOwnerId(state)` 优先读取 `state.vm.activeExtraTurn.unitId`，`currentUnit(state)`、预览、API、战术 AI 和 Battle AI 都按该宿主路由。`linkedTurnMembers(state, ownerId)` 返回本阶段可连携的成员。`solo:true` 时返回空数组。外部 AI 收到 `turnUnitId`、`turnSerial`、`extraTurn`、`solo`，单位视图含 `ap`、`apMax`、`used`、`turnQuota`。
 
 `vm-commit.js` 只负责 `grant_turn` 入队。`extraTurnQueue` 中每张票包含 `id`、`unitId`、`sourceId`、`timing`、`solo`、`grantedRound`、`grantedSerial`。`combat-actions.js` 在结算边界取票，`extraTurnCounts` 在开票执行时加一，换轮清空。死亡或逃离者的待执行票被清除，胜负已定直接终止。轮末钩子自身发票时由 `roundEndDispatched` 防止重复派发。`extra_turn_queued` 与 `turn` 分别记录授予和实际开始。
 

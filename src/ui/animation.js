@@ -357,10 +357,7 @@ export function createPlayback(root, { show, onIdle } = {}) {
         const hitIndex = d.hitIndex ?? d.details?.hitIndex, totalHits = d.totalHits ?? d.hits ?? d.details?.totalHits ?? d.details?.hits;
         const hitSub = totalHits > 1 && hitIndex ? `第${hitIndex}/${totalHits}段` : '';
         const reactiveSub = (d.reactive || d.reactiveChain || d.details?.reactive) ? '反应链' : '';
-        const casualties = d.casualties ?? d.details?.casualties ?? 0;
-        const countAfter = d.clusterCountAfter ?? d.details?.clusterCountAfter, maxCount = d.clusterMaxCount ?? d.details?.clusterMaxCount;
-        const casualtySub = casualties > 0 ? `减员 −${casualties}${Number.isFinite(countAfter) && Number.isFinite(maxCount) ? `（余 ${countAfter}/${maxCount}）` : ''}` : '';
-        const subText = [hitSub, reactiveSub, casualtySub, d.damageType ? elementLabel(d.damageType, state.customElements) : '', ctx.crit ? '暴击' : d.absorbed ? `护盾吸收 ${d.absorbed}` : ''].filter(Boolean).join(' · ') || undefined;
+        const subText = [hitSub, reactiveSub, d.damageType ? elementLabel(d.damageType, state.customElements) : '', ctx.crit ? '暴击' : d.absorbed ? `护盾吸收 ${d.absorbed}` : ''].filter(Boolean).join(' · ') || undefined;
         float(state, d.targetId, `−${entry.amount}`, ctx.crit ? 'crit' : '', subText, d.damageType);
         await shake(d.targetId, ctx.crit);
         await wait(HIT_MS);
@@ -504,7 +501,6 @@ export function createPlayback(root, { show, onIdle } = {}) {
           stats: ref.stats ? structuredClone(ref.stats) : { str: 1, agi: 1, con: 1, int: 1, spi: 1 },
           move: ref.move ?? 4, statuses: {},
           ...(ref.creatureType !== undefined && { creatureType: structuredClone(ref.creatureType) }),
-          ...(ref.cluster !== undefined && { cluster: structuredClone(ref.cluster) }),
         };
       } else {
         return;
@@ -540,20 +536,13 @@ export function createPlayback(root, { show, onIdle } = {}) {
       if (Number.isFinite(detail.mpAfter)) target.mp = detail.mpAfter;
       if (Number.isFinite(detail.spAfter)) target.sp = detail.spAfter;
       if (Number.isFinite(detail.remainingHP)) target.hp = detail.remainingHP;
-      if (target.cluster && Number.isFinite(detail.clusterCountAfter)) target.cluster.count = detail.clusterCountAfter;
       if (detail.fled === true) target.fled = true;
     }
     if (detail.resource && Number.isFinite(detail.after)) {
       const owner = state.units?.[detail.targetId ?? log.actor];
       if (owner && detail.resource in owner) owner[detail.resource] = detail.after;
     }
-    if (log.type === 'defeat' && target) {
-      target.hp = 0;
-      if (target.cluster) target.cluster.count = 0;
-    }
-    if (log.type === 'revive' && target?.cluster && target.hp > 0 && target.cluster.unitMaxHp > 0) {
-      target.cluster.count = Math.max(1, Math.min(target.cluster.maxCount, Math.ceil(target.hp / target.cluster.unitMaxHp - 1e-9)));
-    }
+    if (log.type === 'defeat' && target) target.hp = 0;
     if (log.type === 'status' && target && detail.statusId) {
       target.statuses ??= {};
       const sourceId = detail.sourceId ?? log.actor ?? undefined;

@@ -27,7 +27,7 @@ const unitFields = {
 };
 const vmUnitFields = {
   id: '实体 ID', armor: '护甲', x: '横坐标', y: '纵坐标', z: '实际高度',
-  altitude: '离地高度', mc: '巨型系数', count: '集群存活数(单体1)', maxCount: '集群初始数(单体1)', unitMaxHp: '单兵生命上限',
+  altitude: '离地高度', mc: '巨型系数',
   alive: '是否存活在场', team: '阵营(blue/red)', summoned: '是否召唤物',
   construct: '是否造物', invulnerable: '是否免伤', noCellCost: '不占格',
   sourceId: '召唤或创建者 ID', summonGroup: '召唤分组键', level: '等级(缺省层级)',
@@ -79,14 +79,6 @@ function unitField(context, unit, field) {
       const ownerId = path(context, 'state', 'vm', 'activeExtraTurn', 'unitId');
       return ownerId != null && ownerId === own(unit, 'id');
     }
-    if (field === 'count') {
-      const cluster = own(unit, 'cluster');
-      if (cluster) return own(cluster, 'count') ?? 0;
-      const hp = own(unit, 'hp');
-      return (own(unit, 'alive') ?? (Number.isFinite(hp) ? hp > 0 && !own(unit, 'fled') : false)) ? 1 : 0;
-    }
-    if (field === 'maxCount') return path(unit, 'cluster', 'maxCount') ?? 1;
-    if (field === 'unitMaxHp') return path(unit, 'cluster', 'unitMaxHp') ?? own(unit, 'maxHp');
     if (field === 'apMax') return value ?? 2;
     if (field === 'reactionAvailable') return value !== false;
     if (field === 'fled' || field === 'construct' || field === 'invulnerable' || field === 'noCellCost') return Boolean(value);
@@ -227,7 +219,6 @@ for (const [name, description] of Object.entries({
   poolCost: '自定义或物品池消耗', poolCostId: '消耗池 ID',
   itemId: '物品实例 ID',
   hasHeal: '是否含治疗', hasDamage: '是否含伤害', redirected: '是否已重定向',
-  nHit: '范围命中集群人数', casualties: '集群减员数',
   shieldAbsorbed: '本次护盾吸收量', shieldBroken: '本次是否击破护盾(0/1)',
   requestedSteps: '期望位移格数', movedSteps: '实际位移格数', blockedSteps: '碰撞受阻格数',
   collisionKind: '碰撞类型(none/boundary/obstacle/unit)', collidedUnitId: '被撞单位 ID',

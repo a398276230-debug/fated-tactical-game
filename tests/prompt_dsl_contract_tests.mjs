@@ -382,7 +382,6 @@ test('v0.7.0 Wave 1-5 核心新机制与 P2 边界在标准化(validate)与辅�
     'suppressEquipment', 'suppressPassives', 'unattributedDamage', 'removeOnOwnerHardControl',
     'construct', 'invulnerable', 'noCellCost',
     'movedCellsThisTurn', 'usedInspectThisTurn', 'usedLocateThisTurn',
-    'unit.cluster', 'formation', 'minCount', 'bonusPower',
     'preempt_stance', 'telegraph_delayed', 'tags:["reflection"]',
     '["attack","action","move","cast"]',
   ];
@@ -391,9 +390,14 @@ test('v0.7.0 Wave 1-5 核心新机制与 P2 边界在标准化(validate)与辅�
     assert.ok(chatAssembled.includes(token), `chat 提示词缺少 v0.7.0 关键契约：${token}`);
   }
 
+  for (const removedClusterToken of ['unit.cluster', 'clusterCount', 'unitMaxHp', 'cluster.count']) {
+    assert.equal(validateAssembled.includes(removedClusterToken), false, `validate 提示词不得残留已移除集群契约：${removedClusterToken}`);
+    assert.equal(chatAssembled.includes(removedClusterToken), false, `chat 提示词不得残留已移除集群契约：${removedClusterToken}`);
+  }
+
   for (const chatToken of [
     'skill.timing', 'grantedAction', 'onCollide', 'convertToHealRatio',
-    'critThresholdFlat', 'suppressEquipment', 'unattributedDamage', 'cluster.count', 'formation',
+    'critThresholdFlat', 'suppressEquipment', 'unattributedDamage',
   ]) {
     assert.ok(CHAT_TASK_RULES.includes(chatToken), `CHAT_TASK_RULES 任务槽漏同步关键约束：${chatToken}`);
   }

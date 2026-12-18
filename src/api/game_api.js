@@ -10,7 +10,7 @@ import { isUntouchedOpening } from '../core/combat-actions.js';
 import { linkedGroupKey, linkedTurnMembers } from '../core/turn-routing.js';
 import { applyCommand } from './commands.js';
 import { validateState } from './validation.js';
-import { formatBattleReportText, summarizeClusters, summarizeConsumables, summarizeSummons } from './battle_report.js';
+import { formatBattleReportText, summarizeConsumables, summarizeSummons } from './battle_report.js';
 import { normalizeProse } from '../core/log-attribution.js';
 
 const copy = value => structuredClone(value);
@@ -240,10 +240,9 @@ export function createGameAPI() {
       const outcome = { blue: '蓝方胜利', red: '红方胜利', draw: '平局' }[s.outcome] ?? '战斗尚未结束';
       const summons = summarizeSummons(s.units);
       const consumables = summarizeConsumables(origin?.units, s.units, s.skills, s.logs.slice(origin?.logs?.length ?? 0));
-      const clusters = summarizeClusters(origin?.units, s.units);
       return copy({ version, scenarioId: s.scenarioId, title: s.title, outcome: s.outcome,
         rounds: [...rounds].map(([round, events]) => ({ round, events })), units: api.listUnits(),
-        ...(summons.length && { summons }), ...(consumables.length && { consumables }), ...(clusters.length && { clusters }),
+        ...(summons.length && { summons }), ...(consumables.length && { consumables }),
         journal: frames.map(frame => frame.transaction),
         summary: `${s.title} · 第 ${s.round} 轮 · ${outcome} · ${s.logs.length} 条事件` });
     },
@@ -280,10 +279,9 @@ export function createGameAPI() {
       return commitStatusCommand({ type: 'patch_status', unitId, statusId, patch }, '更新状态参数');
     },
     listUnits() {
-      return Object.values(current().units).map(({ id, name, team, x, y, hp, maxHp, ap, statuses, mainHand, offHand, shield, stance, moraleState, mc, deathrattle, cluster }) => ({
+      return Object.values(current().units).map(({ id, name, team, x, y, hp, maxHp, ap, statuses, mainHand, offHand, shield, stance, moraleState, mc, deathrattle }) => ({
         id, name, team, x, y, z: elevation(current(), current().units[id]), hp, maxHp, ap, mainHand, offHand, shield, stance, moraleState: moraleState ?? 'steady',
         mc: mc ?? 1, deathrattle: Boolean(deathrattle), statuses: Object.keys(statuses),
-        ...(cluster ? { cluster: copy(cluster) } : {}),
       }));
     },
     inspectWeaponSlots(unitId) {

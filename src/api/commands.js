@@ -1,6 +1,6 @@
 import { getStatusTemplate, grantStatus, statusLogDetail, loadoutStance } from '../core/combat.js';
 import { statusPatchFields } from '../core/vm-schema.js';
-import { deleteOwnedPools, getPool, syncClusterCount, syncUnitPools, unlinkPools, updatePoolCurrent } from '../core/vm-pools.js';
+import { deleteOwnedPools, getPool, syncUnitPools, unlinkPools, updatePoolCurrent } from '../core/vm-pools.js';
 import { recordVM, removeVMStatus } from '../core/vm-runtime.js';
 import { attrs, checkOptional, inGrid, defineStatus, equipmentTemplate, fields, has, id, int, own,
   plain, requireThat as check, skillTemplate, statusValue, unitValue, validateCell, zoneValue } from './validation.js';
@@ -26,7 +26,6 @@ const commands = {
     if (own(c.patch, 'weapon')) u.mainHand = c.patch.weapon;
     if (own(c.patch, 'bonusDice')) u.bonusDice = Math.min(2, Math.max(0, c.patch.bonusDice));
     if (own(c.patch, 'penaltyDice')) u.penaltyDice = Math.min(1, Math.max(0, c.patch.penaltyDice));
-    if (u.cluster && own(c.patch, 'hp') && Number.isFinite(u.hp)) syncClusterCount(s, u, 'reinforce');
     unitValue(u, u.id, s);
     for (const key of builtins) if (own(c.patch, key) && u.pools?.[key]) updatePoolCurrent(s, u.pools[key], 'set', u[key]);
   },
@@ -83,9 +82,6 @@ const commands = {
     const next = c.operation === 'set' ? c.value : pool.current + c.value;
     check(Number.isFinite(next) && next >= 0 && next <= pool.max, `资源池须在 0–${pool.max}`);
     updatePoolCurrent(s, pool.id, 'set', next);
-    if (pool.kind === 'hp') {
-      for (const uid of pool.contributors ?? []) if (s.units[uid]?.cluster) syncClusterCount(s, s.units[uid], 'reinforce');
-    }
   },
   patch_equipment_template(s, c) {
     fields(c, ['type','templateId','patch']);
