@@ -368,7 +368,7 @@ test('P2 运行时回归：夜间武器实例 timeOfDay 与 event.weaponId == it
   }
 });
 
-test('v0.6.10 Wave 1-5 核心新机制与 P2 边界在标准化(validate)与辅助聊天(chat)提示词中双轨完整覆盖', () => {
+test('v0.7.0 Wave 1-5 核心新机制与 P2 边界在标准化(validate)与辅助聊天(chat)提示词中双轨完整覆盖', () => {
   const validateAssembled = assembleMessages(DEFAULT_SLOTS, emptyContext('validate'))
     .map(m => m.content)
     .join('\n\n');
@@ -387,8 +387,8 @@ test('v0.6.10 Wave 1-5 核心新机制与 P2 边界在标准化(validate)与辅�
     '["attack","action","move","cast"]',
   ];
   for (const token of requiredBoth) {
-    assert.ok(validateAssembled.includes(token), `validate 提示词缺少 v0.6.10 关键契约：${token}`);
-    assert.ok(chatAssembled.includes(token), `chat 提示词缺少 v0.6.10 关键契约：${token}`);
+    assert.ok(validateAssembled.includes(token), `validate 提示词缺少 v0.7.0 关键契约：${token}`);
+    assert.ok(chatAssembled.includes(token), `chat 提示词缺少 v0.7.0 关键契约：${token}`);
   }
 
   for (const chatToken of [

@@ -1,6 +1,6 @@
 # VM 状态系统
 
-核对基线：v0.6.10（2026-12-18）
+核对基线：v0.7.0（2026-12-18）
 
 战局的 `state.statusTemplates` 定义角色状态。`src/api/validation.js` 校验模板，`src/core/vm-carriers.js` 聚合运行时效果。除战局模板外，还有 9 个基础动作状态、4 个物理状态（`wet`、`oiled`、`burning`、`chilled`）和 4 个战术状态（`dipped`、`overwatch`、`downed`、`wounded`）可供查找；只有 `suppressed` 禁止战局重定义。
 
