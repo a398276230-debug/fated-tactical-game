@@ -29863,7 +29863,7 @@ function parseJSON2(value, fallback2 = null) {
     return fallback2;
   }
 }
-var TAVERN_VERSION = "0.7.0";
+var TAVERN_VERSION = "0.7.1";
 var LARGE_CONFIG_KEYS = ["charSnapshots", "normalizationBatches", "narrativeExemptions", "unresolvedNotes"];
 var separateConfigKey = (key6, field2) => `${key6}/${field2}`;
 var DEFAULT_CONFIG = {
