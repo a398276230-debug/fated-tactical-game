@@ -11,7 +11,7 @@ import { previewSpatialImpulse, resolveSpatialImpulse } from './element-impulse.
 import { validVmExpiry as validExpiry, normalizeGrantedProgram, MAX_EXTRA_TURNS_PER_ROUND } from './vm-schema.js';
 import { evaluateExpr } from './formula.js';
 import { zoneContains } from './vm-select.js';
-import { aggregateModifiers, applyStatMod, collectRules, itemRules, incomingDistanceOffset, carrierScope, carrierEffectiveTier, carrierSuppressionFor, unitSkipped, reactionBlocked } from './vm-carriers.js';
+import { aggregateModifiers, applyStatMod, collectRules, itemRules, incomingDistanceOffset, carrierScope, carrierEffectiveTier, carrierSuppressionFor, isHardControlled, unitSkipped, reactionBlocked } from './vm-carriers.js';
 import { actionStatuses, getStatusTemplate, STATUSES, PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 import { ruleAvailability } from './vm-rule-limits.js';
 import { resolveVMAction, dispatchVMHook, initializeVMWorld, removeVMStatus, commitVMEffect, advanceVMSpatial, advanceVMAnchorTurn, advanceVMRound, vmHost } from './vm-runtime.js';
@@ -126,12 +126,12 @@ export function grantStatus(state, unit, statusId, options = {}) {
   const statusOpts = unit.cluster && options.isArea === undefined ? { ...options, isArea: false } : options;
   const result = resolveStatusApplication({ ...state, statusTemplates: { ...state.statusTemplates, [statusId]: template } }, unit, statusId, statusOpts, { strict: true });
   if (!result) return null;
-  const wasControlled = unitSkipped(state, unit);
+  const wasControlled = isHardControlled(state, unit);
   if (result.previousKey && result.previousKey !== result.slotKey) delete unit.statuses[result.previousKey];
   unit.statuses[result.slotKey] = result.nextStatus;
   record(state, result.nextStatus.sourceId ?? unit.id, 'status', `${unit.name}获得${template.name} ×${result.nextStatus.stacks}`,
     statusLogDetail(unit, result.nextStatus));
-  if (!wasControlled && unitSkipped(state, unit)) {
+  if (!wasControlled && isHardControlled(state, unit)) {
     const parent = state.vm?.stack?.at(-1) ?? { sourceId: result.nextStatus.sourceId ?? unit.id };
     cleanupOwnerHardControlEntities(state, unit.id, '主控受强控消散', vmHost, parent);
     interruptTelegraphsFor(state, unit.id, 'hard_control', '强控');
@@ -781,7 +781,7 @@ export function continueFlushTelegraphs({ state, frame, host, options }) {
   state.telegraphs = state.telegraphs.filter(item => item.id !== tg.id);
   const actor = tableEntry(state.units, tg.actorId);
   if (!alive(actor) || actor.fled) return;
-  if (tg.interruptOn?.hardControl !== false && unitSkipped(state, actor)) {
+  if (tg.interruptOn?.hardControl !== false && isHardControlled(state, actor)) {
     record(state, actor, 'telegraph_interrupted',
       `${actor.name}的预警「${tg.skillName ?? tg.skillId}」因强控中止`,
       { telegraphId: tg.id, skillId: tg.skillId, reason: 'hard_control' });
@@ -1927,8 +1927,9 @@ function targetProfile(state, actor, target, at, template, context = {}) {
   const execution = !cover && !clusterTarget && target?.team !== actor.team && ['shaken','routed'].includes(target?.moraleState) && ['kill','concept'].includes(intent) && hasStrikeDamage(template);
   const rawDodge = execution || cover || !target ? 0 : modStat(state, target, 'dodge', 0, { ...strike, attacker: actor })
     - (target?.surprised && state.round === 1 ? 2 : 0);
-  const targetLocks = target ? aggregateModifiers(state, target.id, { actorId: actor.id, targetId: target.id, checkKind: 'attack' }).locks : {};
-  const incapacitated = Boolean(targetLocks.attack && targetLocks.action && targetLocks.move);
+  const targetMods = target ? aggregateModifiers(state, target.id, { actorId: actor.id, targetId: target.id, checkKind: 'attack' }) : null;
+  const targetLocks = targetMods?.locks ?? {};
+  const incapacitated = Boolean(targetMods?.unconditionalForbid || (targetLocks.attack && targetLocks.action && targetLocks.move));
   const tierDiff = state.ruleset === 'protocol' && !cover && target ? (actor.tier ?? 1) - (target.tier ?? 1) : 0;
   const ignorePositiveDodge = incapacitated || tierDiff >= 2;
   const dodge = ignorePositiveDodge ? Math.min(0, rawDodge) : rawDodge;
@@ -2987,7 +2988,8 @@ export function continueStrike({ state, frame, host, options }) {
     automatic: profile.automatic, followup: Boolean(frame.followup), hostile: Boolean(plan.hostile),
     melee: profile.melee, backstab: profile.backstab, arrow: profile.arrow, opportunityAttack: Boolean(frame.weapon && !frame.followup),
     weaponTemplateId: weapon?.instance?.templateId ?? null, instanceId: weapon?.instance?.id ?? null, weaponId: weapon?.instance?.id ?? null, damageType: profile.damageType,
-    intent: profile.intent ?? 'normal', isSingle: plan.isSingle ?? true, isArea: !(plan.isSingle ?? true), isRanged: profile.arrow || !profile.melee };
+    intent: profile.intent ?? 'normal', isSingle: plan.isSingle ?? true, isArea: !(plan.isSingle ?? true), isRanged: profile.arrow || !profile.melee,
+    ...((actor.unattributedDamage || frame.noReaction) && { noReaction: true, unattributed: true }) };
   if (!frame.phase) {
     if (!alive(target) || target.fled) { next(); return; }
     frame.hitIndex ??= 0;

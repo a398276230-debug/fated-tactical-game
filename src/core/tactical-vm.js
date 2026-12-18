@@ -65,7 +65,7 @@ function childFrame(state, frame, patch) {
     ...(frame.rootActionActorId && { rootActionActorId: frame.rootActionActorId }),
     ...(frame.noReaction && { noReaction: true }),
     ...(frame.grantedStatusKey && { grantedStatusKey: frame.grantedStatusKey }),
-    ...(frame.reactiveChain && { reactiveChain: true }), ...(frame.reactivePerform && { reactivePerform: true }), ...patch });
+    ...(frame.reactive && { reactive: true }), ...(frame.reactiveChain && { reactiveChain: true }), ...(frame.reactivePerform && { reactivePerform: true }), ...patch });
 }
 
 function registers(state, frame) {

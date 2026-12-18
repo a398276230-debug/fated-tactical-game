@@ -25,7 +25,7 @@ test('协议修正取正值上限与最负项，登神位格保持独立于空�
   assert.ok(Math.abs(mergeCappedSources([.4, .3, .2, .1, -.25, -.1], 3) - .65) < 1e-12);
   assert.equal(topThreeSum([5, 4, 3, 2, -7, -1]), 5);
   assert.ok(Math.abs(maxOneWithMinNeg([.4, .3, -.5, -.2]) + .1) < 1e-12);
-  assert.deepEqual(SHAPE_COVERAGE, { single: 1, circle: 1, fan: .8, ring: .8, cone: .6, line: .5 });
+  assert.deepEqual(SHAPE_COVERAGE, { single: 1, circle: 1, rect: 1, fan: .8, ring: .8, cone: .6, line: .5 });
   assert.deepEqual(ASCENSION_AUTHORITY, { faint_element: 4.5, full_element: 5, faint_authority: 5.5, full_authority: 6, faint_law: 6.5, full_law: 7, divine_seat: 7.5, divine_kingdom: 7.8 });
   assert.equal(resolveAuthorityRank({ ascensionTier: 'faint_element' }, { tier: 3 }).authorityRank, 4.5);
   assert.equal(resolveAuthorityRank({ quality: '唯一' }, { tier: 2 }).authorityRank, 8);

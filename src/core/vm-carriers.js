@@ -2,7 +2,7 @@ import { evaluateExpr } from './formula.js';
 import { maxOneWithMinNeg, topThreeSum } from './combat_protocol.js';
 import { movementBudget, isPassiveSkill } from './combat-actions.js';
 import { authorityFor, compareAuthority } from './vm-authority.js';
-import { isStatusImmune } from './vm-immunity.js';
+import { isStatusImmune, isUnconditionalForbidMod } from './vm-immunity.js';
 import { distance3D, hasLOS } from './spatial.js';
 import { resolveEffectiveTier } from './combat_protocol.js';
 import { pointElevation, selectVM, zoneContains } from './vm-select.js';
@@ -318,6 +318,7 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
   const costRedirects = [];
   let forbid = false;
   let forbidReason = null;
+  let unconditionalForbid = false;
   let pooledCostFlat = 0;
   const forbiddenTargetIds = new Set();
   let charmTeam = null, foundCharm = false;
@@ -333,7 +334,8 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
       let convertSingleHardControl = false;
       if (resistSingleHardControl && row.carrier.type === 'status' && row.entity.vars?.clusterSingleControl === true && row.entity.mods?.length) {
         const lockUnion = new Set(row.entity.mods.flatMap(m => m.locks ?? []));
-        if (lockUnion.has('attack') && lockUnion.has('action') && lockUnion.has('move')) convertSingleHardControl = true;
+        if ((lockUnion.has('attack') && lockUnion.has('action') && lockUnion.has('move'))
+            || row.entity.mods.some(isUnconditionalForbidMod)) convertSingleHardControl = true;
       }
       if (row.carrier.type === 'skill' && !alive(own(state.units, row.nativeOwnerId))) continue;
       if (!row.entity.mods?.length || !recipients(state, row, [unitId], event, queries).length) continue;
@@ -351,9 +353,13 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
         if (!Object.keys(values).length && !mod.locks?.length && !mod.flags?.length && !Object.keys(mod.controlPolicy ?? {}).length
           && mod.forbidAction !== true && !mod.costRedirect) continue;
         seen.add(key);
-        if (mod.forbidAction === true && !forbid) {
-          forbid = true;
-          forbidReason = mod.forbidReason || (row.entity.name ? `受【${row.entity.name}】限制，无法执行该行动` : '当前规则禁止执行该行动');
+        const uncondForbid = isUnconditionalForbidMod(mod);
+        if (mod.forbidAction === true && !(convertSingleHardControl && uncondForbid)) {
+          if (uncondForbid) unconditionalForbid = true;
+          if (!forbid) {
+            forbid = true;
+            forbidReason = mod.forbidReason || (row.entity.name ? `受【${row.entity.name}】限制，无法执行该行动` : '当前规则禁止执行该行动');
+          }
         }
         if (mod.costRedirect) costRedirects.push(mod.costRedirect);
         if (mod.stat === 'costFlat' && mod.pool !== undefined) pooledCostFlat += values.flat ?? 0;
@@ -365,7 +371,7 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
           total.additivePercent += values.additivePercent ?? 0;
           stats.set(mod.stat, total);
         }
-        if (convertSingleHardControl && mod.locks?.length) {
+        if (convertSingleHardControl && (mod.locks?.length || uncondForbid)) {
           if (!clusterDisrupted) {
             clusterDisrupted = true;
             const moveTotal = stats.get('movement') ?? { flat: 0, mult: 1, additivePercent: 0 };
@@ -426,15 +432,32 @@ export function aggregateModifiers(state, unitId, event = {}, queries = {}) {
   }
   return {
     stats: Object.fromEntries(stats), statSources, flagSources, locks, flags: Object.fromEntries([...flags].map(flag => [flag, true])),
-    controlPolicy: Object.fromEntries(policy), forbiddenTargetIds, charmTeam, forbid, forbidReason, costRedirects, pooledCostFlat,
+    controlPolicy: Object.fromEntries(policy), forbiddenTargetIds, charmTeam, forbid, forbidReason, unconditionalForbid, costRedirects, pooledCostFlat,
     clusterDisrupted,
   };
 }
 
+/**
+ * Full turn-skipping / concentration-breaking incapacitation: surprised in round 1,
+ * unconditional forbidAction, or all 4 active slots locked (attack + action + move + cast).
+ * Preserves `unitSkipped === false` when only 3 slots (attack/action/move) are locked without `cast`.
+ */
 export function unitSkipped(state, unit) {
   if (unit?.surprised && state.round === 1) return true;
-  const { locks } = aggregateModifiers(state, unit.id);
-  return locks.attack && locks.action && locks.move && locks.cast;
+  const { locks, unconditionalForbid } = aggregateModifiers(state, unit.id);
+  return Boolean(unconditionalForbid || (locks.attack && locks.action && locks.move && locks.cast));
+}
+
+/**
+ * Core tactical hard-control check aligned with tier-immunity, cluster single-target
+ * disruption, and incapacitated-target dodge loss: surprised in round 1, unconditional
+ * forbidAction, or the 3 core tactical slots locked (attack + action + move).
+ * Used for removeOnOwnerHardControl entity cleanup and telegraph hard_control interruption.
+ */
+export function isHardControlled(state, unit) {
+  if (unit?.surprised && state.round === 1) return true;
+  const { locks, unconditionalForbid } = aggregateModifiers(state, unit.id);
+  return Boolean(unconditionalForbid || (locks.attack && locks.action && locks.move));
 }
 
 export function reactionBlocked(state, unit) {

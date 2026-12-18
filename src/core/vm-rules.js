@@ -8,7 +8,7 @@ import { authorityContest, authorityFor, compareAuthority, authorityProse } from
 import { PHYSICAL_STATUSES } from '../presets/status-defaults.js';
 import { isTierSuppressedControlTemplate } from './vm-immunity.js';
 import { resolveStatusApplication } from './status-application.js';
-import { unitSkipped } from './vm-carriers.js';
+import { isHardControlled, unitSkipped } from './vm-carriers.js';
 import { breakConcentration, canPlaceBoundEffect, cleanupOwnerHardControlEntities, effectLifecycle, hasActiveConcentration, switchConcentration } from './vm-lifecycle.js';
 
 const own = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
@@ -393,12 +393,12 @@ export function continueApplyStatus({ state, frame, host, context, options }) {
     target.statuses[slotKey] = status;
     output(state, frame, frame.applicationResult, true);
     host.log(state, context.self, 'status', `${target.name}获得${status.name}（${status.stacks}层）`, host.statusLogDetail(target, status));
-    const nowControlled = unitSkipped(state, target);
-    if (nowControlled) {
+    const nowSkipped = unitSkipped(state, target);
+    if (isHardControlled(state, target)) {
       cleanupOwnerHardControlEntities(state, target.id, '主控受强控消散', host, frame);
       host.onTelegraphHardControl?.(state, target, frame);
     }
-    if (hasActiveConcentration(state, target.id) && nowControlled) {
+    if (hasActiveConcentration(state, target.id) && nowSkipped) {
       frame.notifyAfterConcentrationBreak = true;
       breakConcentration(state, target.id, '陷入失能，专注中断', host, frame);
     } else scheduleHooks(state, frame, 'after_status_applied', frame.awaitEvent, host);

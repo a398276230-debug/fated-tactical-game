@@ -152,7 +152,12 @@ function teleport({ state, frame, host, context, op }, targets) {
 
 function move(env) {
   const { state, frame, op, context, select, push } = env;
-  const targets = select(op.target).filter(unit => own(state.units, unit.id) === unit && live(unit));
+  const reactive = Boolean(context.event?.reactive || frame.reactive);
+  const incomingNoReaction = Boolean(frame.noReaction || context.event?.noReaction);
+  let targets = select(op.target).filter(unit => own(state.units, unit.id) === unit && live(unit));
+  if (reactive && incomingNoReaction) {
+    targets = targets.filter(unit => unit.id === frame.ownerId || (context.self?.team && unit.team === context.self.team));
+  }
   if (!targets.length) return;
   if (op.mode === 'teleport') { teleport(env, targets); return; }
   push({ ...inherit(frame), native: 'spatialMove', data: { op, unitIds: targets.map(unit => unit.id) } });

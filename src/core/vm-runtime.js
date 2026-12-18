@@ -1,6 +1,6 @@
 import { coverDamage, grantStatus, movementBudget, actionSkill, continueStrike, continueRound, continueFlushTelegraphs, handleTelegraphDamage, interruptTelegraphsFor, initializeSummonTurn, getStatusTemplate, statusLogDetail, preview, retargetStrike, mitigation, damageAfterFlatReduction, encounterNonlethal, insufficientHP, paySkillEquipmentCost, needsTarget, isAiControlled } from './combat.js';
 import { answerVM, newEvent, newVM, pushFrame, scheduleHooks, stepVM } from './tactical-vm.js';
-import { aggregateModifiers, applyStatMod, collectRules, carrierScope, eventOwners } from './vm-carriers.js';
+import { aggregateModifiers, applyStatMod, carrierEffectiveTier, collectRules, carrierScope, eventOwners } from './vm-carriers.js';
 import { hasReflectionTag, isStatusImmune } from './vm-immunity.js';
 import { authorityFor } from './vm-authority.js';
 import { commitOps, continueCommit, continueLethal, scheduleCommit } from './vm-commit.js';

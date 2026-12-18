@@ -3,6 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScenario } from '../src/presets/scenarios.js';
 import { applyAction, beginBattle, currentUnit, grantStatus, preview, shieldTotal } from '../src/core/combat.js';
+import { isHardControlled, unitSkipped } from '../src/core/vm-carriers.js';
+import { SHAPE_COVERAGE, shapeCoverageFor } from '../src/core/combat_protocol.js';
+import { startVM, stepVM } from '../src/core/tactical-vm.js';
+import { vmHost } from '../src/core/vm-runtime.js';
 import { chooseAction, telegraphCellScore } from '../src/core/ai.js';
 import { createGameAPI } from '../src/api/game_api.js';
 import { skillTemplate, validateState } from '../src/api/validation.js';
@@ -76,6 +80,7 @@ function makeDlcBattle(custom = {}) {
       offHand: null,
       shield: null,
       gear: [...(spec.gear ?? [])],
+      tags: [...(spec.tags ?? [])],
       stats: { str: 8, agi: spec.agi ?? 10, con: 8, int: 8, spi: 8, ...spec.stats },
       skills: [...(spec.skills ?? [])],
       vars: { ...(spec.vars ?? {}) },
@@ -592,7 +597,7 @@ test('Case 7: 击退撞墙/撞人 onCollide（边界 1 格击退 3 格 -> movedS
   validateState(state);
 });
 
-test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/爆破范式、ΔT>=2 反射免疫、回合遥测标量、C1 合规拦截与日志叙述', () => {
+test('Case 8: 模块 E/A 正交单变量校验 — ΔT>=2 反射压制（无 noReaction）、unattributedDamage 造物直伤免反伤（同阶 ΔT=0 且无显式 noReaction）、回合遥测标量、C1 合规拦截与日志叙述', () => {
   assert.throws(() => skillTemplate({
     name: '违规先制斩',
     ap: 1,
@@ -624,6 +629,36 @@ test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/
       },
     },
     skills: {
+      direct_slash: {
+        name: '直击刃（无 noReaction）',
+        ap: 1,
+        slot: 'attack',
+        range: 4,
+        shape: 'single',
+        target: 'enemy',
+        rules: [
+          {
+            id: 'hit_no_flag',
+            hook: 'active',
+            program: [{ op: 'damage', target: 'target', amount: 80, damageType: 'true' }],
+          },
+        ],
+      },
+      raw_pulse: {
+        name: '无源脉冲（无显式 noReaction）',
+        ap: 1,
+        slot: 'attack',
+        range: 4,
+        shape: 'single',
+        target: 'enemy',
+        rules: [
+          {
+            id: 'pulse_no_flag',
+            hook: 'active',
+            program: [{ op: 'damage', target: 'target', amount: 90, damageType: 'true' }],
+          },
+        ],
+      },
       spawn_shadow: {
         name: '凝影分身',
         ap: 0,
@@ -642,8 +677,8 @@ test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/
       },
       detonate_shadow: {
         name: '残像引爆',
-        ap: 1,
-        slot: 'attack',
+        ap: 0,
+        slot: 'action',
         range: 6,
         shape: 'single',
         target: 'self',
@@ -671,8 +706,12 @@ test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/
       },
     },
     units: [
-      { id: 'rogue', name: '影刃', team: 'blue', tier: 4, x: 2, y: 2, agi: 18, roll: 18, move: 5, skills: ['spawn_shadow', 'detonate_shadow'] },
-      { id: 'helper', name: '斥候副手', team: 'blue', tier: 2, x: 1, y: 2, agi: 16, roll: 16, move: 4 },
+      { id: 'rogue', name: '影刃', team: 'blue', tier: 4, x: 2, y: 2, agi: 18, roll: 18, move: 5, skills: ['direct_slash', 'spawn_shadow', 'detonate_shadow'] },
+      { id: 'helper', name: '斥候副手', team: 'blue', tier: 2, x: 4, y: 3, agi: 16, roll: 16, move: 4, skills: ['direct_slash'] },
+      {
+        id: 'turret', name: '同阶无源体', team: 'blue', tier: 2, x: 4, y: 1, agi: 15, roll: 15, hp: 500, move: 0,
+        unattributedDamage: true, skills: ['raw_pulse'],
+      },
       {
         id: 'thorns_enemy', name: '荆棘傀儡', team: 'red', tier: 2, x: 5, y: 2, agi: 4, roll: 4, hp: 2000,
         tags: ['reflection'],
@@ -680,21 +719,20 @@ test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/
           {
             id: 'thorn_reflect',
             hook: 'after_damage',
-            program: [{ op: 'damage', target: 'attacker', amount: 300, damageType: 'true' }],
+            filter: 'target.id == self.id',
+            program: [{ op: 'damage', target: 'attacker', amount: 120, damageType: 'true' }],
           },
         ],
       },
     ],
   });
 
+  // 1) 回合遥测标量 + 宿主爆破范式
   const rogueHpBefore = state.units.rogue.hp;
   applyAction(state, { type: 'move', x: 4, y: 2, actorId: 'rogue' });
   assert.equal(state.units.rogue.movedCellsThisTurn, 2);
   applyAction(state, { type: 'scan', actorId: 'rogue' });
   assert.equal(state.units.rogue.usedInspectThisTurn, 1);
-
-  applyAction(state, { type: 'lock_on', x: 5, y: 2, targetId: 'thorns_enemy', actorId: 'helper' });
-  assert.equal(state.units.helper.usedLocateThisTurn, 1);
 
   applyAction(state, { type: 'skill', skillId: 'spawn_shadow', x: 5, y: 2, actorId: 'rogue' });
   assert.equal(Object.values(state.units).filter(u => u.construct && u.hp > 0).length, 1);
@@ -703,6 +741,28 @@ test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/
   assert.equal(state.units.thorns_enemy.hp, 2000 - 170);
   assert.equal(state.units.rogue.hp, rogueHpBefore);
 
+  // 2) 正交单变量 A：ΔT >= 2（T4 rogue -> T2 thorns_enemy，普通直伤不带 noReaction、无 unattributedDamage）直接压制 reflection 规则
+  const enemyHpBeforeSlash = state.units.thorns_enemy.hp;
+  applyAction(state, { type: 'skill', skillId: 'direct_slash', x: 5, y: 2, targetId: 'thorns_enemy', actorId: 'rogue' });
+  assert.equal(state.units.thorns_enemy.hp, enemyHpBeforeSlash - 80);
+  assert.equal(state.units.rogue.hp, rogueHpBefore);
+  assert.ok(state.logs.some(l => l.type === 'status_immune' && l.detail?.reflectionSuppressed === true && l.detail?.targetId === 'rogue'));
+
+  // 3) 对照基准：同阶 ΔT = 0（T2 helper -> T2 thorns_enemy，普通直伤不带 noReaction）正常触发 120 点荆棘反伤
+  const helperHpBefore = state.units.helper.hp;
+  applyAction(state, { type: 'lock_on', x: 5, y: 2, targetId: 'thorns_enemy', actorId: 'helper' });
+  assert.equal(state.units.helper.usedLocateThisTurn, 1);
+  applyAction(state, { type: 'skill', skillId: 'direct_slash', x: 5, y: 2, targetId: 'thorns_enemy', actorId: 'helper' });
+  assert.equal(state.units.helper.hp, helperHpBefore - 120);
+
+  // 4) 正交单变量 B：同阶 ΔT = 0（T2 turret -> T2 thorns_enemy），仅靠单位自身 unattributedDamage: true（op 不写 noReaction）免疫反伤
+  const turretHpBefore = state.units.turret.hp;
+  const enemyHpBeforePulse = state.units.thorns_enemy.hp;
+  applyAction(state, { type: 'skill', skillId: 'raw_pulse', x: 5, y: 2, targetId: 'thorns_enemy', actorId: 'turret' });
+  assert.equal(state.units.thorns_enemy.hp, enemyHpBeforePulse - 90);
+  assert.equal(state.units.turret.hp, turretHpBefore);
+
+  // 5) 主控受强控消散
   applyAction(state, { type: 'skill', skillId: 'spawn_shadow', x: 4, y: 3, actorId: 'rogue' });
   assert.equal(Object.values(state.units).filter(u => u.construct && u.hp > 0).length, 1);
   grantStatus(state, state.units.rogue, 'stun', { sourceId: 'thorns_enemy', turns: 1 });
@@ -714,5 +774,204 @@ test('Case 8: 模块 E/A 综合校验 — 无实体造物免反伤/强控消散/
   assert.equal(n1.icon, '◈');
   assert.equal(n2.icon, '✕');
   assert.equal(n3.icon, '✦');
+  validateState(state);
+});
+
+test('Case 9: P2-1 & P2-4 回归 — 自定义 3 锁强控 / 无条件 forbidAction 触发造物消散与预警打断（保留 3 锁不破专注契约），且 SHAPE_COVERAGE 显式含 rect:1', () => {
+  assert.equal(Object.hasOwn(SHAPE_COVERAGE, 'rect'), true);
+  assert.equal(SHAPE_COVERAGE.rect, 1);
+  assert.equal(shapeCoverageFor('rect'), 1);
+
+  const state = makeDlcBattle({
+    statusTemplates: {
+      focus_buff: { id: 'focus_buff', name: '专注光环', durationType: 'persistent', concentration: true },
+      three_lock_bind: {
+        id: 'three_lock_bind',
+        name: '三槽封锁（不含 cast）',
+        category: 'control',
+        durationType: 'battle_turns',
+        remainingTurns: 2,
+        mods: [{ locks: ['attack', 'action', 'move'] }],
+      },
+      pure_forbid_seal: {
+        id: 'pure_forbid_seal',
+        name: '无条件禁动封印',
+        category: 'control',
+        durationType: 'battle_turns',
+        remainingTurns: 2,
+        mods: [{ forbidAction: true, forbidReason: '时空冻结' }],
+      },
+      cond_forbid_mute: {
+        id: 'cond_forbid_mute',
+        name: '耗魔禁令（条件性）',
+        category: 'debuff',
+        durationType: 'battle_turns',
+        remainingTurns: 2,
+        mods: [{ forbidAction: true, forbidReason: '禁魔', when: 'event.mpCost > 0' }],
+      },
+    },
+    summonTemplates: {
+      fragile_clone: {
+        name: '随主消散残像',
+        maxHp: 50, maxMp: 0, maxSp: 0, armor: 0, size: 3, move: 0, turnMode: 'none',
+        stats: { str: 1, agi: 1, con: 1, int: 1, spi: 1 },
+        construct: true, invulnerable: true, noCellCost: true, removeOnOwnerHardControl: true,
+      },
+    },
+    skills: {
+      delayed_comet: {
+        name: '蓄力彗星',
+        ap: 1,
+        slot: 'attack',
+        range: 6,
+        shape: 'circle',
+        radius: 1,
+        target: 'enemy',
+        power: 120,
+        damage: { count: 1, sides: 6, stat: 'int', type: 'fire' },
+        timing: { mode: 'telegraph_delayed', preemptOffset: 40, resolveOffset: -40, lockSpatial: true },
+      },
+      summon_fragile: {
+        name: '召唤残像',
+        ap: 0,
+        slot: 'action',
+        range: 3,
+        shape: 'single',
+        target: 'cell',
+        rules: [{ id: 'sp', hook: 'active', program: [{ op: 'spawn', entityKind: 'unit', at: 'center', spec: { templateId: 'fragile_clone', group: 'fc', maxActive: 2 } }] }],
+      },
+    },
+    units: [
+      { id: 'mage1', name: '术士甲', team: 'blue', tier: 2, x: 2, y: 2, agi: 18, roll: 18, skills: ['delayed_comet', 'summon_fragile'] },
+      { id: 'mage2', name: '术士乙', team: 'blue', tier: 2, x: 2, y: 5, agi: 16, roll: 16, skills: ['delayed_comet', 'summon_fragile'] },
+      { id: 'boss', name: '敌首', team: 'red', tier: 3, x: 6, y: 3, agi: 10, roll: 10 },
+    ],
+  });
+
+  // 两位蓝方术士在 +40 先制窗各自宣告蓄力彗星
+  assert.equal(state.pendingPreempt?.unitId, 'mage1');
+  applyAction(state, { type: 'skill', skillId: 'delayed_comet', x: 6, y: 3, actorId: 'mage1' });
+  assert.equal(state.pendingPreempt?.unitId, 'mage2');
+  applyAction(state, { type: 'skill', skillId: 'delayed_comet', x: 6, y: 3, actorId: 'mage2' });
+  assert.equal(state.telegraphs.length, 2);
+
+  // mage1 主回合：召唤残像 + 挂载专注状态
+  applyAction(state, { type: 'skill', skillId: 'summon_fragile', x: 3, y: 2, actorId: 'mage1' });
+  startVM(state, {
+    ownerId: 'mage1', sourceId: 'mage1',
+    scope: { target: { type: 'unit', id: 'mage1' } },
+    program: [{ op: 'apply_status', target: 'self', statusId: 'focus_buff', concentration: true }],
+  });
+  stepVM(state, vmHost);
+  assert.ok(state.units.mage1.statuses.focus_buff);
+  assert.equal(Object.values(state.units).filter(u => u.sourceId === 'mage1' && u.construct && u.hp > 0).length, 1);
+
+  // 条件性 forbidAction 不属于强控，不得误消散造物或打断预警
+  grantStatus(state, state.units.mage1, 'cond_forbid_mute', { sourceId: 'boss' });
+  assert.equal(isHardControlled(state, state.units.mage1), false);
+  assert.equal(unitSkipped(state, state.units.mage1), false);
+  assert.equal(Object.values(state.units).filter(u => u.sourceId === 'mage1' && u.construct && u.hp > 0).length, 1);
+  assert.equal(state.telegraphs.some(t => t.actorId === 'mage1'), true);
+
+  // 通过 VM apply_status 施加仅锁 3 槽（不含 cast）的 three_lock_bind：
+  // 1) isHardControlled === true，触发残像消散 + 预警 hard_control 打断
+  // 2) unitSkipped === false，专注状态 focus_buff 不中断（守护 D.2 契约）
+  startVM(state, {
+    ownerId: 'boss', sourceId: 'boss',
+    scope: { target: { type: 'unit', id: 'mage1' } },
+    program: [{ op: 'apply_status', target: 'target', statusId: 'three_lock_bind' }],
+  });
+  stepVM(state, vmHost);
+  assert.equal(isHardControlled(state, state.units.mage1), true);
+  assert.equal(unitSkipped(state, state.units.mage1), false);
+  assert.ok(state.units.mage1.statuses.focus_buff);
+  assert.equal(Object.values(state.units).filter(u => u.sourceId === 'mage1' && u.construct && u.hp > 0).length, 0);
+  assert.equal(state.telegraphs.some(t => t.actorId === 'mage1'), false);
+
+  // mage2 召唤残像后，通过 grantStatus 施加无条件 forbidAction:true（不含 locks 数组）：
+  // 同时满足 isHardControlled === true 与 unitSkipped === true，触发残像消散 + 预警打断
+  applyAction(state, { type: 'end', actorId: 'mage1' });
+  applyAction(state, { type: 'skill', skillId: 'summon_fragile', x: 3, y: 5, actorId: 'mage2' });
+  assert.equal(Object.values(state.units).filter(u => u.sourceId === 'mage2' && u.construct && u.hp > 0).length, 1);
+  grantStatus(state, state.units.mage2, 'pure_forbid_seal', { sourceId: 'boss' });
+  assert.equal(isHardControlled(state, state.units.mage2), true);
+  assert.equal(unitSkipped(state, state.units.mage2), true);
+  assert.equal(Object.values(state.units).filter(u => u.sourceId === 'mage2' && u.construct && u.hp > 0).length, 0);
+  assert.equal(state.telegraphs.some(t => t.actorId === 'mage2'), false);
+  validateState(state);
+});
+
+test('Case 10: P2-2 回归 — unattributedDamage 原生检定打击在 after_check 阶段与反应帧敌对推拉 move 中同样保持无源隔离（不影响受击方自身闪避位移与主动推拉）', () => {
+  const state = makeDlcBattle({
+    statusTemplates: {
+      counter_mark: { id: 'counter_mark', name: '反制印记', category: 'debuff', durationType: 'battle_turns', remainingTurns: 2 },
+      self_guard: { id: 'self_guard', name: '自守姿态', category: 'buff', durationType: 'battle_turns', remainingTurns: 2 },
+    },
+    skills: {
+      active_shove: {
+        name: '主动推击',
+        ap: 1,
+        slot: 'action',
+        range: 2,
+        shape: 'single',
+        target: 'enemy',
+        rules: [{ id: 'shove', hook: 'active', program: [{ op: 'move', target: 'target', mode: 'push', distance: 2 }] }],
+      },
+    },
+    units: [
+      {
+        id: 'phantom', name: '无源剑影', team: 'blue', tier: 2, x: 3, y: 3, agi: 18, roll: 18, hp: 600,
+        stats: { str: 16, agi: 18, con: 10, int: 8, spi: 8 },
+        unattributedDamage: true,
+      },
+      {
+        id: 'normal_fighter', name: '普通剑士', team: 'blue', tier: 2, x: 4, y: 5, agi: 14, roll: 14, hp: 600,
+        skills: ['active_shove'],
+      },
+      {
+        id: 'counter_boss', name: '反击铁卫', team: 'red', tier: 2, x: 4, y: 3, agi: 6, roll: 6, hp: 2000,
+        rules: [
+          {
+            id: 'on_after_check_counter',
+            hook: 'after_check',
+            filter: 'target.id == self.id',
+            program: [
+              { op: 'damage', target: 'attacker', amount: 120, damageType: 'true' },
+              { op: 'apply_status', target: 'attacker', statusId: 'counter_mark' },
+              { op: 'move', target: 'attacker', mode: 'push', distance: 2 },
+              { op: 'apply_status', target: 'self', statusId: 'self_guard' },
+            ],
+          },
+          {
+            id: 'on_after_damage_reposition',
+            hook: 'after_damage',
+            filter: 'target.id == self.id',
+            program: [
+              { op: 'move', target: 'attacker', mode: 'push', distance: 2 },
+              { op: 'move', target: 'self', mode: 'step', to: { x: 5, y: 3 }, distance: 1 },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  // 无源剑影执行带命中检定的原生普攻（走 before_check -> after_natural_roll -> after_check -> damage）
+  const phantomHpBefore = state.units.phantom.hp;
+  applyAction(state, { type: 'attack', x: 4, y: 3, targetId: 'counter_boss', actorId: 'phantom' });
+  // 1) after_check 与 after_damage 对 attacker 的反伤、敌对挂状态、敌对推拉全部被拦截
+  assert.equal(state.units.phantom.hp, phantomHpBefore);
+  assert.equal(state.units.phantom.statuses.counter_mark, undefined);
+  assert.equal(state.units.phantom.x, 3);
+  assert.equal(state.units.phantom.y, 3);
+  // 2) 受击方对自身的增益状态与自身后撤 step 位移不受影响
+  assert.ok(state.units.counter_boss.statuses.self_guard);
+  assert.equal(state.units.counter_boss.x, 5);
+  assert.equal(state.units.counter_boss.y, 3);
+
+  // 3) 常规主动技能推拉不受影响
+  applyAction(state, { type: 'move', x: 5, y: 4, actorId: 'normal_fighter' });
+  applyAction(state, { type: 'skill', skillId: 'active_shove', x: 5, y: 3, targetId: 'counter_boss', actorId: 'normal_fighter' });
+  assert.equal(state.units.counter_boss.y, 1);
   validateState(state);
 });

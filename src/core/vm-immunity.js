@@ -57,6 +57,11 @@ export function hasReflectionTag(entity) {
   return Boolean(entity?.tags?.some(tag => REFLECTION_TAGS.has(tag)));
 }
 
+export function isUnconditionalForbidMod(mod) {
+  return Boolean(mod && mod.forbidAction === true && mod.when === undefined
+    && mod.damageType === undefined && mod.checkKind === undefined && mod.statusId === undefined && mod.pool === undefined);
+}
+
 export function isTierSuppressedControlTemplate(template) {
   if (hasReflectionTag(template)) return true;
   if (!template?.mods?.length) return false;
@@ -64,7 +69,7 @@ export function isTierSuppressedControlTemplate(template) {
   if (locks.has('attack') && locks.has('action') && locks.has('move')) return true;
   if (locks.has('action') || locks.has('cast')) return true;
   if (template.mods.some(m => Boolean(m.controlPolicy?.mindControl))) return true;
-  if (template.mods.some(m => m.forbidAction === true && m.when === undefined)) return true;
+  if (template.mods.some(isUnconditionalForbidMod)) return true;
   return false;
 }
 

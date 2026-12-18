@@ -273,4 +273,22 @@ test('集群普攻 3/2/1 税后尾乘（单次 after_hit）、范围 N_hit、单
   assert.deepEqual(api3.exportBattleSnapshot(), snap);
   const reportText = api2.exportBattleReportText();
   assert.match(reportText, /集群兵力结算/);
+
+  // P2-3 回归：开发者沙盒 set_unit_stat / adjust_pool 修改集群单位 hp 时自动同步 cluster.count 棘轮并通过校验
+  const spawnedId = spawnedCluster.id;
+  const baseRev = api2.getStateSummary().revision;
+  const pDown = api2.proposeCommands([{ type: 'set_unit_stat', unitId: spawnedId, patch: { hp: 70 } }], { baseRevision: baseRev, reason: '调降兵力血量' });
+  assert.equal(pDown.ok, true, pDown.error);
+  assert.equal(api2.commitProposal(pDown.proposalId).ok, true);
+  assert.equal(api2.getBattleState().units[spawnedId].cluster.count, 2);
+
+  const pZero = api2.proposeCommands([{ type: 'set_unit_stat', unitId: spawnedId, patch: { hp: 0 } }], { baseRevision: api2.getStateSummary().revision, reason: '清零兵力血量' });
+  assert.equal(pZero.ok, true, pZero.error);
+  assert.equal(api2.commitProposal(pZero.proposalId).ok, true);
+  assert.equal(api2.getBattleState().units[spawnedId].cluster.count, 0);
+
+  const pUp = api2.proposeCommands([{ type: 'set_unit_stat', unitId: spawnedId, patch: { hp: 145 } }], { baseRevision: api2.getStateSummary().revision, reason: '回调兵力血量' });
+  assert.equal(pUp.ok, true, pUp.error);
+  assert.equal(api2.commitProposal(pUp.proposalId).ok, true);
+  assert.equal(api2.getBattleState().units[spawnedId].cluster.count, 4);
 });
